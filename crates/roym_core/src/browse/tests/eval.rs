@@ -2,11 +2,17 @@ use super::{attribute, base_taxonomy, item, payload, variant};
 use crate::{
     area::Area,
     browse::{
-        AreaMatch, AttributeFilter, BrowseQuery, PriceFilter, Skip, Verdict, area_match, evaluate,
-        item::text_contains,
+        self, AreaMatch, AttributeFilter, BrowseQuery, PriceFilter, Skip, Verdict, area_match,
+        evaluate, item::text_contains,
     },
-    intent::{IntentKind, IntentPayload, IntentTranslation, attributes::AttributeScalar},
+    deal::LocalText,
+    intent::{
+        AddressDisclosure, Budget, GiveEntry, IntentKind, IntentPayload, IntentStatus,
+        IntentTranslation, LocationTerms, PaymentModel, Price, ServiceLocation, WantTerms,
+        attributes::AttributeScalar,
+    },
     lang::LangTag,
+    transaction::TimeWindow,
 };
 
 fn circle(lat_e6: i64, lon_e6: i64, radius_m: u64) -> Area {
@@ -272,17 +278,14 @@ fn want_payload_for_eval(close: u64) -> IntentPayload {
     let mut payload = payload(&["carpentry"]);
     payload.kind = IntentKind::Want;
     payload.price = None;
-    payload.want = Some(crate::intent::WantTerms {
-        description: crate::deal::LocalText::plain(
-            LangTag::parse("en").expect("en"),
-            "Fix two doors",
-        ),
+    payload.want = Some(WantTerms {
+        description: LocalText::plain(LangTag::parse("en").expect("en"), "Fix two doors"),
         required_attributes: Vec::new(),
         area: Area::Named { label: "Kothrud".to_string(), code: None },
-        window: crate::transaction::TimeWindow { earliest_secs: 0, latest_secs: 5_000 },
+        window: TimeWindow { earliest_secs: 0, latest_secs: 5_000 },
         closes_at_secs: close,
-        gives: vec![crate::intent::GiveEntry::Currency { methods: Vec::new() }],
-        budget: Some(crate::intent::Budget { currency: "INR".to_string(), max_minor: 5_000 }),
+        gives: vec![GiveEntry::Currency { methods: Vec::new() }],
+        budget: Some(Budget { currency: "INR".to_string(), max_minor: 5_000 }),
     });
     payload
 }
@@ -336,6 +339,111 @@ fn a_wants_budget_answers_the_price_filter() {
     };
     assert_eq!(
         evaluate(&outside, base_taxonomy(), &item, &want.areas(), Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
+}
+
+#[test]
+fn include_unpriced_lets_an_unpriced_offering_pass_a_price_filter_only_when_on() {
+    let mut payload = payload(&["clothing"]);
+    payload.price = None;
+    let query = BrowseQuery { price: Some(price(None, Some(5_000))), ..BrowseQuery::default() };
+    assert_eq!(
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
+    let query = BrowseQuery { include_unpriced: true, ..query };
+    assert_eq!(
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
+        Verdict::Match { variant_ids: Vec::new(), sort_amount: None }
+    );
+    let mut quote_only = payload.clone();
+    quote_only.price = Some(Price {
+        currency: "INR".to_string(),
+        model: PaymentModel::QuoteOnly,
+        amount_minor: None,
+        tax_included: true,
+        fees_minor: None,
+    });
+    assert!(
+        evaluate(&query, base_taxonomy(), &item(&quote_only), &[], Skip::Nothing, 1_000).is_match()
+    );
+}
+
+#[test]
+fn include_remote_lets_a_remote_offering_pass_an_area_query() {
+    let mut payload = payload(&["clothing"]);
+    payload.location = Some(LocationTerms {
+        where_: ServiceLocation::Remote,
+        service_area: Vec::new(),
+        address_disclosure: AddressDisclosure::OnAgreement,
+    });
+    let area = circle(13_000_000, 77_500_000, 5_000);
+    let query = BrowseQuery { area: Some(area.clone()), ..BrowseQuery::default() };
+    assert_eq!(
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
+    let query = BrowseQuery { include_remote: true, ..query };
+    assert!(
+        evaluate(&query, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000).is_match()
+    );
+    let remote_item = item(&payload);
+    assert_eq!(browse::item_area_match(&query, &remote_item, &[]), Some(AreaMatch::Remote));
+    let mut area_payload = payload.clone();
+    area_payload.location.as_mut().unwrap().service_area = vec![area.clone()];
+    let area_item = item(&area_payload);
+    assert_eq!(
+        browse::item_area_match(&query, &area_item, &[area]),
+        Some(AreaMatch::Geometric { area_index: 0 })
+    );
+}
+
+#[test]
+fn categories_is_any_of_and_skip_category_skips_it() {
+    let payload = payload(&["clothing"]);
+    let multiple = BrowseQuery {
+        categories: Some(vec!["footwear".to_string(), "clothing".to_string()]),
+        ..BrowseQuery::default()
+    };
+    assert!(
+        evaluate(&multiple, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000).is_match()
+    );
+    let group =
+        BrowseQuery { categories: Some(vec!["goods".to_string()]), ..BrowseQuery::default() };
+    assert!(
+        evaluate(&group, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000).is_match()
+    );
+    let sin =
+        BrowseQuery { categories: Some(vec!["footwear".to_string()]), ..BrowseQuery::default() };
+    assert_eq!(
+        evaluate(&sin, base_taxonomy(), &item(&payload), &[], Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
+    assert!(
+        evaluate(&sin, base_taxonomy(), &item(&payload), &[], Skip::Category, 1_000).is_match()
+    );
+}
+
+#[test]
+fn im_21_status_and_close_time_only() {
+    let mut paused = payload(&["clothing"]);
+    paused.status = IntentStatus::Draft;
+    let query =
+        BrowseQuery { include_remote: true, include_unpriced: true, ..BrowseQuery::default() };
+    assert_eq!(
+        evaluate(&query, base_taxonomy(), &item(&paused), &[], Skip::Nothing, 1_000),
+        Verdict::NoMatch
+    );
+    let want = want_payload_for_eval(2_000);
+    let want_query = BrowseQuery {
+        kind: Some(IntentKind::Want),
+        include_remote: true,
+        include_unpriced: true,
+        ..BrowseQuery::default()
+    };
+    assert_eq!(
+        evaluate(&want_query, base_taxonomy(), &item(&want), &want.areas(), Skip::Nothing, 2_000),
         Verdict::NoMatch
     );
 }

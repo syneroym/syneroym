@@ -270,6 +270,12 @@ pub trait AppDataLayer {
         opts: QueryOptions,
     ) -> impl Future<Output = Result<QueryResult, DataLayerError>> + Send;
 
+    fn query_ranked(
+        &self,
+        collection: String,
+        opts: RankedOptions,
+    ) -> impl Future<Output = Result<Vec<RankedRecord>, DataLayerError>> + Send;
+
     fn aggregate(
         &self,
         collection: String,

@@ -9,6 +9,10 @@ use anyhow::{Context, Result};
 use clap::Subcommand;
 use serde_json::{Value, json};
 
+use super::{
+    find::{self, FindArgs},
+    find_filters::FindFilters,
+};
 use crate::{
     DEFAULT_GATEWAY_URL,
     commands::{self, session},
@@ -58,8 +62,30 @@ pub enum ExchangeCommands {
         /// What to search for: `offer` (the default) or `want`.
         #[arg(long)]
         kind: Option<String>,
-        #[arg(long, default_value_t = 50)]
-        size: u32,
+        #[arg(long)]
+        size: Option<u32>,
+        /// Order: newest, relevance, price-asc or price-desc.
+        #[arg(long)]
+        sort: Option<String>,
+        /// What the searcher can give or accepts. Repeat for more entries:
+        /// `eep`, `currency[:METHODS]`, `goods-or-service:CAT[,CAT]`.
+        #[arg(long = "in-return", value_name = "ENTRY")]
+        in_return: Vec<String>,
+        /// Let offerings with no price pass the price filter.
+        #[arg(long)]
+        include_unpriced: bool,
+        /// Let remote offerings pass the area filter.
+        #[arg(long)]
+        include_remote: bool,
+        /// `CUR[:MIN][:MAX]` in major units, e.g. `INR:10:250`.
+        #[arg(long, value_name = "CUR[:MIN][:MAX]")]
+        price: Option<String>,
+        /// Run a find for one of this installation's own wants, by intent id.
+        #[arg(long, value_name = "INTENT_ID", conflicts_with_all = [
+            "text", "category", "near", "kind", "size", "sort", "in_return",
+            "include_unpriced", "include_remote", "price",
+        ])]
+        for_want: Option<String>,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -297,17 +323,47 @@ pub(super) async fn handle_exchange(
             call_and_print(ctx, gateway_url, host.as_deref(), "exchange.publications", json!({}))
                 .await?;
         }
-        ExchangeCommands::Find { text, category, near, kind, size, gateway_url, host } => {
-            let args = super::find::FindArgs {
-                text: text.as_deref(),
-                category: category.as_deref(),
-                near: near.as_deref(),
-                kind: kind.as_deref(),
-                size: *size,
-            };
-            super::find::find(args, gateway_url, host.as_deref(), ctx).await?;
-        }
+        ExchangeCommands::Find { .. } => handle_exchange_find(command, ctx).await?,
     }
+    Ok(())
+}
+
+async fn handle_exchange_find(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Result<()> {
+    let ExchangeCommands::Find {
+        text,
+        category,
+        near,
+        kind,
+        size,
+        sort,
+        in_return,
+        include_unpriced,
+        include_remote,
+        price,
+        for_want,
+        gateway_url,
+        host,
+    } = command
+    else {
+        unreachable!("handle_exchange_find handles Find only");
+    };
+    let filters = FindFilters {
+        sort: sort.as_deref(),
+        in_return,
+        include_unpriced: *include_unpriced,
+        include_remote: *include_remote,
+        price: price.as_deref(),
+    };
+    let args = FindArgs {
+        text: text.as_deref(),
+        category: category.as_deref(),
+        near: near.as_deref(),
+        kind: kind.as_deref(),
+        size: *size,
+        filters,
+        for_want: for_want.as_deref(),
+    };
+    find::find(args, gateway_url, host.as_deref(), ctx).await?;
     Ok(())
 }
 

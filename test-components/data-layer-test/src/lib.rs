@@ -9,7 +9,8 @@ use bindings::{
     Guest,
     exports::syneroym_test::data_layer_test::test_driver::Guest as TestDriverGuest,
     syneroym::data_layer::store::{
-        self, CollectionSchema, IndexDefinition, IndexType, QueryOptions, RecordWriteValue,
+        self, CollectionSchema, IndexDefinition, IndexType, QueryOptions, RankedOptions,
+        RecordWriteValue,
     },
 };
 
@@ -36,7 +37,7 @@ impl Guest for DataLayerTestComponent {
                 field_name: "age".to_string(),
                 type_: IndexType::Numeric,
             }],
-            text_fields: vec![],
+            text_fields: vec!["title".to_string()],
         })
         .map_err(|e| format!("{e:?}"))
     }
@@ -74,5 +75,14 @@ impl TestDriverGuest for DataLayerTestComponent {
         )
         .map_err(|e| format!("{e:?}"))?;
         Ok(result.records.len().to_string())
+    }
+
+    fn run_ranked_scenario(filter: String, limit: u32) -> Result<String, String> {
+        let result = store::query_ranked(
+            "profiles",
+            &RankedOptions { filter, limit: Some(limit) },
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        Ok(result.iter().map(|r| r.record.id.clone()).collect::<Vec<_>>().join(","))
     }
 }

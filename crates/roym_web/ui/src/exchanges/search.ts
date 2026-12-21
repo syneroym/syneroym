@@ -55,6 +55,10 @@ export interface MergedHit {
   unit?: string;
   /// Whether the hit is an offering or a want.
   kind?: "offer" | "want";
+  /// The area match from the query, when the node computed one.
+  area_match?: { kind: string } | null;
+  /// Metres from the query area's centre to the nearest stated area.
+  distance_m?: number;
   /// The signed want view, present on a want hit.
   want?: {
     description: { lang: string; text: string };

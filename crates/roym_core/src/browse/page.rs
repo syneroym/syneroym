@@ -17,6 +17,9 @@ pub struct Matched {
     pub item: BrowseItem,
     pub areas: Vec<Area>,
     pub verdict: Verdict,
+    /// The exchange's relevance key; `None` for a shop, which keeps the
+    /// newest order.
+    pub relevance: Option<i64>,
 }
 
 /// The ids of one page, in order, each with its cursor.
@@ -144,14 +147,24 @@ pub fn serialized_len<T: Serialize>(value: &T) -> usize {
 
 fn compare(left: &Matched, right: &Matched, sort: BrowseSort) -> Ordering {
     match sort {
-        BrowseSort::Newest | BrowseSort::Relevance => right
-            .item
-            .issued_at_secs
-            .cmp(&left.item.issued_at_secs)
-            .then_with(|| left.item.intent_id.cmp(&right.item.intent_id)),
+        BrowseSort::Newest => newest_order(left, right),
+        BrowseSort::Relevance => match (left.relevance, right.relevance) {
+            (Some(left_key), Some(right_key)) => right_key
+                .cmp(&left_key)
+                .then_with(|| left.item.intent_id.cmp(&right.item.intent_id)),
+            _ => newest_order(left, right),
+        },
         BrowseSort::PriceAsc => price_order(left, right, false),
         BrowseSort::PriceDesc => price_order(left, right, true),
     }
+}
+
+fn newest_order(left: &Matched, right: &Matched) -> Ordering {
+    right
+        .item
+        .issued_at_secs
+        .cmp(&left.item.issued_at_secs)
+        .then_with(|| left.item.intent_id.cmp(&right.item.intent_id))
 }
 
 fn price_order(left: &Matched, right: &Matched, descending: bool) -> Ordering {
@@ -186,9 +199,10 @@ fn cursor_of(matched: &Matched, sort: BrowseSort) -> String {
 
 fn cursor_key(matched: &Matched, sort: BrowseSort) -> i64 {
     match sort {
-        BrowseSort::Newest | BrowseSort::Relevance => {
-            i64::try_from(matched.item.issued_at_secs).unwrap_or(i64::MAX)
-        }
+        BrowseSort::Newest => i64::try_from(matched.item.issued_at_secs).unwrap_or(i64::MAX),
+        BrowseSort::Relevance => matched
+            .relevance
+            .unwrap_or_else(|| i64::try_from(matched.item.issued_at_secs).unwrap_or(i64::MAX)),
         BrowseSort::PriceAsc => matched.verdict_sort_amount().unwrap_or(i64::MAX),
         BrowseSort::PriceDesc => matched.verdict_sort_amount().unwrap_or(i64::MIN),
     }

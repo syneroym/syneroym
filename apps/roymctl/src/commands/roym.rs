@@ -14,6 +14,7 @@ pub mod backup;
 pub mod browse;
 pub mod exchange;
 pub mod find;
+pub mod find_filters;
 pub mod group;
 pub mod membership;
 pub mod signing;

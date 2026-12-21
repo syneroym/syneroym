@@ -47,6 +47,20 @@ interface store {
         next-cursor: option<string>,
     }
 
+    record ranked-options {
+        /// The same filter language as `query`. It must hold exactly one
+        /// `$search` term, at the top level or inside the top-level `$and`.
+        filter: string,
+        /// At most 1000; a larger value reads 1000.
+        limit: option<u32>,
+    }
+
+    record ranked-record {
+        %record: record-read-value,
+        /// Higher is better. Comparable only inside one answer.
+        score: f64,
+    }
+
     /// A single bound parameter for `query-raw`. Values are always bound via
     /// `?` placeholders -- never interpolated into the SQL text.
     variant sql-value {
@@ -143,6 +157,15 @@ interface store {
     /// a word; a longer word matches anywhere inside the field. Rows come in
     /// `id` order.
     query: func(collection: string, opts: query-options) -> result<query-result, data-layer-error>;
+
+    /// Records in text-score order (best first, then `id`), at most `limit`.
+    /// The score is `-bm25` of the trigram index when the search has a word of
+    /// three or more characters, otherwise of the word index. The other index
+    /// still filters. No cursor: a ranked order changes when the index changes.
+    /// A host's ABAC after-step can drop rows, so a short page means fewer rows;
+    /// there is no cursor to continue with.
+    query-ranked: func(collection: string, opts: ranked-options)
+        -> result<list<ranked-record>, data-layer-error>;
 
     /// Runs an aggregation over a collection (ADR-0007). `pipeline` is a
     /// JSON *aggregation document* -- a single object with optional keys

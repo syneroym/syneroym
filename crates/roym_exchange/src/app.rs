@@ -13,6 +13,7 @@ pub mod backup;
 pub mod browse_ops;
 mod checked_page;
 pub mod client_find;
+pub mod client_find_for_want;
 pub mod client_runs;
 pub mod client_sources;
 pub mod drive;
@@ -36,9 +37,10 @@ use syneroym_app_host::{
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType},
 };
 use syneroym_roym_core::{
-    admit,
+    admit, clock,
     envelope::{Request, Response},
     services, signing, store,
+    wire_slot::{self, SlotStore},
 };
 
 use crate::api;
@@ -67,6 +69,8 @@ pub const DECISIONS: &str = "decisions";
 /// never ride into an `export` bundle, where a stale or future `at_secs`
 /// from another node would skew the importing node's prune schedule.
 pub const NODE_STATE: &str = "node_state";
+/// Per-caller wire slots and the salt that maps a caller DID to one.
+pub const WIRE_SLOTS: &str = "wire_slots";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
 
@@ -187,9 +191,26 @@ pub(crate) fn no_exchange() -> Response {
     Response::invalid_params("no-exchange").with_data(json!({ "code": "no-exchange" }))
 }
 
+pub(crate) const WIRE_SLOT_LIMIT: u64 = 600;
+pub const WIRE_SLOT_STORE: SlotStore =
+    SlotStore { settings: WIRE_SLOTS, salt_id: "salt", counters: WIRE_SLOTS };
+
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
-    if let Err(resp) = admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
-        return resp;
+    let caller = match admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
+        Ok(caller) => caller,
+        Err(resp) => return resp,
+    };
+    let is_wire = api::WIRE_REACHABLE.iter().any(|(name, _)| *name == req.method);
+    if is_wire && let admit::Caller::Verified(did) = &caller {
+        let own_did = admit::service_id(host).await;
+        if did != &own_did {
+            let now = clock::now_secs();
+            if let Err(resp) =
+                wire_slot::take_slot(host, WIRE_SLOT_STORE, did, WIRE_SLOT_LIMIT, now).await
+            {
+                return resp;
+            }
+        }
     }
     if let Some(resp) = api::dispatch(host, &req).await {
         return resp;

@@ -7,7 +7,7 @@ use crate::{
     as_listed::as_listed_ready,
     browse::{
         AreaMatch, BrowseItem, BrowseQuery, BrowseResult, ItemPrice, ResultCheck, Skip, Verdict,
-        area_match, evaluate,
+        evaluate, item_area_match,
     },
     image,
     intent::{IntentKind, IntentPayload},
@@ -52,7 +52,7 @@ pub fn check_result(
                 amount_minor: price.amount_minor,
             })
         },
-        area_match: area_match(query.area.as_ref(), &areas).unwrap_or(AreaMatch::NoAreaStated),
+        area_match: item_area_match(query, &item, &areas).unwrap_or(AreaMatch::NoAreaStated),
         shop_address: if is_want { None } else { payload.shop_address.clone() },
         can_agree_as_listed: !is_want && as_listed_ready(payload).is_ok(),
         matches_query,

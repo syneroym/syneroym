@@ -233,7 +233,12 @@ async fn scan_matches<H: AppHost>(
         );
         if verdict.is_match() {
             sources.insert(candidate.intent_id, (candidate.record_id, matched.len()));
-            matched.push(Matched { item: candidate.item, areas: candidate.areas, verdict });
+            matched.push(Matched {
+                item: candidate.item,
+                areas: candidate.areas,
+                verdict,
+                relevance: None,
+            });
         }
     }
     Ok((matched, sources, truncated))
@@ -366,8 +371,7 @@ fn build_result(
         Verdict::Match { variant_ids, .. } => variant_ids.clone(),
         _ => Vec::new(),
     };
-    let area_match =
-        browse::area_match(query.area.as_ref(), areas).unwrap_or(AreaMatch::NoAreaStated);
+    let area_match = browse::item_area_match(query, item, areas).unwrap_or(AreaMatch::NoAreaStated);
     let thumb = item.thumb_hash.clone().map(|hash| ResultThumb {
         hash,
         source: ThumbSource::Shop,

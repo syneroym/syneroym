@@ -7,10 +7,12 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    browse::in_return::return_tokens,
     exchange::category_tokens,
     intent::{
-        IntentKind, IntentPayload,
+        IntentKind, IntentPayload, ServiceLocation,
         attributes::{AttributeScalar, AttributeValue, MAX_ATTRIBUTE_VALUE_LEN},
+        price::stated_returns,
         valid_token,
     },
 };
@@ -35,6 +37,13 @@ pub struct BrowseColumns {
     /// The highest amount over the offering and its variants.
     #[serde(default)]
     pub price_max_minor: Option<i64>,
+    /// An offering whose `location.where` is `remote`; false for a want.
+    #[serde(default)]
+    pub remote: bool,
+    /// Tokens of the intent's stated returns, e.g.
+    /// `|currency|eep|goods-or-service|g:grain|`.
+    #[serde(default)]
+    pub return_tokens: String,
 }
 
 impl BrowseColumns {
@@ -82,6 +91,12 @@ impl BrowseColumns {
             price_currency,
             price_min_minor,
             price_max_minor,
+            remote: payload.kind == IntentKind::Offer
+                && payload
+                    .location
+                    .as_ref()
+                    .is_some_and(|location| location.where_ == ServiceLocation::Remote),
+            return_tokens: return_tokens(&stated_returns(payload)),
         }
     }
 }

@@ -194,6 +194,39 @@ fn approx_distance_m(lat1_e6: i64, lon1_e6: i64, lat2_e6: i64, lon2_e6: i64) -> 
     (d_lat_m * d_lat_m + d_lon_m * d_lon_m).sqrt()
 }
 
+fn center_of(area: &Area) -> Option<(i64, i64)> {
+    match area {
+        Area::Named { .. } => None,
+        Area::Circle { lat_e6, lon_e6, .. } => Some((*lat_e6, *lon_e6)),
+        Area::Bbox { min_lat_e6, min_lon_e6, max_lat_e6, max_lon_e6 } => {
+            Some(((*min_lat_e6 + *max_lat_e6) / 2, (*min_lon_e6 + *max_lon_e6) / 2))
+        }
+    }
+}
+
+/// The radius in metres of a query area, or `None` for `Named`. A bbox uses
+/// half its diagonal.
+#[must_use]
+pub fn radius_m(area: &Area) -> Option<u64> {
+    match area {
+        Area::Circle { radius_m, .. } => Some(*radius_m),
+        Area::Bbox { min_lat_e6, min_lon_e6, max_lat_e6, max_lon_e6 } => {
+            let diagonal = approx_distance_m(*min_lat_e6, *min_lon_e6, *max_lat_e6, *max_lon_e6);
+            Some((diagonal / 2.0).round() as u64)
+        }
+        Area::Named { .. } => None,
+    }
+}
+
+/// Metres between the centres of two areas. `None` when either side is
+/// `Named` and has no geometry.
+#[must_use]
+pub fn center_distance_m(a: &Area, b: &Area) -> Option<u64> {
+    let (a_lat, a_lon) = center_of(a)?;
+    let (b_lat, b_lon) = center_of(b)?;
+    Some(approx_distance_m(a_lat, a_lon, b_lat, b_lon).round() as u64)
+}
+
 /// Exact, on the sieve's own over-covered candidates. `None` when either
 /// side is `Named` -- named areas never match geometrically, in either
 /// direction, and the caller must render that as its own reason rather

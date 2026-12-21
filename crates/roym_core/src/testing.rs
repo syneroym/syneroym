@@ -13,7 +13,7 @@ use std::{
 use syneroym_app_host::{
     AppDepositProofs, AppInvocation, AppProxy, AppQueued, AppRevocations, AppSigning,
     types::{
-        data_layer::{DataLayerError, QueryOptions, QueryResult},
+        data_layer::{DataLayerError, QueryOptions, QueryResult, RankedOptions, RankedRecord},
         deposit_proofs::CheckedDeposit,
         events::{Event, EventsError, ReadResult},
         invocation::{CallerOrigin, DeliveryInfo},
@@ -98,6 +98,8 @@ pub struct TestHostInner {
     pub(crate) queued_statuses: Mutex<HashMap<String, Option<CallStatus>>>,
     pub(crate) query_pages: Mutex<VecDeque<QueryResult>>,
     pub(crate) queries: Mutex<Vec<(String, QueryOptions)>>,
+    pub(crate) ranked_pages: Mutex<VecDeque<Vec<RankedRecord>>>,
+    pub(crate) ranked_queries: Mutex<Vec<(String, RankedOptions)>>,
     pub(crate) reads: Mutex<Vec<(String, String)>>,
     pub(crate) proxy_response: Mutex<Option<Result<String, ProxyError>>>,
     pub(crate) last_call: Mutex<Option<RecordedCall>>,
@@ -183,6 +185,14 @@ impl TestHost {
 
     pub fn queries(&self) -> Vec<(String, QueryOptions)> {
         self.queries.lock().unwrap().clone()
+    }
+
+    pub fn push_ranked_page(&self, page: Vec<RankedRecord>) {
+        self.ranked_pages.lock().unwrap().push_back(page);
+    }
+
+    pub fn ranked_queries(&self) -> Vec<(String, RankedOptions)> {
+        self.ranked_queries.lock().unwrap().clone()
     }
 
     pub fn reads(&self) -> Vec<(String, String)> {

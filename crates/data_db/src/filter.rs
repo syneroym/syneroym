@@ -14,7 +14,7 @@ use serde_json::Value as Json;
 
 use crate::{
     host_store::DataLayerError,
-    text_match::{self, TextFields},
+    text_match::{self, RankedMatch, SearchMode, TextFields},
 };
 
 const MAX_FILTER_DEPTH: u32 = 10;
@@ -41,6 +41,43 @@ pub fn compile_filter_in(
     filter_json: Option<&str>,
     text: Option<&TextFields<'_>>,
 ) -> Result<Option<CompiledFilter>, DataLayerError> {
+    compile_filter_with_mode(filter_json, text, SearchMode::Filter)
+}
+
+/// Compiles a filter for a ranked text read. The filter must hold exactly one
+/// `$search` term; the returned [`RankedMatch`] names the index that ranks the
+/// rows, while the compiled filter still holds the other index's filter.
+pub(crate) fn compile_ranked_filter(
+    filter_json: &str,
+    text: Option<&TextFields<'_>>,
+) -> Result<(CompiledFilter, RankedMatch), DataLayerError> {
+    let mut rank = None;
+    let compiled =
+        compile_filter_with_mode(Some(filter_json), text, SearchMode::Ranked(&mut rank))?;
+    let Some(compiled) = compiled else {
+        return Err(DataLayerError::SchemaViolation(
+            "query-ranked requires exactly one $search".to_string(),
+        ));
+    };
+    let Some(rank) = rank else {
+        return Err(DataLayerError::SchemaViolation(
+            "query-ranked requires exactly one $search".to_string(),
+        ));
+    };
+    Ok((compiled, rank))
+}
+
+struct SearchState<'a> {
+    is_conjunct: bool,
+    text_match: bool,
+    mode: SearchMode<'a>,
+}
+
+fn compile_filter_with_mode(
+    filter_json: Option<&str>,
+    text: Option<&TextFields<'_>>,
+    mode: SearchMode<'_>,
+) -> Result<Option<CompiledFilter>, DataLayerError> {
     let Some(raw) = filter_json else { return Ok(None) };
     if raw.trim().is_empty() {
         return Ok(None);
@@ -60,9 +97,9 @@ pub fn compile_filter_in(
     }
 
     let mut params = Vec::new();
-    let mut text_match = false;
-    let where_clause = compile_document(&doc, 0, &mut params, text, true, &mut text_match)?;
-    Ok(Some(CompiledFilter { where_clause, params, text_match }))
+    let mut state = SearchState { is_conjunct: true, text_match: false, mode };
+    let where_clause = compile_document(&doc, 0, &mut params, text, &mut state)?;
+    Ok(Some(CompiledFilter { where_clause, params, text_match: state.text_match }))
 }
 
 /// Returns the top-level field names an (optional) MongoDB-style filter
@@ -127,8 +164,7 @@ fn compile_document(
     depth: u32,
     params: &mut Vec<Value>,
     text: Option<&TextFields<'_>>,
-    is_conjunct: bool,
-    text_match: &mut bool,
+    state: &mut SearchState<'_>,
 ) -> Result<String, DataLayerError> {
     if depth > MAX_FILTER_DEPTH {
         return Err(DataLayerError::SchemaViolation(
@@ -141,7 +177,7 @@ fn compile_document(
 
     let mut clauses = Vec::with_capacity(doc.len());
     for (key, value) in doc {
-        clauses.push(compile_entry(key, value, depth, params, text, is_conjunct, text_match)?);
+        clauses.push(compile_entry(key, value, depth, params, text, state)?);
     }
     Ok(clauses.join(" AND "))
 }
@@ -152,25 +188,31 @@ fn compile_entry(
     depth: u32,
     params: &mut Vec<Value>,
     text: Option<&TextFields<'_>>,
-    is_conjunct: bool,
-    text_match: &mut bool,
+    state: &mut SearchState<'_>,
 ) -> Result<String, DataLayerError> {
     match key {
-        "$and" => {
-            compile_logical_array(value, depth, params, " AND ", text, is_conjunct, text_match)
+        "$and" => compile_logical_array(value, depth, params, " AND ", text, state),
+        "$or" => {
+            let was = state.is_conjunct;
+            state.is_conjunct = false;
+            let out = compile_logical_array(value, depth, params, " OR ", text, state);
+            state.is_conjunct = was;
+            out
         }
-        "$or" => compile_logical_array(value, depth, params, " OR ", text, false, text_match),
         "$not" => {
             let Json::Object(sub) = value else {
                 return Err(DataLayerError::SchemaViolation("$not requires an object".to_string()));
             };
-            let inner = compile_document(sub, depth + 1, params, text, false, text_match)?;
-            Ok(format!("NOT ({inner})"))
+            let was = state.is_conjunct;
+            state.is_conjunct = false;
+            let inner = compile_document(sub, depth + 1, params, text, state);
+            state.is_conjunct = was;
+            Ok(format!("NOT ({})", inner?))
         }
         _ if key.starts_with('$') => {
             Err(DataLayerError::SchemaViolation(format!("unsupported operator: {key}")))
         }
-        _ => compile_field(key, value, depth, params, text, is_conjunct, text_match),
+        _ => compile_field(key, value, depth, params, text, state),
     }
 }
 
@@ -180,8 +222,7 @@ fn compile_logical_array(
     params: &mut Vec<Value>,
     joiner: &str,
     text: Option<&TextFields<'_>>,
-    is_conjunct: bool,
-    text_match: &mut bool,
+    state: &mut SearchState<'_>,
 ) -> Result<String, DataLayerError> {
     let Json::Array(items) = value else {
         return Err(DataLayerError::SchemaViolation(
@@ -200,7 +241,7 @@ fn compile_logical_array(
                 "$and/$or array elements must be filter documents".to_string(),
             ));
         };
-        parts.push(compile_document(sub, depth + 1, params, text, is_conjunct, text_match)?);
+        parts.push(compile_document(sub, depth + 1, params, text, state)?);
     }
     Ok(format!("({})", parts.join(joiner)))
 }
@@ -213,8 +254,7 @@ fn compile_field(
     depth: u32,
     params: &mut Vec<Value>,
     text: Option<&TextFields<'_>>,
-    is_conjunct: bool,
-    text_match: &mut bool,
+    state: &mut SearchState<'_>,
 ) -> Result<String, DataLayerError> {
     if depth > MAX_FILTER_DEPTH {
         return Err(DataLayerError::SchemaViolation(
@@ -223,7 +263,7 @@ fn compile_field(
     }
     match value {
         Json::Object(obj) if obj.keys().any(|k| k.starts_with('$')) => {
-            compile_operator_map(path, obj, params, text, is_conjunct, text_match)
+            compile_operator_map(path, obj, params, text, state)
         }
         Json::Object(obj) => {
             // Nested document without operator keys: recurse with
@@ -238,8 +278,7 @@ fn compile_field(
                     depth + 1,
                     params,
                     text,
-                    is_conjunct,
-                    text_match,
+                    state,
                 )?);
             }
             if clauses.is_empty() {
@@ -260,19 +299,24 @@ fn compile_operator_map(
     obj: &serde_json::Map<String, Json>,
     params: &mut Vec<Value>,
     text: Option<&TextFields<'_>>,
-    is_conjunct: bool,
-    text_match: &mut bool,
+    state: &mut SearchState<'_>,
 ) -> Result<String, DataLayerError> {
     let mut clauses = Vec::with_capacity(obj.len());
     for (op, opval) in obj {
         if op == "$search" {
-            if !is_conjunct {
+            if !state.is_conjunct {
                 return Err(DataLayerError::SchemaViolation(
                     "$search cannot be used inside $or or $not".to_string(),
                 ));
             }
-            *text_match = true;
-            clauses.push(text_match::compile_search(path, opval, text, params)?);
+            state.text_match = true;
+            clauses.push(text_match::compile_search(
+                path,
+                opval,
+                text,
+                params,
+                state.mode.reborrow(),
+            )?);
             continue;
         }
         let sql_op = match op.as_str() {

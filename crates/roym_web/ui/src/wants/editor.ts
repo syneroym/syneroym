@@ -1,9 +1,10 @@
 // The want editor: the Q6 fields, one approximate area, and the address
 // warning under the area and description.
 
-import { errText, field, input, select, text } from "../dom";
+import { checkbox, errText, field, input, select, text } from "../dom";
 import { currentLanguage, t } from "../i18n/i18n";
 import { categoryPicker } from "../taxonomy/category_picker";
+import { attributesSection } from "../listings/attributes_section";
 import { toMinorUnits, currencyMinorExponent } from "../money";
 import { call, RpcError, refusalCode } from "../rpc";
 
@@ -53,7 +54,12 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
   title.className = "want-title-input";
   const summary = input(t("want-summary-placeholder"));
   summary.className = "want-summary-input";
-  const categories = categoryPicker({ className: "want-categories", max: 8 });
+  const attributes = attributesSection();
+  const categories = categoryPicker({
+    className: "want-categories",
+    max: 8,
+    onChange: (codes) => attributes.setCategories(codes),
+  });
   const description = document.createElement("textarea");
   description.className = "want-description-input";
   description.placeholder = t("want-description-placeholder");
@@ -110,16 +116,24 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
   const close = input(t("want-close-placeholder"));
   close.className = "want-close-input";
 
-  const givesKind = select([
-    ["currency", t("want-gives-currency")],
-    ["eep", t("want-gives-eep")],
-    ["goods-or-service", t("want-gives-goods")],
-  ]);
-  givesKind.className = "want-gives-kind";
+  const givesCurrency = checkbox(t("want-gives-currency"), true);
+  givesCurrency.box.className = "want-gives-currency";
+  const givesEep = checkbox(t("want-gives-eep"), false);
+  givesEep.box.className = "want-gives-eep";
+  const givesGoods = checkbox(t("want-gives-goods"), false);
+  givesGoods.box.className = "want-gives-goods";
+  const givesKinds = document.createElement("div");
+  givesKinds.className = "want-gives-kinds want-gives-kind";
+  givesKinds.append(givesCurrency.wrap, givesEep.wrap, givesGoods.wrap);
   const givesCategories = input(t("want-gives-categories-placeholder"));
   givesCategories.className = "want-gives-categories";
-  const givesField = field(t("want-field-gives"), givesKind);
+  const givesField = field(t("want-field-gives"), givesKinds);
   givesField.append(givesCategories);
+  const syncGivesCategories = () => {
+    givesCategories.hidden = !givesGoods.box.checked;
+  };
+  givesGoods.box.onchange = syncGivesCategories;
+  syncGivesCategories();
 
   const budgetEnabled = document.createElement("input");
   budgetEnabled.type = "checkbox";
@@ -153,14 +167,18 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
     title.value = "";
     summary.value = "";
     categories.clear();
+    attributes.setCategories([]);
     description.value = "";
     areaKind.value = "named";
     areaLabel.value = "";
     areaLat.value = "";
     areaLon.value = "";
     areaRadius.value = "5000";
-    givesKind.value = "currency";
+    givesCurrency.box.checked = true;
+    givesEep.box.checked = false;
+    givesGoods.box.checked = false;
     givesCategories.value = "";
+    syncGivesCategories();
     budgetEnabled.checked = false;
     budgetCurrency.value = "INR";
     budgetMax.value = "";
@@ -221,30 +239,25 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
       err.textContent = t("want-error-close-time");
       return;
     }
-    let gives: Record<string, unknown>;
-    switch (givesKind.value) {
-      case "eep":
-        gives = { kind: "eep" };
-        break;
-      case "goods-or-service":
-        gives = {
-          kind: "goods-or-service",
-          categories: givesCategories.value
-            .split(",")
-            .map((s) => s.trim().toLowerCase())
-            .filter(Boolean),
-        };
-        break;
-      default:
-        gives = { kind: "currency", methods: [] };
+    const gives: Record<string, unknown>[] = [];
+    if (givesCurrency.box.checked) gives.push({ kind: "currency", methods: [] });
+    if (givesEep.box.checked) gives.push({ kind: "eep" });
+    if (givesGoods.box.checked) {
+      gives.push({
+        kind: "goods-or-service",
+        categories: givesCategories.value
+          .split(",")
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean),
+      });
     }
     const want: Record<string, unknown> = {
       description: { lang: currentLanguage(), text: descriptionText },
-      required_attributes: [],
+      required_attributes: attributes.read(),
       area,
       window: { earliest_secs: earliest, latest_secs: latest },
       closes_at_secs: closes,
-      gives: [gives],
+      gives,
     };
     if (budgetEnabled.checked) {
       const cur = budgetCurrency.value.trim().toUpperCase();
@@ -288,6 +301,7 @@ export function buildWantEditor(onSaved: () => Promise<void>): WantEditor {
     field(t("want-field-title"), title),
     field(t("want-field-summary"), summary),
     field(t("want-field-categories"), categories.root),
+    attributes.element,
     descriptionField,
     areaField,
     field(t("want-field-window-earliest"), windowEarliest),

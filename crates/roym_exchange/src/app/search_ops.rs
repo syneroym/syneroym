@@ -1,7 +1,7 @@
 //! Server half: search index and exchange browse reads.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet},
     slice,
 };
 
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     area::{self, Area},
-    browse::{self, AreaMatch, BrowseColumns, BrowseItem},
+    browse::{self, AreaMatch, BrowseColumns, BrowseItem, BrowseQuery},
     clock,
     envelope::Response,
     intent::{self, IntentKind, IntentStatus},
@@ -69,6 +69,7 @@ pub(in crate::app) trait IndexRow {
     fn intent_id(&self) -> &str;
     fn area_index(&self) -> u32;
     fn area(&self) -> Option<&Area>;
+    fn browse_item(&self) -> &BrowseItem;
 }
 
 impl IndexRow for BrowseIndexRow {
@@ -82,6 +83,10 @@ impl IndexRow for BrowseIndexRow {
 
     fn area(&self) -> Option<&Area> {
         self.area.as_ref()
+    }
+
+    fn browse_item(&self) -> &BrowseItem {
+        &self.browse
     }
 }
 
@@ -98,6 +103,16 @@ pub(in crate::app) fn index_text(
     }
     if !payload.summary.is_empty() {
         parts.push(&payload.summary);
+    }
+    if let Some(want) = &payload.want {
+        if !want.description.text.is_empty() {
+            parts.push(&want.description.text);
+        }
+        for translation in &want.description.translations {
+            if !translation.text.is_empty() {
+                parts.push(&translation.text);
+            }
+        }
     }
     for cat in &payload.categories {
         if !cat.is_empty() {
@@ -204,8 +219,9 @@ fn area_match_precedence(m: &AreaMatch) -> u8 {
     match m {
         AreaMatch::Geometric { .. } => 0,
         AreaMatch::Named { .. } => 1,
-        AreaMatch::NoAreaStated => 2,
-        AreaMatch::NotQueried => 3,
+        AreaMatch::Remote => 2,
+        AreaMatch::NoAreaStated => 3,
+        AreaMatch::NotQueried => 4,
     }
 }
 
@@ -219,29 +235,42 @@ pub(in crate::app) fn listed_clauses(now: u64, kind: IntentKind) -> Vec<Value> {
     ]
 }
 
-pub(in crate::app) fn area_and_text_clauses(area: Option<&Area>, text: Option<&str>) -> Vec<Value> {
+pub(in crate::app) fn area_and_text_clauses(query: &BrowseQuery) -> Vec<Value> {
     let mut clauses = Vec::new();
-    if let Some(text) = text
+    if let Some(text) = query.text.as_deref()
         && !text.trim().is_empty()
     {
         clauses.push(json!({ "text": { "$search": text } }));
     }
-    let geometric_query = matches!(area, Some(Area::Bbox { .. }) | Some(Area::Circle { .. }));
-    if let Some(q_area) = area
-        && geometric_query
-        && let Some(bbox) = area::bounding_box(q_area)
-    {
-        clauses.push(json!({ "min_lat_e6": { "$lte": bbox.max_lat_e6 } }));
-        clauses.push(json!({ "max_lat_e6": { "$gte": bbox.min_lat_e6 } }));
-        clauses.push(json!({ "min_lon_e6": { "$lte": bbox.max_lon_e6 } }));
-        clauses.push(json!({ "max_lon_e6": { "$gte": bbox.min_lon_e6 } }));
-    }
-    // A named-area query narrows the sieve by label, the way a geometric
-    // one narrows it by bounding box -- so an exchange with more matching
-    // offerings than the candidate ceiling cannot truncate the wanted
-    // label away in hash order.
-    if let Some(Area::Named { label, .. }) = area {
-        clauses.push(json!({ "area_label": area::normalize_label(label) }));
+    let geometric_query = matches!(query.area, Some(Area::Bbox { .. }) | Some(Area::Circle { .. }));
+    let area_clause = if let Some(q_area) = query.area.as_ref() {
+        if geometric_query && let Some(bbox) = area::bounding_box(q_area) {
+            Some(json!([{ "min_lat_e6": { "$lte": bbox.max_lat_e6 } },
+                { "max_lat_e6": { "$gte": bbox.min_lat_e6 } },
+                { "min_lon_e6": { "$lte": bbox.max_lon_e6 } },
+                { "max_lon_e6": { "$gte" : bbox.min_lon_e6 } }]))
+        } else if let Area::Named { label, .. } = q_area {
+            // A named-area query narrows the sieve by label, the way a
+            // geometric one narrows it by bounding box -- so an exchange
+            // with more matching offerings than the candidate ceiling
+            // cannot truncate the wanted label away in hash order.
+            Some(json!({ "area_label": area::normalize_label(label) }))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(clause) = area_clause {
+        if query.include_remote {
+            let area_part =
+                if let Some(list) = clause.as_array() { json!({ "$and": list }) } else { clause };
+            clauses.push(json!({ "$or": [area_part, { "remote": true }] }));
+        } else if let Some(list) = clause.as_array() {
+            clauses.extend(list.iter().cloned());
+        } else {
+            clauses.push(clause);
+        }
     }
     clauses
 }
@@ -297,41 +326,61 @@ pub(in crate::app) async fn collect_search_candidates<
     Ok((candidates, truncated))
 }
 
+/// One candidate row next to its text score, when the results read was
+/// ranked.
+#[derive(Debug, Clone)]
+pub(in crate::app) struct ScoredRow<R> {
+    pub row: R,
+    pub score: Option<f64>,
+}
+
 /// Refines candidates to exactly one row per offering and computes each
 /// one's `AreaMatch`. A geometric query keeps only rows whose stored area
-/// actually intersects; a named-area query keeps only matching labels; no
-/// area at all keeps everything the filter already admitted. Among a
-/// offering's several rows the more specific `AreaMatch` wins (see
-/// `area_match_precedence`).
+/// actually intersects; a named-area query keeps only matching labels; a
+/// remote offering passes when `include_remote` is set; no area at all
+/// keeps everything the filter already admitted. Among an offering's
+/// several rows the more specific `AreaMatch` wins (see
+/// `area_match_precedence`), then the better text score. The returned rows
+/// keep first-seen order; each carries its winning score.
 pub(in crate::app) fn refine_by_offering<R: IndexRow>(
-    candidates: Vec<R>,
-    query_area: Option<&Area>,
-) -> BTreeMap<String, (R, AreaMatch)> {
-    let mut by_offering: BTreeMap<String, (R, AreaMatch)> = BTreeMap::new();
-    for row in candidates {
+    candidates: Vec<ScoredRow<R>>,
+    query: &BrowseQuery,
+) -> Vec<(R, AreaMatch, Option<f64>)> {
+    let mut order: Vec<String> = Vec::new();
+    let mut by_offering: BTreeMap<String, (R, AreaMatch, Option<f64>)> = BTreeMap::new();
+    for candidate in candidates {
+        let row = candidate.row;
         // One index row holds one area; the shared rule reports the row's own
         // area index, which is what the hit carries.
         let one_area = row.area().map(slice::from_ref).unwrap_or_default();
-        let effective = match browse::area_match(query_area, one_area) {
+        let effective = match browse::item_area_match(query, row.browse_item(), one_area) {
             Some(AreaMatch::Geometric { .. }) => {
                 AreaMatch::Geometric { area_index: row.area_index() }
             }
             Some(other) => other,
             None => continue,
         };
-        let entry = by_offering.entry(row.intent_id().to_string());
-        match entry {
-            Entry::Vacant(v) => {
-                v.insert((row, effective));
+        let id = row.intent_id().to_string();
+        let score = candidate.score;
+        match by_offering.get_mut(&id) {
+            None => {
+                order.push(id.clone());
+                by_offering.insert(id, (row, effective, score));
             }
-            Entry::Occupied(mut o) => {
-                if area_match_precedence(&effective) < area_match_precedence(&o.get().1) {
-                    o.insert((row, effective));
+            Some(existing) => {
+                let precedence = area_match_precedence(&effective);
+                let old_precedence = area_match_precedence(&existing.1);
+                let better = precedence < old_precedence
+                    || (precedence == old_precedence
+                        && score.unwrap_or(f64::NEG_INFINITY)
+                            > existing.2.unwrap_or(f64::NEG_INFINITY));
+                if better {
+                    *existing = (row, effective, score);
                 }
             }
         }
     }
-    by_offering
+    order.into_iter().filter_map(|id| by_offering.remove(&id)).collect()
 }
 
 pub(crate) async fn reindex<H: AppHost>(host: &H, _input: NoParams) -> Reply<ReindexOutput> {

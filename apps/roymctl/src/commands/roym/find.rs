@@ -8,7 +8,10 @@ use anyhow::Result;
 use serde_json::{Value, json};
 use syneroym_roym_core::membership::{self, MembershipLabel, MembershipVerdict};
 
-use super::parse_near;
+use super::{
+    find_filters::{self, FindFilters},
+    parse_near,
+};
 use crate::commands::session;
 
 /// The same wording the Hub shows for each `SourceError` kind.
@@ -28,6 +31,9 @@ pub(crate) fn source_note(outcome: &Value) -> Option<String> {
         && !err.is_null()
     {
         let kind = err.get("kind").and_then(Value::as_str).unwrap_or("unreadable");
+        if kind == "refused" && err.get("message").and_then(Value::as_str) == Some("rate-limited") {
+            return Some("This exchange is busy. Try again later.".to_string());
+        }
         return Some(source_error_words(kind).to_string());
     }
     if outcome.get("truncated").and_then(Value::as_bool).unwrap_or(false) {
@@ -79,6 +85,7 @@ pub(crate) fn build_find_query(
     near: Option<&str>,
     kind: Option<&str>,
     size: u32,
+    filters: &FindFilters<'_>,
 ) -> Result<Value> {
     let mut query = json!({ "page": { "size": size } });
     if let Some(kind) = kind {
@@ -96,6 +103,10 @@ pub(crate) fn build_find_query(
     if let Some(n) = near {
         query["area"] = parse_near(n)?;
     }
+    let Some(map) = query.as_object_mut() else {
+        anyhow::bail!("find query is not an object");
+    };
+    find_filters::apply_filters(map, filters)?;
     Ok(query)
 }
 
@@ -128,6 +139,13 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
             out,
             "- {intent_id} [{kind}] \"{title}\" by {issuer}, age {age}s, revocation: {revocation}"
         )?;
+        if let Some(area) = hit.get("area_match") {
+            let area_kind = area.get("kind").and_then(Value::as_str).unwrap_or("not-queried");
+            match hit.get("distance_m").and_then(Value::as_u64) {
+                Some(distance) => writeln!(out, "  area: {area_kind}, distance: {distance} m")?,
+                None => writeln!(out, "  area: {area_kind}")?,
+            }
+        }
         let empty_sources = vec![];
         for source in hit.get("sources").and_then(|v| v.as_array()).unwrap_or(&empty_sources) {
             let exchange = source.get("source").and_then(|v| v.as_str()).unwrap_or("?");
@@ -136,6 +154,9 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
         }
     }
 
+    if reply.get("hits_truncated").and_then(Value::as_bool).unwrap_or(false) {
+        writeln!(out, "more results exist; narrow the search")?;
+    }
     let refused = reply.get("refused").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
     if !refused.is_empty() {
         writeln!(
@@ -155,7 +176,9 @@ pub(super) struct FindArgs<'a> {
     pub(super) category: Option<&'a str>,
     pub(super) near: Option<&'a str>,
     pub(super) kind: Option<&'a str>,
-    pub(super) size: u32,
+    pub(super) size: Option<u32>,
+    pub(super) filters: FindFilters<'a>,
+    pub(super) for_want: Option<&'a str>,
 }
 
 pub(super) async fn find(
@@ -164,17 +187,35 @@ pub(super) async fn find(
     host: Option<&str>,
     ctx: super::exchange::RpcCtx<'_>,
 ) -> Result<()> {
-    let query = build_find_query(args.text, args.category, args.near, args.kind, args.size)?;
-    let result = session::rpc_call(
-        gateway_url,
-        host,
-        ctx.run_as,
-        ctx.ucan_path,
-        ctx.dir,
-        "exchange.find",
-        json!({ "query": query }),
-    )
-    .await;
+    let (method, params) = if let Some(intent_id) = args.for_want {
+        if args.text.is_some()
+            || args.category.is_some()
+            || args.near.is_some()
+            || args.kind.is_some()
+            || args.size.is_some()
+            || args.filters.sort.is_some()
+            || !args.filters.in_return.is_empty()
+            || args.filters.include_unpriced
+            || args.filters.include_remote
+            || args.filters.price.is_some()
+        {
+            anyhow::bail!("--for-want cannot be combined with other query flags");
+        }
+        ("exchange.find-for-want", json!({ "intent_id": intent_id }))
+    } else {
+        let query = build_find_query(
+            args.text,
+            args.category,
+            args.near,
+            args.kind,
+            args.size.unwrap_or(50),
+            &args.filters,
+        )?;
+        ("exchange.find", json!({ "query": query }))
+    };
+    let result =
+        session::rpc_call(gateway_url, host, ctx.run_as, ctx.ucan_path, ctx.dir, method, params)
+            .await;
 
     handle_find_reply(io::stdout(), result)
 }

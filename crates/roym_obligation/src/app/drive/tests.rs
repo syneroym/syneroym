@@ -1,6 +1,7 @@
 //! `obligation.drive`: the outbox, the status reads and the cleanup.
 
 mod cleanup;
+mod prune;
 
 use syneroym_app_host::types::queued::{CallStatus, QueuedState, ReceiverMailbox, Rejection};
 use syneroym_roym_core::{
@@ -14,10 +15,10 @@ use syneroym_roym_core::{
 use crate::app::{
     drive,
     store::{
-        AckRow, COUNTERS, ClaimRow, ConfirmedRow, CounterRow, EEPS, FreeRow, FreeWhy, HELD,
-        HeldRow, HolderDemandRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow,
-        PendingOutboxRow, SendState, SentRow, claim_key, confirmed_key, demand_key, free_key,
-        out_key, pending_outbox_key, poll_outbox_key, sent_key,
+        AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow, HolderDemandRow,
+        MailboxOfRow, OPEN_CLAIMS, OUTBOX, OpenClaimRow, OutRow, PendingOutboxRow, SendState,
+        SentRow, claim_key, confirmed_key, demand_key, free_key, out_key, pending_outbox_key,
+        poll_outbox_key, sent_key,
     },
     tests::stored_rows_of,
 };
@@ -348,28 +349,6 @@ async fn a_missing_status_after_a_final_state_is_status_lost_and_keeps_its_proof
     assert_eq!(ack.send.proofs, ["proof-1"]);
     let mailbox: MailboxOfRow = row(&host, &mailbox_id);
     assert_eq!(mailbox.value, "none", "the mailbox fact outlives the status row");
-}
-
-#[tokio::test]
-async fn the_drive_deletes_old_counter_rows_and_stops_at_five_hundred() {
-    let host = TestHost::default();
-    host.set_now(now());
-    let old_bucket = now() / 3_600 - 1;
-    for n in 0..520 {
-        put(&host, COUNTERS, &format!("count:slot:{n}:{old_bucket}"), &CounterRow { n: 1 });
-    }
-    let current =
-        put(&host, COUNTERS, &format!("count:slot:1:{}", now() / 3_600), &CounterRow { n: 2 });
-
-    let first = drive::drive(&host, NoParams {}).await.unwrap();
-    assert_eq!(first.deleted, 500);
-    let left = stored_rows_of(&host, COUNTERS);
-    assert_eq!(left.len(), 21);
-    assert!(left.contains(&current));
-
-    let second = drive::drive(&host, NoParams {}).await.unwrap();
-    assert_eq!(second.deleted, 20);
-    assert_eq!(stored_rows_of(&host, COUNTERS), vec![current]);
 }
 
 #[tokio::test]

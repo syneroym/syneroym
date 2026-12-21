@@ -17,10 +17,12 @@ use syneroym_app_host::AppProxy;
 use syneroym_roym_core::{
     browse::{BrowseOutput, BrowseQuery, SourceError},
     exchange::{MAX_SEARCH_RESULTS, MAX_SOURCES},
+    taxonomy,
 };
 use thiserror::Error;
 pub use trust::{JudgedPair, JudgedPairRef, LabelOutcome, Labeler, TrustedIssuer};
 pub use verify::HeldEvidence;
+use verify::QueryCheck;
 
 /// Errors returned by [`find`]: too many sources, or a cursor that a
 /// merged page cannot continue.
@@ -30,6 +32,8 @@ pub enum FindError {
     TooManySources { count: usize },
     #[error("a find across sources does not support a cursor")]
     CursorNotSupported,
+    #[error("the base taxonomy did not load")]
+    TaxonomyUnavailable,
 }
 
 /// An already-built local part of a search: the local source's name and
@@ -93,9 +97,11 @@ pub async fn find<P: AppProxy>(
     if let Some(size) = bounded.page.size {
         bounded.page.size = Some(size.min(MAX_SEARCH_RESULTS));
     }
+    let taxonomy = taxonomy::base().ok_or(FindError::TaxonomyUnavailable)?;
+    let query_check = QueryCheck { query: &bounded, taxonomy };
     let requests = gather::build_requests(remote, &bounded);
     let outcomes = gather::execute_and_parse(proxy, remote, requests).await;
-    Ok(verify::verify_outcomes(local.as_ref(), outcomes, trusted, query.kind(), now_secs))
+    Ok(verify::verify_outcomes(local.as_ref(), outcomes, trusted, query_check, now_secs))
 }
 
 fn empty_gathered() -> Gathered {

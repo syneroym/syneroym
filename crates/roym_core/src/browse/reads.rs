@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::{
-    browse::{AttributeFilter, BrowseQuery, PriceFilter, columns::scalar_token},
+    browse::{AttributeFilter, BrowseQuery, PriceFilter, columns::scalar_token, in_return},
     taxonomy::Taxonomy,
 };
 
@@ -31,7 +31,9 @@ pub fn reads(query: &BrowseQuery, taxonomy: &Taxonomy) -> Reads {
             let widen = taxonomy.group_of(category).is_some();
             clauses.push(category_clause(taxonomy, category, widen));
         }
-        clauses.extend(query.price.as_ref().map(price_clauses).unwrap_or_default());
+        clauses.extend(categories_clause(query, taxonomy));
+        clauses.extend(in_return_clause(query, taxonomy));
+        clauses.extend(price_clauses_for(query));
         and(clauses)
     });
     let other_currency = query.price.as_ref().map(|price| {
@@ -40,7 +42,9 @@ pub fn reads(query: &BrowseQuery, taxonomy: &Taxonomy) -> Reads {
         if let Some(category) = &query.category {
             clauses.push(category_clause(taxonomy, category, false));
         }
+        clauses.extend(categories_clause(query, taxonomy));
         clauses.extend(attribute_clauses(&query.attributes));
+        clauses.extend(in_return_clause(query, taxonomy));
         clauses.extend(other_currency_clauses(price));
         and(clauses)
     });
@@ -53,9 +57,31 @@ fn query_clauses(query: &BrowseQuery, taxonomy: &Taxonomy) -> Vec<Value> {
     if let Some(category) = &query.category {
         clauses.push(category_clause(taxonomy, category, false));
     }
+    clauses.extend(categories_clause(query, taxonomy));
     clauses.extend(attribute_clauses(&query.attributes));
-    clauses.extend(query.price.as_ref().map(price_clauses).unwrap_or_default());
+    clauses.extend(in_return_clause(query, taxonomy));
+    clauses.extend(price_clauses_for(query));
     clauses
+}
+
+fn categories_clause(query: &BrowseQuery, taxonomy: &Taxonomy) -> Option<Value> {
+    let categories = query.categories.as_ref().filter(|codes| !codes.is_empty())?;
+    let terms: Vec<Value> =
+        categories.iter().map(|category| category_clause(taxonomy, category, false)).collect();
+    Some(json!({ "$or": terms }))
+}
+
+fn in_return_clause(query: &BrowseQuery, taxonomy: &Taxonomy) -> Option<Value> {
+    in_return::return_clause(taxonomy, query.kind(), &query.in_return)
+}
+
+fn price_clauses_for(query: &BrowseQuery) -> Vec<Value> {
+    let Some(price) = &query.price else { return Vec::new() };
+    let range = price_clauses(price);
+    if !query.include_unpriced {
+        return range;
+    }
+    vec![json!({ "$or": [ { "$and": range }, { "price_min_minor": null } ] })]
 }
 
 /// The `intent_ids` filter: one `$in` clause over the id column. It matches

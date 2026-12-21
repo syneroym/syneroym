@@ -88,6 +88,17 @@ async fn run_query_scenario(engine: &AppSandboxEngine, limit: u32) -> u32 {
     result.parse::<u32>().unwrap()
 }
 
+async fn run_ranked_scenario(engine: &AppSandboxEngine, filter: &str, limit: u32) -> String {
+    let request = JsonRpcRequest {
+        jsonrpc: "2.0".to_string(),
+        method: "run-ranked-scenario".to_string(),
+        params: serde_json::json!([filter, limit]),
+        id: None,
+        idempotency_key: None,
+    };
+    engine.execute_wasm(SERVICE_ID, TEST_DRIVER_INTERFACE, &request).await.unwrap()
+}
+
 async fn make_engine_with_storage(
     dir: &Path,
 ) -> (AppSandboxEngine, Arc<dyn StorageProvider>, Arc<KeyStore>) {
@@ -205,6 +216,42 @@ async fn seed_real_caller_query_fixture_rows(
             .await
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn test_ranked_read_through_guest_component() {
+    let Some(wasm_bytes) = load_data_layer_test_wasm("test_ranked_read_through_guest_component")
+    else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, storage_provider, key_store) = make_engine_with_storage(dir.path()).await;
+    let manifest =
+        common::wasm_deploy_manifest(wasm_bytes, vec![TEST_DRIVER_INTERFACE.to_string()]);
+    engine.deploy_wasm(SERVICE_ID, &manifest).await.unwrap();
+
+    let store = storage_provider.open_service_db(SERVICE_ID, &key_store).await.unwrap();
+    for (id, title) in [
+        ("worst", "plumber electrician carpenter mason baker waiter"),
+        ("best", "plumber plumber plumber"),
+    ] {
+        store
+            .put(
+                "profiles",
+                &RecordWriteValue {
+                    id: id.to_string(),
+                    payload: serde_json::json!({ "title": title }).to_string().into_bytes(),
+                },
+                "user",
+                None,
+            )
+            .await
+            .unwrap();
+    }
+    drop(store);
+
+    let found = run_ranked_scenario(&engine, r#"{"title": {"$search": "plumber"}}"#, 10).await;
+    assert_eq!(found, "best,worst");
 }
 
 #[tokio::test]

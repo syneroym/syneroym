@@ -1,13 +1,15 @@
 use serde_json::Value;
 use syneroym_roym_core::{
-    area::{Area, MAX_NAMED_LABEL_LEN},
+    area::{self, Area, MAX_NAMED_LABEL_LEN},
+    browse::{self, AreaMatch, BrowseQuery, Skip},
+    clock,
     deal::LocalText,
     image::{ImageRef, MediaType},
     intent::{
-        AcceptEntry, Acceptance, AddressDisclosure, AttributeValue, DEFAULT_INSTANT_CAP,
-        IntentKind, IntentPayload, IntentStatus, IntentTranslation, LocationTerms, MAX_CATEGORIES,
-        MAX_CATEGORY_LEN, MAX_SUMMARY_LEN, MAX_TITLE_LEN, PaymentModel, Price, ServiceLocation,
-        Variant,
+        AcceptEntry, Acceptance, AddressDisclosure, AttributeValue, Budget, DEFAULT_INSTANT_CAP,
+        GiveEntry, IntentKind, IntentPayload, IntentStatus, IntentTranslation, LocationTerms,
+        MAX_CATEGORIES, MAX_CATEGORY_LEN, MAX_SUMMARY_LEN, MAX_TITLE_LEN, PaymentModel, Price,
+        ServiceLocation, Variant, WantTerms,
         attributes::{
             AttributeScalar, MAX_ATTRIBUTE_VALUE_LEN, MAX_ATTRIBUTES, MAX_VARIANT_ATTRIBUTES,
         },
@@ -15,7 +17,11 @@ use syneroym_roym_core::{
         variants::MAX_VARIANTS,
     },
     lang::{LangTag, MAX_TRANSLATIONS},
+    store,
     storefront::MAX_SHOP_NAME_LEN,
+    taxonomy,
+    testing::TestHost,
+    transaction::TimeWindow,
 };
 
 use super::{build_index_rows, index_text, search_index_key};
@@ -188,23 +194,14 @@ pub(in crate::app) fn sample_want_payload(intent_id: &str, closes_at_secs: u64) 
     payload.price = None;
     payload.accepts.clear();
     payload.location = None;
-    payload.want = Some(syneroym_roym_core::intent::WantTerms {
-        description: syneroym_roym_core::deal::LocalText::plain(
-            LangTag::parse("en").unwrap(),
-            "Fix two doors",
-        ),
+    payload.want = Some(WantTerms {
+        description: LocalText::plain(LangTag::parse("en").unwrap(), "Fix two doors"),
         required_attributes: Vec::new(),
         area: Area::Named { label: "Kothrud".to_string(), code: None },
-        window: syneroym_roym_core::transaction::TimeWindow {
-            earliest_secs: 1_000,
-            latest_secs: closes_at_secs,
-        },
+        window: TimeWindow { earliest_secs: 1_000, latest_secs: closes_at_secs },
         closes_at_secs,
-        gives: vec![syneroym_roym_core::intent::GiveEntry::Currency { methods: Vec::new() }],
-        budget: Some(syneroym_roym_core::intent::Budget {
-            currency: "INR".to_string(),
-            max_minor: 50_000,
-        }),
+        gives: vec![GiveEntry::Currency { methods: Vec::new() }],
+        budget: Some(Budget { currency: "INR".to_string(), max_minor: 50_000 }),
     });
     payload
 }
@@ -230,12 +227,7 @@ fn a_wants_index_row_holds_its_area_kind_budget_and_close_time() {
     assert_eq!(rows[0].closes_at_secs, (1u64 << 53) - 1);
 }
 
-fn seed_published_rows(
-    host: &syneroym_roym_core::testing::TestHost,
-    now: u64,
-    wants: usize,
-    offers: usize,
-) {
+fn seed_published_rows(host: &TestHost, now: u64, wants: usize, offers: usize) {
     use crate::app::{PUBLICATIONS, SEARCH_INDEX, publication_ops::PublicationRow};
     let seed = |prefix: &str, count: usize, want: bool| {
         for i in 0..count {
@@ -283,10 +275,7 @@ fn seed_published_rows(
 
 #[tokio::test]
 async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
-    use syneroym_roym_core::{
-        method::exchange::{ExchangeSettings, SearchInput},
-        testing::TestHost,
-    };
+    use syneroym_roym_core::method::exchange::{ExchangeSettings, SearchInput};
 
     use crate::app::{SETTINGS, SETTINGS_KEY, browse_ops};
 
@@ -303,11 +292,11 @@ async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
         "status_cache_secs": 900
     }))
     .unwrap();
-    let now = syneroym_roym_core::clock::now_secs();
+    let now = clock::now_secs();
 
     let host = TestHost::default();
-    syneroym_roym_core::store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
-    syneroym_roym_core::store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
+    store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
     seed_published_rows(&host, now, 1_500, 20);
     let out = browse_ops::browse(
         &host,
@@ -319,8 +308,8 @@ async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
     assert!(!out.truncated.results, "wants do not crowd out the offering rows");
 
     let host2 = TestHost::default();
-    syneroym_roym_core::store::ensure_coll(&host2, SETTINGS, &[]).await.unwrap();
-    syneroym_roym_core::store::put_json(&host2, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    store::ensure_coll(&host2, SETTINGS, &[]).await.unwrap();
+    store::put_json(&host2, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
     seed_published_rows(&host2, now, 20, 1_500);
     let out = browse_ops::browse(
         &host2,
@@ -332,4 +321,126 @@ async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
     .unwrap();
     assert_eq!(out.results.len(), 20, "all 20 wants are found");
     assert!(!out.truncated.results, "offerings do not crowd out the want rows");
+}
+
+#[test]
+fn refinement_keeps_one_row_with_the_better_score_and_remote_when_asked() {
+    use super::{ScoredRow, refine_by_offering};
+
+    let mut remote_payload = sample_payload();
+    remote_payload.location = Some(LocationTerms {
+        where_: ServiceLocation::Remote,
+        service_area: Vec::new(),
+        address_disclosure: AddressDisclosure::OnAgreement,
+    });
+    let mut remote_row = build_index_rows(
+        &remote_payload,
+        "rec_remote",
+        "did:key:zIssuer",
+        10,
+        20,
+        None,
+        (0, 999, None),
+    )
+    .remove(0);
+
+    let circle = Area::Circle { lat_e6: 52_520_000, lon_e6: 13_405_000, radius_m: 5_000 };
+    let mut local_payload = sample_payload();
+    local_payload.intent_id = remote_row.intent_id.clone();
+    local_payload.location = Some(LocationTerms {
+        where_: ServiceLocation::AtGiver,
+        service_area: vec![circle.clone()],
+        address_disclosure: AddressDisclosure::OnAgreement,
+    });
+    let mut local_row = build_index_rows(
+        &local_payload,
+        "rec_local",
+        "did:key:zIssuer",
+        10,
+        20,
+        None,
+        (0, 999, None),
+    )
+    .remove(0);
+    let mut local_second = local_row.clone();
+    local_second.area_index = 1;
+    local_row.browse.remote = false;
+    remote_row.browse.remote = true;
+
+    let query: BrowseQuery = serde_json::from_value(serde_json::json!({
+        "area": { "kind": "circle", "lat_e6": 52_520_000, "lon_e6": 13_405_000, "radius_m": 5_000 },
+        "include_remote": true
+    }))
+    .unwrap();
+    let refined = refine_by_offering(
+        vec![
+            ScoredRow { row: remote_row.clone(), score: Some(10.0) },
+            ScoredRow { row: local_row.clone(), score: Some(5.0) },
+            ScoredRow { row: local_second, score: Some(7.0) },
+        ],
+        &query,
+    );
+    assert_eq!(refined.len(), 1);
+    assert_eq!(refined[0].1, AreaMatch::Geometric { area_index: 1 });
+    assert_eq!(refined[0].2, Some(7.0), "the winning row keeps the better score");
+
+    let only_remote =
+        refine_by_offering(vec![ScoredRow { row: remote_row.clone(), score: Some(10.0) }], &query);
+    assert_eq!(only_remote.len(), 1);
+    assert_eq!(only_remote[0].1, AreaMatch::Remote);
+    assert_eq!(only_remote[0].2, Some(10.0));
+
+    let mut without_remote: BrowseQuery = query.clone();
+    without_remote.include_remote = false;
+    let dropped = refine_by_offering(
+        vec![ScoredRow { row: remote_row.clone(), score: Some(10.0) }],
+        &without_remote,
+    );
+    assert!(dropped.is_empty(), "a remote row needs include_remote");
+    let items = taxonomy::base().unwrap();
+    let bid = remote_row.browse.clone();
+    assert_eq!(
+        browse::item_area_match(&query, &bid, &[]),
+        Some(AreaMatch::Remote),
+        "the shared area rule reports remote"
+    );
+    assert!(!browse::evaluate(&without_remote, items, &bid, &[], Skip::Nothing, 30).is_match());
+    assert_eq!(area::radius_m(&circle), Some(5_000));
+}
+
+#[tokio::test]
+async fn relevance_without_text_reports_the_first_two_hundred_cut() {
+    use syneroym_roym_core::method::exchange::{ExchangeSettings, SearchInput};
+
+    use crate::app::{SETTINGS, SETTINGS_KEY, browse_ops};
+
+    let settings: ExchangeSettings = serde_json::from_value(serde_json::json!({
+        "name": "Guild",
+        "rules": "r",
+        "area": [],
+        "categories": ["gardening"],
+        "support_contact": "s@example.org",
+        "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "mode": "open" },
+        "status_cache_secs": 900
+    }))
+    .unwrap();
+    let now = clock::now_secs();
+    let host = TestHost::default();
+    store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
+    store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    seed_published_rows(&host, now, 0, 250);
+
+    let out = browse_ops::browse(
+        &host,
+        SearchInput {
+            query: serde_json::from_value(serde_json::json!({ "sort": "relevance" })).unwrap(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.results.len(), 20);
+    assert!(out.truncated.results, "more than two hundred offerings were cut");
 }

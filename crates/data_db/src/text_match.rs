@@ -14,13 +14,38 @@ pub struct TextFields<'a> {
     pub fields: &'a [String],
 }
 
+/// Which index ranks a ranked text read and the MATCH expression it uses.
+#[derive(Debug, Clone)]
+pub(crate) struct RankedMatch {
+    pub table: String,
+    pub expr: String,
+}
+
+/// How a `$search` term contributes to a query filter.
+pub(crate) enum SearchMode<'a> {
+    Filter,
+    Ranked(&'a mut Option<RankedMatch>),
+}
+
+impl SearchMode<'_> {
+    pub(crate) fn reborrow(&mut self) -> SearchMode<'_> {
+        match self {
+            SearchMode::Filter => SearchMode::Filter,
+            SearchMode::Ranked(ranked) => SearchMode::Ranked(ranked),
+        }
+    }
+}
+
 /// Compiles `{"<path>": {"$search": <value>}}` to a SQL condition on the
-/// collection's rowid, and pushes its bound parameters.
+/// collection's rowid, and pushes its bound parameters. In ranked mode the
+/// rank table's match is recorded in `mode` and only the other table is
+/// emitted as a rowid `IN` filter.
 pub(crate) fn compile_search(
     path: &str,
     value: &Json,
     text: Option<&TextFields<'_>>,
     params: &mut Vec<SqlValue>,
+    mode: SearchMode<'_>,
 ) -> Result<String, DataLayerError> {
     let Some(text) = text else {
         return Err(DataLayerError::SchemaViolation(
@@ -65,28 +90,42 @@ pub(crate) fn compile_search(
     let coll = text.collection;
     let (tri_expr, word_expr) = match_exprs(&format!("f_{path}"), &terms);
 
-    let tri_clause = if let Some(expr) = tri_expr {
+    let filter_clause = |table: &str, expr: String, params: &mut Vec<SqlValue>| {
         params.push(SqlValue::Text(expr));
-        Some(format!(
-            "{coll}.rowid IN (SELECT rowid FROM _text_{coll}_tri WHERE _text_{coll}_tri MATCH ?)"
-        ))
-    } else {
-        None
+        format!(
+            "{coll}.rowid IN (SELECT rowid FROM _text_{coll}_{table} WHERE _text_{coll}_{table} \
+             MATCH ?)"
+        )
     };
 
-    let word_clause = if let Some(expr) = word_expr {
-        params.push(SqlValue::Text(expr));
-        Some(format!(
-            "{coll}.rowid IN (SELECT rowid FROM _text_{coll}_word WHERE _text_{coll}_word MATCH ?)"
-        ))
-    } else {
-        None
-    };
-
-    match (tri_clause, word_clause) {
-        (Some(tri), Some(word)) => Ok(format!("({tri} AND {word})")),
-        (Some(tri), None) => Ok(tri),
-        (None, Some(word)) => Ok(word),
-        (None, None) => unreachable!("checked total_terms > 0"),
+    match mode {
+        SearchMode::Filter => {
+            let tri_clause = tri_expr.map(|expr| filter_clause("tri", expr, params));
+            let word_clause = word_expr.map(|expr| filter_clause("word", expr, params));
+            match (tri_clause, word_clause) {
+                (Some(tri), Some(word)) => Ok(format!("({tri} AND {word})")),
+                (Some(tri), None) => Ok(tri),
+                (None, Some(word)) => Ok(word),
+                (None, None) => unreachable!("checked total_terms > 0"),
+            }
+        }
+        SearchMode::Ranked(selected) => {
+            if selected.is_some() {
+                return Err(DataLayerError::SchemaViolation(
+                    "query-ranked filter has more than one $search".to_string(),
+                ));
+            }
+            if let Some(expr) = tri_expr {
+                *selected = Some(RankedMatch { table: format!("_text_{coll}_tri"), expr });
+                Ok(word_expr
+                    .map(|expr| filter_clause("word", expr, params))
+                    .unwrap_or_else(|| "1=1".to_string()))
+            } else if let Some(expr) = word_expr {
+                *selected = Some(RankedMatch { table: format!("_text_{coll}_word"), expr });
+                Ok("1=1".to_string())
+            } else {
+                Err(DataLayerError::Internal("a ranked filter had no text term".to_string()))
+            }
+        }
     }
 }

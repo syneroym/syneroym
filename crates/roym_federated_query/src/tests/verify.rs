@@ -1,11 +1,16 @@
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
-use syneroym_roym_core::{browse::BrowseQuery, intent::IntentKind};
+use syneroym_roym_core::{
+    area::Area,
+    browse::{AreaMatch, BrowseQuery},
+    intent::IntentKind,
+};
 
 use super::helpers::{
     FakeProxy, canned_browse_response, canned_browse_result, sign_offering_with_image,
-    sign_offering_without_money, sign_ready_offering, sign_test_offering,
-    sign_test_offering_with_issuer, sign_test_offering_with_translation, sign_test_want,
+    sign_offering_with_version, sign_offering_without_money, sign_ready_offering,
+    sign_test_offering, sign_test_offering_with_issuer, sign_test_offering_with_translation,
+    sign_test_want,
 };
 use crate::{Source, find};
 
@@ -442,4 +447,56 @@ async fn an_identical_later_copy_is_listed_as_a_source() {
     assert_eq!(sources, vec!["did:key:sA", "did:key:sB"]);
     assert!(!res.page.hits[0].versions_differ);
     assert!(res.page.refused.is_empty());
+}
+
+#[tokio::test]
+async fn a_failing_query_copy_is_refused_and_the_next_good_copy_kept_with_area_and_distance() {
+    let key = Identity::generate().unwrap();
+    let issuer = substrate::derive_did_key(&key.public_key());
+    let area = Area::Circle { lat_e6: 52_000_000, lon_e6: 13_000_000, radius_m: 5_000 };
+    let (intent_id, stale_record, stale_env) = sign_offering_with_version(
+        &key,
+        &issuer,
+        "shared-slug",
+        "Stale",
+        vec!["footwear".to_string()],
+        &area,
+        2_000,
+    );
+    let (_, good_record, good_env) = sign_offering_with_version(
+        &key,
+        &issuer,
+        "shared-slug",
+        "Good",
+        vec!["clothing".to_string()],
+        &area,
+        1_000,
+    );
+    let stale = canned_browse_result(&intent_id, &stale_record, &stale_env, 2_000);
+    let good = canned_browse_result(&intent_id, &good_record, &good_env, 1_000);
+    let resp_a = canned_browse_response(vec![stale], Vec::new(), false);
+    let resp_b = canned_browse_response(vec![good], Vec::new(), false);
+    let proxy = FakeProxy::new(Ok(vec![Ok(resp_a), Ok(resp_b)]));
+    let query = BrowseQuery {
+        category: Some("clothing".to_string()),
+        area: Some(area),
+        ..BrowseQuery::default()
+    };
+    let res = find(&proxy, None, &[source("did:key:sA"), source("did:key:sB")], &query, &[], 3_000)
+        .await
+        .unwrap();
+    assert_eq!(res.page.hits.len(), 1, "{:?}", res.page);
+    let hit = &res.page.hits[0];
+    assert_eq!(hit.record_id, good_record);
+    assert_eq!(hit.title, "Good");
+    assert_eq!(hit.sources.len(), 1);
+    assert_eq!(hit.sources[0].source, "did:key:sB");
+    assert_eq!(hit.area_match, AreaMatch::Geometric { area_index: 0 });
+    assert_eq!(hit.distance_m, Some(0));
+    assert_eq!(res.page.refused[0].reason, "fails-query");
+    let a = res.page.outcomes.iter().find(|r| r.source == "did:key:sA").unwrap();
+    assert_eq!(a.refused, 1);
+    let b = res.page.outcomes.iter().find(|r| r.source == "did:key:sB").unwrap();
+    assert_eq!(b.verified, 1);
+    assert_eq!(b.refused, 0);
 }

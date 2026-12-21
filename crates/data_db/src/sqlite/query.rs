@@ -137,12 +137,19 @@ pub(crate) fn query_sql(
     (sql, bound_params)
 }
 
-pub(super) fn do_query(
+/// Runs one read under the shared pre-read rules: identifier check, decision
+/// trace, CLS-masked-field refusal, FDAE sieve merge and the compute watchdog.
+/// `run` receives the connection and the merged sieve clause for the SQL.
+pub(super) fn run_prepared_read<T>(
     conn: &mut Connection,
     collection: &str,
-    opts: &host_store::QueryOptions,
+    filter_json: Option<&str>,
     sieve: Option<&CompiledSieve>,
-) -> Result<host_store::QueryResult, host_store::DataLayerError> {
+    run: impl FnOnce(
+        &Connection,
+        Option<(String, Vec<SqlValue>)>,
+    ) -> Result<T, host_store::DataLayerError>,
+) -> Result<T, host_store::DataLayerError> {
     validate_identifier(collection)?;
     emit_mode_b_trace(sieve);
 
@@ -154,18 +161,11 @@ pub(super) fn do_query(
     if let Some(s) = sieve
         && !s.masked_fields.is_empty()
     {
-        let referenced = filter::referenced_top_level_fields(opts.filter.as_deref())?;
+        let referenced = filter::referenced_top_level_fields(filter_json)?;
         if s.masked_fields.iter().any(|f| referenced.contains(f)) {
             return Err(host_store::DataLayerError::PermissionDenied);
         }
     }
-
-    let text_fields_vec =
-        opts.filter.as_ref().map(|_| text_index::fields(conn, collection)).transpose()?;
-    let text_fields = text_fields_vec.as_deref().map(|fields| TextFields { collection, fields });
-
-    let compiled = filter::compile_filter_in(opts.filter.as_deref(), text_fields.as_ref())?;
-    let limit = opts.limit.unwrap_or(MAX_QUERY_PAGE_SIZE).min(MAX_QUERY_PAGE_SIZE);
 
     let sieve_data = if let Some(s) = sieve {
         let (clause, sieve_params) = merge_sieve(s)?;
@@ -174,13 +174,38 @@ pub(super) fn do_query(
         None
     };
 
-    let cursor = opts.cursor.as_deref();
     if sieve.is_some() {
         let watchdog = install_watchdog(conn)?;
-        run_query_page(&watchdog, collection, sieve_data, compiled.as_ref(), cursor, limit)
+        run(&watchdog, sieve_data)
     } else {
-        run_query_page(conn, collection, sieve_data, compiled.as_ref(), cursor, limit)
+        run(conn, sieve_data)
     }
+}
+
+pub(super) fn do_query(
+    conn: &mut Connection,
+    collection: &str,
+    opts: &host_store::QueryOptions,
+    sieve: Option<&CompiledSieve>,
+) -> Result<host_store::QueryResult, host_store::DataLayerError> {
+    let limit = opts.limit.unwrap_or(MAX_QUERY_PAGE_SIZE).min(MAX_QUERY_PAGE_SIZE);
+
+    run_prepared_read(conn, collection, opts.filter.as_deref(), sieve, |conn, sieve_data| {
+        let text_fields_vec =
+            opts.filter.as_ref().map(|_| text_index::fields(conn, collection)).transpose()?;
+        let text_fields =
+            text_fields_vec.as_deref().map(|fields| TextFields { collection, fields });
+
+        let compiled = filter::compile_filter_in(opts.filter.as_deref(), text_fields.as_ref())?;
+        run_query_page(
+            conn,
+            collection,
+            sieve_data,
+            compiled.as_ref(),
+            opts.cursor.as_deref(),
+            limit,
+        )
+    })
 }
 
 fn run_query_page(

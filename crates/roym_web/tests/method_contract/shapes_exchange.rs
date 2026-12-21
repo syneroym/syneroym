@@ -5,10 +5,10 @@ use super::{
     fixtures::{
         add_trust, both_rpc, ensure_dir2_synorg, ensure_synorg, exchange_set_settings,
         full_offering_params, jpeg, members_policy, peer_did, set_membership_authority,
-        set_membership_authority_with,
+        set_membership_authority_with, wall_now, want_params,
     },
     helpers::{Driver, Harness, HttpDriver, harness, owner_did, stripped},
-    shapes::{assert_shape, enrol_native_signing, rpc, shape},
+    shapes::{assert_shape, enrol_native_signing, rpc, rpc_err, shape},
     trust_fixtures::{
         FIXTURE_CATEGORIES, dir2_owner_did, fixture_credential_expires_at_secs, stranger_did,
     },
@@ -590,4 +590,17 @@ async fn no_synorg_shapes() {
     let add_source =
         rpc(&h, "exchange.add-source", json!({ "did": "did:key:hForeignWire2" })).await;
     assert_shape("exchange_add_source_no_synorg", &add_source);
+}
+
+#[tokio::test]
+async fn find_for_want_shapes() {
+    let h = harness().await;
+    let _ = enrol_native_signing(&h, "catalog").await;
+    let set = rpc(&h, "intent.set", want_params("find-for-want-shape", "Rice", wall_now())).await;
+    let intent_id = set["intent_id"].as_str().unwrap().to_string();
+    let res = rpc(&h, "exchange.find-for-want", json!({ "intent_id": intent_id })).await;
+    assert_shape("exchange_find_for_want", &res);
+    let refused =
+        rpc_err(&h, "exchange.find-for-want", json!({ "intent_id": "int_missing" })).await;
+    assert_shape("exchange_find_for_want_missing", &refused);
 }

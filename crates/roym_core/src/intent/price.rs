@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     intent::{
-        IntentError, IntentPayload, MAX_CATEGORY_LEN, MAX_PAYEE_LEN, MAX_PAYMENT_METHOD_LEN,
-        MAX_PAYMENT_METHODS, PaymentModel, valid_token,
+        IntentError, IntentKind, IntentPayload, MAX_CATEGORY_LEN, MAX_PAYEE_LEN,
+        MAX_PAYMENT_METHOD_LEN, MAX_PAYMENT_METHODS, PaymentModel, valid_token, want::GiveEntry,
     },
     money,
 };
@@ -80,6 +80,42 @@ pub(crate) fn check_methods(methods: &[String]) -> Result<(), IntentError> {
         }
     }
     Ok(())
+}
+
+impl From<&AcceptEntry> for GiveEntry {
+    fn from(entry: &AcceptEntry) -> Self {
+        match entry {
+            AcceptEntry::Currency { methods, .. } => {
+                GiveEntry::Currency { methods: methods.clone() }
+            }
+            AcceptEntry::Eep => GiveEntry::Eep,
+            AcceptEntry::GoodsOrService { categories } => {
+                GiveEntry::GoodsOrService { categories: categories.clone() }
+            }
+        }
+    }
+}
+
+/// What an intent states it takes or gives in return. An offering lists its
+/// `accepts`; a priced offering with no `accepts` counts as taking currency
+/// (the price names it); an offering with neither states nothing. A want
+/// returns its `gives`.
+#[must_use]
+pub fn stated_returns(payload: &IntentPayload) -> Vec<GiveEntry> {
+    match payload.kind {
+        IntentKind::Offer => {
+            if !payload.accepts.is_empty() {
+                payload.accepts.iter().map(GiveEntry::from).collect()
+            } else if payload.price.is_some() {
+                vec![GiveEntry::Currency { methods: Vec::new() }]
+            } else {
+                Vec::new()
+            }
+        }
+        IntentKind::Want => {
+            payload.want.as_ref().map(|want| want.gives.clone()).unwrap_or_default()
+        }
+    }
 }
 
 impl IntentPayload {

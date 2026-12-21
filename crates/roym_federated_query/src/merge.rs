@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use syneroym_roym_core::{
     area::Area,
-    browse::{BrowseOutput, BrowseResult},
+    browse::{AreaMatch, BrowseOutput, BrowseResult},
     deal::LocalText,
     intent::{Budget, GiveEntry, IntentKind, IntentTranslation, PaymentModel},
     membership::MembershipLabel,
@@ -71,6 +71,17 @@ pub struct MergedHit {
     /// The product's unit code, read from the verified payload.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
+    /// The area match computed from the verified payload and the query.
+    #[serde(default = "default_area_match")]
+    pub area_match: AreaMatch,
+    /// Metres from the query area's centre to the nearest stated area's
+    /// centre; geometric queries only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance_m: Option<u64>,
+}
+
+fn default_area_match() -> AreaMatch {
+    AreaMatch::NotQueried
 }
 
 /// The part of a signed price a hit card shows.

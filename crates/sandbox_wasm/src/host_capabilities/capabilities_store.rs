@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::*;
 
 /// Opens the calling component's isolated `ServiceStore`, mapping any
@@ -98,6 +100,50 @@ fn map_abac_error(e: AbacError) -> DataLayerError {
             DataLayerError::Internal("stage-4 after-step returned a malformed decision".to_string())
         }
     }
+}
+
+/// Applies the host-side read rules shared by `query` and `query_ranked`:
+/// the ABAC stage-4 after-step drops or redacts rows, then CLS masking strips
+/// each surviving record's masked fields.
+async fn project_query_rows(
+    rows: Vec<RecordReadValue>,
+    masked_fields: &[String],
+    query_auth: Option<&QueryAuth<'_>>,
+    session: &SessionContext,
+    service_id: &str,
+    collection: &str,
+    authorizer: Option<Arc<dyn RowAuthorizer>>,
+) -> Result<Vec<RecordReadValue>, DataLayerError> {
+    let sieve = query_auth.and_then(|a| a.resolved_sieve.as_ref());
+    let kept: Vec<(RecordReadValue, Vec<String>)> = match sieve {
+        Some(sieve) if !sieve.abac_permissions.is_empty() => {
+            let candidates: Vec<CandidateRow> = rows.iter().map(to_candidate_row).collect();
+            match apply_stage4(sieve, session, service_id, collection, authorizer, candidates).await
+            {
+                // `kept` already excludes denied rows -- rebuild each
+                // surviving `RecordReadValue` from its candidate rather than
+                // trying to re-align against the original `rows`.
+                Ok(kept) => {
+                    kept.into_iter().map(|(row, extra)| (from_candidate_row(row), extra)).collect()
+                }
+                // Fail-closed, but as a distinguishable error, not a silent
+                // empty-and-successful page: for `query`, clearing
+                // `next_cursor` would make `records: []` with
+                // `next_cursor: None` read as "no more pages"; for
+                // `query_ranked`, an empty list would read as zero matches.
+                // Both are the wrong signal for an after-step that could not
+                // run, as opposed to one that ran and denied every row.
+                Err(e) => return Err(map_abac_error(e)),
+            }
+        }
+        _ => rows.into_iter().map(|row| (row, Vec::new())).collect(),
+    };
+    kept.into_iter()
+        .map(|(record, extra)| {
+            let masked = union_masked_fields(masked_fields, extra);
+            strip_record(record, &masked)
+        })
+        .collect()
 }
 
 impl store::Host for HostState {
@@ -273,52 +319,66 @@ impl store::Host for HostState {
             .await?;
         let mut outcome = store.query(&collection, &opts, query_auth.as_ref()).await?;
         let rows = mem::take(&mut outcome.value.records);
-
-        let sieve = query_auth.as_ref().and_then(|a| a.resolved_sieve.as_ref());
-        let kept: Vec<(RecordReadValue, Vec<String>)> = match sieve {
-            Some(sieve) if !sieve.abac_permissions.is_empty() => {
-                let candidates: Vec<CandidateRow> = rows.iter().map(to_candidate_row).collect();
-                match apply_stage4(
-                    sieve,
-                    &session,
-                    &service_id,
-                    &collection,
-                    authorizer,
-                    candidates,
-                )
-                .await
-                {
-                    // `kept` already excludes denied rows -- rebuild each
-                    // surviving `RecordReadValue` from its candidate rather
-                    // than trying to re-align against the original `rows`.
-                    Ok(kept) => kept
-                        .into_iter()
-                        .map(|(row, extra)| (from_candidate_row(row), extra))
-                        .collect(),
-                    // Fail-closed, but as a distinguishable error, not a
-                    // silent empty-and-successful page: clearing
-                    // `next_cursor` here would make `records: []` +
-                    // `next_cursor: None` read as "no more pages", which is
-                    // exactly the wrong signal for an after-step that
-                    // couldn't run, as opposed to one that ran and denied
-                    // every row.
-                    Err(e) => {
-                        return Err(map_abac_error(e));
-                    }
-                }
-            }
-            _ => rows.into_iter().map(|r| (r, Vec::new())).collect(),
-        };
-
-        let records = kept
-            .into_iter()
-            .map(|(record, extra)| {
-                let masked = union_masked_fields(&outcome.masked_fields, extra);
-                strip_record(record, &masked)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let records = project_query_rows(
+            rows,
+            &outcome.masked_fields,
+            query_auth.as_ref(),
+            &session,
+            &service_id,
+            &collection,
+            authorizer,
+        )
+        .await?;
         outcome.value.records = records;
         Ok(outcome.value)
+    }
+
+    async fn query_ranked(
+        &mut self,
+        collection: String,
+        opts: RankedOptions,
+    ) -> Result<Vec<RankedRecord>, DataLayerError> {
+        let session = self.caller.session.clone();
+        let service_id = self.component_id.clone();
+        let authorizer = self.row_authorizer.upgrade();
+
+        let store = open_store(
+            self.component_id.clone(),
+            self.key_store.clone(),
+            self.storage_provider.clone(),
+        )
+        .await?;
+        let query_auth = self
+            .resolve_query_auth(
+                &collection,
+                &Ability(Ability::DATA_LAYER_READ.to_string()),
+                Mode::Filter,
+            )
+            .await?;
+        let outcome = store.query_ranked(&collection, &opts, query_auth.as_ref()).await?;
+        let mut scores: HashMap<String, f64> = HashMap::new();
+        let rows = outcome
+            .value
+            .into_iter()
+            .map(|ranked| {
+                scores.insert(ranked.record.id.clone(), ranked.score);
+                ranked.record
+            })
+            .collect();
+        let records = project_query_rows(
+            rows,
+            &outcome.masked_fields,
+            query_auth.as_ref(),
+            &session,
+            &service_id,
+            &collection,
+            authorizer,
+        )
+        .await?;
+        Ok(records
+            .into_iter()
+            .map(|record| RankedRecord { score: scores.remove(&record.id).unwrap_or(0.0), record })
+            .collect())
     }
 
     async fn aggregate(

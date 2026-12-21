@@ -108,3 +108,20 @@ fn an_empty_input_gives_no_groups() {
 fn query_default_is_usable() {
     assert_eq!(BrowseQuery::default(), BrowseQuery::default());
 }
+
+#[test]
+fn two_relevance_pages_merge_round_robin_and_keep_each_order() {
+    let remote_pages = vec![
+        (
+            "did:key:sA".to_string(),
+            page(vec![result("int_a1", "rec_a1", 100), result("int_a2", "rec_a2", 100)]),
+        ),
+        (
+            "did:key:sB".to_string(),
+            page(vec![result("int_b1", "rec_b1", 100), result("int_b2", "rec_b2", 100)]),
+        ),
+    ];
+    let groups = build_order(None, &remote_pages);
+    let ids: Vec<&str> = groups.iter().map(|g| g.intent_id.as_str()).collect();
+    assert_eq!(ids, vec!["int_a1", "int_b1", "int_a2", "int_b2"]);
+}

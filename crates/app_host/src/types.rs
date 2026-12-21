@@ -5,7 +5,8 @@
 pub mod data_layer {
     pub use syneroym_wit_interfaces::data_layer::syneroym::data_layer::store::{
         CollectionSchema, DataLayerError, IndexDefinition, IndexType, Mutation, PatchMutation,
-        QueryOptions, QueryResult, RawQueryResult, RecordReadValue, RecordWriteValue, SqlValue,
+        QueryOptions, QueryResult, RankedOptions, RankedRecord, RawQueryResult, RecordReadValue,
+        RecordWriteValue, SqlValue,
     };
 }
 

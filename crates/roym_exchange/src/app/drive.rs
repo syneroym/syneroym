@@ -8,10 +8,11 @@ use syneroym_roym_core::{
     clock,
     envelope::Response,
     method::{NoParams, Reply},
+    wire_slot,
 };
 
 use super::{
-    issuer_did,
+    WIRE_SLOT_STORE, issuer_did,
     status_cache::{self, DRIVE_WORK_MS, MAX_DRIVE_ROUNDS},
     synorg,
 };
@@ -33,11 +34,31 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _input: NoParams) -> Reply<Drive
     drive_until(host, clock::now_ms() as u64 + DRIVE_WORK_MS).await
 }
 
+async fn prune_wire_slot_counters<H: AppHost>(
+    host: &H,
+    deadline_ms: u64,
+    warnings: &mut Vec<String>,
+) {
+    let now_ms = clock::now_ms() as u64;
+    if deadline_ms.saturating_sub(now_ms) < 1_000 {
+        return;
+    }
+    if let Err(resp) =
+        wire_slot::delete_old_counters(host, WIRE_SLOT_STORE, clock::now_secs(), 200).await
+    {
+        warnings.push(format!(
+            "wire_slots: {}",
+            resp.error.map(|error| error.message).unwrap_or_default()
+        ));
+    }
+}
+
 pub(in crate::app) async fn drive_until<H: AppHost>(
     host: &H,
     deadline_ms: u64,
 ) -> Reply<DriveOutput> {
     let mut warnings = Vec::new();
+    prune_wire_slot_counters(host, deadline_ms, &mut warnings).await;
     let mut again = match withdrawals::run(host, deadline_ms).await {
         Ok(more) => more,
         Err(e) => {

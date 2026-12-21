@@ -3,7 +3,9 @@
 
 use crate::{
     area::{self, Area},
-    browse::{AreaMatch, AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter},
+    browse::{
+        AreaMatch, AttributeFilter, BrowseItem, BrowseQuery, ItemVariant, PriceFilter, returns_fit,
+    },
     intent::{AttributeValue, IntentKind, IntentStatus, attributes::AttributeScalar},
     taxonomy::Taxonomy,
 };
@@ -33,6 +35,17 @@ pub fn area_match(query_area: Option<&Area>, areas: &[Area]) -> Option<AreaMatch
                 .then_some(AreaMatch::Geometric { area_index: index as u32 })
         }),
     }
+}
+
+/// The area rule a query applies to one item: the stated-area match wins,
+/// and a remote offering passes an area query when no stated area matches.
+pub fn item_area_match(
+    query: &BrowseQuery,
+    item: &BrowseItem,
+    areas: &[Area],
+) -> Option<AreaMatch> {
+    area_match(query.area.as_ref(), areas)
+        .or_else(|| (query.include_remote && item.remote).then_some(AreaMatch::Remote))
 }
 
 /// One filter to leave out, so a facet ignores its own filter.
@@ -88,22 +101,43 @@ pub fn evaluate(
     if !query.intent_ids.is_empty() && !query.intent_ids.iter().any(|id| id == &item.intent_id) {
         return Verdict::NoMatch;
     }
-    if area_match(query.area.as_ref(), areas).is_none() {
+    if item_area_match(query, item, areas).is_none() {
         return Verdict::NoMatch;
     }
-    if !matches!(skip, Skip::Category)
-        && let Some(category) = &query.category
-        && !category_matches(taxonomy, category, &item.categories)
+    if !matches!(skip, Skip::Category) {
+        if let Some(category) = &query.category
+            && !category_matches(taxonomy, category, &item.categories)
+        {
+            return Verdict::NoMatch;
+        }
+        if let Some(categories) = &query.categories
+            && !categories
+                .iter()
+                .any(|category| category_matches(taxonomy, category, &item.categories))
+        {
+            return Verdict::NoMatch;
+        }
+    }
+    let unpriced = item.variants.is_empty()
+        && item.price.as_ref().and_then(|price| price.amount_minor).is_none();
+    if let Some(price) = &query.price {
+        if unpriced {
+            if !query.include_unpriced {
+                return Verdict::NoMatch;
+            }
+        } else {
+            let Some(item_price) = &item.price else {
+                return Verdict::NoMatch;
+            };
+            if item_price.currency != price.currency {
+                return Verdict::OtherCurrency;
+            }
+        }
+    }
+    if !query.in_return.is_empty()
+        && !returns_fit(taxonomy, query.kind(), &query.in_return, &item.returns)
     {
         return Verdict::NoMatch;
-    }
-    if let Some(price) = &query.price {
-        let Some(item_price) = &item.price else {
-            return Verdict::NoMatch;
-        };
-        if item_price.currency != price.currency {
-            return Verdict::OtherCurrency;
-        }
     }
 
     if item.variants.is_empty() {
@@ -123,11 +157,11 @@ fn evaluate_offering(query: &BrowseQuery, item: &BrowseItem, skip: Skip<'_>) -> 
     }
     let amount = item.price.as_ref().and_then(|price| price.amount_minor);
     if let Some(price) = &query.price {
-        let Some(amount) = amount else {
-            return Verdict::NoMatch;
-        };
-        if !in_price_range(price, amount) {
-            return Verdict::NoMatch;
+        match amount {
+            Some(amount) if in_price_range(price, amount) => {}
+            Some(_) => return Verdict::NoMatch,
+            None if query.include_unpriced => {}
+            None => return Verdict::NoMatch,
         }
     }
     Verdict::Match { variant_ids: Vec::new(), sort_amount: amount }
@@ -198,7 +232,7 @@ fn in_price_range(price: &PriceFilter, amount: i64) -> bool {
         && price.max_minor.is_none_or(|max| amount <= max)
 }
 
-fn category_matches(taxonomy: &Taxonomy, asked: &str, categories: &[String]) -> bool {
+pub(crate) fn category_matches(taxonomy: &Taxonomy, asked: &str, categories: &[String]) -> bool {
     if categories.iter().any(|code| code == asked) {
         return true;
     }

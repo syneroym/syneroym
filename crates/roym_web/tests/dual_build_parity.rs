@@ -12,6 +12,8 @@ pub(crate) mod deal_fixtures;
 pub(crate) mod fixtures;
 #[path = "dual_build_parity/fixtures_authority_state.rs"]
 pub(crate) mod fixtures_authority_state;
+#[path = "dual_build_parity/fixtures_filters.rs"]
+pub(crate) mod fixtures_filters;
 #[path = "dual_build_parity/fixtures_status.rs"]
 pub(crate) mod fixtures_status;
 #[path = "dual_build_parity/fixtures_variants.rs"]
@@ -67,6 +69,8 @@ mod events;
 mod exchange;
 #[path = "dual_build_parity/exchange_compat.rs"]
 mod exchange_compat;
+#[path = "dual_build_parity/exchange_filters.rs"]
+mod exchange_filters;
 #[path = "dual_build_parity/exchange_find.rs"]
 mod exchange_find;
 #[path = "dual_build_parity/exchange_publish.rs"]

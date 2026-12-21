@@ -1,8 +1,16 @@
 ---
 status: draft
 living-docs-touched:
+  - docs/system-requirements-spec.md
+  - docs/system-architecture.md
+  - docs/roym-integrated-experience-spec.md
+  - docs/developer-guide.md
+  - docs/TERMINOLOGY.md
+  - docs/demo/demo.md
+  - docs/planning/deferred-backlog.md
+  - AGENTS.md
 demo:
-  - none: matching runs in M08F; M08D builds only the record fields that matching will read, and the intents change shows them in story 50.
+  - crates/substrate/tests/e2e/demo/93-roym-find-filters.spec.ts
 ---
 # Roym intent matching
 
@@ -57,14 +65,14 @@ Today's directory search keeps an ASCII-folded `text` field and filters with SQL
 | IM-1 | An offering carries in-return terms (`accepts`): currency with payment method codes and a payee, EEPs (yes or no), and goods or services by category code. A want carries `gives` with the same shape but no payee, and an optional budget in one currency. | Through IN-4 (D1b). |
 | IM-2 | A want carries 1 to 8 categories, optional required attribute values, an approximate area, a time window and a close time. | Through IN-5 (D1b). |
 | **Hard filters** | | |
-| IM-3 | A want W and an offering O match only when all of these hold: one of O's categories is one of W's 1 to 8 categories or under it; O, or one of its variants, has every attribute value W requires; O's service area overlaps W's area, or O is remote; O is active and not withdrawn (question 13 of the exchange and membership change dropped the offering side of the time rule); O's price is within W's budget when both are stated in the same currency, or O is quote-only; and W's `gives` and O's `accepts` share at least one resource kind. | |
-| IM-21 | The time filter checks only what the exchange holds: the offering's status against the want's window. The intent record has no validity or expiry field; only `deal_terms` has a validity, and it belongs to a quote built from the offering. M08F adds no field: the offering side of the validity rule is dropped (Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 13)). Whether a slot is free in that window is checked by the offerer's node when it writes a bid or a quote (the scheduling extension). The exchange never claims a slot is free. | |
-| IM-4 | For goods and services in return, the kinds are shared when a category in W's `gives` is the same as, or under, a category in O's `accepts`. | |
-| IM-5 | A pair that fails a hard filter is never returned, whatever its text score. | |
+| IM-3 | A want W and an offering O match only when all of these hold: one of O's categories is one of W's 1 to 8 categories or under it; O, or one of its variants, has every attribute value W requires; O's service area overlaps W's area, or O is remote; O is active and not withdrawn (question 13 of the exchange and membership change dropped the offering side of the time rule); O's price is within W's budget when both are stated in the same currency, or O is quote-only; and W's `gives` and O's `accepts` share at least one resource kind. | Unit: `crates/roym_core/src/matching/tests.rs`, `browse/tests/eval.rs`, `browse/tests/in_return.rs`, `browse/tests/columns.rs`, `browse/tests/reads.rs`; Parity: `crates/roym_web/tests/dual_build_parity/exchange_filters.rs` (scenarios 333, 336); Substrate: `crates/substrate/tests/roym_find_filters_e2e.rs`. |
+| IM-21 | The time filter checks only what the exchange holds: the offering's status against the want's window. The intent record has no validity or expiry field; only `deal_terms` has a validity, and it belongs to a quote built from the offering. M08F adds no field: the offering side of the validity rule is dropped (Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), question 13)). Whether a slot is free in that window is checked by the offerer's node when it writes a bid or a quote (the scheduling extension). The exchange never claims a slot is free. | Unit: `crates/roym_core/src/browse/tests/eval.rs` (`im_21_status_and_close_time_only`). |
+| IM-4 | For goods and services in return, the kinds are shared when a category in W's `gives` is the same as, or under, a category in O's `accepts`. | Unit: `crates/roym_core/src/browse/tests/in_return.rs`, `matching/tests.rs`; Parity: `exchange_filters.rs` scenario 333. |
+| IM-5 | A pair that fails a hard filter is never returned, whatever its text score. | Unit: `crates/roym_core/src/browse/tests/reads.rs`, `crates/roym_federated_query/src/tests/verify.rs`; Parity: `exchange_filters.rs` scenarios 333 and 336 (real SQLite SQL-vs-evaluator over the shared fixture); Substrate: `roym_find_filters_e2e.rs`. |
 | **Ranking** | | |
-| IM-6 | The exchange orders matches by its relevance score: text relevance over title, summary and description in any script, plus distance and freshness. Reputation is not part of the score. | |
-| IM-7 | Results from several exchanges are merged by the rule in the Value Exchange change. Scores from different exchanges are never compared. | |
-| IM-8 | The participant's node ranks the merged list again with its own data: contacts, past deals with each party, the languages each party speaks, and distance. This ranking never leaves the node. | |
+| IM-6 | The exchange orders matches by its relevance score: text relevance over title, summary and description in any script, plus distance and freshness. Reputation is not part of the score. | Unit: `crates/data_db/src/sqlite/query_ranked/tests.rs`, `crates/roym_core/src/browse/tests/relevance.rs`, `crates/roym_exchange/src/app/search_ops/tests.rs`; Parity: `exchange_filters.rs` scenarios 334 and 336; Substrate: `roym_find_filters_e2e.rs`. |
+| IM-7 | Results from several exchanges are merged by the rule in the Value Exchange change. Scores from different exchanges are never compared. | Unit: `crates/roym_federated_query/src/tests/merge.rs` (`two_relevance_pages_merge_round_robin_and_keep_each_order`). |
+| IM-8 | The participant's node ranks the merged list again with its own data: contacts, past deals with each party, the languages each party speaks, and distance. This ranking never leaves the node. | Unit: `crates/roym_web/ui/src/exchanges/personal_rank.test.ts`, `sort_menu.test.ts`, `query_builder.test.ts`, `crates/roym_transaction/src/app/counterparties/tests.rs`; Contract: `method_contract` transaction counterparties; Demo: `93-roym-find-filters.spec.ts`. |
 | **When a match is found** | | |
 | IM-9 | When a want is published, the exchange matches it once against current offerings and returns the first page to the wanter. | |
 | IM-10 | Until its close time, a want is a standing want. When an offering is published or changed, the exchange matches it against standing wants and notifies each matching wanter once per offering version. | |
@@ -78,8 +86,8 @@ Today's directory search keeps an ASCII-folded `text` field and filters with SQL
 | IM-17 | Each exchange is rate-limited per receiver. A receiver can turn off offerer notifications for each offering. | |
 | IM-18 | The receiver's node turns each accepted notification into a `match` event on its event feed (see [Roym open foundation](../roym-open-foundation/change.md)). | |
 | **Hooks** | | |
-| IM-19 | The exchange's scoring has a slot for a semantic score. In M8 the slot is empty and changes no order. | |
-| IM-20 | Search calls the translation interface for the query text (see the multilingual change). In M8 it answers `unavailable`, and search uses the original text. | |
+| IM-19 | The exchange's scoring has a slot for a semantic score. In M8 the slot is empty and changes no order. | Unit: `crates/roym_core/src/browse/tests/relevance.rs` (`semantic_none_and_zero_are_the_same`). |
+| IM-20 | Search calls the translation interface for the query text (see the multilingual change). In M8 it answers `unavailable`, and search uses the original text. | Hub: `crates/roym_web/ui/src/screens/exchanges_translate.test.ts`. |
 
 ## Design
 
@@ -153,12 +161,12 @@ The cost is bounded: an offering change is matched against the standing wants in
 
 - [ ] Write the slice plans (in M08F, together with wants and bids from the Value Exchange change).
 - [x] In-return terms on offerings and wants (built in M08D with the intent record; IM-1 and IM-2 through IN-4 and IN-5).
-- [ ] Hard filters and FTS5 relevance at the exchange.
+- [x] Hard filters and FTS5 relevance at the exchange.
 - [ ] Standing wants, both match directions, forwarding to friends.
 - [ ] The `inbox` service with its `notify` method, mailbox path, exchange allow-list, rate limits, size cap, `match` events.
-- [ ] The time filter (IM-3, IM-21).
-- [ ] Personal ranking on the participant's node.
-- [ ] Hooks for semantic score and query translation.
+- [x] The time filter (IM-3, IM-21).
+- [x] Personal ranking on the participant's node.
+- [x] Hooks for semantic score and query translation.
 
 ## Deviations
 
@@ -177,6 +185,15 @@ Added when the [exchange and membership](../roym-exchange-membership/change.md) 
 - **IM-18: the event kind is `inbox.match`**, because every event kind has its service's prefix.
 - **IM-16: the exchange list is built by the node.** It holds every exchange that the person searches or published to. The person manages nothing.
 - **IM-11 and IM-12: one want-reach policy** at the exchange decides which friends get a want and which offerers are notified. M08F ships only the default policy, which does what IM-11 and IM-12 say.
+
+Added for F3 from the owner's answers to the F3 plan's questions on 2026-12-20 ([slice-f3-implementation-plan.md](../../milestones/M08F-discovery-and-matching/slice-f3-implementation-plan.md), section 2.1, Q3, Q4 and Q6) and the plan review:
+
+- **IM-3: an offering priced in another currency does not match a budget (Q4 (a)).** The budget is compared only with a price in the same currency, as the intents change says (IN doc:283). An exchange counts the other-currency offerings in `skipped_currency`, as the browse answer does.
+- **IM-3 and IM-4: an offering with a price and no `accepts` takes currency (Q3 (c)).** That offering counts as taking `currency` for an in-return filter. An offering with neither a price nor `accepts` fails the filter. Currencies are compared by kind only; payment methods are not compared. This is a difference from the optional `accepts` of IN-4: the record rule does not change.
+- **IM-8: personal ranking runs in the Hub, on by default, and only orders the merged page (Q6 (a)).** The person's node supplies contacts, past counterparties, the Hub language and the hit's distance. It does not search deeper: only the page that `exchange.find` returned is reordered, so a hit an exchange left off the page cannot move up. A party's spoken languages are not a record field, so the languages are read from the hit's own `lang` and translations. A deeper personal search is a backlog row.
+
+- **IM-3: `query_for_want` uses the browse query's `categories` any-of field (EM deviation for Q2).** A want's 1 to 8 categories become `categories`, not one `category`; `pair` is the same `evaluate` call over `query_for_want`, so the matching rule and the browse filters cannot disagree. The want itself must be a want, active and before its close time (`pair` returns false otherwise).
+- **IM-21: only the intent's status and the want's close time are checked.** The exchange never compares a service area or slot against a want window; the offering side of the time rule stays dropped. `browse::evaluate` refuses a non-active intent and a want at or past `closes_at_secs`; no other time field is read.
 
 ## Close-out
 

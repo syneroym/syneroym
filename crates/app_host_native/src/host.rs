@@ -15,8 +15,8 @@ use syneroym_app_host::{
             GroupInfo, HistoryPage, Message, Transcript,
         },
         data_layer::{
-            CollectionSchema, DataLayerError, Mutation, QueryOptions, QueryResult, RawQueryResult,
-            RecordReadValue, RecordWriteValue, SqlValue,
+            CollectionSchema, DataLayerError, Mutation, QueryOptions, QueryResult, RankedOptions,
+            RankedRecord, RawQueryResult, RecordReadValue, RecordWriteValue, SqlValue,
         },
         events::{EventsError, ReadResult},
         http::FrameKind,
@@ -148,6 +148,18 @@ impl AppDataLayer for NativeAppHost {
         HostStore::query(&mut *state, collection, convert::query_options_in(opts))
             .await
             .map(convert::query_result_out)
+            .map_err(convert::data_layer_error_out)
+    }
+
+    async fn query_ranked(
+        &self,
+        collection: String,
+        opts: RankedOptions,
+    ) -> Result<Vec<RankedRecord>, DataLayerError> {
+        let mut state = self.0.state_mutex().await.lock().await;
+        HostStore::query_ranked(&mut *state, collection, convert::ranked_options_in(opts))
+            .await
+            .map(|records| records.into_iter().map(convert::ranked_record_out).collect())
             .map_err(convert::data_layer_error_out)
     }
 

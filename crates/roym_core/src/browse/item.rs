@@ -4,7 +4,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::intent::{AttributeValue, IntentKind, IntentPayload, IntentStatus, Variant};
+use crate::intent::{
+    AttributeValue, GiveEntry, IntentKind, IntentPayload, IntentStatus, ServiceLocation, Variant,
+    price::stated_returns,
+};
 
 /// The part of an offering that the evaluator reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +25,12 @@ pub struct BrowseItem {
     /// The close time of a want; `None` for an offering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closes_at_secs: Option<u64>,
+    /// An offering whose `location.where` is `remote`; false for a want.
+    #[serde(default)]
+    pub remote: bool,
+    /// What the intent states it takes or gives in return.
+    #[serde(default)]
+    pub returns: Vec<GiveEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +72,12 @@ impl BrowseItem {
             variants: payload.variants.iter().map(ItemVariant::from).collect(),
             thumb_hash: payload.images.first().map(|image| image.thumb_hash.clone()),
             closes_at_secs: payload.closes_at_secs(),
+            remote: payload.kind == IntentKind::Offer
+                && payload
+                    .location
+                    .as_ref()
+                    .is_some_and(|location| location.where_ == ServiceLocation::Remote),
+            returns: stated_returns(payload),
         }
     }
 }

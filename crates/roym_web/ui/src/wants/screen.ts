@@ -7,6 +7,7 @@ import { call } from "../rpc";
 import { renderWantBids } from "./bids";
 import { buildWantEditor } from "./editor";
 import { buildWantPublish } from "./publish";
+import { buildFindOfferings } from "./find_offerings";
 
 interface WantRow {
   intent_id: string;
@@ -154,6 +155,8 @@ export async function renderWants(container: HTMLElement, did = ""): Promise<voi
     };
     card.appendChild(publishBtn);
     card.appendChild(publishHost);
+
+    card.appendChild(buildFindOfferings(row.intent_id));
 
     const bidsBtn = text("button", t("want-bids-button"), "button want-bids-button") as HTMLButtonElement;
     bidsBtn.onclick = () => {

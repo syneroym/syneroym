@@ -9,6 +9,11 @@ import { base64urlToBytes, dataUrl } from "../images/codec";
 import { call } from "../rpc";
 import type { MembershipLabel } from "../exchanges/membership";
 
+export type GiveEntry =
+  | { kind: "currency"; methods?: string[] }
+  | { kind: "eep" }
+  | { kind: "goods-or-service"; categories: string[] };
+
 export interface BrowseQuery {
   kind?: "offer" | "want";
   category?: string;
@@ -20,6 +25,10 @@ export interface BrowseQuery {
   page?: { size?: number; cursor?: string };
   thumbnails?: boolean;
   intent_ids?: string[];
+  include_unpriced?: boolean;
+  include_remote?: boolean;
+  in_return?: GiveEntry[];
+  categories?: string[];
 }
 
 export type AttributeFilter =
