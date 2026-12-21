@@ -402,3 +402,17 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 *Status:* Fixed (eef544a9)
 
+## Plan review round 6 — Claude Sonnet 5.5 (Claude Code), 2026-12-21
+
+Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md) after `eef544a9`. I read the diff of that commit and searched the plan for the cap names.
+
+**Summary:** 0 blockers, 0 major, 0 minor. P26 holds. No new findings. 0 open.
+
+### The round 5 fix, checked
+
+| Id | Fixed in the plan | Checked |
+| --- | --- | --- |
+| P26 | The caps are named constants (`PENDING_CAP = 5_000`, `FINISHED_CAP = 50_000`); one helper takes both as parameters; production passes the constants and tests pass small values (5 and 8); T19 now has the finished-cap case (one new match queued, the oldest finished row evicted, `notifications_evicted` 1), the pending-cap case (`notifications_cut` grows, no eviction) and the prune past `keep_until_secs` | Correct. The queue run in D-F4-8 uses the same helper, and the old "5 000 finished rows" wording is gone. |
+
+No other plan text changed in that commit, so the earlier checks still hold. The plan, the EM doc and the IM doc agree on the caps, the counts and the check order.
+
