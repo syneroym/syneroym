@@ -459,7 +459,7 @@ Branch reviewed: `feat/m08f-f3-filters-relevance` at `b99b5d6f` (PR [#454](https
 
 Every row is then examined once in at most `ceil(rows / max)` runs. Add a test with the probe's shape: more than `max` current rows sort before an old row, and the old row is deleted within two or three runs. Do this for both services. Check that obligation's `the_drive_deletes_old_counter_rows_and_stops_at_five_hundred` still holds. Update B11, the EM deviation "F3: wire slot" and D-EM-22's prune sentence to say "at most N rows examined per drive, continuing from the last run".
 
-*Status:* Open
+*Status:* Fixed (3e650310); proof: ignoring the saved prune cursor made `prune_resumes_after_the_last_examined_row`, `the_drive_continues_pruning_from_the_last_examined_row` and `the_drive_reaches_old_rows_past_more_than_five_hundred_current_rows` fail, then reverted.
 
 #### R10 — minor — CI is red on the head commit (Playwright story 81)
 
@@ -471,7 +471,7 @@ Every row is then examined once in at most `ceil(rows / max)` runs. Add a test w
 
 *Fix.* Re-run the failed job. If it passes, record the run in `status.md` as a flake. If it fails again, read the node logs in the run's `e2e-logs` artifact for the demand delivery. Check whether the `obligation.demand` wire call was refused (`rate-limited`) or failed while the salt was created.
 
-*Status:* Open
+*Status:* Fixed (8aa1f750); rerun of run 50725461009 passed its Playwright E2E job and is recorded as a flake in `status.md`.
 
 #### R11 — minor — A backlog row that is still true was deleted instead of narrowed
 
@@ -483,7 +483,7 @@ Every row is then examined once in at most `ceil(rows / max)` runs. Add a test w
 
 *Fix.* Put the row back, narrowed: "With `sort: newest`, `price-asc` or `price-desc`, an exchange browse reads at most 200 distinct offerings or 800 index rows in id order, then sorts them. The ranked read fixes this only for relevance with text." Target `TBD`. Link `browse_ops.rs` `scan_matches`.
 
-*Status:* Open
+*Status:* Fixed (5ff136ce)
 
 #### R12 — minor — Inline multi-segment paths remain in added code
 
@@ -495,7 +495,7 @@ Every row is then examined once in at most `ceil(rows / max)` runs. Add a test w
 
 *Fix.* In `find.rs` and `exchange.rs`, `use super::find_filters::{self, FindFilters};` and `use super::find::{self, FindArgs};`. Then write `FindFilters`, `find_filters::apply_filters`, `FindArgs` and `find::find`. In the test files, import the types (`WantTerms`, `LocationTerms`, `ServiceLocation`, `AddressDisclosure`, `Price`, `PaymentModel`, `IntentKind`, `IntentStatus`, `GiveEntry`, `LocalText`, `LangTag`, `Area`, `TimeWindow`, `BrowseItem`, `IntentPayload`). Call functions through their parent module (`browse::item_area_match`). Then grep the added lines again for `::` chains.
 
-*Status:* Open
+*Status:* Fixed (fa022a42)
 
 #### R13 — minor — No real-SQLite check of `in_return` for `kind: want`
 
@@ -507,4 +507,4 @@ Every row is then examined once in at most `ceil(rows / max)` runs. Add a test w
 
 *Fix.* Add three wants to the fixture. Their `gives` are `goods-or-service: [wheat]`, `goods-or-service: [grain]` and `[eep]`. Then add `kind: want` queries to scenario 333, with `in_return` set to `goods grain`, `goods wheat`, `eep` and `currency`. Compare the result ids with `evaluate_fixture`, as the offer queries do.
 
-*Status:* Open
+*Status:* Fixed (d7617ce2); proof: changing the want in-return token to `g:wrong-...` made parity scenario 333 fail (`results differ from the evaluator`), then it passed on revert.
