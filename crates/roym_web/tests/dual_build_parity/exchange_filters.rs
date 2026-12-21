@@ -25,12 +25,51 @@ fn sorted_result_ids(answer: &Value) -> Vec<String> {
     ids
 }
 
+async fn assert_queries_match_fixture(
+    h: &Harness,
+    queries: Vec<Value>,
+    intents: &[FilterOffering],
+    now: u64,
+) {
+    for mut query in queries {
+        query["page"] = json!({ "size": 50 });
+        let (w, _) = search_both(h, query.clone()).await;
+        let parsed: BrowseQuery = serde_json::from_value(query.clone()).unwrap();
+        let (expected_ids, expected_other_currency) = evaluate_fixture(&parsed, intents, now);
+        assert_eq!(
+            sorted_result_ids(&w),
+            expected_ids,
+            "results differ from the evaluator for query {query}: {w}"
+        );
+        if parsed.price.is_some() {
+            assert_eq!(
+                w["result"]["skipped_currency"]["count"].as_u64().unwrap() as usize,
+                expected_other_currency,
+                "other-currency count differs for {query}: {w}"
+            );
+        }
+        if parsed.categories.is_some() {
+            assert_eq!(
+                w["result"]["facets"]["categories"],
+                json!([]),
+                "a categories query must carry no category facet: {w}"
+            );
+        } else {
+            assert_eq!(
+                w["result"]["facets"]["categories"],
+                expected_category_facets(&parsed, intents, now),
+                "category facet differs from the evaluator for {query}: {w}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn scenario_333_filter_fields_match_the_evaluator_over_real_sqlite_parity() {
     let h = harness().await;
-    let offerings = seed_filter_fixture(&h).await;
+    let fixture = seed_filter_fixture(&h).await;
     let now = clock::now_secs();
-    let queries = vec![
+    let offer_queries = vec![
         json!({ "price": { "currency": "EUR", "max_minor": 8_000 } }),
         json!({
             "price": { "currency": "EUR", "max_minor": 8_000 },
@@ -55,41 +94,17 @@ async fn scenario_333_filter_fields_match_the_evaluator_over_real_sqlite_parity(
             "include_unpriced": true,
             "include_remote": true,
             "in_return": [{ "kind": "currency" }, { "kind": "eep" }],
-            "area": { "kind": "circle", "lat_e6": 52_520_000, "lon_e6": 13_405_000, "radius_m": 10_000 },
-            "page": { "size": 50 }
+            "area": { "kind": "circle", "lat_e6": 52_520_000, "lon_e6": 13_405_000, "radius_m": 10_000 }
         }),
     ];
-    for mut query in queries {
-        query["page"] = json!({ "size": 50 });
-        let (w, _) = search_both(&h, query.clone()).await;
-        let parsed: BrowseQuery = serde_json::from_value(query.clone()).unwrap();
-        let (expected_ids, expected_other_currency) = evaluate_fixture(&parsed, &offerings, now);
-        assert_eq!(
-            sorted_result_ids(&w),
-            expected_ids,
-            "results differ from the evaluator for query {query}: {w}"
-        );
-        if parsed.price.is_some() {
-            assert_eq!(
-                w["result"]["skipped_currency"]["count"].as_u64().unwrap() as usize,
-                expected_other_currency,
-                "other-currency count differs for {query}: {w}"
-            );
-        }
-        if parsed.categories.is_some() {
-            assert_eq!(
-                w["result"]["facets"]["categories"],
-                json!([]),
-                "a categories query must carry no category facet: {w}"
-            );
-        } else {
-            assert_eq!(
-                w["result"]["facets"]["categories"],
-                expected_category_facets(&parsed, &offerings, now),
-                "category facet differs from the evaluator for {query}: {w}"
-            );
-        }
-    }
+    assert_queries_match_fixture(&h, offer_queries, &fixture.offerings, now).await;
+    let want_queries = vec![
+        json!({ "kind": "want", "in_return": [{ "kind": "goods-or-service", "categories": ["grain"] }] }),
+        json!({ "kind": "want", "in_return": [{ "kind": "goods-or-service", "categories": ["wheat"] }] }),
+        json!({ "kind": "want", "in_return": [{ "kind": "eep" }] }),
+        json!({ "kind": "want", "in_return": [{ "kind": "currency" }] }),
+    ];
+    assert_queries_match_fixture(&h, want_queries, &fixture.wants, now).await;
 }
 
 #[tokio::test]
@@ -320,7 +335,7 @@ async fn scenario_336_ranked_search_returns_the_best_two_hundred_parity() {
 #[tokio::test]
 async fn scenario_336_all_new_fields_with_relevance_agree_on_both_builds() {
     let h = harness().await;
-    let offerings = seed_filter_fixture(&h).await;
+    let fixture = seed_filter_fixture(&h).await;
     let query = json!({
         "kind": "offer",
         "categories": ["clothing", "gardening"],
@@ -341,7 +356,7 @@ async fn scenario_336_all_new_fields_with_relevance_agree_on_both_builds() {
     let mut without_text = query;
     without_text.as_object_mut().unwrap().remove("text");
     let parsed: BrowseQuery = serde_json::from_value(without_text).unwrap();
-    let (expected_ids, _) = evaluate_fixture(&parsed, &offerings, clock::now_secs());
+    let (expected_ids, _) = evaluate_fixture(&parsed, &fixture.offerings, clock::now_secs());
     for row in results {
         let id = row["intent_id"].as_str().unwrap();
         assert!(

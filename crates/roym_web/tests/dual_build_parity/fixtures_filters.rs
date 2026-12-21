@@ -4,9 +4,11 @@
 
 use serde_json::{Value, json};
 use syneroym_roym_core::{
-    browse::{BrowseQuery, FacetRow, Skip, Verdict, evaluate, facets},
+    browse::{BrowseItem, BrowseQuery, FacetRow, Skip, Verdict, evaluate, facets},
+    intent::IntentPayload,
     taxonomy::{self, Taxonomy},
 };
+use syneroym_signed_record::Envelope;
 
 use super::{fixtures::*, helpers::*};
 
@@ -218,37 +220,64 @@ pub(crate) async fn save_and_publish_offering(h: &Harness, params: Value) -> (St
     (intent_id, envelope)
 }
 
-/// Seeds all thirty fixture offerings into the primary exchange.
-pub(crate) async fn seed_filter_fixture(h: &Harness) -> Vec<FilterOffering> {
-    ensure_filter_exchange(h).await;
-    let mut out = Vec::new();
-    for params in filter_offering_params() {
-        let (intent_id, envelope) = save_and_publish_offering(h, params).await;
-        out.push(FilterOffering { intent_id, envelope });
-    }
-    out
+pub(crate) struct FilterFixture {
+    pub(crate) offerings: Vec<FilterOffering>,
+    pub(crate) wants: Vec<FilterOffering>,
 }
 
-/// Evaluates one query over fixture offerings with the shared evaluator.
+fn filter_want_params() -> Vec<Value> {
+    let now = wall_now();
+    let gives = [
+        json!([{ "kind": "goods-or-service", "categories": ["wheat"] }]),
+        json!([{ "kind": "goods-or-service", "categories": ["grain"] }]),
+        json!([{ "kind": "eep" }]),
+    ];
+    gives
+        .into_iter()
+        .enumerate()
+        .map(|(index, gives)| {
+            let mut params =
+                want_params(&format!("filter-want-{index}"), &format!("Filter want {index}"), now);
+            params["categories"] = json!(["food"]);
+            params["want"]["gives"] = gives;
+            params
+        })
+        .collect()
+}
+
+/// Seeds the fixture offerings and wants into the primary exchange.
+pub(crate) async fn seed_filter_fixture(h: &Harness) -> FilterFixture {
+    ensure_filter_exchange(h).await;
+    let mut offerings = Vec::new();
+    for params in filter_offering_params() {
+        let (intent_id, envelope) = save_and_publish_offering(h, params).await;
+        offerings.push(FilterOffering { intent_id, envelope });
+    }
+    let mut wants = Vec::new();
+    for params in filter_want_params() {
+        let (intent_id, envelope) = save_and_publish_offering(h, params).await;
+        wants.push(FilterOffering { intent_id, envelope });
+    }
+    FilterFixture { offerings, wants }
+}
+
+/// Evaluates one query over fixture intents with the shared evaluator.
 /// Returns the sorted matching intent ids and the other-currency count.
 pub(crate) fn evaluate_fixture(
     query: &BrowseQuery,
-    offerings: &[FilterOffering],
+    intents: &[FilterOffering],
     now_secs: u64,
 ) -> (Vec<String>, usize) {
     let taxonomy: &Taxonomy = taxonomy::base().expect("base taxonomy");
     let mut ids = Vec::new();
     let mut other_currency = 0usize;
-    for offering in offerings {
-        let envelope =
-            syneroym_signed_record::Envelope::from_json(&offering.envelope).expect("envelope");
-        let payload: syneroym_roym_core::intent::IntentPayload =
-            serde_json::from_value(envelope.payload).expect("payload");
-        let item =
-            syneroym_roym_core::browse::BrowseItem::from_payload(&payload, envelope.issued_at_secs);
+    for intent in intents {
+        let envelope = Envelope::from_json(&intent.envelope).expect("envelope");
+        let payload: IntentPayload = serde_json::from_value(envelope.payload).expect("payload");
+        let item = BrowseItem::from_payload(&payload, envelope.issued_at_secs);
         let areas = payload.areas();
         match evaluate(query, taxonomy, &item, &areas, Skip::Nothing, now_secs) {
-            Verdict::Match { .. } => ids.push(offering.intent_id.clone()),
+            Verdict::Match { .. } => ids.push(intent.intent_id.clone()),
             Verdict::OtherCurrency => other_currency += 1,
             Verdict::NoMatch => {}
         }
@@ -260,18 +289,15 @@ pub(crate) fn evaluate_fixture(
 /// The category facet the evaluator expects over the same offerings.
 pub(crate) fn expected_category_facets(
     query: &BrowseQuery,
-    offerings: &[FilterOffering],
+    intents: &[FilterOffering],
     now_secs: u64,
 ) -> Value {
     let taxonomy: &Taxonomy = taxonomy::base().expect("base taxonomy");
     let mut items = Vec::new();
-    for offering in offerings {
-        let envelope =
-            syneroym_signed_record::Envelope::from_json(&offering.envelope).expect("envelope");
-        let payload: syneroym_roym_core::intent::IntentPayload =
-            serde_json::from_value(envelope.payload).expect("payload");
-        let item =
-            syneroym_roym_core::browse::BrowseItem::from_payload(&payload, envelope.issued_at_secs);
+    for intent in intents {
+        let envelope = Envelope::from_json(&intent.envelope).expect("envelope");
+        let payload: IntentPayload = serde_json::from_value(envelope.payload).expect("payload");
+        let item = BrowseItem::from_payload(&payload, envelope.issued_at_secs);
         items.push((item, payload.areas()));
     }
     let rows: Vec<FacetRow<'_>> =
