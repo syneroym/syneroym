@@ -22,7 +22,11 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    SOURCES, ensure_coll, published_to, published_to::PublishedToEntry, put_json, remote_call,
+    SOURCES,
+    drive::allow_list,
+    ensure_coll,
+    published_to::{self, PublishedToEntry},
+    put_json, remote_call,
 };
 use crate::app;
 
@@ -187,6 +191,7 @@ pub(crate) async fn add_source<H: AppHost>(
     if let Err(e) = put_json(host, SOURCES, &did, &row).await {
         return Err(Response::internal_error(e));
     }
+    let _ = allow_list::push(host, None, now).await;
     Ok(AddSourceOutput { source: row, probe: probe_note })
 }
 
@@ -205,6 +210,7 @@ pub(crate) async fn remove_source<H: AppHost>(
     if existed && let Err(e) = AppDataLayer::delete(host, SOURCES.to_string(), did).await {
         return Err(Response::internal_error(e.to_string()));
     }
+    let _ = allow_list::push(host, None, clock::now_secs()).await;
     Ok(app::RemovedOutput { removed: existed })
 }
 
@@ -284,6 +290,7 @@ pub(crate) async fn publish_to_source<H: AppHost>(
     if let Some(thumbnail) = read_first_thumbnail(host, &envelope).await {
         params["thumbnail"] = json!(thumbnail);
     }
+    let _ = allow_list::push(host, Some(&source), clock::now_secs()).await;
     let publish_req = json!({ "method": "exchange.publish", "params": params }).to_string();
     let raw = match remote_call::call_remote(host, &source, services::EXCHANGE, &publish_req, false)
         .await
@@ -309,6 +316,7 @@ pub(crate) async fn publish_to_source<H: AppHost>(
     )
     .await
     .map_err(Response::internal_error)?;
+    let _ = allow_list::push(host, None, clock::now_secs()).await;
     Ok(reply)
 }
 

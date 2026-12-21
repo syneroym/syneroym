@@ -64,6 +64,10 @@ pub enum IntentError {
     MemberOfNotDid(String),
     #[error("shop_address is longer than {MAX_SHOP_ADDRESS_LEN} bytes")]
     ShopAddressTooLong,
+    #[error("inbox_address is longer than {MAX_SHOP_ADDRESS_LEN} bytes")]
+    InboxAddressTooLong,
+    #[error("inbox_address '{0}' is not a did:key")]
+    InboxAddressNotDid(String),
     #[error("payee is longer than {MAX_PAYEE_LEN} bytes")]
     PayeeTooLong,
     #[error("more than {MAX_PAYMENT_METHODS} payment methods")]

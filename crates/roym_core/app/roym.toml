@@ -63,8 +63,9 @@ source = "target/wasm32-wasip2/release/syneroym_roym_catalog.wasm"
 interfaces = ["syneroym-roym:catalog/api@0.1.0"]
 visibility = "public"
 # An offering carries the person's own conversation address, read from
-# their `profile` record when `intent.set` omits it.
-depends_on = ["profile"]
+# their `profile` record when `intent.set` omits it, and asks its node's
+# `inbox` for the address that receives match notifications.
+depends_on = ["profile", "inbox"]
 
 [services.catalog.health_check.rpc]
 interface = "syneroym-roym:catalog/api@0.1.0"
@@ -114,9 +115,10 @@ interfaces = ["syneroym-roym:exchange/api@0.1.0"]
 visibility = "public"
 topology_visibility = "open"
 # The offering owner publishes their own offering to the exchange, so the
-# service reads the signed envelope from catalog, and the drive reads its
-# own node's membership authority as a sibling.
-depends_on = ["catalog", "membership"]
+# service reads the signed envelope from catalog, the drive reads its own
+# node's membership authority as a sibling, and the client half pushes the
+# allow-list to this node's inbox.
+depends_on = ["catalog", "membership", "inbox"]
 
 [services.exchange.health_check.rpc]
 interface = "syneroym-roym:exchange/api@0.1.0"
@@ -168,6 +170,10 @@ service_type = "wasm"
 source = "target/wasm32-wasip2/release/syneroym_roym_inbox.wasm"
 interfaces = ["syneroym-roym:inbox/api@0.1.0"]
 visibility = "public"
+# A deferred notification can only reach a service through its one
+# `invoke`, so the admission table, not this list, decides which methods a
+# mailbox may carry.
+mailbox_methods = ["syneroym-roym:inbox/api@0.1.0#invoke"]
 
 [services.inbox.health_check.rpc]
 interface = "syneroym-roym:inbox/api@0.1.0"

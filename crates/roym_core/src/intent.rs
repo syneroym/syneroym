@@ -206,6 +206,10 @@ pub struct IntentPayload {
     /// the profile fills it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shop_address: Option<String>,
+    /// The routing id of the owner's `inbox`. Its presence is the owner's
+    /// consent to be notified about matching intents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inbox_address: Option<String>,
     pub status: IntentStatus,
 
     /// The Roym extension that books this offering. Absent for the plain
@@ -358,6 +362,14 @@ impl IntentPayload {
             && address.len() > MAX_SHOP_ADDRESS_LEN
         {
             return Err(IntentError::ShopAddressTooLong);
+        }
+        if let Some(address) = &self.inbox_address {
+            if address.len() > MAX_SHOP_ADDRESS_LEN {
+                return Err(IntentError::InboxAddressTooLong);
+            }
+            if !crate::person::is_did_key(address) {
+                return Err(IntentError::InboxAddressNotDid(address.clone()));
+            }
         }
         // A want states its own category count rule, so it keeps its code.
         if self.kind != IntentKind::Want && self.categories.len() > MAX_CATEGORIES {

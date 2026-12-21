@@ -45,6 +45,7 @@ pub(in crate::app) fn sample_payload() -> IntentPayload {
         categories: vec!["plumbing".to_string(), "repair".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
         shop_address: None,
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,

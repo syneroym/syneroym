@@ -1377,10 +1377,10 @@ measured in raw and gzip bytes.
 
 | Component | Baseline | Stop |
 | --- | --- | --- |
-| `exchange` WASM | measure in S0 (F2 stop was 2 311 283) | max(existing, baseline + 10 %) |
-| `inbox` WASM (links verify/signing) | measure in S0 (shell 202 114) | max(921 600, baseline + 10 %) |
-| `catalog` WASM | measure in S0 | baseline + 10 % |
-| Hub main script `gzip -9` | measure in S0 (F2 100 903) | max(103 820, baseline + 10 %) |
+| `exchange` WASM | 2 293 360 | 2 523 136 |
+| `inbox` WASM (links verify/signing) | 201 398 | 921 600 |
+| `catalog` WASM | 1 648 979 | 1 814 528 |
+| Hub main script `gzip -9` | 101 717 | 112 640 |
 | Hub lazy Matches chunk | measure after S15 | raw baseline + 10 %; gzip baseline + 10 % |
 
 **Stop values.** Stop and ask the owner when one trips:

@@ -27,6 +27,7 @@ pub mod catalog;
 pub mod check;
 pub mod conversation;
 pub mod exchange;
+pub mod inbox;
 pub mod membership;
 pub mod obligation;
 pub mod profile;

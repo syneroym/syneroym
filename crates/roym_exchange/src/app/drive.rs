@@ -17,6 +17,7 @@ use super::{
     synorg,
 };
 
+pub(in crate::app) mod allow_list;
 mod rounds;
 #[cfg(test)]
 mod tests;

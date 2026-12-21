@@ -156,6 +156,7 @@ fn peer_offering(key: &Identity, peer_did: &str, model: &str, now: u64) -> (Stri
         categories: vec!["gardening".to_string()],
         conversation_address: peer_did.to_string(),
         shop_address: None,
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,

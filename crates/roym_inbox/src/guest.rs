@@ -46,7 +46,12 @@ struct Inbox;
 
 impl ApiGuest for Inbox {
     fn invoke(request: String) -> Result<String, String> {
-        block_on(dual_build::handle_invoke(&GuestHost, &request, crate::app::invoke))
+        block_on(dual_build::handle_wire_invoke(
+            &GuestHost,
+            &request,
+            crate::api::WIRE_REACHABLE,
+            crate::app::invoke,
+        ))
     }
 
     fn status() -> Result<String, String> {

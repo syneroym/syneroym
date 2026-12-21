@@ -93,6 +93,8 @@ mod fulfilment;
 mod group;
 #[path = "dual_build_parity/group_lifecycle.rs"]
 mod group_lifecycle;
+#[path = "dual_build_parity/inbox.rs"]
+mod inbox;
 #[path = "dual_build_parity/intent.rs"]
 mod intent;
 #[path = "dual_build_parity/membership.rs"]
