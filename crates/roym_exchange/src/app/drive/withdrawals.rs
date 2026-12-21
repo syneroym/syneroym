@@ -4,10 +4,7 @@ use std::collections::HashMap;
 
 use syneroym_app_host::{
     AppHost, AppQueued,
-    types::{
-        proxy::{CallOptions, CallTarget},
-        queued::{QueueOptions, QueuedState},
-    },
+    types::queued::{QueueOptions, QueuedState},
 };
 use syneroym_roym_core::{
     admit, clock,
@@ -21,9 +18,12 @@ use syneroym_roym_core::{
     services,
 };
 
-use super::super::{
-    publication_ops,
-    published_to::{self, PublishedToRow, PublishedToWithdrawal},
+use super::{
+    super::{
+        publication_ops,
+        published_to::{self, PublishedToRow, PublishedToWithdrawal},
+    },
+    queued,
 };
 
 pub(in crate::app) const MAX_WITHDRAWALS_PER_DRIVE: usize = 20;
@@ -368,22 +368,13 @@ async fn enqueue_current<H: AppHost>(
         "params": { "envelope": current.envelope },
     })
     .to_string();
-    let params = serde_json::json!([frame]).to_string();
-    AppQueued::enqueue_tracked(
+    queued::enqueue(
         host,
-        CallTarget::Service(row.address.clone()),
+        row.address.clone(),
         services::EXCHANGE.interface.to_string(),
-        "invoke".to_string(),
-        params,
-        Some(CallOptions {
-            protocol: None,
-            idempotent: true,
-            timeout_ms: None,
-            routing_key: None,
-            idempotency_key: Some(key.to_string()),
-        }),
+        frame,
+        key.to_string(),
         QueueOptions { deposit_first: false, retry_until_secs: Some(now + RETRY_UNTIL_SECS) },
     )
     .await
-    .map_err(|e| e.to_string())
 }

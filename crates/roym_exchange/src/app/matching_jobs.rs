@@ -1,0 +1,318 @@
+//! Match jobs: written by `exchange.publish` for a new active version and
+//! worked by `exchange.drive`, one job at a time.
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use syneroym_app_host::{
+    AppDataLayer, AppHost,
+    types::data_layer::{DataLayerError, IndexType, QueryOptions},
+};
+use syneroym_roym_core::{
+    admit, clock,
+    intent::IntentKind,
+    method::exchange::{ExchangeSettings, MatchingCounts},
+    paging,
+    taxonomy::Taxonomy,
+};
+
+use super::{
+    MATCH_JOBS, NOTIFY_QUEUE, PUBLICATIONS, counts,
+    drive::notify_queue::QueueState,
+    ensure_coll, get_json, idx, put_json,
+    status_cache::{AuthorityView, CacheRowMap},
+};
+
+mod offering;
+#[cfg(test)]
+pub(in crate::app) mod tests;
+mod want;
+
+pub(in crate::app) const MAX_JOBS_PER_DRIVE: usize = 2;
+pub(in crate::app) const JOB_MAX_AGE_SECS: u64 = 7 * 86_400;
+pub(in crate::app) const NOTIFY_FLOOR_MS: u64 = 800;
+pub(in crate::app) const MAX_WANTS_PER_OFFERING: usize = 500;
+pub(in crate::app) const MAX_OFFERINGS_PER_WANT: usize = 500;
+pub(in crate::app) const MAX_CANDIDATE_ROWS: usize = 800;
+pub(in crate::app) const CANDIDATE_PAGE: u32 = 100;
+pub(in crate::app) const MAX_NOTIFICATIONS_PER_JOB: usize = 50;
+pub(in crate::app) const MATCH_JOBS_CAP: usize = 5_000;
+
+/// The verified fields of the version whose publish wrote a match job.
+pub(in crate::app) struct PublishedVersion {
+    pub intent_id: String,
+    pub record_id: String,
+    pub kind: IntentKind,
+    pub inbox_address: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(in crate::app) struct MatchJob {
+    pub intent_id: String,
+    pub record_id: String,
+    pub kind: IntentKind,
+    pub queued_at_secs: u64,
+}
+
+pub(in crate::app) struct JobContext<'a, 'v, H: AppHost> {
+    pub host: &'a H,
+    pub settings: &'a ExchangeSettings,
+    pub views: &'a [AuthorityView<'v>],
+    pub now: u64,
+    pub taxonomy: &'a Taxonomy,
+    pub source_exchange: &'a str,
+    pub counts: &'a mut MatchingCounts,
+    pub cache_rows: CacheRowMap,
+}
+
+/// Tracks the 50-notification bound of one job and counts its cut once.
+pub(in crate::app) struct NotificationBudget {
+    used: usize,
+    cut_counted: bool,
+}
+
+impl NotificationBudget {
+    pub(in crate::app) fn new() -> Self {
+        Self { used: 0, cut_counted: false }
+    }
+
+    pub(in crate::app) fn take(&mut self, counts: &mut MatchingCounts) -> bool {
+        if self.used >= MAX_NOTIFICATIONS_PER_JOB {
+            if !self.cut_counted {
+                counts.notifications_cut = counts.notifications_cut.saturating_add(1);
+                self.cut_counted = true;
+            }
+            return false;
+        }
+        self.used += 1;
+        true
+    }
+}
+
+pub(in crate::app) async fn ensure_jobs<H: AppHost>(host: &H) -> Result<(), String> {
+    ensure_coll(host, MATCH_JOBS, &[idx("queued_at_secs", IndexType::Numeric)]).await
+}
+
+pub(in crate::app) async fn has_work<H: AppHost>(host: &H) -> Result<bool, String> {
+    let page = match AppDataLayer::query(
+        host,
+        MATCH_JOBS.to_string(),
+        QueryOptions { filter: None, limit: Some(1), cursor: None },
+    )
+    .await
+    {
+        Ok(page) => page,
+        Err(DataLayerError::CollectionNotFound) => return Ok(false),
+        Err(e) => return Err(e.to_string()),
+    };
+    Ok(!page.records.is_empty())
+}
+
+pub(in crate::app) async fn after_publish<H: AppHost>(
+    host: &H,
+    version: &PublishedVersion,
+    same_version: bool,
+    now: u64,
+) -> Result<(), String> {
+    if same_version {
+        return Ok(());
+    }
+    ensure_jobs(host).await?;
+    super::drive::notify_queue::ensure_queue(host).await?;
+    let mut counts = counts::load(host).await?;
+    delete_stale_queue_rows(host, version).await?;
+    write_job(host, version, now, &mut counts).await?;
+    counts::save(host, &counts).await?;
+    let _ = host
+        .record_event(
+            "exchange.job".to_string(),
+            version.intent_id.clone(),
+            Some(version.record_id.clone()),
+        )
+        .await;
+    Ok(())
+}
+
+async fn delete_stale_queue_rows<H: AppHost>(
+    host: &H,
+    version: &PublishedVersion,
+) -> Result<(), String> {
+    let filter = json!({
+        "$or": [
+            { "own_intent_id": version.intent_id },
+            { "match_intent_id": version.intent_id },
+        ]
+    })
+    .to_string();
+    let rows: Vec<(String, super::drive::notify_queue::QueueRow)> =
+        paging::query_all_with_ids(host, NOTIFY_QUEUE, Some(filter)).await?;
+    for (id, row) in rows {
+        let queued = row.state == QueueState::Queued;
+        let own = row.own_intent_id == version.intent_id;
+        let address_changed =
+            own && Some(row.inbox_address.as_str()) != version.inbox_address.as_deref();
+        if queued || address_changed {
+            AppDataLayer::delete(host, NOTIFY_QUEUE.to_string(), id)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+async fn write_job<H: AppHost>(
+    host: &H,
+    version: &PublishedVersion,
+    now: u64,
+    counts: &mut MatchingCounts,
+) -> Result<(), String> {
+    let rows: Vec<(String, MatchJob)> = paging::query_all_with_ids(host, MATCH_JOBS, None).await?;
+    let exists = rows.iter().any(|(id, _)| id == &version.intent_id);
+    if !exists && rows.len() >= MATCH_JOBS_CAP {
+        let mut sorted = rows;
+        sorted.sort_by(|a, b| {
+            a.1.queued_at_secs.cmp(&b.1.queued_at_secs).then_with(|| a.0.cmp(&b.0))
+        });
+        let excess = sorted.len() + 1 - MATCH_JOBS_CAP;
+        for (id, _) in sorted.into_iter().take(excess) {
+            AppDataLayer::delete(host, MATCH_JOBS.to_string(), id)
+                .await
+                .map_err(|e| e.to_string())?;
+            counts.jobs_dropped = counts.jobs_dropped.saturating_add(1);
+        }
+    }
+    let job = MatchJob {
+        intent_id: version.intent_id.clone(),
+        record_id: version.record_id.clone(),
+        kind: version.kind,
+        queued_at_secs: now,
+    };
+    put_json(host, MATCH_JOBS, &version.intent_id, &job).await
+}
+
+pub(in crate::app) async fn forget<H: AppHost>(host: &H, intent_id: &str) -> Result<(), String> {
+    ensure_jobs(host).await?;
+    super::drive::notify_queue::ensure_queue(host).await?;
+    AppDataLayer::delete(host, MATCH_JOBS.to_string(), intent_id.to_string())
+        .await
+        .map_err(|e| e.to_string())?;
+    let filter = json!({
+        "$or": [
+            { "own_intent_id": intent_id },
+            { "match_intent_id": intent_id },
+        ]
+    })
+    .to_string();
+    AppDataLayer::delete_many(host, NOTIFY_QUEUE.to_string(), filter)
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub(in crate::app) async fn run<H: AppHost>(
+    host: &H,
+    settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
+    now: u64,
+    deadline_ms: u64,
+) -> Result<bool, String> {
+    ensure_jobs(host).await?;
+    let Some(taxonomy) = syneroym_roym_core::taxonomy::base() else {
+        return Err("the base taxonomy did not load".to_string());
+    };
+    let mut counts = counts::load(host).await?;
+    let source_exchange = admit::service_id(host).await;
+    let result = JobRun {
+        host,
+        settings,
+        views,
+        now,
+        deadline_ms,
+        taxonomy,
+        source_exchange: &source_exchange,
+        counts: &mut counts,
+    }
+    .run()
+    .await;
+    counts::save(host, &counts).await?;
+    result?;
+    has_work(host).await
+}
+
+struct JobRun<'a, 'v, H: AppHost> {
+    host: &'a H,
+    settings: &'a ExchangeSettings,
+    views: &'a [AuthorityView<'v>],
+    now: u64,
+    deadline_ms: u64,
+    taxonomy: &'a Taxonomy,
+    source_exchange: &'a str,
+    counts: &'a mut MatchingCounts,
+}
+
+impl<H: AppHost> JobRun<'_, '_, H> {
+    async fn run(self) -> Result<(), String> {
+        let mut jobs: Vec<(String, MatchJob)> =
+            paging::query_all_with_ids(self.host, MATCH_JOBS, None).await?;
+        jobs.sort_by(|a, b| {
+            a.1.queued_at_secs.cmp(&b.1.queued_at_secs).then_with(|| a.0.cmp(&b.0))
+        });
+        let mut cache_rows = CacheRowMap::new();
+        for (worked, (key, job)) in jobs.into_iter().enumerate() {
+            if worked >= MAX_JOBS_PER_DRIVE {
+                break;
+            }
+            let now_ms = clock::now_ms().max(0) as u64;
+            if now_ms >= self.deadline_ms
+                || self.deadline_ms.saturating_sub(now_ms) < NOTIFY_FLOOR_MS
+            {
+                break;
+            }
+            if self.now.saturating_sub(job.queued_at_secs) > JOB_MAX_AGE_SECS {
+                AppDataLayer::delete(self.host, MATCH_JOBS.to_string(), key)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                continue;
+            }
+            let result = {
+                let cache = std::mem::take(&mut cache_rows);
+                let mut ctx = JobContext {
+                    host: self.host,
+                    settings: self.settings,
+                    views: self.views,
+                    now: self.now,
+                    taxonomy: self.taxonomy,
+                    source_exchange: self.source_exchange,
+                    counts: &mut *self.counts,
+                    cache_rows: cache,
+                };
+                let outcome = match job.kind {
+                    IntentKind::Offer => offering::run(&mut ctx, &job).await,
+                    IntentKind::Want => want::run(&mut ctx, &job).await,
+                };
+                cache_rows = ctx.cache_rows;
+                outcome
+            };
+            result?;
+            AppDataLayer::delete(self.host, MATCH_JOBS.to_string(), key)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::app) async fn matched_publication<H: AppHost>(
+    host: &H,
+    job: &MatchJob,
+) -> Result<Option<super::publication_ops::PublicationRow>, String> {
+    let Some(publication) =
+        get_json::<H, super::publication_ops::PublicationRow>(host, PUBLICATIONS, &job.record_id)
+            .await?
+    else {
+        return Ok(None);
+    };
+    if publication.record_id != job.record_id || publication.intent_id != job.intent_id {
+        return Ok(None);
+    }
+    Ok(Some(publication))
+}

@@ -219,6 +219,30 @@ pub async fn bump<H: AppHost>(
     put_row(host, store.counters, &row_id, &row).await.map_err(Response::internal_error)
 }
 
+/// Gives one back a counter [`bump`] took when a send failed before delivery.
+/// Keeps the count at zero when the row is already gone.
+pub async fn decrement<H: AppHost>(
+    host: &H,
+    store: SlotStore,
+    key: &str,
+    now: u64,
+    window: Window,
+) -> Result<(), Response> {
+    let bucket = now / window.secs();
+    let row_id = counter_key(key, bucket);
+    let Some(current) = get_row::<H, CounterRow>(host, store.counters, &row_id)
+        .await
+        .map_err(Response::internal_error)?
+    else {
+        return Ok(());
+    };
+    if current.n == 0 {
+        return Ok(());
+    }
+    let row = CounterRow { n: current.n.saturating_sub(1) };
+    put_row(host, store.counters, &row_id, &row).await.map_err(Response::internal_error)
+}
+
 /// Whether a response is the shared `rate-limited` refusal.
 pub fn is_rate_limited(resp: &Response) -> bool {
     resp.error.as_ref().is_some_and(|e| e.message == "rate-limited")

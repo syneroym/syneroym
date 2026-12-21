@@ -1,7 +1,5 @@
 //! `exchange.drive`: the exchange's periodic work.
 
-use std::collections::HashSet;
-
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -11,17 +9,17 @@ use syneroym_roym_core::{
     wire_slot,
 };
 
-use super::{
-    WIRE_SLOT_STORE, issuer_did,
-    status_cache::{self, DRIVE_WORK_MS, MAX_DRIVE_ROUNDS},
-    synorg,
-};
+use super::{WIRE_SLOT_STORE, status_cache::DRIVE_WORK_MS, synorg};
 
 pub(in crate::app) mod allow_list;
+mod feed;
+pub(in crate::app) mod notify_queue;
+pub(in crate::app) mod queued;
 mod rounds;
 #[cfg(test)]
 mod tests;
 pub(in crate::app) mod withdrawals;
+pub(in crate::app) mod work_queues;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DriveOutput {
@@ -40,7 +38,7 @@ async fn prune_wire_slot_counters<H: AppHost>(
     deadline_ms: u64,
     warnings: &mut Vec<String>,
 ) {
-    let now_ms = clock::now_ms() as u64;
+    let now_ms = clock::now_ms().max(0) as u64;
     if deadline_ms.saturating_sub(now_ms) < 1_000 {
         return;
     }
@@ -51,6 +49,9 @@ async fn prune_wire_slot_counters<H: AppHost>(
             "wire_slots: {}",
             resp.error.map(|error| error.message).unwrap_or_default()
         ));
+    }
+    if let Err(e) = notify_queue::prune_old(host, clock::now_secs()).await {
+        warnings.push(format!("notify_queue_prune: {e}"));
     }
 }
 
@@ -69,89 +70,21 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     };
     let settings = match synorg::load_settings(host).await {
         Ok(Some(s)) => s,
-        Ok(None) => return Ok(DriveOutput { rounds: 0, again, warnings }),
+        Ok(None) => {
+            let (more, mut queue_warnings) = work_queues::run(host, deadline_ms, None).await;
+            again |= more;
+            warnings.append(&mut queue_warnings);
+            return Ok(DriveOutput { rounds: 0, again, warnings });
+        }
         Err(e) => return Err(Response::internal_error(e)),
     };
-    let mut failed_this_drive: HashSet<String> = HashSet::new();
-    rounds::remove_dropped_authorities(host, &settings).await.map_err(Response::internal_error)?;
-    let now = clock::now_secs();
-    let marked = status_cache::refresh_staleness(host, &settings, now)
-        .await
-        .map_err(Response::internal_error)?;
-    again |= marked;
-    let own_issuer = issuer_did(host).await;
-    let (own, remote) = rounds::split_authorities(&settings, own_issuer.as_deref());
-    let rotation = rounds::load_rotation(host).await.map_err(Response::internal_error)?;
-    let remote_rotated = rounds::rotate(remote, rotation);
-    let views =
-        status_cache::load_views(host, &settings, now).await.map_err(Response::internal_error)?;
-
-    let mut rounds_run = 0u32;
-    let mut own_again = false;
-    while rounds_run < MAX_DRIVE_ROUNDS && (clock::now_ms() as u64) < deadline_ms {
-        let mut did_work = false;
-        if let Some(own_authority) = own
-            && !failed_this_drive.contains(&own_authority.issuer_did)
-            && let Some(outcome) =
-                rounds::run_own_round(host, &settings, &views, own_authority, deadline_ms)
-                    .await
-                    .map_err(Response::internal_error)?
-        {
-            did_work |= outcome.more && !outcome.failed;
-            if outcome.failed {
-                failed_this_drive.insert(own_authority.issuer_did.clone());
-            }
-            own_again = outcome.more && !outcome.failed;
-        }
-        let works = rounds::plan_remote_works(
-            host,
-            &settings,
-            &remote_rotated,
-            own_issuer.as_deref(),
-            clock::now_secs(),
-            rounds_run,
-            &failed_this_drive,
-        )
-        .await
-        .map_err(Response::internal_error)?;
-        if let Some(result) = rounds::run_remote_round(host, &settings, &views, works, deadline_ms)
-            .await
-            .map_err(Response::internal_error)?
-        {
-            did_work |= result.did_work;
-            for (issuer_did, failed) in result.failed {
-                if failed {
-                    failed_this_drive.insert(issuer_did);
-                }
-            }
-        }
-        rounds_run += 1;
-        if !did_work {
-            break;
-        }
-    }
-
-    let marked = status_cache::refresh_staleness(host, &settings, clock::now_secs())
-        .await
-        .map_err(Response::internal_error)?;
-    again |= marked;
-    let fresh_views = status_cache::load_views(host, &settings, clock::now_secs())
-        .await
-        .map_err(Response::internal_error)?;
-    again |= status_cache::finish_policy_rewrite(host, &settings, &fresh_views, deadline_ms)
-        .await
-        .map_err(Response::internal_error)?;
-    let still_due = rounds::any_remote_still_due(
-        host,
-        &settings,
-        &remote_rotated,
-        &failed_this_drive,
-        clock::now_secs(),
-    )
-    .await
-    .map_err(Response::internal_error)?;
-    again |= still_due;
-    again |= own_again;
-    rounds::advance_rotation(host, rotation).await.map_err(Response::internal_error)?;
-    Ok(DriveOutput { rounds: rounds_run, again, warnings })
+    let feed_deadline =
+        work_queues::feed_deadline(host, deadline_ms, clock::now_secs(), &mut warnings).await;
+    let feed_out = feed::run(host, &settings, feed_deadline).await;
+    again |= feed_out.again;
+    warnings.extend(feed_out.warnings);
+    let (more, mut queue_warnings) = work_queues::run(host, deadline_ms, Some(&settings)).await;
+    again |= more;
+    warnings.append(&mut queue_warnings);
+    Ok(DriveOutput { rounds: feed_out.rounds, again, warnings })
 }

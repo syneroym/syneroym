@@ -14,6 +14,16 @@
   ],
   "dispute_path": "string",
   "issuer_did": "string",
+  "matching": {
+    "daily_limited": "number",
+    "dropped_stale": "number",
+    "jobs_dropped": "number",
+    "notifications_cut": "number",
+    "notifications_evicted": "number",
+    "notifications_oversize": "number",
+    "offerings_cut": "number",
+    "wants_cut": "number"
+  },
   "name": "string",
   "policy": {
     "authorities": [

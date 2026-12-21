@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use syneroym_app_host::AppHost;
+use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     image::sha256_hex,
     method::{
@@ -14,8 +14,8 @@ use syneroym_roym_core::{
 };
 
 use super::super::{
-    NODE_STATE, PUBLISHED_TO, SOURCES, ensure_coll, get_json, published_to,
-    published_to::PublishedToRow, put_json,
+    NODE_STATE, PUBLISHED_TO, SOURCES, ensure_coll, published_to, published_to::PublishedToRow,
+    put_json,
 };
 
 const ALLOW_STATE_KEY: &str = "inbox_allow_list";
@@ -70,10 +70,14 @@ pub(in crate::app) async fn push<H: AppHost>(
     now: u64,
 ) -> Result<(), String> {
     let list = build_list(host, extra).await?;
+    ensure_coll(host, NODE_STATE, &[]).await?;
+    let state = load_state(host).await?;
+    if list.is_empty() && state.is_none() {
+        return Ok(());
+    }
     let bytes = serde_json::to_vec(&list).map_err(|e| e.to_string())?;
     let digest = sha256_hex(&bytes);
-    ensure_coll(host, NODE_STATE, &[]).await?;
-    if let Some(state) = get_json::<H, AllowState>(host, NODE_STATE, ALLOW_STATE_KEY).await?
+    if let Some(state) = &state
         && state.digest == digest
         && now.saturating_sub(state.pushed_at_secs) < PUSH_INTERVAL_SECS
     {
@@ -100,6 +104,16 @@ pub(in crate::app) async fn push<H: AppHost>(
         }
         Err(SiblingError::Refused(e)) => Err(format!("inbox.set-allowed: {}", e.message)),
         Err(e) => Err(format!("inbox.set-allowed: {e}")),
+    }
+}
+
+async fn load_state<H: AppHost>(host: &H) -> Result<Option<AllowState>, String> {
+    match AppDataLayer::get(host, NODE_STATE.to_string(), ALLOW_STATE_KEY.to_string()).await {
+        Ok(Some(row)) => {
+            serde_json::from_slice::<AllowState>(&row.payload).map(Some).map_err(|e| e.to_string())
+        }
+        Ok(None) | Err(DataLayerError::CollectionNotFound) => Ok(None),
+        Err(e) => Err(e.to_string()),
     }
 }
 

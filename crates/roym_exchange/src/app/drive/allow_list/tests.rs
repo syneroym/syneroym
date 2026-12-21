@@ -84,6 +84,7 @@ async fn build_list_puts_sources_first_then_live_published_and_caps() {
 #[tokio::test]
 async fn push_skips_within_an_hour_and_retries_after_a_failure() {
     let host = TestHost::default();
+    source(&host, "did:key:hA").await;
     let seen = capture_push(&host);
     push(&host, None, 1_000).await.unwrap();
     push(&host, None, 1_000).await.unwrap();

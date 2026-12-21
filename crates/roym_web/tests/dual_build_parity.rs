@@ -73,6 +73,8 @@ mod exchange_compat;
 mod exchange_filters;
 #[path = "dual_build_parity/exchange_find.rs"]
 mod exchange_find;
+#[path = "dual_build_parity/exchange_matching.rs"]
+mod exchange_matching;
 #[path = "dual_build_parity/exchange_publish.rs"]
 mod exchange_publish;
 #[path = "dual_build_parity/exchange_status.rs"]

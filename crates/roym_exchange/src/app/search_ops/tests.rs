@@ -26,6 +26,26 @@ use syneroym_roym_core::{
 
 use super::{build_index_rows, index_text, search_index_key};
 
+fn signed_envelope(
+    payload: &IntentPayload,
+    key: &syneroym_identity::Identity,
+    issued_at: u64,
+) -> String {
+    let issuer = syneroym_identity::substrate::derive_did_key(&key.public_key());
+    let draft = syneroym_roym_core::record::RecordDraft {
+        version: syneroym_roym_core::intent::INTENT_VERSION,
+        record_type: syneroym_roym_core::record::RECORD_INTENT.to_string(),
+        subject: payload.intent_id.clone(),
+        payload: serde_json::to_value(payload).unwrap(),
+        expires_at_secs: None,
+        supersedes: None,
+    };
+    let (mut env, bytes) =
+        syneroym_roym_core::record::Envelope::unsigned(draft, issuer, None, issued_at).unwrap();
+    env.attach_signature(z32::encode(&key.sign(&bytes).to_bytes())).unwrap();
+    env.to_json().unwrap()
+}
+
 pub(in crate::app) fn sample_payload() -> IntentPayload {
     IntentPayload {
         intent_id: derive_intent_id("did:key:zIssuer", IntentKind::Offer, "pipe-fix").unwrap(),
@@ -226,6 +246,90 @@ fn a_wants_index_row_holds_its_area_kind_budget_and_close_time() {
         build_index_rows(&offering, "rec_offer", "did:key:zOfferer", 10, 20, None, (0, 500, None));
     assert_eq!(rows[0].columns.kind, IntentKind::Offer);
     assert_eq!(rows[0].closes_at_secs, (1u64 << 53) - 1);
+}
+
+#[test]
+fn index_rows_carry_inbox_address_notify_want_query_and_members_of() {
+    use syneroym_roym_core::{
+        intent::{OpenTo, RelationshipTerms},
+        matching::query_for_want,
+    };
+
+    let mut want = sample_want_payload("int_want_fields", 5_000);
+    want.inbox_address = Some("did:key:zInbox".to_string());
+    let rows = build_index_rows(&want, "rec_w", "did:key:zWanter", 10, 20, None, (0, 500, None));
+    assert_eq!(rows[0].inbox_address.as_deref(), Some("did:key:zInbox"));
+    assert!(rows[0].notify);
+    assert_eq!(rows[0].want_query, Some(query_for_want(&want)));
+    assert_eq!(rows[0].members_of, None);
+
+    let mut offer = sample_payload();
+    offer.inbox_address = Some("did:key:zInbox".to_string());
+    offer.relationship = Some(RelationshipTerms {
+        open_to: OpenTo::Members,
+        member_of: Some("did:key:zGuild".to_string()),
+    });
+    let rows = build_index_rows(&offer, "rec_o", "did:key:zOfferer", 10, 20, None, (0, 500, None));
+    assert!(rows[0].notify);
+    assert_eq!(rows[0].members_of.as_deref(), Some("did:key:zGuild"));
+    assert_eq!(rows[0].want_query, None);
+
+    let plain = sample_payload();
+    let rows = build_index_rows(&plain, "rec_o2", "did:key:zOfferer", 10, 20, None, (0, 500, None));
+    assert!(!rows[0].notify);
+    assert_eq!(rows[0].members_of, None);
+}
+
+#[test]
+fn search_index_indexes_include_kind_and_notify() {
+    let names: Vec<String> =
+        crate::app::search_index_indexes().into_iter().map(|idx| idx.field_name).collect();
+    assert!(names.contains(&"kind".to_string()));
+    assert!(names.contains(&"notify".to_string()));
+}
+
+#[tokio::test]
+async fn reindex_writes_the_new_index_fields() {
+    use syneroym_roym_core::matching::query_for_want;
+
+    use crate::app::{PUBLICATIONS, SEARCH_INDEX, publication_ops::PublicationRow};
+
+    let key = syneroym_identity::Identity::from_bytes(&[11; 32]);
+    let issuer = syneroym_identity::substrate::derive_did_key(&key.public_key());
+    let now = clock::now_secs();
+    let mut want = sample_want_payload("int_want_reindex", now + 86_400);
+    want.slug = "want-reindex".to_string();
+    want.intent_id =
+        syneroym_roym_core::intent::derive_intent_id(&issuer, IntentKind::Want, &want.slug)
+            .unwrap();
+    want.inbox_address = Some("did:key:zInbox".to_string());
+    let envelope = signed_envelope(&want, &key, now);
+    let verdict = syneroym_roym_core::intent::verify_envelope(&envelope, now);
+    assert!(verdict.verified, "{:?}", verdict.reason);
+    let record_id = "rec_want_reindex";
+    let host = TestHost::default();
+    host.set_storage_row(
+        PUBLICATIONS,
+        record_id,
+        &PublicationRow {
+            envelope,
+            record_id: record_id.to_string(),
+            intent_id: want.intent_id.clone(),
+            issuer,
+            published_by: "did:key:zPublisher".to_string(),
+            issued_at_secs: now,
+            received_at_secs: now,
+            shop_name: None,
+            storefront_issued_at_secs: None,
+        },
+    );
+    crate::app::search_ops::rebuild_search_index(&host, None).await.unwrap();
+    let rows: Vec<super::BrowseIndexRow> =
+        syneroym_roym_core::paging::query_all(&host, SEARCH_INDEX, None).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].inbox_address.as_deref(), Some("did:key:zInbox"));
+    assert!(rows[0].notify);
+    assert_eq!(rows[0].want_query, Some(query_for_want(&want)));
 }
 
 fn seed_published_rows(host: &TestHost, now: u64, wants: usize, offers: usize) {

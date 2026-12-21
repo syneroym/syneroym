@@ -28,7 +28,7 @@ pub(super) async fn scan_ranked_matches<H: AppHost>(
     ctx: &BrowseContext<'_>,
     cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<(Vec<Matched>, SourceMap, bool), Response> {
-    let filter = exchange_filter(query_part, ctx.query, ctx.now).to_string();
+    let filter = exchange_filter(query_part, ctx.query, ctx.now, &[]).to_string();
     let options = RankedOptions { filter, limit: Some(EXCHANGE_ROW_LIMIT as u32) };
     let ranked = match AppDataLayer::query_ranked(host, SEARCH_INDEX.to_string(), options).await {
         Ok(records) => records,

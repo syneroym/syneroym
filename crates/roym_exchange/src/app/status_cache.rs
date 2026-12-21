@@ -113,7 +113,7 @@ impl CacheRow {
         from <= now && now < until
     }
 
-    fn membership_valid(&self, now: u64) -> bool {
+    pub(in crate::app) fn membership_valid(&self, now: u64) -> bool {
         let (from, until) = self.membership_window();
         from <= now && now < until
     }
@@ -226,7 +226,7 @@ pub(in crate::app) async fn listed_window_for<H: AppHost>(
     Ok((cut, listed_by))
 }
 
-async fn cached_row<H: AppHost>(
+pub(in crate::app) async fn cached_row<H: AppHost>(
     host: &H,
     cache: &mut CacheRowMap,
     issuer_did: &str,

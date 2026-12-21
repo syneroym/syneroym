@@ -16,11 +16,15 @@ pub mod client_find;
 pub mod client_find_for_want;
 pub mod client_runs;
 pub mod client_sources;
+mod counts;
 pub mod drive;
 pub mod held;
 pub mod hide_ops;
+pub mod matching_jobs;
+pub mod open_to;
 pub mod publication_ops;
 pub mod published_to;
+pub mod reach;
 mod remote_call;
 pub mod search_ops;
 pub mod shop_browse;
@@ -71,6 +75,12 @@ pub const DECISIONS: &str = "decisions";
 pub const NODE_STATE: &str = "node_state";
 /// Per-caller wire slots and the salt that maps a caller DID to one.
 pub const WIRE_SLOTS: &str = "wire_slots";
+/// One queued match job per intent; node-local work, never exported.
+pub const MATCH_JOBS: &str = "match_jobs";
+/// One row per notification to send, poll or remember; node-local.
+pub const NOTIFY_QUEUE: &str = "notify_queue";
+/// A final notification refusal, keyed by receiver address and own intent.
+pub const NOTIFY_STOPS: &str = "notify_stops";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
 
@@ -164,12 +174,14 @@ pub(in crate::app) fn search_runs_indexes() -> [IndexDefinition; 2] {
 /// another's). `issuer` backs `rewrite_listed_windows`'s per-member
 /// query, `intent_id`/`status` back the plain offering lookups, and
 /// `listed_until_secs` backs the host-side listed-window filter.
-pub(in crate::app) fn search_index_indexes() -> [IndexDefinition; 4] {
+pub(in crate::app) fn search_index_indexes() -> [IndexDefinition; 6] {
     [
         idx("intent_id", IndexType::String),
         idx("status", IndexType::String),
         idx("issuer", IndexType::String),
         idx("listed_until_secs", IndexType::Numeric),
+        idx("kind", IndexType::String),
+        idx("notify", IndexType::Boolean),
     ]
 }
 

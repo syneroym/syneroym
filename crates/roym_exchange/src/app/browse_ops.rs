@@ -45,12 +45,12 @@ mod ranked;
 type SourceMap = HashMap<String, (String, String, AreaMatch, usize)>;
 type PagedItem = (PagedResult, Vec<MembershipPair>);
 
-struct BrowseContext<'a> {
-    query: &'a BrowseQuery,
-    taxonomy: &'a Taxonomy,
-    settings: &'a ExchangeSettings,
-    views: &'a [status_cache::AuthorityView<'a>],
-    now: u64,
+pub(in crate::app) struct BrowseContext<'a> {
+    pub(in crate::app) query: &'a BrowseQuery,
+    pub(in crate::app) taxonomy: &'a Taxonomy,
+    pub(in crate::app) settings: &'a ExchangeSettings,
+    pub(in crate::app) views: &'a [status_cache::AuthorityView<'a>],
+    pub(in crate::app) now: u64,
 }
 
 pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<BrowseOutput> {
@@ -129,7 +129,8 @@ async fn compute_facets<H: AppHost>(
         return Ok((browse::facets(ctx.query, ctx.taxonomy, &refs, ctx.now), results_truncated));
     };
     let (listed_rows, truncated) =
-        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE, cache_rows).await?;
+        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE, &[], cache_rows)
+            .await?;
     let items: Vec<(BrowseItem, Vec<Area>)> = listed_rows
         .into_iter()
         .map(|(row, _)| (row.browse, row.area.into_iter().collect()))
@@ -147,8 +148,14 @@ fn ranked_results_query(query: &BrowseQuery) -> bool {
         && query.text.as_deref().is_some_and(|text| !text.trim().is_empty())
 }
 
-fn exchange_filter(query_part: &Value, query: &BrowseQuery, now: u64) -> Value {
+pub(in crate::app) fn exchange_filter(
+    query_part: &Value,
+    query: &BrowseQuery,
+    now: u64,
+    extra_clauses: &[Value],
+) -> Value {
     let mut clauses = search_ops::listed_clauses(now, query.kind());
+    clauses.extend(extra_clauses.iter().cloned());
     if query_part.as_object().is_some_and(|object| !object.is_empty()) {
         clauses.push(query_part.clone());
     }
@@ -156,15 +163,16 @@ fn exchange_filter(query_part: &Value, query: &BrowseQuery, now: u64) -> Value {
     json!({ "$and": clauses })
 }
 
-async fn read_listed<H: AppHost>(
+pub(in crate::app) async fn read_listed<H: AppHost>(
     host: &H,
     query_part: &Value,
     ctx: &BrowseContext<'_>,
     ceiling: usize,
     page_size: u32,
+    extra_clauses: &[Value],
     cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<(Vec<(BrowseIndexRow, AreaMatch)>, bool), Response> {
-    let filter = exchange_filter(query_part, ctx.query, ctx.now);
+    let filter = exchange_filter(query_part, ctx.query, ctx.now, extra_clauses);
     let (candidates, truncated) = match search_ops::collect_search_candidates::<H, BrowseIndexRow>(
         host,
         &filter,
@@ -213,7 +221,8 @@ async fn scan_matches<H: AppHost>(
     cache_rows: &mut status_cache::CacheRowMap,
 ) -> Result<(Vec<Matched>, SourceMap, bool), Response> {
     let (rows, truncated) =
-        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE, cache_rows).await?;
+        read_listed(host, filter, ctx, EXCHANGE_READ_LIMIT, EXCHANGE_PAGE_SIZE, &[], cache_rows)
+            .await?;
     let mut matched = Vec::new();
     let mut sources = HashMap::new();
     for (row, area_match) in rows {
@@ -286,6 +295,7 @@ async fn count_other_currency<H: AppHost>(
         ctx,
         MAX_SKIPPED_CURRENCY as usize,
         MAX_SKIPPED_CURRENCY,
+        &[],
         cache_rows,
     )
     .await?;

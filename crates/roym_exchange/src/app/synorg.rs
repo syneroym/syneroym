@@ -27,7 +27,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    SETTINGS, SETTINGS_KEY, ensure_coll, get_json, issuer_did, publication_ops, put_json,
+    SETTINGS, SETTINGS_KEY, counts, ensure_coll, get_json, issuer_did, publication_ops, put_json,
     status_cache,
 };
 
@@ -169,6 +169,7 @@ pub(crate) async fn info<H: AppHost>(
         Ok(states) => states,
         Err(e) => return Err(Response::internal_error(e)),
     };
+    let matching = counts::load(host).await.map_err(Response::internal_error)?;
     Ok(Some(ExchangeInfoOutput {
         name: settings.name,
         rules: settings.rules,
@@ -183,5 +184,6 @@ pub(crate) async fn info<H: AppHost>(
         signing_did,
         address,
         authorities: authority_views::status_views(&states),
+        matching,
     }))
 }

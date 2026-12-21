@@ -1,10 +1,59 @@
 use syneroym_roym_core::{
     area::Area,
-    method::exchange::{PolicyMode, PublishingPolicy},
+    method::exchange::{ExchangeInfoOutput, MatchingCounts, PolicyMode, PublishingPolicy},
     safety::PublicationLimits,
+    store,
+    testing::TestHost,
 };
 
-use super::ExchangeSettingsInput;
+use super::{ExchangeSettingsInput, info};
+use crate::app::{SETTINGS, SETTINGS_KEY, counts};
+
+#[test]
+fn exchange_info_without_matching_counts_still_reads_with_zeroes() {
+    let value = serde_json::json!({
+        "name": "Guild",
+        "rules": "r",
+        "area": [],
+        "categories": [],
+        "support_contact": "s@example.org",
+        "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "policy": { "mode": "open" }
+    });
+    let info: ExchangeInfoOutput = serde_json::from_value(value).unwrap();
+    assert_eq!(info.matching, MatchingCounts::default());
+}
+
+#[tokio::test]
+async fn exchange_info_reports_the_matching_counts() {
+    let host = TestHost::default();
+    let settings: syneroym_roym_core::method::exchange::ExchangeSettings =
+        serde_json::from_value(serde_json::json!({
+            "name": "Guild", "rules": "r", "area": [], "categories": [],
+            "support_contact": "s@example.org", "dispute_path": "d",
+            "retention_secs": 2_592_000,
+            "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+            "policy": { "mode": "open" },
+            "status_cache_secs": 900
+        }))
+        .unwrap();
+    store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
+    store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    let counts = MatchingCounts {
+        wants_cut: 2,
+        offerings_cut: 3,
+        notifications_cut: 4,
+        notifications_oversize: 5,
+        notifications_evicted: 6,
+        dropped_stale: 7,
+        daily_limited: 8,
+        jobs_dropped: 9,
+    };
+    counts::save(&host, &counts).await.unwrap();
+    let out = info(&host, syneroym_roym_core::method::WireNoParams {}).await.unwrap().unwrap();
+    assert_eq!(out.matching, counts);
+}
 
 #[test]
 fn exchange_settings_input_matches_settings_fields() {

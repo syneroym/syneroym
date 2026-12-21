@@ -68,6 +68,30 @@ pub struct ExchangeInfoOutput {
     pub address: String,
     #[serde(default)]
     pub authorities: Vec<AuthorityStatusView>,
+    #[serde(default)]
+    pub matching: MatchingCounts,
+}
+
+/// Matching counts since the node started counting. Every field defaults to
+/// zero so an older exchange's `exchange.info` still reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchingCounts {
+    #[serde(default)]
+    pub wants_cut: u64,
+    #[serde(default)]
+    pub offerings_cut: u64,
+    #[serde(default)]
+    pub notifications_cut: u64,
+    #[serde(default)]
+    pub notifications_oversize: u64,
+    #[serde(default)]
+    pub notifications_evicted: u64,
+    #[serde(default)]
+    pub dropped_stale: u64,
+    #[serde(default)]
+    pub daily_limited: u64,
+    #[serde(default)]
+    pub jobs_dropped: u64,
 }
 
 /// One authority in `exchange.info`, with its last successful read and
