@@ -311,14 +311,8 @@ fn verify_candidate(
         && let Some(payload) = verdict.payload.as_ref()
     {
         let reason = match (payload.kind, query_check.query.kind()) {
-            (
-                syneroym_roym_core::intent::IntentKind::Want,
-                syneroym_roym_core::intent::IntentKind::Offer,
-            ) => Some("not-an-offering"),
-            (
-                syneroym_roym_core::intent::IntentKind::Offer,
-                syneroym_roym_core::intent::IntentKind::Want,
-            ) => Some("not-a-want"),
+            (IntentKind::Want, IntentKind::Offer) => Some("not-an-offering"),
+            (IntentKind::Offer, IntentKind::Want) => Some("not-a-want"),
             _ => None,
         };
         if let Some(reason) = reason {

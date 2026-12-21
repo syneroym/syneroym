@@ -37,9 +37,10 @@ use syneroym_app_host::{
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType},
 };
 use syneroym_roym_core::{
-    admit,
+    admit, clock,
     envelope::{Request, Response},
     services, signing, store,
+    wire_slot::{self, SlotStore},
 };
 
 use crate::api;
@@ -191,12 +192,8 @@ pub(crate) fn no_exchange() -> Response {
 }
 
 pub(crate) const WIRE_SLOT_LIMIT: u64 = 600;
-pub const WIRE_SLOT_STORE: syneroym_roym_core::wire_slot::SlotStore =
-    syneroym_roym_core::wire_slot::SlotStore {
-        settings: WIRE_SLOTS,
-        salt_id: "salt",
-        counters: WIRE_SLOTS,
-    };
+pub const WIRE_SLOT_STORE: SlotStore =
+    SlotStore { settings: WIRE_SLOTS, salt_id: "salt", counters: WIRE_SLOTS };
 
 pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
     let caller = match admit::admit(host, api::WIRE_REACHABLE, &req.method).await {
@@ -207,15 +204,9 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
     if is_wire && let admit::Caller::Verified(did) = &caller {
         let own_did = admit::service_id(host).await;
         if did != &own_did {
-            let now = syneroym_roym_core::clock::now_secs();
-            if let Err(resp) = syneroym_roym_core::wire_slot::take_slot(
-                host,
-                WIRE_SLOT_STORE,
-                did,
-                WIRE_SLOT_LIMIT,
-                now,
-            )
-            .await
+            let now = clock::now_secs();
+            if let Err(resp) =
+                wire_slot::take_slot(host, WIRE_SLOT_STORE, did, WIRE_SLOT_LIMIT, now).await
             {
                 return resp;
             }

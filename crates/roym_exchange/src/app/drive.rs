@@ -8,10 +8,11 @@ use syneroym_roym_core::{
     clock,
     envelope::Response,
     method::{NoParams, Reply},
+    wire_slot,
 };
 
 use super::{
-    issuer_did,
+    WIRE_SLOT_STORE, issuer_did,
     status_cache::{self, DRIVE_WORK_MS, MAX_DRIVE_ROUNDS},
     synorg,
 };
@@ -42,13 +43,8 @@ async fn prune_wire_slot_counters<H: AppHost>(
     if deadline_ms.saturating_sub(now_ms) < 1_000 {
         return;
     }
-    if let Err(resp) = syneroym_roym_core::wire_slot::delete_old_counters(
-        host,
-        crate::app::WIRE_SLOT_STORE,
-        clock::now_secs(),
-        200,
-    )
-    .await
+    if let Err(resp) =
+        wire_slot::delete_old_counters(host, WIRE_SLOT_STORE, clock::now_secs(), 200).await
     {
         warnings.push(format!(
             "wire_slots: {}",
