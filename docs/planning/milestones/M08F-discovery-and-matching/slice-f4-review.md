@@ -291,7 +291,7 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 *Fix.* Do not delete `done` or `sent` rows when the own side gets a new version. Delete them only when the intent is withdrawn, or when `inbox_address` changed. Keep the old `queued` rows rule (the send-time recheck drops a queued row whose `own_record_id` is old, and the new job queues it again). Then bound 3 skips the pairs that were already sent, and only really new offerings are queued. Say in the text and in T36: "a new want version does not send an old match again". If the owner wants a re-notice after an edit, the key must carry the own record id, and then the inbox stores a second row for the same offering. Say which one is chosen. I recommend not sending again.
 
-*Status:* Open
+*Status:* Fixed (569c889c)
 
 #### P21 — minor — `has_work` and `again` are not defined for the new queue, so the feed reserve may stay on for days
 
@@ -301,7 +301,7 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 *Fix.* Define: `has_work` is true for a job, or a `queued` row with `not_before_secs <= now`. `sent` rows never reserve time and never set `again`; they are polled in the time that is left. Order the poll by a `last_polled_secs` field (oldest poll first) so every row is read in turn. Add a T27 case: only a future-dated row and 60 pending `sent` rows exist, the feed keeps its full time and `again` is false.
 
-*Status:* Open
+*Status:* Fixed (569c889c)
 
 #### P22 — minor — Two sentences cannot be tested as written: "a different issuer" (D-F4-7, T17) and the EM-30 row's check order
 
@@ -311,7 +311,7 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 *Fix.* (1) Replace "different issuer" with the real rule: the row carries `own_issuer` from the index row, and the exchange skips a pair whose own issuer equals the matched issuer (the P10 rule). The `not-yours` case is tested at the inbox only (T2). Change T17 to match. (2) Put the signature check before the daily limit in the EM-30 row, in the same order as D-F4-13.
 
-*Status:* Open
+*Status:* Fixed (569c889c)
 
 #### P23 — minor — The 48 KiB size cap drops large offerings with no sign to anyone, and shares a count with the 50-row cut
 
@@ -321,5 +321,5 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 *Fix.* Count the size drops in their own field (for example `notifications_oversize`) in `MatchingCounts`, or say in B12 that the count has two causes. Add one backlog row: "An offering whose record is over about 40 KiB is not notified; the cap follows the 64 KiB mailbox seal". Note the value (48 KiB) is measured in S0, as a seal of a full frame must fit.
 
-*Status:* Open
+*Status:* Fixed (569c889c)
 
