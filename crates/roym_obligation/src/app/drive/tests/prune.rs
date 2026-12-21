@@ -22,8 +22,9 @@ async fn the_drive_deletes_old_counter_rows_and_stops_at_five_hundred() {
     let first = drive::drive(&host, NoParams {}).await.unwrap();
     assert_eq!(first.deleted, 499);
     let left = stored_rows_of(&host, COUNTERS);
-    assert_eq!(left.len(), 22);
+    assert_eq!(left.len(), 23);
     assert!(left.contains(&current));
+    assert!(left.iter().any(|id| id == "prune_after"), "the resume row waits with counters");
 
     let second = drive::drive(&host, NoParams {}).await.unwrap();
     assert_eq!(second.deleted, 21);

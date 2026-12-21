@@ -22,10 +22,10 @@ use crate::app::{
     demand::decline::DeclineTarget,
     drive, issue, receive, split,
     store::{
-        DeclineRow, EEP_LOG, EEPS, HELD, HolderSplitRow, OPEN_CLAIMS, OUTBOX, OutRow,
-        PollOutboxRow, RestoreRow, SentRow, claim_key, decline_key, gc_key, holder_split_key,
-        out_key, pending_decline_key, pending_outbox_key, pending_split_key, poll_outbox_key,
-        restore_key, sent_key,
+        COUNTERS, CounterRow, DeclineRow, EEP_LOG, EEPS, HELD, HolderSplitRow, OPEN_CLAIMS, OUTBOX,
+        OutRow, PollOutboxRow, RestoreRow, SentRow, claim_key, decline_key, gc_key,
+        holder_split_key, out_key, pending_decline_key, pending_outbox_key, pending_split_key,
+        poll_outbox_key, restore_key, sent_key,
     },
     tests::{claim_input_for, error_code, holder_did, issue_input, issue_to, person, stored_ids},
     wire_request::send_coded_decline,
@@ -75,6 +75,33 @@ async fn export_then_import_restores_the_rows_and_records_the_restore() {
     let backup_at = bundle.sections[SECTION_META][0]["export_started_at_secs"].as_u64().unwrap();
     assert_eq!(restore.backup_at_secs, backup_at);
     assert!(restore.restored_at_secs >= backup_at);
+}
+
+#[tokio::test]
+async fn export_after_a_pruned_drive_keeps_the_resume_row_out_of_the_bundle() {
+    let alice = person();
+    let now = clock::now_secs();
+    alice.host.set_now(now);
+    let current = now / 3_600;
+    for n in 0..501 {
+        alice.host.set_storage_row(
+            COUNTERS,
+            &format!("count:slot:a{n:04}:{current}"),
+            &CounterRow { n: 1 },
+        );
+    }
+
+    drive::drive_at(&alice.host, now).await.unwrap();
+    let bundle = backup::export(&alice.host, NoParams {}).await.unwrap();
+    assert!(
+        bundle.sections[SECTION_SETTINGS].is_empty(),
+        "node-local prune state must stay out of the bundle: {:?}",
+        bundle.sections[SECTION_SETTINGS]
+    );
+    assert!(
+        alice.host.stored_rows(COUNTERS).iter().any(|(id, _)| id == "prune_after"),
+        "the drive stopped at the cap and saved its resume row"
+    );
 }
 
 #[tokio::test]

@@ -111,17 +111,17 @@ async fn prune_resumes_after_the_last_examined_row() {
     put_row(&host, TEST_STORE.counters, &old_id, &CounterRow { n: 1 }).await.unwrap();
 
     assert_eq!(delete_old_counters(&host, TEST_STORE, now, 3).await.unwrap(), 0);
-    assert!(
-        host.stored_rows(TEST_STORE.counters).iter().any(|(id, _)| id == &old_id),
-        "the first run stops at the current rows"
-    );
+    let rows = host.stored_rows(TEST_STORE.counters);
+    assert!(rows.iter().any(|(id, _)| id == &old_id), "the first run stops at the current rows");
+    assert!(rows.iter().any(|(id, _)| id == "prune_after"), "the cursor row is kept with counters");
     assert_eq!(delete_old_counters(&host, TEST_STORE, now, 3).await.unwrap(), 1);
+    let rows = host.stored_rows(TEST_STORE.counters);
     assert!(
-        !host.stored_rows(TEST_STORE.counters).iter().any(|(id, _)| id == &old_id),
+        !rows.iter().any(|(id, _)| id == &old_id),
         "the next run continues after the saved cursor and deletes the old row"
     );
     assert!(
-        host.stored_rows(TEST_STORE.settings).is_empty(),
+        !rows.iter().any(|(id, _)| id == "prune_after"),
         "the resume row is removed at the end of the collection"
     );
 }

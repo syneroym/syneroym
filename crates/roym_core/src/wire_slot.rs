@@ -226,8 +226,9 @@ pub fn is_rate_limited(resp: &Response) -> bool {
 
 /// Deletes counter rows of buckets older than the current one, in bounded
 /// pages, at most `max` rows examined and deleted per run. A run that stops
-/// at the cap saves its last examined id, so the next run continues from
-/// there instead of rescanning current rows. Answers how many it deleted.
+/// at the cap saves its last examined id in the node-local counters
+/// collection, so the next run continues from there instead of rescanning
+/// current rows. Answers how many it deleted.
 pub async fn delete_old_counters<H: AppHost>(
     host: &H,
     store: SlotStore,
@@ -238,8 +239,7 @@ pub async fn delete_old_counters<H: AppHost>(
     if max == 0 {
         return Ok(0);
     }
-    ensure(host, store.settings).await.map_err(Response::internal_error)?;
-    let start = get_row::<H, PruneAfterRow>(host, store.settings, PRUNE_AFTER_ID)
+    let start = get_row::<H, PruneAfterRow>(host, store.counters, PRUNE_AFTER_ID)
         .await
         .map_err(Response::internal_error)?
         .map(|row| row.after_id);
@@ -283,12 +283,12 @@ pub async fn delete_old_counters<H: AppHost>(
     }
     if more {
         if let Some(last) = last_seen {
-            put_row(host, store.settings, PRUNE_AFTER_ID, &PruneAfterRow { after_id: last })
+            put_row(host, store.counters, PRUNE_AFTER_ID, &PruneAfterRow { after_id: last })
                 .await
                 .map_err(Response::internal_error)?;
         }
     } else if has_resume {
-        AppDataLayer::delete(host, store.settings.to_string(), PRUNE_AFTER_ID.to_string())
+        AppDataLayer::delete(host, store.counters.to_string(), PRUNE_AFTER_ID.to_string())
             .await
             .map_err(|e| Response::internal_error(e.to_string()))?;
     }
