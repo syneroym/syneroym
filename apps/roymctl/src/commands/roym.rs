@@ -16,6 +16,7 @@ pub mod exchange;
 pub mod find;
 pub mod find_filters;
 pub mod group;
+pub mod inbox;
 pub mod membership;
 pub mod signing;
 pub mod statement;
@@ -36,6 +37,7 @@ pub use backup::{
 };
 pub use exchange::ExchangeCommands;
 pub use group::GroupCommands;
+pub use inbox::InboxCommands;
 pub use membership::{CredentialCommands, MemberCommands, MembershipCommands, RevocationCommands};
 pub use statement::{DefaultsCommands, EventlogCommands, StatementArgs};
 pub use step::StepCommands;
@@ -126,6 +128,11 @@ pub enum RoymCommands {
         #[command(subcommand)]
         command: WidgetCommands,
     },
+    /// Match notifications: list, mark seen, mute and unmute.
+    Inbox {
+        #[command(subcommand)]
+        command: inbox::InboxCommands,
+    },
 }
 
 /// Parses `lat,lon,radius_m` at this boundary and converts to integer
@@ -201,6 +208,9 @@ pub async fn handle(
         RoymCommands::Step { command } => step::handle_step(command, dir, run_as, ucan_path).await,
         RoymCommands::Widget { command } => {
             widget::handle_widget(command, dir, run_as, ucan_path).await
+        }
+        RoymCommands::Inbox { command } => {
+            inbox::handle_inbox(command, dir, run_as, ucan_path).await
         }
     }
 }

@@ -179,6 +179,7 @@ pub(super) struct FindArgs<'a> {
     pub(super) size: Option<u32>,
     pub(super) filters: FindFilters<'a>,
     pub(super) for_want: Option<&'a str>,
+    pub(super) published_only: bool,
 }
 
 pub(super) async fn find(
@@ -187,6 +188,9 @@ pub(super) async fn find(
     host: Option<&str>,
     ctx: super::exchange::RpcCtx<'_>,
 ) -> Result<()> {
+    if args.published_only && args.for_want.is_none() {
+        anyhow::bail!("--published-only needs --for-want");
+    }
     let (method, params) = if let Some(intent_id) = args.for_want {
         if args.text.is_some()
             || args.category.is_some()
@@ -201,7 +205,11 @@ pub(super) async fn find(
         {
             anyhow::bail!("--for-want cannot be combined with other query flags");
         }
-        ("exchange.find-for-want", json!({ "intent_id": intent_id }))
+        let mut params = json!({ "intent_id": intent_id });
+        if args.published_only {
+            params["published_only"] = json!(true);
+        }
+        ("exchange.find-for-want", params)
     } else {
         let query = build_find_query(
             args.text,

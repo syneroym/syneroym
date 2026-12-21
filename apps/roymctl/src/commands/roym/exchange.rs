@@ -86,6 +86,9 @@ pub enum ExchangeCommands {
             "include_unpriced", "include_remote", "price",
         ])]
         for_want: Option<String>,
+        /// Limit a `--for-want` find to exchanges this want was published to.
+        #[arg(long, requires = "for_want")]
+        published_only: bool,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -341,6 +344,7 @@ async fn handle_exchange_find(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Re
         include_remote,
         price,
         for_want,
+        published_only,
         gateway_url,
         host,
     } = command
@@ -362,6 +366,7 @@ async fn handle_exchange_find(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Re
         size: *size,
         filters,
         for_want: for_want.as_deref(),
+        published_only: *published_only,
     };
     find::find(args, gateway_url, host.as_deref(), ctx).await?;
     Ok(())

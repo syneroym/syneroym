@@ -64,6 +64,19 @@ fn parse_exchange_find() {
 }
 
 #[test]
+fn parse_exchange_find_published_only_needs_for_want() {
+    let cmd = parse_exchange(&["find", "--for-want", "int_w", "--published-only"]).unwrap();
+    match cmd {
+        ExchangeCommands::Find { for_want, published_only, .. } => {
+            assert_eq!(for_want.as_deref(), Some("int_w"));
+            assert!(published_only);
+        }
+        other => panic!("expected Find, got {other:?}"),
+    }
+    assert!(parse_exchange(&["find", "--published-only"]).is_err());
+}
+
+#[test]
 fn parse_exchange_publications() {
     let cmd = parse_exchange(&["publications"]).unwrap();
     assert!(matches!(cmd, ExchangeCommands::Publications { .. }));
