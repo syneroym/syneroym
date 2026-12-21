@@ -251,7 +251,7 @@ All six are open. I give a view on each. I raise no new owner question.
 
 Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md) after `3c505e1b` (1 425 lines). The change docs EM and IM were also changed in that commit, so I read their new rows too. The code is still the code of `main` (the only commits past it are documents). I read the whole plan again, not only the changed parts, and checked each claimed fix against the plan text and the code.
 
-**Summary:** 0 blockers, 1 major, 3 minor (P20 to P23). All 19 round 1 fixes hold. 4 open.
+**Summary:** 0 blockers, 1 major, 3 minor (P20 to P23). All 19 round 1 fixes hold. P20 to P23 fixed in `569c889c` (checked in round 3).
 
 ### The round 1 fixes, one by one
 
@@ -322,4 +322,33 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 *Fix.* Count the size drops in their own field (for example `notifications_oversize`) in `MatchingCounts`, or say in B12 that the count has two causes. Add one backlog row: "An offering whose record is over about 40 KiB is not notified; the cap follows the 64 KiB mailbox seal". Note the value (48 KiB) is measured in S0, as a seal of a full frame must fit.
 
 *Status:* Fixed (569c889c)
+
+## Plan review round 3 — Claude Sonnet 5.5 (Claude Code), 2026-12-21
+
+Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md) after `569c889c` (1 461 lines). I read the diff of that commit (plan, EM doc, IM doc) and then searched the whole plan for old text that the fixes should have changed.
+
+**Summary:** 0 blockers, 0 major, 1 minor (P24). P20 to P23 hold. 1 open.
+
+### The round 2 fixes, one by one
+
+| Id | Fixed in the plan | Checked |
+| --- | --- | --- |
+| P20 | `after_publish` no longer deletes `done` or `sent` rows for a new version; they go only on withdrawal (`forget`, every state), on an `inbox_address` change, or at `retry_until_secs`. D-F4-3, D-F4-7, B8, D-EM-25, the IM-14 deviation, T20 and T36 all say the same | Correct. Bound 3 now skips every pair already sent, so an edited want queues only offerings it did not meet before. A new offering version has a new key (the offering record id is in it), so it still notifies. No sentence in the plan still says "a new version can notify again" (I searched). P24 is about the end of the `done` row's life. |
+| P21 | `has_work` is true only for a queued job, or a `queued` row with `not_before_secs <= now`; `sent` rows never reserve time and never set `again`; polls order by `last_polled_secs` (new field and index); T27 has the 60 pending `sent` rows case | Correct. D-F4-10, D-F4-8, D-EM-27 and the 2.3 list agree. The diagram in D-F4-10 shows `has_work` without `(now)`, which is only a short form. |
+| P22 | D-F4-7 and T17 now use the real rule (own issuer equals matched issuer is skipped; `not-yours` is tested at the inbox only, T2); the EM-30 row lists the checks in D-F4-13's order, the day limit last | Correct. B5, section 2.3 and the EM-30 row now give the same order. |
+| P23 | New count `notifications_oversize` in B12, D-F4-11, T21, T28, the EM-29 row and D-EM-26; backlog row for records of about 40 KiB or more; S0 measures the 48 KiB value | Correct. |
+
+The other plan sections that mention the counts (`notifications_cut` in T19, line 852) are right: they are about the 50-row cut and the stale drop.
+
+### Findings
+
+#### P24 — minor — A `done` row is deleted after at most 7 days, but the inbox remembers a notification for 30, so an old want edited later sends its matches again
+
+*Where:* D-F4-7 (`retry_until_secs` and the `done` rule, [plan:818-832](slice-f4-implementation-plan.md#L818)); D-F4-13 step 9 (30-day prune).
+
+*Problem.* P20's fix keeps a `done` row "until `retry_until_secs`". That value is the earlier of the want's close time and 7 days after queueing. A want may stay open much longer (up to 90 days). After day 7 the `done` rows are gone, bound 3 no longer sees them, and the inbox still holds the notification (30 days) and ignores a repeat. So an edit of a week-old want queues its old matches again. Each repeat uses a send of the exchange's 20 a day, and the inbox ignores it. This is P20's failure, but only after the first week.
+
+*Fix.* Keep a `done` row (and a stopped `sent` row) until the earlier of the want's close time and 30 days after it was queued, the same age as the inbox's memory. The 5 000-row cap and its prune already bound the table. Keep `retry_until_secs` for the send only. Add a T36 case: a `done` row of day 8 still blocks a repeat.
+
+*Status:* Open
 
