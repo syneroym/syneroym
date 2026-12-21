@@ -802,14 +802,17 @@ function. A unit test pins the default.
      byte length exceeds `MAX_NOTIFY_FRAME_BYTES` (shared constant below
      64 KiB, measured after JSON escaping), skip the row and add to
      `notifications_oversize`. It is never sent (P8, P23);
-  5. at most 5 000 **pending** rows in all (`state = queued`, or `state =
-     sent` with `stopped = false`); past that, a cut adds to
-     `notifications_cut`. Finished rows (`done` and stopped `sent`) do not
-     count toward this cap; they have their own cap of 50 000 rows, and
-     when it is full the oldest finished rows (by `keep_until_secs`, then
-     `queued_at_secs`) are evicted first and counted in
-     `notifications_evicted`. Evicting forgets a repeat, never a pending
-     send (P25).
+  5. at most `PENDING_CAP = 5_000` **pending** rows in all (`state =
+     queued`, or `state = sent` with `stopped = false`); past that, a cut
+     adds to `notifications_cut`. Finished rows (`done` and stopped `sent`)
+     do not count toward this cap; they have their own cap
+     `FINISHED_CAP = 50_000`, and when it is full the oldest finished rows
+     (by `keep_until_secs`, then `queued_at_secs`) are evicted first and
+     counted in `notifications_evicted`. Evicting forgets a repeat, never a
+     pending send (P25). The cap check is one helper taking
+     `pending_cap` and `finished_cap` parameters; production callers pass
+     the two constants, and unit tests pass small values (for example 5
+     and 8) so the eviction case does not write 50 000 rows (P26).
 - `MAX_NOTIFY_FRAME_BYTES` lives in `roym_core::method::inbox` (first value
   48 KiB, measured in S0 as a seal of a full frame must fit below the 64 KiB
   `MAX_SEALED_BYTES`,
@@ -846,9 +849,9 @@ function. A unit test pins the default.
   `retry_until_secs + 1 day` is deleted (P11), except a stopped `sent` row,
   which stays until `keep_until_secs` (P24). The queue run also deletes
   past-`retry_until` queued rows, finished rows past `keep_until_secs`, and
-  enforces the pending cap of 5 000 and the finished cap of 50 000 (evicting
+  enforces `PENDING_CAP` and `FINISHED_CAP` through the same helper (evicting
   the oldest finished rows and adding to `notifications_evicted`; P11, P24,
-  P25). A finished-row eviction is also a drive warning.
+  P25, P26). A finished-row eviction is also a drive warning.
 
 ### D-F4-8. Sending
 
@@ -1254,7 +1257,7 @@ direct path) and the close-out (sections 8 and 9).
 | T16 | want job: only offerings with `notify` are queued, as role `offerer`; a pair with the same issuer is skipped | `matching_jobs/tests.rs` | IM-11, question 10, P10 |
 | T17 | an intent without `inbox_address` is never queued; the queue row's `own_issuer` and `inbox_address` come from the verified index row; a pair whose own row lacks `inbox_address` or whose own issuer equals the matched issuer is skipped (`not-yours` is tested at the inbox in T2) | same | EM-31, P2, P10, P22 |
 | T18 | `default_reach` for both job kinds; no friends | `reach/tests.rs` | EM-42 |
-| T19 | 600 matching wants: 500 read, `wants_cut` 1; 60 matches: 50 queued, `notifications_cut` 1; the 5 000-job cap drops the oldest and counts `jobs_dropped`; a job older than 7 days is dropped; the 5 000 pending-row cap cuts with `notifications_cut` and finished rows are pruned in the queue run; with 5 000 finished rows and one new match, the new match is queued and the oldest finished row is evicted (`notifications_evicted` 1) | `matching_jobs/tests.rs` | EM-29, P16, P11, P25 |
+| T19 | 600 matching wants: 500 read, `wants_cut` 1; 60 matches: 50 queued, `notifications_cut` 1; the 5 000-job cap drops the oldest and counts `jobs_dropped`; a job older than 7 days is dropped. Queue caps, using the helper with small test caps (pending 5, finished 8): at the finished cap, one new match is queued and the oldest finished row is evicted (`notifications_evicted` 1); at the pending cap, `notifications_cut` grows and no finished row is evicted; finished rows past `keep_until_secs` are pruned in the queue run | `matching_jobs/tests.rs` | EM-29, P16, P11, P25, P26 |
 | T20 | a withdrawn want deletes its job and its rows on either side in every state (queued, sent, done); hiding the offering, removing `inbox_address` by a new version, or suspending the member after queueing drops the row without sending and counts `dropped_stale` | same | IM-13 (half), B8, P4, P20 |
 | T21 | send: frame is `["<json>"]`, `deposit_first: true`, key `nt:<sha256>` with `own_issuer` and `valid_until_secs`, `retry_until` is the earlier of close time and 7 days; a same-node receiver gets a sibling call; 20 sends to one receiver in a day persist across a counter prune and the 21st waits with `not_before_secs`; 25 rows for one receiver and 5 for another: the first drive sends 20, the next drive marks the 5 for tomorrow and sends the other 5; `daily_limited` counts once per row per day; an oversized row is never sent and counts `notifications_oversize`; a failed enqueue gives the day slot back; a `sent` row older than `retry_until` plus one day is deleted; a past-`retry_until` row is deleted; a notification read after `valid_until_secs` is refused | `drive/notify_queue/tests.rs` (`TestHost::tracked_calls`) | IM-14, IM-15, IM-17, P1, P2, P3, P6, P8, P11, P23 |
 | T22 | status: `Delivered` marks `done` (not deleted), `Rejected` writes a stop, marks the row `stopped` and keeps it in state `sent` (not polled again) and blocks the next job for 24 hours for that receiver and intent version, a new version sends again, an expired stop no longer blocks, `GivenUp` deletes only the row and writes no stop, `Ok(None)` gives up without re-enqueueing; an offline receiver behind a mailbox whose receipt ends `GivenUp` leaves no stop | same (`TestHost::set_queued_status`) | EM-32, Q2, P8, P11, P24 |
@@ -1335,6 +1338,9 @@ direct path) and the close-out (sections 8 and 9).
 - **Plan review round 4**: the 5 000-row cap counts only pending work; the
   30-day memory rows have a 50 000-row cap and evict the oldest first with
   `notifications_evicted` (P25).
+- **Plan review round 5**: the two cap values are constants and the cap
+  helper takes them as parameters, so T19 uses small test caps instead of
+  50 000 rows (P26).
 - **Every review: a test for every ticked criterion**: section 3.1 names
   them; the implementer fills the Test cells.
 - **Imports and why-comments**: grep for `::` chains and planning ids before
