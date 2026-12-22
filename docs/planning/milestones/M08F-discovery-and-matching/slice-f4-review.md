@@ -510,7 +510,9 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Failure case.* A carpenter ticks **Tell me about matching wants**. A match arrives and shows the want's title and budget. **Open** shows the carpenter's own offering. To answer, the carpenter must search for the same want again on the Exchanges tab. The test checks **Open** only for the `wanter` card.
 
-*Fix.* For role `offerer`, show the want with the existing want card parts and a **Bid** button that calls `openQuoteForm` with `source_exchange` as `homeExchange`. If this is too large for F4, ask the owner, then record a deviation and a backlog row. In both cases, do not open the person's own offering under the label **Open**. Test the `offerer` card.
+*Fix.* For role `offerer`, show the want with the existing want card parts and a **Bid** button that calls `openQuoteForm` with `source_exchange` as `homeExchange`. Do not open the person's own offering under the label **Open**. Test the `offerer` card.
+
+*Owner decision (2026-12-22):* build the **Bid** button in F4. Do not defer it. Plan decision D-F4-14 describes only **Open**, so record the added button in `## Deviations` of the exchange and membership change doc.
 
 *Status:* Open
 
