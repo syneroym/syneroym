@@ -137,31 +137,17 @@ async fn prune_notifications<H: AppHost>(host: &H, now: u64) -> Result<(), Strin
     });
     let floor = now.saturating_sub(NOTIFICATION_KEEP_SECS);
     let mut remove: Vec<String> = Vec::new();
-    let mut kept = 0usize;
-    for (id, row) in &rows {
+    let mut kept: Vec<String> = Vec::new();
+    for (id, row) in rows {
         let expired = row.valid_until_secs <= now || row.received_at_secs <= floor;
-        if expired {
-            if remove.len() < MAX_PRUNE_PER_WRITE {
-                remove.push(id.clone());
-            } else {
-                kept += 1;
-            }
+        if expired && remove.len() < MAX_PRUNE_PER_WRITE {
+            remove.push(id);
         } else {
-            kept += 1;
+            kept.push(id);
         }
     }
-    let mut non_expired: Vec<String> = rows
-        .iter()
-        .filter(|(id, row)| {
-            !(row.valid_until_secs <= now || row.received_at_secs <= floor) && !remove.contains(id)
-        })
-        .map(|(id, _)| id.clone())
-        .collect();
-    while kept > MAX_NOTIFICATIONS && remove.len() < MAX_PRUNE_PER_WRITE && !non_expired.is_empty()
-    {
-        let id = non_expired.remove(0);
-        remove.push(id);
-        kept -= 1;
+    while kept.len() > MAX_NOTIFICATIONS && remove.len() < MAX_PRUNE_PER_WRITE && !kept.is_empty() {
+        remove.push(kept.remove(0));
     }
     for id in remove {
         AppDataLayer::delete(host, NOTIFICATIONS.to_string(), id)

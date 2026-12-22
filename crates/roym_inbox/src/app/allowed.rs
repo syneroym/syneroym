@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
+    admit,
     envelope::Response,
     intent::MAX_SHOP_ADDRESS_LEN,
     method::{
@@ -38,7 +39,7 @@ pub(crate) async fn is_allowed<H: AppHost>(host: &H, caller: &str) -> Result<boo
 }
 
 pub(crate) async fn address<H: AppHost>(host: &H, _: NoParams) -> Reply<AddressOutput> {
-    Ok(AddressOutput { address: syneroym_roym_core::admit::service_id(host).await })
+    Ok(AddressOutput { address: admit::service_id(host).await })
 }
 
 pub(crate) async fn set_allowed<H: AppHost>(host: &H, input: SetAllowedInput) -> Reply<OkOutput> {

@@ -97,3 +97,24 @@ async fn mark_seen_refuses_more_than_its_bound() {
     let err = mark_seen(&host, MarkSeenInput { ids }).await.unwrap_err();
     assert!(err.error.is_some());
 }
+
+#[tokio::test]
+async fn a_removed_cursor_row_still_gives_the_next_position_and_zero_limit_is_refused() {
+    let host = owner_host(&actor(1));
+    ensure_notifications(&host).await.unwrap();
+    let now = current_time();
+    for (id, at) in [("newest", now - 1), ("middle", now - 2), ("oldest", now - 3)] {
+        let row = notification(id, at, "{}".to_string(), now + 86_400);
+        store::put_json(&host, NOTIFICATIONS, id, &row).await.unwrap();
+    }
+    let refused = list(&host, ListInput { after: None, limit: Some(0) }).await.unwrap_err();
+    assert!(refused.error.is_some());
+
+    let first = list(&host, ListInput { after: None, limit: Some(2) }).await.unwrap();
+    let cursor = first.next_after.expect("a cursor for the rest");
+    assert_eq!(first.items[0].id, "newest");
+    assert_eq!(first.items[1].id, "middle");
+    host.remove_storage_row(NOTIFICATIONS, "middle");
+    let next = list(&host, ListInput { after: Some(cursor), limit: Some(1) }).await.unwrap();
+    assert_eq!(next.items[0].id, "oldest");
+}
