@@ -118,3 +118,18 @@ async fn a_removed_cursor_row_still_gives_the_next_position_and_zero_limit_is_re
     let next = list(&host, ListInput { after: Some(cursor), limit: Some(1) }).await.unwrap();
     assert_eq!(next.items[0].id, "oldest");
 }
+
+#[tokio::test]
+async fn an_unreadable_cursor_is_refused() {
+    let host = owner_host(&actor(1));
+    ensure_notifications(&host).await.unwrap();
+    let now = current_time();
+    let row = notification("row", now, "{}".to_string(), now + 86_400);
+    store::put_json(&host, NOTIFICATIONS, "row", &row).await.unwrap();
+    let refused =
+        list(&host, ListInput { after: Some("row".to_string()), limit: None }).await.unwrap_err();
+    assert_eq!(
+        refused.error.unwrap().message,
+        "invalid cursor: use next_after from the previous answer"
+    );
+}

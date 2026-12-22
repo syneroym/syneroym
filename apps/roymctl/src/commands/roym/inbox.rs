@@ -13,6 +13,7 @@ use crate::DEFAULT_GATEWAY_URL;
 pub enum InboxCommands {
     /// List stored match notifications, newest first.
     List {
+        /// Cursor: next_after from the previous answer.
         #[arg(long)]
         after: Option<String>,
         #[arg(long)]

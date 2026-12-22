@@ -41,14 +41,18 @@ pub(crate) async fn list<H: AppHost>(host: &H, input: ListInput) -> Reply<ListOu
     rows.retain(|row| row.valid_until_secs > now);
     rows.sort_by(|a, b| b.received_at_secs.cmp(&a.received_at_secs).then_with(|| b.id.cmp(&a.id)));
     let unseen = rows.iter().filter(|row| !row.seen).count() as u64;
-    let start = match input.after.as_deref().and_then(parse_cursor) {
-        Some((secs, id)) => rows
-            .iter()
-            .position(|row| {
-                row.received_at_secs < secs
-                    || (row.received_at_secs == secs && row.id.as_str() < id)
-            })
-            .unwrap_or(rows.len()),
+    let start = match input.after.as_deref() {
+        Some(cursor) => {
+            let (secs, id) = parse_cursor(cursor).ok_or_else(|| {
+                Response::invalid_params("invalid cursor: use next_after from the previous answer")
+            })?;
+            rows.iter()
+                .position(|row| {
+                    row.received_at_secs < secs
+                        || (row.received_at_secs == secs && row.id.as_str() < id)
+                })
+                .unwrap_or(rows.len())
+        }
         None => 0,
     };
     let mut items: Vec<Notification> = Vec::new();
