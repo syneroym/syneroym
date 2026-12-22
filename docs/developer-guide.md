@@ -1867,10 +1867,11 @@ roymctl --dir <DIR> --as owner roym exchange info did:key:z...
 ```
 
 The person's inbox has its own command group: `roymctl roym inbox list
-[--after <id>] [--limit <n>]`, `inbox mute <intent-id>`, `inbox unmute
+[--after <next_after>] [--limit <n>]`, `inbox mute <intent-id>`, `inbox unmute
 <intent-id>`, `inbox mutes`, and `inbox mark-seen <id>...` call `inbox.list`,
 `inbox.mute`, `inbox.unmute`, `inbox.mutes` and `inbox.mark-seen` and print
-the JSON answer.
+the JSON answer. For `--after`, pass the `next_after` value from the previous
+answer.
 
 No exchange needs to be deployed anywhere for the rest of Roym's flow to
 work — a searcher reaching a listing owner by direct link completes the whole
@@ -1902,7 +1903,8 @@ intent with `intent.get` (hiding matches for a withdrawn or past-close want),
 and offers Open for a wanter match, Bid for an offerer match (with the want
 details and the notification's source exchange as `home_exchange`), Mark seen,
 Stop matches for this (`inbox.mute`), and Turn matches back on
-(`inbox.unmute`). Its unseen badge lives in the main script
+(`inbox.unmute`). A refresh keeps an open bid form and pages loaded with
+Show more, and shows a New matches button instead of replacing the list. Its unseen badge lives in the main script
 and refreshes on the `inbox.match` event and after Mark seen.
 
 The **Shop** tab opens one shop. Its page, offering page, filter panel and

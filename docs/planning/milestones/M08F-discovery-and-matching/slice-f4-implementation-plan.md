@@ -1377,17 +1377,34 @@ measured in raw and gzip bytes.
 
 | Component | Baseline | Stop |
 | --- | --- | --- |
-| `exchange` WASM | 2 293 360 | 2 523 136 |
+| `exchange` WASM | 2 544 521 | 2 799 616 |
 | `inbox` WASM (links verify/signing) | 201 398 | 921 600 |
 | `catalog` WASM | 1 648 979 | 1 814 528 |
 | Hub main script `gzip -9` | 101 717 | 112 640 |
-| Hub lazy Matches chunk | 4 952 raw / 1 769 gzip | 5 448 raw / 1 946 gzip |
+| Hub lazy Matches chunk | 7 756 raw / 2 741 gzip | 9 216 raw / 3 072 gzip |
+
+After the F4 review fixes (2026-12-22), `exchange` WASM measured 2,544,521
+bytes and the lazy Matches chunk measured 7,756 bytes raw / 2,741 bytes gzip.
+The owner accepted larger stops for these two on 2026-12-22 because the Hub
+**Bid** button, list paging and queue fixes added code: `exchange` stop
+2,799,616 bytes, Matches chunk stop 9,216 raw / 3,072 gzip. The other stops
+do not change.
+
+**Queue work times (2026-12-22, release WASM).** Measured with a job that
+queues 50 rows and a drive that tries 20 sends:
+
+| Finished rows | Drive with no work | Drive with a full job and 20 sends |
+| --- | --- | --- |
+| 0 | 13 ms | 195 ms |
+| 25,000 | 724 ms | 836 ms |
+| 50,000 | 1,435 ms | 2,115 ms |
 
 **Stop values.** Stop and ask the owner when one trips:
 - either WASM component, Hub main script or lazy Matches chunk passes its
   stop in the table above;
 - one offering job over 500 matching wants takes more than 1 s on the WASM
-  build (T19 timed once by hand; not a CI assertion);
+  build (measured 182 ms on the release WASM build on 2026-12-22; not a CI
+  assertion);
 - a drive with a full job and 20 sends goes past its 3 s work time;
 - a function needs `#[expect(clippy::too_many_lines)]` outside tests;
 - the duplication percent rises.
