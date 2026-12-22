@@ -2,7 +2,10 @@ use std::{any, future::Future};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
-use syneroym_app_host::{AppHost, types::proxy::CallTarget};
+use syneroym_app_host::{
+    AppHost,
+    types::proxy::{CallTarget, ProxyError},
+};
 
 use crate::{
     clock,
@@ -412,9 +415,40 @@ pub async fn call_sibling<H: AppHost, I: Serialize, O: DeserializeOwned>(
             None,
         )
         .await
-        .map_err(|e| SiblingError::Transport(format!("{method}: {e:?}")))?;
+        .map_err(|e| sibling_error(method, e))?;
 
     read_reply(&raw)
+}
+
+/// Reads a wire refusal out of a failed proxy call. Both builds wrap the
+/// callee's JSON-RPC error body: the WASM engine as a quoted string after
+/// `component returned error: `, and the native service as `Internal error: `.
+fn sibling_error(method: &str, error: ProxyError) -> SiblingError {
+    let message = match &error {
+        ProxyError::Callee(callee) => Some(callee.message.as_str()),
+        ProxyError::Internal(message) => Some(message.as_str()),
+        _ => None,
+    };
+    if let Some(message) = message
+        && let Some(refusal) = parse_refusal_body(message)
+    {
+        return SiblingError::Refused(refusal);
+    }
+    SiblingError::Transport(format!("{method}: {error:?}"))
+}
+
+fn parse_refusal_body(message: &str) -> Option<RpcError> {
+    let body = if let Some(rest) = message.strip_prefix("component returned error: ") {
+        serde_json::from_str::<String>(rest).ok()?
+    } else if let Some(rest) = message.strip_prefix("Internal error: ") {
+        rest.to_string()
+    } else if message.trim_start().starts_with('{') {
+        message.to_string()
+    } else {
+        return None;
+    };
+    let response: Response = serde_json::from_str(&body).ok()?;
+    response.error
 }
 
 /// Reads one `invoke` reply: an `error` is `Refused`, a `result` is read as
