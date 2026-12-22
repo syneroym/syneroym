@@ -195,3 +195,16 @@ async fn invalid_want_refusal_comes_before_the_inbox_call() {
     assert_eq!(err.error.unwrap().data.unwrap()["code"], "want-gives");
     let _ = person.owner_did;
 }
+
+#[tokio::test]
+async fn a_failed_prior_read_does_not_turn_notifications_back_on() {
+    let person = person();
+    let off = save(&person, want_params("want-read-fail", Some(false))).await.unwrap();
+    assert_eq!(off.inbox_address, None);
+    person.host.fail_read(crate::app::INTENTS, &off.intent_id);
+    let err = save(&person, want_params("want-read-fail", None)).await.unwrap_err();
+    assert_eq!(err.error.unwrap().code, -32603);
+    person.host.fail_read(crate::app::INTENTS, "int_");
+    let err = save(&person, want_params("want-new-read-fail", None)).await.unwrap_err();
+    assert_eq!(err.error.unwrap().code, -32603);
+}

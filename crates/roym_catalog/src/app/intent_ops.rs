@@ -414,7 +414,10 @@ async fn build_payload<H: AppHost>(
     // than defaulting to `Active` -- editing the title of a withdrawn
     // offering must not silently republish it. `Active` is the default only
     // for a brand-new offering.
-    let prior_row = load_intent_row(host, &intent_id).await.ok().flatten();
+    let prior_row = match load_intent_row(host, &intent_id).await {
+        Ok(row) => row,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
     let prior_payload = prior_row.as_ref().and_then(payload_of_row);
     let prior_status = prior_row.as_ref().map(|r| r.status);
     let notify = inbox_address::effective_notify(p.kind, p.notify, prior_payload.as_ref());
