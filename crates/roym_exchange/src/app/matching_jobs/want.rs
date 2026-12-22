@@ -1,11 +1,14 @@
 //! A want job: match one published want version against this exchange's
 //! opted-in offerings.
 
+use std::collections::BTreeSet;
+
 use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     area::Area,
     browse::{self, BrowseQuery, Skip},
+    envelope::Response,
     intent::IntentKind,
     matching::query_for_want,
     method::inbox::NotifyRole,
@@ -18,7 +21,7 @@ use super::{
 };
 use crate::app::{
     browse_ops::{self, BrowseContext},
-    drive::notify_queue::{self, QueueRequest},
+    drive::notify_queue::{self, EnqueueOutcome, QueueRequest},
     open_to::open_to_admits,
     reach::{JobKind, ReachWant, default_reach},
     search_ops::{self, BrowseIndexRow},
@@ -62,7 +65,11 @@ pub(super) async fn run<H: AppHost>(
     }
     let mut budget = NotificationBudget::new();
     let mut matches_so_far = 0usize;
+    let mut seen = BTreeSet::new();
     for (row, _area_match) in listed {
+        if !seen.insert(row.intent_id.clone()) {
+            continue;
+        }
         notify_offer(ctx, job, &want, &row, &mut budget, &mut matches_so_far).await?;
     }
     Ok(())
@@ -156,7 +163,8 @@ async fn notify_offer<H: AppHost>(
     {
         return Ok(());
     }
-    if !budget.take(ctx.counts) {
+    if budget.is_full() {
+        budget.note_cut(ctx.counts);
         return Ok(());
     }
     let request = QueueRequest {
@@ -171,7 +179,12 @@ async fn notify_offer<H: AppHost>(
         want_closes_at_secs: want.row.closes_at_secs,
         source_exchange: ctx.source_exchange,
     };
-    notify_queue::enqueue(ctx.host, &request, ctx.counts, ctx.now).await?;
+    let outcome =
+        notify_queue::enqueue_with_state(ctx.host, &request, ctx.counts, ctx.now, ctx.queue_caps)
+            .await?;
+    if outcome == EnqueueOutcome::Queued {
+        budget.record_queued();
+    }
     Ok(())
 }
 
@@ -184,7 +197,7 @@ fn query_of(row: &BrowseIndexRow, envelope: &str) -> Option<BrowseQuery> {
     Some(query_for_want(&payload))
 }
 
-fn response_message(response: syneroym_roym_core::envelope::Response) -> String {
+fn response_message(response: Response) -> String {
     response
         .error
         .map(|error| error.message)

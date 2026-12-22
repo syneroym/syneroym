@@ -12,13 +12,15 @@ use syneroym_roym_core::{
     intent::IntentKind,
     method::exchange::{ExchangeSettings, MatchingCounts},
     paging,
-    taxonomy::Taxonomy,
+    taxonomy::{self, Taxonomy},
 };
 
 use super::{
     MATCH_JOBS, NOTIFY_QUEUE, PUBLICATIONS, counts,
-    drive::notify_queue::QueueState,
-    ensure_coll, get_json, idx, put_json,
+    drive::notify_queue::{self, QueueCaps, QueueRow, QueueState},
+    ensure_coll, get_json, idx,
+    publication_ops::PublicationRow,
+    put_json,
     status_cache::{AuthorityView, CacheRowMap},
 };
 
@@ -36,6 +38,7 @@ pub(in crate::app) const MAX_CANDIDATE_ROWS: usize = 800;
 pub(in crate::app) const CANDIDATE_PAGE: u32 = 100;
 pub(in crate::app) const MAX_NOTIFICATIONS_PER_JOB: usize = 50;
 pub(in crate::app) const MATCH_JOBS_CAP: usize = 5_000;
+pub(in crate::app) const MAX_JOB_TRIES: u32 = 5;
 
 /// The verified fields of the version whose publish wrote a match job.
 pub(in crate::app) struct PublishedVersion {
@@ -51,6 +54,8 @@ pub(in crate::app) struct MatchJob {
     pub record_id: String,
     pub kind: IntentKind,
     pub queued_at_secs: u64,
+    #[serde(default)]
+    pub tries: u32,
 }
 
 pub(in crate::app) struct JobContext<'a, 'v, H: AppHost> {
@@ -62,6 +67,7 @@ pub(in crate::app) struct JobContext<'a, 'v, H: AppHost> {
     pub source_exchange: &'a str,
     pub counts: &'a mut MatchingCounts,
     pub cache_rows: CacheRowMap,
+    pub queue_caps: &'a mut QueueCaps,
 }
 
 /// Tracks the 50-notification bound of one job and counts its cut once.
@@ -75,16 +81,19 @@ impl NotificationBudget {
         Self { used: 0, cut_counted: false }
     }
 
-    pub(in crate::app) fn take(&mut self, counts: &mut MatchingCounts) -> bool {
-        if self.used >= MAX_NOTIFICATIONS_PER_JOB {
-            if !self.cut_counted {
-                counts.notifications_cut = counts.notifications_cut.saturating_add(1);
-                self.cut_counted = true;
-            }
-            return false;
+    pub(in crate::app) fn is_full(&self) -> bool {
+        self.used >= MAX_NOTIFICATIONS_PER_JOB
+    }
+
+    pub(in crate::app) fn note_cut(&mut self, counts: &mut MatchingCounts) {
+        if !self.cut_counted {
+            counts.notifications_cut = counts.notifications_cut.saturating_add(1);
+            self.cut_counted = true;
         }
-        self.used += 1;
-        true
+    }
+
+    pub(in crate::app) fn record_queued(&mut self) {
+        self.used = self.used.saturating_add(1);
     }
 }
 
@@ -117,7 +126,7 @@ pub(in crate::app) async fn after_publish<H: AppHost>(
         return Ok(());
     }
     ensure_jobs(host).await?;
-    super::drive::notify_queue::ensure_queue(host).await?;
+    notify_queue::ensure_queue(host).await?;
     let mut counts = counts::load(host).await?;
     delete_stale_queue_rows(host, version).await?;
     write_job(host, version, now, &mut counts).await?;
@@ -143,7 +152,7 @@ async fn delete_stale_queue_rows<H: AppHost>(
         ]
     })
     .to_string();
-    let rows: Vec<(String, super::drive::notify_queue::QueueRow)> =
+    let rows: Vec<(String, QueueRow)> =
         paging::query_all_with_ids(host, NOTIFY_QUEUE, Some(filter)).await?;
     for (id, row) in rows {
         let queued = row.state == QueueState::Queued;
@@ -165,15 +174,15 @@ async fn write_job<H: AppHost>(
     now: u64,
     counts: &mut MatchingCounts,
 ) -> Result<(), String> {
-    let rows: Vec<(String, MatchJob)> = paging::query_all_with_ids(host, MATCH_JOBS, None).await?;
-    let exists = rows.iter().any(|(id, _)| id == &version.intent_id);
-    if !exists && rows.len() >= MATCH_JOBS_CAP {
-        let mut sorted = rows;
-        sorted.sort_by(|a, b| {
+    let exists = get_json::<H, MatchJob>(host, MATCH_JOBS, &version.intent_id).await?.is_some();
+    if !exists && paging::count(host, MATCH_JOBS, None).await? >= MATCH_JOBS_CAP {
+        let mut rows: Vec<(String, MatchJob)> =
+            paging::query_all_with_ids(host, MATCH_JOBS, None).await?;
+        rows.sort_by(|a, b| {
             a.1.queued_at_secs.cmp(&b.1.queued_at_secs).then_with(|| a.0.cmp(&b.0))
         });
-        let excess = sorted.len() + 1 - MATCH_JOBS_CAP;
-        for (id, _) in sorted.into_iter().take(excess) {
+        let excess = rows.len() + 1 - MATCH_JOBS_CAP;
+        for (id, _) in rows.into_iter().take(excess) {
             AppDataLayer::delete(host, MATCH_JOBS.to_string(), id)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -185,13 +194,14 @@ async fn write_job<H: AppHost>(
         record_id: version.record_id.clone(),
         kind: version.kind,
         queued_at_secs: now,
+        tries: 0,
     };
     put_json(host, MATCH_JOBS, &version.intent_id, &job).await
 }
 
 pub(in crate::app) async fn forget<H: AppHost>(host: &H, intent_id: &str) -> Result<(), String> {
     ensure_jobs(host).await?;
-    super::drive::notify_queue::ensure_queue(host).await?;
+    notify_queue::ensure_queue(host).await?;
     AppDataLayer::delete(host, MATCH_JOBS.to_string(), intent_id.to_string())
         .await
         .map_err(|e| e.to_string())?;
@@ -208,15 +218,33 @@ pub(in crate::app) async fn forget<H: AppHost>(host: &H, intent_id: &str) -> Res
         .map_err(|e| e.to_string())
 }
 
+#[cfg(test)]
 pub(in crate::app) async fn run<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
     views: &[AuthorityView<'_>],
     now: u64,
     deadline_ms: u64,
+    warnings: &mut Vec<String>,
+) -> Result<bool, String> {
+    notify_queue::ensure_queue(host).await?;
+    let mut queue_caps =
+        QueueCaps::load(host, notify_queue::PENDING_CAP, notify_queue::FINISHED_CAP).await?;
+    run_with_caps(host, settings, views, now, deadline_ms, warnings, &mut queue_caps).await
+}
+
+pub(in crate::app) async fn run_with_caps<H: AppHost>(
+    host: &H,
+    settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
+    now: u64,
+    deadline_ms: u64,
+    warnings: &mut Vec<String>,
+    queue_caps: &mut QueueCaps,
 ) -> Result<bool, String> {
     ensure_jobs(host).await?;
-    let Some(taxonomy) = syneroym_roym_core::taxonomy::base() else {
+    notify_queue::ensure_queue(host).await?;
+    let Some(taxonomy) = taxonomy::base() else {
         return Err("the base taxonomy did not load".to_string());
     };
     let mut counts = counts::load(host).await?;
@@ -230,8 +258,9 @@ pub(in crate::app) async fn run<H: AppHost>(
         taxonomy,
         source_exchange: &source_exchange,
         counts: &mut counts,
+        queue_caps,
     }
-    .run()
+    .run(warnings)
     .await;
     counts::save(host, &counts).await?;
     result?;
@@ -247,17 +276,21 @@ struct JobRun<'a, 'v, H: AppHost> {
     taxonomy: &'a Taxonomy,
     source_exchange: &'a str,
     counts: &'a mut MatchingCounts,
+    queue_caps: &'a mut QueueCaps,
 }
 
 impl<H: AppHost> JobRun<'_, '_, H> {
-    async fn run(self) -> Result<(), String> {
+    async fn run(self, warnings: &mut Vec<String>) -> Result<(), String> {
         let mut jobs: Vec<(String, MatchJob)> =
             paging::query_all_with_ids(self.host, MATCH_JOBS, None).await?;
         jobs.sort_by(|a, b| {
-            a.1.queued_at_secs.cmp(&b.1.queued_at_secs).then_with(|| a.0.cmp(&b.0))
+            a.1.tries
+                .cmp(&b.1.tries)
+                .then_with(|| a.1.queued_at_secs.cmp(&b.1.queued_at_secs))
+                .then_with(|| a.0.cmp(&b.0))
         });
         let mut cache_rows = CacheRowMap::new();
-        for (worked, (key, job)) in jobs.into_iter().enumerate() {
+        for (worked, (key, mut job)) in jobs.into_iter().enumerate() {
             if worked >= MAX_JOBS_PER_DRIVE {
                 break;
             }
@@ -284,6 +317,7 @@ impl<H: AppHost> JobRun<'_, '_, H> {
                     source_exchange: self.source_exchange,
                     counts: &mut *self.counts,
                     cache_rows: cache,
+                    queue_caps: &mut *self.queue_caps,
                 };
                 let outcome = match job.kind {
                     IntentKind::Offer => offering::run(&mut ctx, &job).await,
@@ -292,10 +326,25 @@ impl<H: AppHost> JobRun<'_, '_, H> {
                 cache_rows = ctx.cache_rows;
                 outcome
             };
-            result?;
-            AppDataLayer::delete(self.host, MATCH_JOBS.to_string(), key)
-                .await
-                .map_err(|e| e.to_string())?;
+            match result {
+                Ok(()) => {
+                    AppDataLayer::delete(self.host, MATCH_JOBS.to_string(), key)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                }
+                Err(e) => {
+                    warnings.push(format!("match job {}: {e}", job.intent_id));
+                    job.tries = job.tries.saturating_add(1);
+                    if job.tries >= MAX_JOB_TRIES {
+                        AppDataLayer::delete(self.host, MATCH_JOBS.to_string(), key)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        self.counts.jobs_dropped = self.counts.jobs_dropped.saturating_add(1);
+                    } else {
+                        put_json(self.host, MATCH_JOBS, &key, &job).await?;
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -304,10 +353,9 @@ impl<H: AppHost> JobRun<'_, '_, H> {
 pub(in crate::app) async fn matched_publication<H: AppHost>(
     host: &H,
     job: &MatchJob,
-) -> Result<Option<super::publication_ops::PublicationRow>, String> {
+) -> Result<Option<PublicationRow>, String> {
     let Some(publication) =
-        get_json::<H, super::publication_ops::PublicationRow>(host, PUBLICATIONS, &job.record_id)
-            .await?
+        get_json::<H, PublicationRow>(host, PUBLICATIONS, &job.record_id).await?
     else {
         return Ok(None);
     };

@@ -49,6 +49,7 @@ async fn exchange_info_reports_the_matching_counts() {
         dropped_stale: 7,
         daily_limited: 8,
         jobs_dropped: 9,
+        notifications_stopped: 10,
     };
     counts::save(&host, &counts).await.unwrap();
     let out = info(&host, syneroym_roym_core::method::WireNoParams {}).await.unwrap().unwrap();

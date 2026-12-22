@@ -4,11 +4,13 @@
 use serde_json::{Value, json};
 use syneroym_data_db::host_store::QueryOptions;
 use syneroym_identity::Identity;
-use syneroym_roym_core::intent::IntentKind;
+use syneroym_roym_core::{intent::IntentKind, services};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::{
-    fixtures::{drive_exchange, peer_did, peer_identity, publish_signed_offering, wall_now},
+    fixtures::{
+        both_rpc, drive_exchange, env, peer_did, peer_identity, publish_signed_offering, wall_now,
+    },
     fixtures_filters::ensure_filter_exchange,
     helpers::{did_for_service, harness, owner_did, owner_identity, stripped},
 };
@@ -104,6 +106,8 @@ async fn queue_rows(h: &super::helpers::Harness, wasm: bool) -> Vec<Value> {
                 "match_intent_id": row["match_intent_id"],
                 "matched_record_id": row["matched_record_id"],
                 "inbox_address": row["inbox_address"],
+                "state": row["state"],
+                "stopped": row["stopped"],
             })
         })
         .collect();
@@ -167,4 +171,45 @@ async fn scenario_341_reverse_sieve_and_match_jobs_queue_the_same_rows_parity() 
             || row["match_intent_id"] == json!(other_id)),
         "the unmatched want must not be queued: {wasm_rows:?}"
     );
+}
+
+#[tokio::test]
+async fn same_node_muted_notification_stops_and_does_not_repeat_parity() {
+    let h = harness().await;
+    ensure_filter_exchange(&h).await;
+    let now = wall_now();
+    let owner = owner_identity();
+    let owner_did = owner_did();
+    let seller = peer_identity();
+    let seller_did = peer_did();
+    let inbox_address = did_for_service("inbox");
+    let want_env = signed_intent(
+        &owner,
+        &owner_did,
+        want_payload("muted-want", "carpentry", Some(&inbox_address), now),
+        now,
+    );
+    let want_id = publish_intent(&h, &want_env).await;
+    let offer_env = signed_intent(&seller, &seller_did, offering_payload("muted-offer", None), now);
+    let _offer_id = publish_intent(&h, &offer_env).await;
+    let (mw, mn) = both_rpc(&h, "inbox.mute", json!({ "intent_id": want_id })).await;
+    assert_eq!(stripped(&mw), stripped(&mn));
+    assert!(mw["result"].is_object(), "mute wasm: {mw}");
+
+    let drive = env("exchange.drive", json!({}));
+    let (w1, n1) = h.local_invoke(services::EXCHANGE, &drive).await;
+    let (w2, n2) = h.local_invoke(services::EXCHANGE, &drive).await;
+    assert_eq!(stripped(&w1), stripped(&n1));
+    assert_eq!(stripped(&w2), stripped(&n2));
+    assert_eq!(w2["result"]["again"], json!(false), "a stopped row does not set again: {w2}");
+
+    let wasm_rows = queue_rows(&h, true).await;
+    let native_rows = queue_rows(&h, false).await;
+    assert_eq!(wasm_rows, native_rows);
+    let row = wasm_rows
+        .iter()
+        .find(|row| row["own_intent_id"] == json!(want_id))
+        .unwrap_or_else(|| panic!("the wanter row is stored: {wasm_rows:?}"));
+    assert_eq!(row["state"], json!("sent"));
+    assert_eq!(row["stopped"], json!(true));
 }

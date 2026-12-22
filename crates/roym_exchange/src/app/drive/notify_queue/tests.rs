@@ -1,7 +1,10 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use syneroym_app_host::types::queued::{CallStatus, QueuedState, ReceiverMailbox, Rejection};
+use syneroym_app_host::types::{
+    proxy::{CalleeError, ProxyError},
+    queued::{CallStatus, QueuedState, ReceiverMailbox, Rejection},
+};
 use syneroym_roym_core::{
     clock,
     method::{
@@ -76,9 +79,12 @@ async fn run_queue(
     host: &TestHost,
     settings: &syneroym_roym_core::method::exchange::ExchangeSettings,
     now: u64,
-) {
+) -> bool {
     let views = status_cache::load_views(host, settings, now).await.unwrap();
-    run(host, settings, &views, now, clock::now_ms().max(0) as u64 + 60_000).await.unwrap();
+    let mut warnings = Vec::new();
+    run(host, settings, &views, now, clock::now_ms().max(0) as u64 + 60_000, &mut warnings)
+        .await
+        .unwrap()
 }
 
 async fn seed_pair(
@@ -197,7 +203,12 @@ async fn same_node_refusal_records_a_stop_and_stays_stopped() {
     let now = clock::now_secs();
     register_local_inbox(&host);
     host.on_call("inbox", "inbox.notify", |_| {
-        Ok(json!({ "error": { "code": -32602, "message": "muted" } }).to_string())
+        Err(ProxyError::Callee(CalleeError {
+            code: -32603,
+            message: "Internal error: {\"error\":{\"code\":-32602,\"message\":\"muted\"}}"
+                .to_string(),
+            data: None,
+        }))
     });
     let (wid, wrec, oid, orec) = seed_pair(&host, now, "refuse", LOCAL_INBOX).await;
     let envelope = format!("{{\"record\":\"{orec}\"}}");
@@ -209,6 +220,7 @@ async fn same_node_refusal_records_a_stop_and_stays_stopped() {
     assert_eq!(rows[0].state, QueueState::Sent);
     assert!(rows[0].stopped);
     assert!(stop_is_active(&host, LOCAL_INBOX, &wid, &wrec, now + 10).await.unwrap());
+    assert_eq!(load_counts(&host).await.notifications_stopped, 1);
 }
 
 #[tokio::test]
@@ -332,16 +344,19 @@ async fn a_failed_enqueue_gives_the_day_slot_back() {
     enqueue(&host, &req, &mut counts, now).await.unwrap();
     let key = notify_queue_key(&wid, &oid, &orec);
     host.fail_enqueue(&key);
-    run_queue(&host, &settings, now).await;
+    let more = run_queue(&host, &settings, now).await;
+    assert!(!more, "a failed send waits before it is due again");
     assert!(host.tracked_calls().is_empty());
     let rows = queue_rows(&host).await;
     assert_eq!(rows[0].state, QueueState::Queued);
+    assert_eq!(rows[0].tries, 1);
+    assert!(rows[0].not_before_secs >= now + 60);
     let day_key = "day:notify:did:key:zRemoteInbox|did:key:zOwner";
     let counter_id = wire_slot::counter_key(day_key, now / DAY_SECS);
     let row: Option<Value> =
         store::get_json(&host, crate::app::WIRE_SLOTS, &counter_id).await.unwrap();
     assert!(row.is_none_or(|value| value["n"].as_u64() == Some(0)));
-    run_queue(&host, &settings, now).await;
+    run_queue(&host, &settings, rows[0].not_before_secs).await;
     assert_eq!(host.tracked_calls().len(), 1);
 }
 
@@ -584,11 +599,16 @@ async fn run_reports_more_only_for_due_queued_rows() {
         );
     }
     let views = status_cache::load_views(&host, &settings, now).await.unwrap();
+    let mut warnings = Vec::new();
     let more =
-        run(&host, &settings, &views, now, clock::now_ms().max(0) as u64 + 60_000).await.unwrap();
+        run(&host, &settings, &views, now, clock::now_ms().max(0) as u64 + 60_000, &mut warnings)
+            .await
+            .unwrap();
     assert!(more, "one due row remains after twenty sends");
     let more =
-        run(&host, &settings, &views, now, clock::now_ms().max(0) as u64 + 60_000).await.unwrap();
+        run(&host, &settings, &views, now, clock::now_ms().max(0) as u64 + 60_000, &mut warnings)
+            .await
+            .unwrap();
     assert!(!more, "a row waiting for tomorrow never sets again");
 }
 
@@ -640,4 +660,30 @@ async fn suspended_member_is_dropped_at_send() {
     assert!(host.tracked_calls().is_empty());
     assert!(queue_rows(&host).await.is_empty());
     assert_eq!(load_counts(&host).await.dropped_stale, 1);
+}
+
+#[tokio::test]
+async fn same_node_rate_limited_waits_for_tomorrow_without_a_stop() {
+    let host = TestHost::default();
+    let settings = open_settings();
+    let now = clock::now_secs();
+    register_local_inbox(&host);
+    host.on_call("inbox", "inbox.notify", |_| {
+        Err(ProxyError::Callee(CalleeError {
+            code: -32089,
+            message: "{\"error\":{\"code\":-32089,\"message\":\"rate-limited\"}}".to_string(),
+            data: None,
+        }))
+    });
+    let (wid, wrec, oid, orec) = seed_pair(&host, now, "ratelimit", LOCAL_INBOX).await;
+    let envelope = format!("{{\"record\":\"{orec}\"}}");
+    let req = request(&wid, &wrec, &oid, &orec, LOCAL_INBOX, &envelope, now + 3_600);
+    enqueue(&host, &req, &mut MatchingCounts::default(), now).await.unwrap();
+    let more = run_queue(&host, &settings, now).await;
+    assert!(!more, "a row waiting for tomorrow does not set again");
+    let rows = queue_rows(&host).await;
+    assert_eq!(rows[0].state, QueueState::Queued);
+    assert!(!rows[0].stopped);
+    assert_eq!(rows[0].not_before_secs, (now / DAY_SECS + 1) * DAY_SECS);
+    assert!(!stop_is_active(&host, LOCAL_INBOX, &wid, &wrec, now + 10).await.unwrap());
 }

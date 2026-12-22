@@ -26,7 +26,7 @@ mod tests;
 use super::{
     NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, WITHDRAWALS,
     admission, ensure_coll, ensure_search_index, get_json, idx, matching_jobs, no_exchange,
-    owner_did_or_node, put_json, search_ops, status_cache, synorg, thumbnail_ops,
+    owner_did_or_node, put_json, search_ops, status_cache, synorg, thumbnail_ops, warning_log,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -295,8 +295,10 @@ async fn finish_publish<H: AppHost>(
         inbox_address: payload.inbox_address.clone(),
     };
     // The publication is already stored, so a job write that fails must not
-    // turn the publish into an error.
-    let _ = matching_jobs::after_publish(host, &version, context.same_version, now).await;
+    // turn the publish into an error; it is recorded for the next drive.
+    if let Err(e) = matching_jobs::after_publish(host, &version, context.same_version, now).await {
+        warning_log::record(host, format!("after-publish: {e}")).await;
+    }
     Ok(PublishOutput {
         intent_id: payload.intent_id.clone(),
         record_id: Some(record_id),

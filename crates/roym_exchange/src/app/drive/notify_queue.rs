@@ -17,7 +17,8 @@ use syneroym_roym_core::{
         NoParams, SiblingError, call_sibling,
         exchange::{ExchangeSettings, MatchingCounts},
         inbox::{
-            MAX_NOTIFY_FRAME_BYTES, NotifyInput, NotifyKey, NotifyRole, OkOutput, notify_digest,
+            AddressOutput, MAX_NOTIFY_FRAME_BYTES, NOTIFY_DAY_LIMIT, NotifyInput, NotifyKey,
+            NotifyRole, OkOutput, notify_digest,
         },
     },
     paging, services,
@@ -34,9 +35,14 @@ use super::{
     queued,
 };
 
+mod caps;
+#[cfg(test)]
+mod tests;
+
+pub(in crate::app) use caps::{QueueCaps, prune_old};
+
 pub(in crate::app) const PENDING_CAP: usize = 5_000;
 pub(in crate::app) const FINISHED_CAP: usize = 50_000;
-pub(in crate::app) const NOTIFY_DAY_LIMIT: u64 = 20;
 pub(in crate::app) const MAX_SENDS_PER_DRIVE: usize = 20;
 pub(in crate::app) const NOTIFY_WINDOW_MS: u64 = 1_500;
 pub(in crate::app) const MAX_POLLS_PER_DRIVE: usize = 50;
@@ -86,18 +92,6 @@ pub(in crate::app) struct StopRow {
     pub stopped_at_secs: u64,
 }
 
-pub(in crate::app) fn is_stopped(row: &QueueRow) -> bool {
-    row.state == QueueState::Sent && row.stopped
-}
-
-pub(in crate::app) fn is_finished(row: &QueueRow) -> bool {
-    row.state == QueueState::Done || is_stopped(row)
-}
-
-pub(in crate::app) fn is_pending(row: &QueueRow) -> bool {
-    row.state == QueueState::Queued || (row.state == QueueState::Sent && !row.stopped)
-}
-
 pub(in crate::app) async fn ensure_queue<H: AppHost>(host: &H) -> Result<(), String> {
     ensure_coll(
         host,
@@ -109,6 +103,8 @@ pub(in crate::app) async fn ensure_queue<H: AppHost>(host: &H) -> Result<(), Str
             idx("match_intent_id", IndexType::String),
             idx("queued_at_secs", IndexType::Numeric),
             idx("last_polled_secs", IndexType::Numeric),
+            idx("keep_until_secs", IndexType::Numeric),
+            idx("retry_until_secs", IndexType::Numeric),
         ],
     )
     .await
@@ -156,75 +152,7 @@ pub(in crate::app) async fn write_stop<H: AppHost>(
     put_json(host, NOTIFY_STOPS, &id, &row).await
 }
 
-/// Checks the two row caps and evicts the oldest finished rows past their
-/// cap. Answers whether the pending rows leave room for one more row.
-pub(in crate::app) async fn check_caps<H: AppHost>(
-    host: &H,
-    pending_cap: usize,
-    finished_cap: usize,
-    counts: &mut MatchingCounts,
-    _now: u64,
-) -> Result<bool, String> {
-    let rows: Vec<(String, QueueRow)> =
-        syneroym_roym_core::paging::query_all_with_ids(host, NOTIFY_QUEUE, None).await?;
-    let pending = rows.iter().filter(|(_, row)| is_pending(row)).count();
-    let mut finished: Vec<(String, QueueRow)> =
-        rows.into_iter().filter(|(_, row)| is_finished(row)).collect();
-    if finished.len() > finished_cap {
-        finished.sort_by(|a, b| {
-            a.1.keep_until_secs
-                .cmp(&b.1.keep_until_secs)
-                .then_with(|| a.1.queued_at_secs.cmp(&b.1.queued_at_secs))
-                .then_with(|| a.0.cmp(&b.0))
-        });
-        let excess = finished.len() - finished_cap;
-        for (id, _) in finished.into_iter().take(excess) {
-            AppDataLayer::delete(host, NOTIFY_QUEUE.to_string(), id)
-                .await
-                .map_err(|e| e.to_string())?;
-            counts.notifications_evicted = counts.notifications_evicted.saturating_add(1);
-        }
-    }
-    Ok(pending < pending_cap)
-}
-
-/// Deletes stops past 24 hours and queue rows past their own time bounds.
-pub(in crate::app) async fn prune_old<H: AppHost>(host: &H, now: u64) -> Result<(), String> {
-    ensure_stops(host).await?;
-    let stops: Vec<(String, StopRow)> =
-        syneroym_roym_core::paging::query_all_with_ids(host, NOTIFY_STOPS, None).await?;
-    for (id, row) in stops {
-        if now >= row.stopped_at_secs.saturating_add(STOP_SECS) {
-            AppDataLayer::delete(host, NOTIFY_STOPS.to_string(), id)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-    }
-    ensure_queue(host).await?;
-    let rows: Vec<(String, QueueRow)> =
-        syneroym_roym_core::paging::query_all_with_ids(host, NOTIFY_QUEUE, None).await?;
-    for (id, row) in rows {
-        if queue_row_expired(&row, now) {
-            AppDataLayer::delete(host, NOTIFY_QUEUE.to_string(), id)
-                .await
-                .map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
-}
-
-fn queue_row_expired(row: &QueueRow, now: u64) -> bool {
-    match row.state {
-        QueueState::Queued => now >= row.retry_until_secs,
-        QueueState::Sent if !row.stopped => now >= row.retry_until_secs.saturating_add(DAY_SECS),
-        QueueState::Sent | QueueState::Done => now >= row.keep_until_secs,
-    }
-}
-
-pub(in crate::app) fn queue_id(
-    role: NotifyRole,
-    key: &syneroym_roym_core::method::inbox::NotifyKey,
-) -> String {
+pub(in crate::app) fn queue_id(role: NotifyRole, key: &NotifyKey) -> String {
     format!("nt:{}", notify_digest(key, role))
 }
 
@@ -287,6 +215,7 @@ pub(in crate::app) fn notify_params(input: &NotifyInput) -> String {
 }
 
 /// Queues one notification unless a bound or the queue state skips it.
+#[cfg(test)]
 pub(in crate::app) async fn enqueue<H: AppHost>(
     host: &H,
     request: &QueueRequest<'_>,
@@ -298,6 +227,7 @@ pub(in crate::app) async fn enqueue<H: AppHost>(
 
 /// As [`enqueue`], with explicit row caps so tests can prove the bounds
 /// without writing thousands of rows.
+#[cfg(test)]
 pub(in crate::app) async fn enqueue_with_caps<H: AppHost>(
     host: &H,
     request: &QueueRequest<'_>,
@@ -305,6 +235,18 @@ pub(in crate::app) async fn enqueue_with_caps<H: AppHost>(
     now: u64,
     pending_cap: usize,
     finished_cap: usize,
+) -> Result<EnqueueOutcome, String> {
+    let mut caps = QueueCaps::load(host, pending_cap, finished_cap).await?;
+    enqueue_with_state(host, request, counts, now, &mut caps).await
+}
+
+/// As [`enqueue`], sharing row counts already loaded for a whole job run.
+pub(in crate::app) async fn enqueue_with_state<H: AppHost>(
+    host: &H,
+    request: &QueueRequest<'_>,
+    counts: &mut MatchingCounts,
+    now: u64,
+    caps: &mut QueueCaps,
 ) -> Result<EnqueueOutcome, String> {
     ensure_queue(host).await?;
     let key = notify_key_for(request);
@@ -331,8 +273,7 @@ pub(in crate::app) async fn enqueue_with_caps<H: AppHost>(
         counts.notifications_oversize = counts.notifications_oversize.saturating_add(1);
         return Ok(EnqueueOutcome::Oversize);
     }
-    let finished_room = finished_cap.saturating_sub(1);
-    if !check_caps(host, pending_cap, finished_room, counts, now).await? {
+    if !caps.reserve(host, counts).await? {
         counts.notifications_cut = counts.notifications_cut.saturating_add(1);
         return Ok(EnqueueOutcome::Cut);
     }
@@ -357,6 +298,7 @@ pub(in crate::app) async fn enqueue_with_caps<H: AppHost>(
         last_polled_secs: 0,
     };
     put_json(host, NOTIFY_QUEUE, &id, &row).await?;
+    caps.record_queued();
     Ok(EnqueueOutcome::Queued)
 }
 
@@ -385,36 +327,57 @@ pub(in crate::app) async fn has_work<H: AppHost>(host: &H, now: u64) -> Result<b
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SendOutcome {
     Attempted,
+    Failed,
     DailyLimited,
     Dropped,
 }
 
+#[cfg(test)]
 pub(in crate::app) async fn run<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
     views: &[AuthorityView<'_>],
     now: u64,
     deadline_ms: u64,
+    warnings: &mut Vec<String>,
+) -> Result<bool, String> {
+    ensure_queue(host).await?;
+    let mut caps = QueueCaps::load(host, PENDING_CAP, FINISHED_CAP).await?;
+    run_with_caps(host, settings, views, now, deadline_ms, warnings, &mut caps).await
+}
+
+pub(in crate::app) async fn run_with_caps<H: AppHost>(
+    host: &H,
+    settings: &ExchangeSettings,
+    views: &[AuthorityView<'_>],
+    now: u64,
+    deadline_ms: u64,
+    warnings: &mut Vec<String>,
+    caps: &mut QueueCaps,
 ) -> Result<bool, String> {
     ensure_queue(host).await?;
     ensure_stops(host).await?;
     let mut counts = counts::load(host).await?;
-    prune_old(host, now).await?;
-    check_caps(host, PENDING_CAP, FINISHED_CAP, &mut counts, now).await?;
-    {
-        let mut state = SendRun {
-            host,
-            settings,
-            views,
-            now,
-            own_inbox: None,
-            counts: &mut counts,
-            cache_rows: CacheRowMap::new(),
-        };
-        state.send_due(deadline_ms).await?;
+    let result = async {
+        caps.enforce_finished(host, &mut counts).await?;
+        {
+            let mut state = SendRun {
+                host,
+                settings,
+                views,
+                now,
+                own_inbox: None,
+                counts: &mut counts,
+                cache_rows: CacheRowMap::new(),
+                warnings,
+            };
+            state.send_due(deadline_ms).await?;
+        }
+        poll_sent(host, now, deadline_ms, &mut counts, warnings).await
     }
-    poll_sent(host, now, deadline_ms).await?;
+    .await;
     counts::save(host, &counts).await?;
+    result?;
     has_work(host, now).await
 }
 
@@ -426,6 +389,7 @@ struct SendRun<'a, 'v, H: AppHost> {
     own_inbox: Option<String>,
     counts: &'a mut MatchingCounts,
     cache_rows: CacheRowMap,
+    warnings: &'a mut Vec<String>,
 }
 
 impl<H: AppHost> SendRun<'_, '_, H> {
@@ -452,8 +416,10 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             if now_ms >= deadline_ms || now_ms.saturating_sub(start_ms) >= NOTIFY_WINDOW_MS {
                 break;
             }
-            if self.send_one(&mut row).await? == SendOutcome::Attempted {
-                sends += 1;
+            match self.send_one(&mut row).await {
+                Ok(SendOutcome::Attempted | SendOutcome::Failed) => sends += 1,
+                Ok(SendOutcome::DailyLimited | SendOutcome::Dropped) => {}
+                Err(e) => self.warnings.push(format!("notify {}: {e}", row.key)),
             }
         }
         Ok(())
@@ -517,11 +483,12 @@ impl<H: AppHost> SendRun<'_, '_, H> {
         if self.own_inbox.is_some() {
             return self.own_inbox.clone();
         }
-        if let Ok(output) = call_sibling::<
-            _,
-            NoParams,
-            syneroym_roym_core::method::inbox::AddressOutput,
-        >(self.host, services::INBOX, "inbox.address", &NoParams {})
+        if let Ok(output) = call_sibling::<_, NoParams, AddressOutput>(
+            self.host,
+            services::INBOX,
+            "inbox.address",
+            &NoParams {},
+        )
         .await
         {
             self.own_inbox = Some(output.address);
@@ -550,6 +517,14 @@ impl<H: AppHost> SendRun<'_, '_, H> {
                 put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
                 Ok(SendOutcome::Attempted)
             }
+            Err(SiblingError::Refused(rpc))
+                if matches!(rpc.message.as_str(), "rate-limited" | "retry-later") =>
+            {
+                self.give_day_back(day_key).await?;
+                row.not_before_secs = next_day_start(self.now);
+                put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
+                Ok(SendOutcome::DailyLimited)
+            }
             Err(SiblingError::Refused(_)) => {
                 write_stop(
                     self.host,
@@ -563,12 +538,11 @@ impl<H: AppHost> SendRun<'_, '_, H> {
                 row.stopped = true;
                 row.tries = row.tries.saturating_add(1);
                 put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
+                self.counts.notifications_stopped =
+                    self.counts.notifications_stopped.saturating_add(1);
                 Ok(SendOutcome::Attempted)
             }
-            Err(_) => {
-                self.give_day_back(day_key).await?;
-                Ok(SendOutcome::Dropped)
-            }
+            Err(e) => self.fail_row(row, day_key, format!("{e}")).await,
         }
     }
 
@@ -581,7 +555,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
         let frame = json!({ "method": "inbox.notify", "params": input }).to_string();
         let queue =
             QueueOptions { deposit_first: true, retry_until_secs: Some(row.retry_until_secs) };
-        if queued::enqueue(
+        if let Err(e) = queued::enqueue(
             self.host,
             row.inbox_address.clone(),
             services::INBOX.interface.to_string(),
@@ -590,10 +564,8 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             queue,
         )
         .await
-        .is_err()
         {
-            self.give_day_back(day_key).await?;
-            return Ok(SendOutcome::Dropped);
+            return self.fail_row(row, day_key, format!("inbox.notify enqueue: {e}")).await;
         }
         row.state = QueueState::Sent;
         row.stopped = false;
@@ -602,11 +574,34 @@ impl<H: AppHost> SendRun<'_, '_, H> {
         Ok(SendOutcome::Attempted)
     }
 
+    async fn fail_row(
+        &mut self,
+        row: &mut QueueRow,
+        day_key: &str,
+        message: String,
+    ) -> Result<SendOutcome, String> {
+        self.give_day_back(day_key).await?;
+        row.tries = row.tries.saturating_add(1);
+        row.not_before_secs = self.now.saturating_add(retry_delay_secs(row.tries));
+        put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
+        self.warnings.push(format!("notify {}: {message}", row.key));
+        Ok(SendOutcome::Failed)
+    }
+
     async fn give_day_back(&mut self, day_key: &str) -> Result<(), String> {
         wire_slot::decrement(self.host, NOTIFY_STORE, day_key, self.now, Window::Day)
             .await
             .map_err(|_| "the notify day counter could not be written".to_string())
     }
+}
+
+fn next_day_start(now: u64) -> u64 {
+    (now / DAY_SECS).saturating_add(1).saturating_mul(DAY_SECS)
+}
+
+fn retry_delay_secs(tries: u32) -> u64 {
+    let shift = tries.saturating_sub(1).min(6);
+    60u64.saturating_mul(1u64 << shift).min(3_600)
 }
 
 fn key_for_row(row: &QueueRow) -> NotifyKey {
@@ -694,7 +689,13 @@ async fn delete_row<H: AppHost>(host: &H, key: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-async fn poll_sent<H: AppHost>(host: &H, now: u64, deadline_ms: u64) -> Result<(), String> {
+async fn poll_sent<H: AppHost>(
+    host: &H,
+    now: u64,
+    deadline_ms: u64,
+    counts: &mut MatchingCounts,
+    warnings: &mut Vec<String>,
+) -> Result<(), String> {
     let filter = json!({
         "$and": [
             { "state": "sent" },
@@ -712,9 +713,18 @@ async fn poll_sent<H: AppHost>(host: &H, now: u64, deadline_ms: u64) -> Result<(
         }
         let status = match AppQueued::queued_status(host, row.key.clone()).await {
             Ok(status) => status,
-            Err(e) => return Err(format!("queue status: {e}")),
+            Err(e) => {
+                warnings.push(format!("queue status {}: {e}", row.key));
+                row.last_polled_secs = now;
+                if let Err(put_err) = put_json(host, NOTIFY_QUEUE, &row.key, &row).await {
+                    warnings.push(format!("queue status row {}: {put_err}", row.key));
+                }
+                continue;
+            }
         };
-        poll_one(host, &mut row, status, now).await?;
+        if let Err(e) = poll_one(host, &mut row, status, now, counts).await {
+            warnings.push(format!("poll {}: {e}", row.key));
+        }
     }
     Ok(())
 }
@@ -724,6 +734,7 @@ async fn poll_one<H: AppHost>(
     row: &mut QueueRow,
     status: Option<CallStatus>,
     now: u64,
+    counts: &mut MatchingCounts,
 ) -> Result<(), String> {
     let Some(status) = status else {
         row.state = QueueState::Done;
@@ -743,6 +754,7 @@ async fn poll_one<H: AppHost>(
             row.stopped = true;
             row.last_polled_secs = now;
             put_json(host, NOTIFY_QUEUE, &row.key, row).await?;
+            counts.notifications_stopped = counts.notifications_stopped.saturating_add(1);
         }
         QueuedState::GivenUp => {
             delete_row(host, &row.key).await?;
@@ -754,6 +766,3 @@ async fn poll_one<H: AppHost>(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests;

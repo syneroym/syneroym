@@ -7,7 +7,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    super::{counts, matching_jobs, status_cache},
+    super::{counts, matching_jobs, status_cache, warning_log},
     allow_list, notify_queue,
 };
 
@@ -18,7 +18,7 @@ pub(in crate::app) async fn run<H: AppHost>(
     deadline_ms: u64,
     settings: Option<&ExchangeSettings>,
 ) -> (bool, Vec<String>) {
-    let mut warnings = Vec::new();
+    let mut warnings = warning_log::take(host).await;
     let now = clock::now_secs();
     if let Err(e) = allow_list::push(host, None, now).await {
         warnings.push(format!("allow-list: {e}"));
@@ -35,11 +35,44 @@ pub(in crate::app) async fn run<H: AppHost>(
     };
     let before = counts::load(host).await.unwrap_or_default();
     let mut again = false;
-    match matching_jobs::run(host, settings, &views, now, deadline_ms).await {
+    let mut caps = match notify_queue::QueueCaps::load(
+        host,
+        notify_queue::PENDING_CAP,
+        notify_queue::FINISHED_CAP,
+    )
+    .await
+    {
+        Ok(caps) => caps,
+        Err(e) => {
+            warnings.push(format!("notify-queue: {e}"));
+            return (false, warnings);
+        }
+    };
+    match matching_jobs::run_with_caps(
+        host,
+        settings,
+        &views,
+        now,
+        deadline_ms,
+        &mut warnings,
+        &mut caps,
+    )
+    .await
+    {
         Ok(more) => again |= more,
         Err(e) => warnings.push(format!("matching-jobs: {e}")),
     }
-    match notify_queue::run(host, settings, &views, now, deadline_ms).await {
+    match notify_queue::run_with_caps(
+        host,
+        settings,
+        &views,
+        now,
+        deadline_ms,
+        &mut warnings,
+        &mut caps,
+    )
+    .await
+    {
         Ok(more) => again |= more,
         Err(e) => warnings.push(format!("notify-queue: {e}")),
     }

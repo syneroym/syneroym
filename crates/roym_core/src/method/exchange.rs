@@ -92,6 +92,8 @@ pub struct MatchingCounts {
     pub daily_limited: u64,
     #[serde(default)]
     pub jobs_dropped: u64,
+    #[serde(default)]
+    pub notifications_stopped: u64,
 }
 
 /// One authority in `exchange.info`, with its last successful read and

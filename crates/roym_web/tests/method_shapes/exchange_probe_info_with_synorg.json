@@ -21,6 +21,7 @@
     "notifications_cut": "number",
     "notifications_evicted": "number",
     "notifications_oversize": "number",
+    "notifications_stopped": "number",
     "offerings_cut": "number",
     "wants_cut": "number"
   },

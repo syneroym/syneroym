@@ -33,6 +33,7 @@ pub mod status_cache;
 pub mod synorg;
 mod thumbnail_ops;
 pub mod trust;
+pub(crate) mod warning_log;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;

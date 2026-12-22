@@ -1,6 +1,8 @@
 //! An offering job: match one published offering version against the
 //! exchange's standing wants.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -16,7 +18,7 @@ use super::{
     NotificationBudget, matched_publication,
 };
 use crate::app::{
-    drive::notify_queue::{self, QueueRequest},
+    drive::notify_queue::{self, EnqueueOutcome, QueueRequest},
     open_to::open_to_admits,
     reach::{JobKind, ReachWant, default_reach},
     search_ops::{self, BrowseIndexRow, CandidateError},
@@ -61,7 +63,11 @@ pub(super) async fn run<H: AppHost>(
     }
     let mut budget = NotificationBudget::new();
     let mut matches_so_far = 0usize;
+    let mut seen = BTreeSet::new();
     for row in candidates {
+        if !seen.insert(row.intent_id.clone()) {
+            continue;
+        }
         offer_one(ctx, job, &offering, &row, &mut budget, &mut matches_so_far).await?;
     }
     Ok(())
@@ -174,7 +180,8 @@ async fn offer_one<H: AppHost>(
     {
         return Ok(());
     }
-    if !budget.take(ctx.counts) {
+    if budget.is_full() {
+        budget.note_cut(ctx.counts);
         return Ok(());
     }
     let request = QueueRequest {
@@ -189,7 +196,12 @@ async fn offer_one<H: AppHost>(
         want_closes_at_secs: row.closes_at_secs,
         source_exchange: ctx.source_exchange,
     };
-    notify_queue::enqueue(ctx.host, &request, ctx.counts, ctx.now).await?;
+    let outcome =
+        notify_queue::enqueue_with_state(ctx.host, &request, ctx.counts, ctx.now, ctx.queue_caps)
+            .await?;
+    if outcome == EnqueueOutcome::Queued {
+        budget.record_queued();
+    }
     Ok(())
 }
 

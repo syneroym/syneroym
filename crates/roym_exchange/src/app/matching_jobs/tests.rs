@@ -122,13 +122,17 @@ pub(in crate::app) async fn put_job(
         record_id: record_id.to_string(),
         kind: payload.kind,
         queued_at_secs: at,
+        tries: 0,
     };
     store::put_json(host, MATCH_JOBS, &payload.intent_id, &job).await.unwrap();
 }
 
 pub(in crate::app) async fn run_one(host: &TestHost, settings: &ExchangeSettings, now: u64) {
     let views = status_cache::load_views(host, settings, now).await.unwrap();
-    run(host, settings, &views, now, clock::now_ms().max(0) as u64 + 60_000).await.unwrap();
+    let mut warnings = Vec::new();
+    run(host, settings, &views, now, clock::now_ms().max(0) as u64 + 60_000, &mut warnings)
+        .await
+        .unwrap();
 }
 
 pub(in crate::app) async fn queue_rows(host: &TestHost) -> Vec<QueueRow> {
@@ -325,6 +329,7 @@ async fn match_job_cap_drops_the_oldest_and_old_jobs_expire() {
             record_id: format!("rec_{i}"),
             kind: IntentKind::Offer,
             queued_at_secs: i,
+            tries: 0,
         };
         store::put_json(&host, MATCH_JOBS, &job.intent_id, &job).await.unwrap();
     }
@@ -467,6 +472,7 @@ async fn withdrawal_forgets_job_and_rows_on_both_sides() {
         record_id: "rec_1".to_string(),
         kind: IntentKind::Offer,
         queued_at_secs: now,
+        tries: 0,
     };
     store::put_json(&host, MATCH_JOBS, "int_1", &job).await.unwrap();
     forget(&host, "int_1").await.unwrap();
@@ -593,4 +599,67 @@ async fn an_oversized_notification_is_never_queued_or_sent() {
     assert_eq!(outcome, EnqueueOutcome::Oversize);
     assert_eq!(counts.notifications_oversize, 1);
     assert!(queue_rows(&host).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_edited_want_still_queues_the_offerings_cut_by_the_first_job() {
+    let host = TestHost::default();
+    let settings = open_settings();
+    let now = clock::now_secs();
+    let wanter_issuer = "did:key:zWanter";
+    let want_payload = want("cut", &["carpentry"], Some("did:key:zWInbox"), now + 3_600);
+    seed_intent(&host, &want_payload, "rec_want_1", wanter_issuer, now, |_| {}).await;
+    put_job(&host, &want_payload, "rec_want_1", now).await;
+    for i in 0..60 {
+        let offer = offering(&format!("many{i}"), &["carpentry"], Some(&format!("did:key:zOI{i}")));
+        seed_intent(&host, &offer, &format!("rec_o{i}"), &format!("did:key:zO{i}"), now, |_| {})
+            .await;
+    }
+    run_one(&host, &settings, now).await;
+    let first = queue_rows(&host).await;
+    assert_eq!(first.len(), 50);
+    assert_eq!(load_counts(&host).await.notifications_cut, 1);
+    for mut row in first {
+        row.state = QueueState::Done;
+        store::put_json(&host, NOTIFY_QUEUE, &row.key, &row).await.unwrap();
+    }
+    seed_intent(&host, &want_payload, "rec_want_2", wanter_issuer, now + 1, |_| {}).await;
+    put_job(&host, &want_payload, "rec_want_2", now + 1).await;
+    run_one(&host, &settings, now + 1).await;
+    let rows = queue_rows(&host).await;
+    assert_eq!(rows.len(), 60, "the other ten offerings are queued");
+    let queued = rows.iter().filter(|row| row.state == QueueState::Queued).count();
+    assert_eq!(queued, 10);
+    assert_eq!(load_counts(&host).await.notifications_cut, 1);
+}
+
+#[tokio::test]
+async fn a_failing_job_goes_behind_others_and_is_dropped_after_five_tries() {
+    let host = TestHost::default();
+    let settings = open_settings();
+    let now = clock::now_secs();
+    let bad = offering("bad-job", &["carpentry"], None);
+    let good = offering("good-job", &["carpentry"], None);
+    seed_intent(&host, &bad, "rec_bad", "did:key:zBad", now, |_| {}).await;
+    seed_intent(&host, &good, "rec_good", "did:key:zGood", now, |_| {}).await;
+    put_job(&host, &bad, "rec_bad", now - 2).await;
+    put_job(&host, &good, "rec_good", now - 1).await;
+
+    host.fail_read(PUBLICATIONS, "rec_bad");
+    run_one(&host, &settings, now).await;
+    let bad_job: Option<MatchJob> =
+        store::get_json(&host, MATCH_JOBS, &bad.intent_id).await.unwrap();
+    assert_eq!(bad_job.expect("the failed job stays").tries, 1);
+    assert!(
+        store::get_json::<_, MatchJob>(&host, MATCH_JOBS, &good.intent_id).await.unwrap().is_none(),
+        "the later job still ran"
+    );
+    for _ in 0..4 {
+        host.fail_read(PUBLICATIONS, "rec_bad");
+        run_one(&host, &settings, now).await;
+    }
+    assert!(
+        store::get_json::<_, MatchJob>(&host, MATCH_JOBS, &bad.intent_id).await.unwrap().is_none()
+    );
+    assert_eq!(load_counts(&host).await.jobs_dropped, 1);
 }
