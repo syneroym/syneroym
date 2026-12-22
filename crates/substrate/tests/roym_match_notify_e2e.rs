@@ -213,6 +213,12 @@ async fn wait_for_notification(node: &Node) -> Vec<Value> {
     }
 }
 
+async fn exchange_stopped(node: &Node) -> u64 {
+    node.rpc_ok("exchange.info", json!({})).await["matching"]["notifications_stopped"]
+        .as_u64()
+        .unwrap_or(0)
+}
+
 async fn wire_invoke_error(
     registry: &str,
     target_did: &str,
@@ -220,13 +226,29 @@ async fn wire_invoke_error(
     method: &str,
     params: Value,
 ) -> String {
-    let frame = json!({ "method": method, "params": params }).to_string();
-    let mut client = SyneroymClient::new_with_identity(
-        target_did.to_string(),
-        registry.to_string(),
+    wire_invoke_error_as(
+        registry,
+        target_did,
+        interface,
+        method,
+        params,
         Identity::generate().unwrap(),
     )
-    .with_registry_dht(false);
+    .await
+}
+
+async fn wire_invoke_error_as(
+    registry: &str,
+    target_did: &str,
+    interface: &str,
+    method: &str,
+    params: Value,
+    identity: Identity,
+) -> String {
+    let frame = json!({ "method": method, "params": params }).to_string();
+    let mut client =
+        SyneroymClient::new_with_identity(target_did.to_string(), registry.to_string(), identity)
+            .with_registry_dht(false);
     client.connect().await.expect("the caller connects");
     let result = client.request(interface, "invoke", json!([frame])).await;
     let _ = client.shutdown().await;
@@ -326,7 +348,12 @@ async fn two_nodes_notify_only_the_allowlisted_buyer_and_mute_stops_a_new_versio
     )
     .await;
     assert_ne!(first_record, second_record, "a new offering version has a new record id");
-    sleep(Duration::from_secs(8)).await;
+    let stopped = wait_until(Duration::from_secs(120), || {
+        let exchange = &exchange;
+        async move { exchange_stopped(exchange).await >= 1 }
+    })
+    .await;
+    assert!(stopped, "the exchange shows the muted send was refused");
     let after = inbox_items(&buyer).await;
     assert_eq!(after.len(), 1, "a muted want gets nothing new: {after:?}");
 
@@ -406,10 +433,31 @@ async fn offline_buyer_pulls_a_valid_notification_and_an_expired_one_is_refused(
     assert_eq!(items[0]["own_intent_id"], json!(long_want));
     assert_eq!(items[0]["key"]["offering_id"], json!(long_offer));
     assert_ne!(long_want, short_want);
-    sleep(Duration::from_secs(2)).await;
-    let _ = pull_mailbox(&buyer).await;
+    let item = &items[0];
+    let expired = wire_invoke_error_as(
+        &exchange.registry_url,
+        &buyer.dids["inbox"],
+        INBOX_INTERFACE,
+        "inbox.notify",
+        json!({
+            "key": {
+                "want_id": "int_expired_probe",
+                "offering_id": item["key"]["offering_id"],
+                "offering_record_id": item["key"]["offering_record_id"]
+            },
+            "role": "wanter",
+            "own_intent_id": "int_expired_probe",
+            "own_issuer": item["own_issuer"],
+            "matched": item["matched"],
+            "source_exchange": item["source_exchange"],
+            "valid_until_secs": now_secs().saturating_sub(1)
+        }),
+        Identity::from_bytes(&exchange.masters["exchange"].to_bytes()),
+    )
+    .await;
+    assert!(expired.contains("expired"), "the expired notification is refused: {expired}");
     let after = inbox_items(&buyer).await;
-    assert_eq!(after.len(), 1, "the expired notification was refused: {after:?}");
+    assert_eq!(after.len(), 1, "the expired notification is refused: {after:?}");
 
     buyer.teardown().await;
     mailbox.teardown().await;

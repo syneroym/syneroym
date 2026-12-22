@@ -118,7 +118,7 @@ test("Roym match-notify story: Alice gets a match, stops matches for her want, a
       await expect(page.locator(`.match-muted-row[data-intent-id="${wantId}"]`)).toHaveCount(1, {
         timeout: 15_000,
       });
-      await expect(page.locator('.match-muted-id')).toHaveText(wantId);
+      await expect(page.locator('.match-muted-title')).toHaveText(wantTitle);
     });
 
     await step(bobPage, "Bob's screen: publish a new version of the matching kurta", async () => {
@@ -140,11 +140,18 @@ test("Roym match-notify story: Alice gets a match, stops matches for her want, a
       const afterRecord = (after.result as { record_id: string }).record_id;
       expect(afterRecord).not.toBe(beforeRecord);
       await publishExistingListing(bobPage, kurtaTitle, bob.exchangeDid, 'en');
+      await expect
+        .poll(async () => {
+          const info = await rpcCall(bobPage, 'exchange.info', {});
+          const matching = (info.result as { matching?: { notifications_stopped?: number } })
+            ?.matching;
+          return matching?.notifications_stopped ?? 0;
+        }, { timeout: DELIVERY_WAIT_MS })
+        .toBeGreaterThan(0);
     });
 
     await step(page, "Alice's screen: nothing new arrives for the muted want", async () => {
       await page.bringToFront();
-      await page.waitForTimeout(12_000);
       await page.locator('button[data-tab="matches"]').click();
       await expect(page.locator('.match-item')).toHaveCount(1, { timeout: 20_000 });
       await expect(page.locator('.match-matched-title')).toHaveText(kurtaTitle);
