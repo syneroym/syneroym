@@ -406,6 +406,49 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
   box.append(listHost, mutedHost);
   container.appendChild(box);
 
+  let loadedMore = false;
+  let forceSwap = false;
+  let pendingRefresh: HTMLButtonElement | null = null;
+
+  function holdsList(): boolean {
+    return !forceSwap && (loadedMore || listHost.querySelector(".quote-form") !== null);
+  }
+
+  function clearPendingRefresh(): void {
+    pendingRefresh?.remove();
+    pendingRefresh = null;
+  }
+
+  function showPendingRefresh(): void {
+    if (pendingRefresh !== null && listHost.contains(pendingRefresh)) return;
+    const btn = text(
+      "button",
+      t("matches-new-matches"),
+      "button match-new-matches",
+    ) as HTMLButtonElement;
+    btn.onclick = async () => {
+      forceSwap = true;
+      loadedMore = false;
+      clearPendingRefresh();
+      try {
+        await reload();
+      } finally {
+        forceSwap = false;
+      }
+    };
+    pendingRefresh = btn;
+    listHost.appendChild(btn);
+  }
+
+  async function reloadList(): Promise<void> {
+    if (holdsList()) {
+      showPendingRefresh();
+      return;
+    }
+    clearPendingRefresh();
+    await reload();
+  }
+
   let sourceLabels: Map<string, string> | null = null;
   async function labels(): Promise<Map<string, string>> {
     if (sourceLabels === null) sourceLabels = await loadSources();
@@ -421,7 +464,15 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
     const state = { shown: 0 };
     let next: string | undefined;
     try {
-      next = await appendPage(undefined, cardsHost, loadedLabels, ownCache, reload, refresh, state);
+      next = await appendPage(
+        undefined,
+        cardsHost,
+        loadedLabels,
+        ownCache,
+        reloadList,
+        refresh,
+        state,
+      );
     } catch (err) {
       into.appendChild(text("p", t("matches-load-failed", { detail: errText(err) }), "matches-error"));
       return;
@@ -441,6 +492,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
       into.appendChild(buttonHost);
       moreBtn.onclick = async () => {
         moreBtn.disabled = true;
+        loadedMore = true;
         const before = state.shown;
         try {
           next = await appendPage(
@@ -448,7 +500,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
             cardsHost,
             loadedLabels,
             ownCache,
-            reload,
+            reloadList,
             refresh,
             state,
           );
@@ -470,7 +522,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
         }
       };
     }
-  });
+  }, () => !holdsList());
 
   async function reloadMuted(): Promise<void> {
     mutedHost.replaceChildren();
@@ -517,7 +569,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
   }
 
   async function refresh(): Promise<void> {
-    await Promise.all([reload(), reloadMuted()]);
+    await Promise.all([reloadList(), reloadMuted()]);
   }
 
   const removeFeed = onFeed((event) => {

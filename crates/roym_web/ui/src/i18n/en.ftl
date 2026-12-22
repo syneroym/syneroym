@@ -1626,3 +1626,4 @@ matches-muted-heading = Muted
 matches-muted-load-failed = Muted intents could not be loaded: { $detail }
 matches-muted-empty = No muted intents.
 matches-show-more = Show more
+matches-new-matches = New matches

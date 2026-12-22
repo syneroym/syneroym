@@ -490,4 +490,91 @@ describe("the Matches screen", () => {
     await new Promise((resolve) => setTimeout(resolve, 220));
     expect(calls.filter((c) => c.method === "inbox.list").length).toBe(afterRefresh);
   });
+
+  it("keeps an open bid form and its typed value across ready and inbox.match events", async () => {
+    class FakeEventSource {
+      static instances: FakeEventSource[] = [];
+      readyState = 1;
+      listeners = new Map<string, Set<(e: MessageEvent) => void>>();
+      onerror: ((e: Event) => void) | null = null;
+      constructor(public url: string) {
+        FakeEventSource.instances.push(this);
+      }
+      addEventListener(type: string, fn: (e: MessageEvent) => void): void {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type)?.add(fn);
+      }
+      removeEventListener(type: string, fn: (e: MessageEvent) => void): void {
+        this.listeners.get(type)?.delete(fn);
+      }
+      emit(type: string, data: string): void {
+        const event = { data, lastEventId: "" } as MessageEvent;
+        for (const fn of this.listeners.get(type) || []) fn(event);
+      }
+      close(): void {
+        this.readyState = 2;
+      }
+    }
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const want = JSON.stringify({
+      issuer: "did:key:zBuyer",
+      payload: {
+        intent_id: "int_buyer_want",
+        kind: "want",
+        slug: "need-kurta",
+        title: "Need kurta",
+        summary: "",
+        lang: "en",
+        categories: ["clothing"],
+        conversation_address: "did:key:zConv",
+        status: "active",
+        want: {
+          description: { lang: "en", text: "Need a kurta" },
+          area: { kind: "named", label: "Near the market" },
+          window: { earliest_secs: NOW, latest_secs: NOW + 3_600 },
+          closes_at_secs: NOW + 3_600,
+          gives: [{ kind: "currency", methods: ["cash"] }],
+          budget: { currency: "INR", max_minor: 50_000 },
+        },
+      },
+    });
+    const item = notification({
+      id: "offerer_form",
+      role: "offerer",
+      own_intent_id: "int_own_offer",
+      matched: want,
+      key: {
+        want_id: "int_buyer_want",
+        offering_id: "int_own_offer",
+        offering_record_id: "rec_own_offer",
+      },
+    });
+    stubRpc({
+      "inbox.list": () => ({ items: [item], unseen: 1 }),
+      "exchange.sources": () => ({
+        sources: [{ did: "did:key:zEx", label: "Crafted Guild" }],
+      }),
+      "inbox.mutes": () => ({ mutes: [] }),
+      "intent.get": () => ({ envelope: offeringEnvelope("int_own_offer", "My kurta") }),
+    });
+    startFeed();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".want-hit-bid")).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(".want-hit-bid")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".quote-form")).not.toBeNull());
+    const scope = host.querySelector<HTMLInputElement>(".quote-scope-input")!;
+    scope.value = "Keep this text";
+    FakeEventSource.instances[0].emit("ready", "");
+    FakeEventSource.instances[0].emit(
+      "change",
+      JSON.stringify({ kind: "inbox.match", subject: "int_w", item: "n2" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    await vi.waitFor(() => expect(host.querySelector(".match-new-matches")).not.toBeNull());
+    expect(host.querySelector(".quote-form")).not.toBeNull();
+    expect(host.querySelector<HTMLInputElement>(".quote-scope-input")?.value).toBe("Keep this text");
+    host.remove();
+  });
 });

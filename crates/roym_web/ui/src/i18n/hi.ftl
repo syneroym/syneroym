@@ -1596,3 +1596,4 @@ matches-muted-heading = बंद किए गए मिलान
 matches-muted-load-failed = बंद किए गए इरादे लोड नहीं हो सके: { $detail }
 matches-muted-empty = कोई बंद किया गया इरादा नहीं है।
 matches-show-more = और दिखाएँ
+matches-new-matches = नए मिलान
