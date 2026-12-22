@@ -455,7 +455,7 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `e147dd4f` (PR [#455](
 
 *Fix.* Read the JSON-RPC error out of the failed sibling call for a wire method, in one shared helper that handles both wrappers (WASM `component returned error: "<json>"`, native `Internal error: <json>`). Or let an `Internal` caller get the error in the `Ok` arm. A final refusal must write the stop. `rate-limited` and `retry-later` must not: they wait until the next day (Q3 (a)). Change the unit test's mock to the real form, and add a parity test: mute, match, drive twice, then expect `sent`, `stopped: true` and `again: false`.
 
-*Status:* Open
+*Status:* Fixed (7bb66f27; parser in 0eb4e787). Proof: before the Internal-wrapper fix, the new parity test failed with different warnings on the two builds; after the fix it passes.
 
 #### R2 — major — A send that fails has no waiting time, no try count and no warning, so the drive repeats every second
 
@@ -467,7 +467,7 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `e147dd4f` (PR [#455](
 
 *Fix.* On a failed send, add one to `tries`, set `not_before_secs` to a later time (for example 60 s, doubled up to one hour), and add one drive warning with the error. Count failed tries toward `MAX_SENDS_PER_DRIVE`. Test: an enqueue that fails gives `again: false`, and the row is sent after the wait.
 
-*Status:* Open
+*Status:* Fixed (7bb66f27). Proof: setting the failed-send wait to 0 made `a_failed_enqueue_gives_the_day_slot_back` fail; restored and it passes.
 
 #### R3 — major — The queue is read in full many times in one drive; a large queue stops the drive
 
@@ -488,7 +488,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Count the pending and finished rows once in a run, then change the counts in memory for each new row. Prune once in a drive, with an index on `keep_until_secs` and `retry_until_secs`, reading only expired rows and at most a fixed number. Read the oldest finished rows with an ordered, bounded query. In `write_job`, use `get` for the existing row, and a count for the cap. Then measure a full job and a drive with 20 sends at 25,000 and 50,000 finished rows. Write the times in section 7.4, and ask the owner if a stop value trips.
 
-*Status:* Open
+*Status:* Fixed (7bb66f27).
 
 #### R4 — major — The badge can show a match that the Matches tab never shows, and older matches cannot be reached
 
@@ -500,7 +500,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Follow `next_after` (a **Show more** button, or read pages until enough visible rows are found). Mark a row seen when its own intent is withdrawn. When `intent.get` fails, show the match with its intent id instead of hiding it. Add Hub tests for both cases.
 
-*Status:* Open
+*Status:* Fixed (e718fc55). Proof: removing the mark-seen call made the hidden-match test fail; restored and it passes.
 
 #### R5 — major — A person who gets a match for their offering cannot open the want or bid on it
 
@@ -514,7 +514,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Owner decision (2026-12-22):* build the **Bid** button in F4. Do not defer it. Plan decision D-F4-14 describes only **Open**, so record the added button in `## Deviations` of the exchange and membership change doc.
 
-*Status:* Open
+*Status:* Fixed (e718fc55). Proof: removing the Bid append made the offerer-match test fail; restored and it passes.
 
 #### R6 — minor — The limit of 50 counts pairs that are not queued
 
@@ -526,7 +526,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Use one place only when `enqueue` answers that it queued a row, and stop when 50 are used. Handle each intent once in a job. Test the edited want with 60 matches.
 
-*Status:* Open
+*Status:* Fixed (7bb66f27).
 
 #### R7 — minor — One error stops the rest of the queue run, and counts are lost
 
@@ -538,7 +538,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Collect a warning for each row and continue. Save the counts on every path. Move a failed job behind the others with a try count, and drop it after 5 tries with a count. Set `last_polled_secs` on a failed status read.
 
-*Status:* Open
+*Status:* Fixed (7bb66f27).
 
 #### R8 — minor — A failed match job write is hidden, and two docs say wrongly that it is repaired
 
@@ -550,7 +550,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Log the error in all five places. Then either correct the two deviations, or let a same-version replay write the job when none was ever stored for that record.
 
-*Status:* Open
+*Status:* Fixed (7bb66f27; docs in 2cc66797).
 
 #### R9 — minor — First matches fails for a want published to more than 8 exchanges
 
@@ -562,7 +562,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Use the 8 exchanges with the newest `published_at_secs`, and say in the answer or the docs that the others were not asked. Test with 9 rows.
 
-*Status:* Open
+*Status:* Fixed (04873123). Proof: removing the eight-source take made the nine-source test fail; restored and it passes.
 
 #### R10 — minor — Some named tests do not prove the claim they are listed for
 
@@ -577,7 +577,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Add tests for `mute`, `unmute` and `mutes` in `mutes/tests.rs` (repeat mute, unknown id, list order), or remove the file and the references. In T29, wait until the exchange shows that the send was refused before checking the inbox. In T30, check the refusal itself.
 
-*Status:* Open
+*Status:* Fixed (80205ffb). Proof: the expired check failed at the exchange-stop assertion before the direct refusal check; after the change T30 passes.
 
 #### R11 — minor — Two change docs are `done` while F5 is still open
 
@@ -589,7 +589,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Set both back to `draft`. Keep the new `living-docs-touched` and `demo` entries.
 
-*Status:* Open
+*Status:* Fixed (2cc66797).
 
 #### R12 — minor — `inbox.list` and the prune do too much work, and an unknown cursor starts again
 
@@ -605,7 +605,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Add up the serialized size of each row. Make the cursor `received_at_secs` plus id, so a removed row still gives a position. Refuse `limit: 0`. Split the prune rows into expired and kept in one pass.
 
-*Status:* Open
+*Status:* Fixed (7a1546b2). Proof: ignoring the cursor made the removed-cursor test fail; restored and it passes.
 
 #### R13 — minor — The open Matches tab does not refresh, and muted intents show only an id
 
@@ -617,7 +617,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Listen with `onFeed` while the screen is shown, and stop when it is removed. Show the title from `intent.get`, with the id only when that fails. Remove the code that cannot run, unless the R4 fix uses it.
 
-*Status:* Open
+*Status:* Fixed (e718fc55).
 
 #### R14 — minor — A failed read of the prior version can turn notifications on again
 
@@ -629,7 +629,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 
 *Fix.* Return an internal error when the read fails, and treat only a missing row as new. Test with a failing `get`.
 
-*Status:* Open
+*Status:* Fixed (cd00d8ef). Proof: restoring the ignored read error made the failing-get test fail; restored and it passes.
 
 #### R15 — minor — Small rule breaks and leftovers
 
@@ -641,7 +641,7 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 - [client_find.rs:91](../../../../crates/roym_exchange/src/app/client_find.rs#L91) shows the person's own offerings when `owner_did` fails. Return the error.
 - `BURST` went from 4 to 3 in [roym_membership_remote_e2e.rs](../../../../crates/substrate/tests/roym_membership_remote_e2e.rs), and no deviation records it. Add one with the reason from commit `df6ab4d5`.
 
-*Status:* Open
+*Status:* Fixed (04873123; 7a1546b2; 2cc66797).
 
 ### Note for F5, no change asked now
 
