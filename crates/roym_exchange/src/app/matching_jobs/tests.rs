@@ -123,16 +123,21 @@ pub(in crate::app) async fn put_job(
         kind: payload.kind,
         queued_at_secs: at,
         tries: 0,
+        not_before_secs: 0,
     };
     store::put_json(host, MATCH_JOBS, &payload.intent_id, &job).await.unwrap();
 }
 
-pub(in crate::app) async fn run_one(host: &TestHost, settings: &ExchangeSettings, now: u64) {
+pub(in crate::app) async fn run_one(
+    host: &TestHost,
+    settings: &ExchangeSettings,
+    now: u64,
+) -> bool {
     let views = status_cache::load_views(host, settings, now).await.unwrap();
     let mut warnings = Vec::new();
     run(host, settings, &views, now, clock::now_ms().max(0) as u64 + 60_000, &mut warnings)
         .await
-        .unwrap();
+        .unwrap()
 }
 
 pub(in crate::app) async fn queue_rows(host: &TestHost) -> Vec<QueueRow> {
@@ -330,6 +335,7 @@ async fn match_job_cap_drops_the_oldest_and_old_jobs_expire() {
             kind: IntentKind::Offer,
             queued_at_secs: i,
             tries: 0,
+            not_before_secs: 0,
         };
         store::put_json(&host, MATCH_JOBS, &job.intent_id, &job).await.unwrap();
     }
@@ -354,7 +360,7 @@ async fn match_job_cap_drops_the_oldest_and_old_jobs_expire() {
     put_job(&host2, &offer, "rec_old", old).await;
     run_one(&host2, &settings, now).await;
     assert!(queue_rows(&host2).await.is_empty());
-    assert!(!has_work(&host2).await.unwrap());
+    assert!(!has_work(&host2, now).await.unwrap());
 }
 
 fn finished_row(id: &str, keep_until: u64, queued_at: u64) -> QueueRow {
@@ -473,6 +479,7 @@ async fn withdrawal_forgets_job_and_rows_on_both_sides() {
         kind: IntentKind::Offer,
         queued_at_secs: now,
         tries: 0,
+        not_before_secs: 0,
     };
     store::put_json(&host, MATCH_JOBS, "int_1", &job).await.unwrap();
     forget(&host, "int_1").await.unwrap();
@@ -646,17 +653,29 @@ async fn a_failing_job_goes_behind_others_and_is_dropped_after_five_tries() {
     put_job(&host, &good, "rec_good", now - 1).await;
 
     host.fail_read(PUBLICATIONS, "rec_bad");
-    run_one(&host, &settings, now).await;
-    let bad_job: Option<MatchJob> =
-        store::get_json(&host, MATCH_JOBS, &bad.intent_id).await.unwrap();
-    assert_eq!(bad_job.expect("the failed job stays").tries, 1);
+    let more = run_one(&host, &settings, now).await;
+    assert!(!more, "a failed job waits before it is due again");
+    let bad_job: MatchJob =
+        store::get_json(&host, MATCH_JOBS, &bad.intent_id).await.unwrap().expect("job stays");
+    assert_eq!(bad_job.tries, 1);
+    assert!(bad_job.not_before_secs >= now + 60);
+    assert!(!has_work(&host, now).await.unwrap());
     assert!(
         store::get_json::<_, MatchJob>(&host, MATCH_JOBS, &good.intent_id).await.unwrap().is_none(),
         "the later job still ran"
     );
-    for _ in 0..4 {
+    let mut due = bad_job.not_before_secs;
+    for expected_tries in 2..=5u32 {
         host.fail_read(PUBLICATIONS, "rec_bad");
-        run_one(&host, &settings, now).await;
+        let more = run_one(&host, &settings, due).await;
+        assert!(!more, "a failed job waits before its next try");
+        if expected_tries < 5 {
+            let job: MatchJob =
+                store::get_json(&host, MATCH_JOBS, &bad.intent_id).await.unwrap().unwrap();
+            assert_eq!(job.tries, expected_tries);
+            assert!(job.not_before_secs > due);
+            due = job.not_before_secs;
+        }
     }
     assert!(
         store::get_json::<_, MatchJob>(&host, MATCH_JOBS, &bad.intent_id).await.unwrap().is_none()

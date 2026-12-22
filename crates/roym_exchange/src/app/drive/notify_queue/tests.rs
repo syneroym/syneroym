@@ -687,3 +687,27 @@ async fn same_node_rate_limited_waits_for_tomorrow_without_a_stop() {
     assert_eq!(rows[0].not_before_secs, (now / DAY_SECS + 1) * DAY_SECS);
     assert!(!stop_is_active(&host, LOCAL_INBOX, &wid, &wrec, now + 10).await.unwrap());
 }
+
+#[tokio::test]
+async fn a_failed_send_recheck_waits_before_it_is_due_again() {
+    let host = TestHost::default();
+    let settings = open_settings();
+    let now = clock::now_secs();
+    register_local_inbox(&host);
+    let (wid, wrec, oid, orec) =
+        seed_pair(&host, now, "recheck-fail", "did:key:zRemoteInbox").await;
+    let envelope = format!("{{\"record\":\"{orec}\"}}");
+    let req = request(&wid, &wrec, &oid, &orec, "did:key:zRemoteInbox", &envelope, now + 3_600);
+    let mut counts = MatchingCounts::default();
+    enqueue(&host, &req, &mut counts, now).await.unwrap();
+    host.fail_read(crate::app::PUBLICATIONS, &orec);
+    let more = run_queue(&host, &settings, now).await;
+    assert!(!more, "a failed send waits before it is due again");
+    assert!(host.tracked_calls().is_empty());
+    let rows = queue_rows(&host).await;
+    assert_eq!(rows[0].state, QueueState::Queued);
+    assert_eq!(rows[0].tries, 1);
+    assert!(rows[0].not_before_secs >= now + 60);
+    run_queue(&host, &settings, rows[0].not_before_secs).await;
+    assert_eq!(host.tracked_calls().len(), 1);
+}

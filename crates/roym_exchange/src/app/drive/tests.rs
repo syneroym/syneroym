@@ -418,5 +418,5 @@ async fn a_slow_feed_still_leaves_time_for_a_job_and_a_send() {
     let out = drive_until(&host, deadline).await.unwrap();
     assert!(out.rounds >= 1, "the slow feed ran");
     assert_eq!(host.tracked_calls().len(), 1, "the queued send still ran");
-    assert!(!crate::app::matching_jobs::has_work(&host).await.unwrap());
+    assert!(!crate::app::matching_jobs::has_work(&host, now).await.unwrap());
 }

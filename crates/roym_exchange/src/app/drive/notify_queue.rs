@@ -343,7 +343,7 @@ pub(in crate::app) async fn run<H: AppHost>(
 ) -> Result<bool, String> {
     ensure_queue(host).await?;
     let mut caps = QueueCaps::load(host, PENDING_CAP, FINISHED_CAP).await?;
-    run_with_caps(host, settings, views, now, deadline_ms, warnings, &mut caps).await
+    run_with_caps(host, settings, views, now, deadline_ms, warnings, Some(&mut caps)).await
 }
 
 pub(in crate::app) async fn run_with_caps<H: AppHost>(
@@ -353,13 +353,15 @@ pub(in crate::app) async fn run_with_caps<H: AppHost>(
     now: u64,
     deadline_ms: u64,
     warnings: &mut Vec<String>,
-    caps: &mut QueueCaps,
+    mut caps: Option<&mut QueueCaps>,
 ) -> Result<bool, String> {
     ensure_queue(host).await?;
     ensure_stops(host).await?;
     let mut counts = counts::load(host).await?;
     let result = async {
-        caps.enforce_finished(host, &mut counts).await?;
+        if let Some(caps) = caps.as_mut() {
+            caps.enforce_finished(host, &mut counts).await?;
+        }
         {
             let mut state = SendRun {
                 host,
@@ -419,7 +421,14 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             match self.send_one(&mut row).await {
                 Ok(SendOutcome::Attempted | SendOutcome::Failed) => sends += 1,
                 Ok(SendOutcome::DailyLimited | SendOutcome::Dropped) => {}
-                Err(e) => self.warnings.push(format!("notify {}: {e}", row.key)),
+                Err(e) => {
+                    self.warnings.push(format!("notify {}: {e}", row.key));
+                    row.tries = row.tries.saturating_add(1);
+                    row.not_before_secs = self.now.saturating_add(retry_delay_secs(row.tries));
+                    if let Err(put_err) = put_json(self.host, NOTIFY_QUEUE, &row.key, &row).await {
+                        self.warnings.push(format!("notify {}: {put_err}", row.key));
+                    }
+                }
             }
         }
         Ok(())
@@ -599,7 +608,7 @@ fn next_day_start(now: u64) -> u64 {
     (now / DAY_SECS).saturating_add(1).saturating_mul(DAY_SECS)
 }
 
-fn retry_delay_secs(tries: u32) -> u64 {
+pub(in crate::app) fn retry_delay_secs(tries: u32) -> u64 {
     let shift = tries.saturating_sub(1).min(6);
     60u64.saturating_mul(1u64 << shift).min(3_600)
 }

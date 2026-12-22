@@ -17,7 +17,7 @@ use syneroym_roym_core::{
 
 use super::{
     MATCH_JOBS, NOTIFY_QUEUE, PUBLICATIONS, counts,
-    drive::notify_queue::{self, QueueCaps, QueueRow, QueueState},
+    drive::notify_queue::{self, QueueCaps, QueueRow, QueueState, retry_delay_secs},
     ensure_coll, get_json, idx,
     publication_ops::PublicationRow,
     put_json,
@@ -56,6 +56,8 @@ pub(in crate::app) struct MatchJob {
     pub queued_at_secs: u64,
     #[serde(default)]
     pub tries: u32,
+    #[serde(default)]
+    pub not_before_secs: u64,
 }
 
 pub(in crate::app) struct JobContext<'a, 'v, H: AppHost> {
@@ -101,11 +103,12 @@ pub(in crate::app) async fn ensure_jobs<H: AppHost>(host: &H) -> Result<(), Stri
     ensure_coll(host, MATCH_JOBS, &[idx("queued_at_secs", IndexType::Numeric)]).await
 }
 
-pub(in crate::app) async fn has_work<H: AppHost>(host: &H) -> Result<bool, String> {
+pub(in crate::app) async fn has_work<H: AppHost>(host: &H, now: u64) -> Result<bool, String> {
+    let filter = json!({ "not_before_secs": { "$lte": now } }).to_string();
     let page = match AppDataLayer::query(
         host,
         MATCH_JOBS.to_string(),
-        QueryOptions { filter: None, limit: Some(1), cursor: None },
+        QueryOptions { filter: Some(filter), limit: Some(1), cursor: None },
     )
     .await
     {
@@ -195,6 +198,7 @@ async fn write_job<H: AppHost>(
         kind: version.kind,
         queued_at_secs: now,
         tries: 0,
+        not_before_secs: 0,
     };
     put_json(host, MATCH_JOBS, &version.intent_id, &job).await
 }
@@ -264,7 +268,7 @@ pub(in crate::app) async fn run_with_caps<H: AppHost>(
     .await;
     counts::save(host, &counts).await?;
     result?;
-    has_work(host).await
+    has_work(host, now).await
 }
 
 struct JobRun<'a, 'v, H: AppHost> {
@@ -281,8 +285,9 @@ struct JobRun<'a, 'v, H: AppHost> {
 
 impl<H: AppHost> JobRun<'_, '_, H> {
     async fn run(self, warnings: &mut Vec<String>) -> Result<(), String> {
+        let filter = json!({ "not_before_secs": { "$lte": self.now } }).to_string();
         let mut jobs: Vec<(String, MatchJob)> =
-            paging::query_all_with_ids(self.host, MATCH_JOBS, None).await?;
+            paging::query_all_with_ids(self.host, MATCH_JOBS, Some(filter)).await?;
         jobs.sort_by(|a, b| {
             a.1.tries
                 .cmp(&b.1.tries)
@@ -341,6 +346,7 @@ impl<H: AppHost> JobRun<'_, '_, H> {
                             .map_err(|e| e.to_string())?;
                         self.counts.jobs_dropped = self.counts.jobs_dropped.saturating_add(1);
                     } else {
+                        job.not_before_secs = self.now.saturating_add(retry_delay_secs(job.tries));
                         put_json(self.host, MATCH_JOBS, &key, &job).await?;
                     }
                 }

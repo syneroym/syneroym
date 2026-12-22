@@ -35,32 +35,45 @@ pub(in crate::app) async fn run<H: AppHost>(
     };
     let before = counts::load(host).await.unwrap_or_default();
     let mut again = false;
-    let mut caps = match notify_queue::QueueCaps::load(
-        host,
-        notify_queue::PENDING_CAP,
-        notify_queue::FINISHED_CAP,
-    )
-    .await
-    {
-        Ok(caps) => caps,
+    let job_due = match matching_jobs::has_work(host, now).await {
+        Ok(due) => due,
         Err(e) => {
-            warnings.push(format!("notify-queue: {e}"));
-            return (false, warnings);
+            warnings.push(format!("matching-jobs: {e}"));
+            false
         }
     };
-    match matching_jobs::run_with_caps(
-        host,
-        settings,
-        &views,
-        now,
-        deadline_ms,
-        &mut warnings,
-        &mut caps,
-    )
-    .await
-    {
-        Ok(more) => again |= more,
-        Err(e) => warnings.push(format!("matching-jobs: {e}")),
+    let mut caps = if job_due {
+        match notify_queue::QueueCaps::load(
+            host,
+            notify_queue::PENDING_CAP,
+            notify_queue::FINISHED_CAP,
+        )
+        .await
+        {
+            Ok(caps) => Some(caps),
+            Err(e) => {
+                warnings.push(format!("notify-queue: {e}"));
+                return (false, warnings);
+            }
+        }
+    } else {
+        None
+    };
+    if job_due && let Some(caps) = caps.as_mut() {
+        match matching_jobs::run_with_caps(
+            host,
+            settings,
+            &views,
+            now,
+            deadline_ms,
+            &mut warnings,
+            caps,
+        )
+        .await
+        {
+            Ok(more) => again |= more,
+            Err(e) => warnings.push(format!("matching-jobs: {e}")),
+        }
     }
     match notify_queue::run_with_caps(
         host,
@@ -69,7 +82,7 @@ pub(in crate::app) async fn run<H: AppHost>(
         now,
         deadline_ms,
         &mut warnings,
-        &mut caps,
+        caps.as_mut(),
     )
     .await
     {
@@ -93,7 +106,7 @@ pub(in crate::app) async fn feed_deadline<H: AppHost>(
     now: u64,
     warnings: &mut Vec<String>,
 ) -> u64 {
-    let jobs = match matching_jobs::has_work(host).await {
+    let jobs = match matching_jobs::has_work(host, now).await {
         Ok(work) => work,
         Err(e) => {
             warnings.push(format!("matching-jobs: {e}"));
