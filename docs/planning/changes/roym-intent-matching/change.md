@@ -1,5 +1,5 @@
 ---
-status: done
+status: draft
 living-docs-touched:
   - docs/system-requirements-spec.md
   - docs/system-architecture.md
@@ -209,7 +209,7 @@ Added for F4 from the owner's answers to the F4 plan's questions on 2026-12-21 (
 
 - **`open_to: members` is checked in matching.** `open_to_admits` admits an offering open to members only when the cached membership of the wanter is valid for the listed authority; the search filter still has no `open_to` field.
 - **The default reach policy is one function.** `reach::default_reach` answers the targets for both job kinds: wanters always, only opted-in offerers, and no friends yet. A later policy replaces this one function.
-- **`after_publish` failure leaves the publish answer unchanged.** A failure while writing the job or queue row is not reported to the publisher, because the publish answer had no warnings field; the next publish or the drive repairs it.
+- **`after_publish` failure leaves the publish answer unchanged.** A failure while writing the job or queue row is not reported to the publisher, because the publish answer had no warnings field; it is recorded in the exchange's durable warning log (`node_state`) and the next drive reports it. A same-version replay does not repair it; only a new version is matched.
 - **The inbox ignores unknown input fields on `inbox.notify`**, as wire methods do; its local methods refuse them.
 
 ## Close-out
