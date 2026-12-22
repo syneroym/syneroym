@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { _resetForTest, startFeed } from "../events";
 import { activate } from "../i18n/i18n";
 import { setTabOpener } from "../navigation";
 import { stubRpc } from "../testing/stub-rpc";
@@ -107,6 +108,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  _resetForTest();
   setTabOpener(null);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -209,16 +211,22 @@ describe("the Matches screen", () => {
       int_closed: wantEnvelope("int_closed", "Past close", NOW - 10),
       int_withdrawn: wantEnvelope("int_withdrawn", "Withdrawn", NOW + 3_600, "withdrawn"),
     };
+    const marked: string[] = [];
     stubRpc({
       "inbox.list": () => ({ items, unseen: 3 }),
       "exchange.sources": () => ({ sources: [] }),
       "inbox.mutes": () => ({ mutes: [] }),
       "intent.get": (params) => ({ envelope: own[String(params.intent_id)] }),
+      "inbox.mark-seen": (params) => {
+        marked.push(...(params.ids as string[]));
+        return {};
+      },
     });
     const host = document.createElement("div");
     await renderMatches(host);
     await vi.waitFor(() => expect(host.querySelectorAll(".match-item")).toHaveLength(1));
     expect(host.querySelector<HTMLElement>(".match-item")?.dataset.id).toBe("active");
+    expect(marked.sort()).toEqual(["closed", "withdrawn"]);
   });
 
   it("marks a match seen and reloads the list", async () => {
@@ -274,7 +282,7 @@ describe("the Matches screen", () => {
     await vi.waitFor(() => expect(host.querySelector(".match-mute")).not.toBeNull());
     host.querySelector<HTMLButtonElement>(".match-mute")!.click();
     await vi.waitFor(() =>
-      expect(host.querySelector(".match-muted-id")?.textContent).toBe("int_want_1"),
+      expect(host.querySelector(".match-muted-title")?.textContent).toBe("Kurta for me"),
     );
     expect(calls.find((call) => call.method === "inbox.mute")?.params).toEqual({
       intent_id: "int_want_1",
@@ -296,5 +304,190 @@ describe("the Matches screen", () => {
     await renderMatches(host);
     await vi.waitFor(() => expect(host.querySelector(".matches-empty")).not.toBeNull());
     expect(host.querySelector(".match-item")).toBeNull();
+  });
+
+  it("shows a match with its intent id when intent.get fails", async () => {
+    const item = notification({});
+    stubRpc({
+      "inbox.list": () => ({ items: [item], unseen: 1 }),
+      "exchange.sources": () => ({ sources: [] }),
+      "inbox.mutes": () => ({ mutes: [] }),
+      "intent.get": () => new Error("storage down"),
+    });
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".match-item")).not.toBeNull());
+    expect(host.querySelector(".match-own-title")?.textContent).toBe("int_want_1");
+  });
+
+  it("reads later pages when the first page is hidden and shows more on request", async () => {
+    const hidden = notification({
+      id: "hidden",
+      own_intent_id: "int_withdrawn",
+      key: { want_id: "int_withdrawn", offering_id: "int_offer_1", offering_record_id: "rec_1" },
+    });
+    const visible = notification({
+      id: "visible",
+      own_intent_id: "int_active",
+      key: { want_id: "int_active", offering_id: "int_offer_1", offering_record_id: "rec_1" },
+    });
+    const older = notification({
+      id: "older",
+      own_intent_id: "int_active",
+      key: { want_id: "int_active", offering_id: "int_offer_2", offering_record_id: "rec_2" },
+    });
+    const own: Record<string, string> = {
+      int_withdrawn: wantEnvelope("int_withdrawn", "Withdrawn", NOW + 3_600, "withdrawn"),
+      int_active: wantEnvelope("int_active", "Still open", NOW + 3_600),
+    };
+    stubRpc({
+      "inbox.list": (params) => {
+        if (params.after === "cursor_1") {
+          return { items: [older], unseen: 3, next_after: "cursor_2" };
+        }
+        if (params.after === "cursor_2") return { items: [visible], unseen: 3 };
+        return { items: [hidden], unseen: 3, next_after: "cursor_1" };
+      },
+      "exchange.sources": () => ({ sources: [] }),
+      "inbox.mutes": () => ({ mutes: [] }),
+      "intent.get": (params) => ({ envelope: own[String(params.intent_id)] }),
+      "inbox.mark-seen": () => ({}),
+    });
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelectorAll(".match-item")).toHaveLength(1));
+    expect(host.querySelector<HTMLElement>(".match-item")?.dataset.id).toBe("older");
+    const more = host.querySelector<HTMLButtonElement>(".match-show-more");
+    expect(more).not.toBeNull();
+    more!.click();
+    await vi.waitFor(() => expect(host.querySelectorAll(".match-item")).toHaveLength(2));
+    expect(host.querySelector(".match-show-more")).toBeNull();
+  });
+
+  it("shows the want card and a Bid button on an offerer match", async () => {
+    const want = JSON.stringify({
+      issuer: "did:key:zBuyer",
+      payload: {
+        intent_id: "int_buyer_want",
+        kind: "want",
+        slug: "need-kurta",
+        title: "Need kurta",
+        summary: "",
+        lang: "en",
+        categories: ["clothing"],
+        conversation_address: "did:key:zConv",
+        status: "active",
+        want: {
+          description: { lang: "en", text: "Need a kurta" },
+          area: { kind: "named", label: "Near the market" },
+          window: { earliest_secs: NOW, latest_secs: NOW + 3_600 },
+          closes_at_secs: NOW + 3_600,
+          gives: [{ kind: "currency", methods: ["cash"] }],
+          budget: { currency: "INR", max_minor: 50_000 },
+        },
+      },
+    });
+    const item = notification({
+      id: "offerer_match",
+      role: "offerer",
+      own_intent_id: "int_own_offer",
+      matched: want,
+      key: {
+        want_id: "int_buyer_want",
+        offering_id: "int_own_offer",
+        offering_record_id: "rec_own_offer",
+      },
+    });
+    stubRpc({
+      "inbox.list": () => ({ items: [item], unseen: 1 }),
+      "exchange.sources": () => ({
+        sources: [{ did: "did:key:zEx", label: "Crafted Guild" }],
+      }),
+      "inbox.mutes": () => ({ mutes: [] }),
+      "intent.get": () => ({
+        envelope: offeringEnvelope("int_own_offer", "My kurta"),
+      }),
+    });
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".match-item")).not.toBeNull());
+    expect(host.querySelector(".match-open")).toBeNull();
+    expect(host.querySelector(".want-hit-area")?.textContent).toContain("Near the market");
+    const bid = host.querySelector<HTMLButtonElement>(".want-hit-bid");
+    expect(bid).not.toBeNull();
+    bid!.click();
+    await vi.waitFor(() => expect(host.querySelector(".quote-form")).not.toBeNull());
+    expect(host.querySelector(".quote-bid-on")?.textContent).toContain("Crafted Guild");
+  });
+
+  it("shows a muted intent's title and falls back to its id", async () => {
+    stubRpc({
+      "inbox.list": () => ({ items: [], unseen: 0 }),
+      "exchange.sources": () => ({ sources: [] }),
+      "inbox.mutes": () => ({ mutes: ["int_named", "int_unknown"] }),
+      "intent.get": (params) =>
+        params.intent_id === "int_named"
+          ? { envelope: wantEnvelope("int_named", "Named want", NOW + 3_600) }
+          : new Error("missing"),
+    });
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelectorAll(".match-muted-row")).toHaveLength(2));
+    const rows = [...host.querySelectorAll<HTMLElement>(".match-muted-row")];
+    expect(rows[0].querySelector(".match-muted-title")?.textContent).toBe("Named want");
+    expect(rows[1].querySelector(".match-muted-title")?.textContent).toBe("int_unknown");
+  });
+
+  it("refreshes on an inbox.match feed event while shown and stops once removed", async () => {
+    class FakeEventSource {
+      static instances: FakeEventSource[] = [];
+      readyState = 1;
+      listeners = new Map<string, Set<(e: MessageEvent) => void>>();
+      onerror: ((e: Event) => void) | null = null;
+      constructor(public url: string) {
+        FakeEventSource.instances.push(this);
+      }
+      addEventListener(type: string, fn: (e: MessageEvent) => void): void {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type)?.add(fn);
+      }
+      removeEventListener(type: string, fn: (e: MessageEvent) => void): void {
+        this.listeners.get(type)?.delete(fn);
+      }
+      emit(type: string, data: string): void {
+        const event = { data, lastEventId: "" } as MessageEvent;
+        for (const fn of this.listeners.get(type) || []) fn(event);
+      }
+      close(): void {
+        this.readyState = 2;
+      }
+    }
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const calls = stubRpc({
+      "inbox.list": () => ({ items: [], unseen: 0 }),
+      "exchange.sources": () => ({ sources: [] }),
+      "inbox.mutes": () => ({ mutes: [] }),
+    });
+    startFeed();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    await renderMatches(host);
+    const initial = calls.filter((c) => c.method === "inbox.list").length;
+    FakeEventSource.instances[0].emit(
+      "change",
+      JSON.stringify({ kind: "inbox.match", subject: "int_w", item: "n2" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.method === "inbox.list").length).toBeGreaterThan(initial),
+    );
+    const afterRefresh = calls.filter((c) => c.method === "inbox.list").length;
+    host.remove();
+    FakeEventSource.instances[0].emit(
+      "change",
+      JSON.stringify({ kind: "inbox.match", subject: "int_w", item: "n3" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 220));
+    expect(calls.filter((c) => c.method === "inbox.list").length).toBe(afterRefresh);
   });
 });

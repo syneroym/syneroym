@@ -2,12 +2,15 @@
 // person's own intent, and the mutes that turn them off.
 
 import { errText, refiller, text } from "../dom";
+import { onFeed } from "../events";
 import { currentLanguage, t } from "../i18n/i18n";
 import { langAttr } from "../i18n/text_lang";
 import { formatMinor } from "../money";
 import { type ShopTabState, openTab } from "../navigation";
 import { shownTitle } from "../screens/tap_terms";
 import { call } from "../rpc";
+import { appendWantBid, appendWantDetails } from "../exchanges/want_hit";
+import type { MergedHit } from "../exchanges/search";
 import { offeringPrice, readPayload, type Payload } from "../shop/payload";
 import { priceWords } from "../shop/price";
 
@@ -37,12 +40,18 @@ interface ListAnswer {
   next_after?: string;
 }
 
+interface WantPayload {
+  description?: { lang: string; text: string };
+  area?: unknown;
+  window?: { earliest_secs: number; latest_secs: number };
+  closes_at_secs?: number;
+  gives?: unknown[];
+  budget?: { currency: string; max_minor: number };
+}
+
 interface EnvelopePayload extends Payload {
   shop_address?: string;
-  want?: {
-    closes_at_secs?: number;
-    budget?: { currency: string; max_minor: number };
-  } | null;
+  want?: WantPayload | null;
 }
 
 interface ParsedEnvelope {
@@ -58,6 +67,10 @@ interface SourceRow {
   did: string;
   label: string;
 }
+
+type OwnResolution =
+  | { kind: "shown"; own: OwnIntent | null }
+  | { kind: "hidden" };
 
 function parseEnvelope(raw: string): ParsedEnvelope | null {
   try {
@@ -80,19 +93,19 @@ function isHiddenOwn(item: Notification, own: OwnIntent): boolean {
   return typeof closes === "number" && closes <= Math.floor(Date.now() / 1000);
 }
 
-async function resolveOwn(item: Notification): Promise<OwnIntent | null> {
+async function resolveOwn(item: Notification): Promise<OwnResolution> {
   try {
     const got = await call<{ envelope?: string }>("intent.get", {
       intent_id: item.own_intent_id,
     });
-    if (!got.envelope) return null;
+    if (!got.envelope) return { kind: "shown", own: null };
     const parsed = parseEnvelope(got.envelope);
-    if (parsed === null || isHiddenOwn(item, { ...parsed, envelope: got.envelope })) {
-      return null;
-    }
-    return { ...parsed, envelope: got.envelope };
+    if (parsed === null) return { kind: "shown", own: null };
+    const own = { ...parsed, envelope: got.envelope };
+    if (isHiddenOwn(item, own)) return { kind: "hidden" };
+    return { kind: "shown", own };
   } catch {
-    return null;
+    return { kind: "shown", own: null };
   }
 }
 
@@ -118,6 +131,49 @@ function openTarget(
     };
   }
   return null;
+}
+
+function wantHitFromMatch(item: Notification, matched: ParsedEnvelope | null): MergedHit | null {
+  if (matched === null) return null;
+  const payload = matched.payload;
+  const want = payload.want;
+  if (!want) return null;
+  const intentId = payload.intent_id || item.key.want_id;
+  return {
+    intent_id: intentId,
+    record_id: item.key.want_id,
+    issuer: matched.issuer,
+    title: payload.title ?? "",
+    summary: payload.summary ?? "",
+    lang: payload.lang ?? "en",
+    translations: (payload.translations ?? []).map((tr) => ({
+      lang: tr.lang,
+      title: tr.title ?? "",
+      summary: tr.summary ?? null,
+    })),
+    categories: payload.categories ?? [],
+    conversation_address: payload.conversation_address ?? "",
+    status: payload.status ?? "active",
+    verified: true,
+    revocation_status: "",
+    age_secs: 0,
+    sources: [
+      {
+        source: item.source_exchange,
+        record_id: item.key.want_id,
+        received_at_secs: item.received_at_secs,
+      },
+    ],
+    versions_differ: false,
+    want: {
+      description: want.description ?? { lang: payload.lang ?? "en", text: "" },
+      area: want.area,
+      window: want.window ?? { earliest_secs: 0, latest_secs: want.closes_at_secs ?? 0 },
+      closes_at_secs: want.closes_at_secs ?? 0,
+      gives: want.gives ?? [],
+      budget: want.budget,
+    },
+  };
 }
 
 function amountLine(matched: ParsedEnvelope | null): HTMLElement | null {
@@ -187,16 +243,27 @@ async function matchCard(
 
   const actions = document.createElement("div");
   actions.className = "match-actions";
-  const target = openTarget(item, own, matched);
-  const openBtn = text("button", t("matches-open-button"), "button match-open") as HTMLButtonElement;
-  if (target === null) {
-    openBtn.disabled = true;
+  if (item.role === "offerer") {
+    const wantHit = wantHitFromMatch(item, matched);
+    if (wantHit) {
+      const details = document.createElement("div");
+      details.className = "match-want-details";
+      appendWantDetails(details, wantHit, exchangeLabel);
+      card.appendChild(details);
+      appendWantBid(card, wantHit, exchangeLabel, async () => item.matched);
+    }
   } else {
-    openBtn.onclick = () => {
-      void openTab("shop", target);
-    };
+    const target = openTarget(item, own, matched);
+    const openBtn = text("button", t("matches-open-button"), "button match-open") as HTMLButtonElement;
+    if (target === null) {
+      openBtn.disabled = true;
+    } else {
+      openBtn.onclick = () => {
+        void openTab("shop", target);
+      };
+    }
+    actions.appendChild(openBtn);
   }
-  actions.appendChild(openBtn);
 
   if (item.seen) {
     actions.appendChild(text("span", t("matches-seen-label"), "match-seen"));
@@ -257,6 +324,75 @@ async function loadSources(): Promise<Map<string, string>> {
   return labels;
 }
 
+async function intentTitle(intentId: string): Promise<string> {
+  try {
+    const got = await call<{ envelope?: string }>("intent.get", { intent_id: intentId });
+    if (!got.envelope) return intentId;
+    const parsed = parseEnvelope(got.envelope);
+    if (parsed === null) return intentId;
+    const shown = shownTitle(parsed.payload, currentLanguage());
+    return shown.text || intentId;
+  } catch {
+    return intentId;
+  }
+}
+
+async function markSeen(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  for (let i = 0; i < ids.length; i += 100) {
+    try {
+      await call("inbox.mark-seen", { ids: ids.slice(i, i + 100) });
+    } catch {
+      return;
+    }
+  }
+  window.dispatchEvent(new Event("roym-matches-changed"));
+}
+
+async function appendPage(
+  after: string | undefined,
+  into: HTMLElement,
+  labels: Map<string, string>,
+  ownCache: Map<string, Promise<OwnResolution>>,
+  reload: () => Promise<void>,
+  refresh: () => Promise<void>,
+  state: { shown: number },
+): Promise<string | undefined> {
+  let cursor = after;
+  let repeat = true;
+  while (repeat) {
+    repeat = false;
+    const params: Record<string, unknown> = {};
+    if (cursor) params.after = cursor;
+    const answer = await call<ListAnswer>("inbox.list", params);
+    const items = answer.items ?? [];
+    const hidden: string[] = [];
+    let pageShown = 0;
+    for (const item of items) {
+      let own = ownCache.get(item.own_intent_id);
+      if (own === undefined) {
+        own = resolveOwn(item);
+        ownCache.set(item.own_intent_id, own);
+      }
+      const resolved = await own;
+      if (resolved.kind === "hidden") {
+        if (!item.seen) hidden.push(item.id);
+        continue;
+      }
+      const matched = parseEnvelope(item.matched);
+      const card = await matchCard(item, resolved.own, matched, labels, reload, refresh);
+      into.appendChild(card);
+      pageShown += 1;
+      state.shown += 1;
+    }
+    await markSeen(hidden);
+    cursor = answer.next_after;
+    if (pageShown > 0 || !cursor) return cursor;
+    repeat = true;
+  }
+  return cursor;
+}
+
 export async function renderMatches(container: HTMLElement): Promise<void> {
   container.replaceChildren();
   const box = document.createElement("div");
@@ -270,33 +406,69 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
   box.append(listHost, mutedHost);
   container.appendChild(box);
 
+  let sourceLabels: Map<string, string> | null = null;
+  async function labels(): Promise<Map<string, string>> {
+    if (sourceLabels === null) sourceLabels = await loadSources();
+    return sourceLabels;
+  }
+
   const reload = refiller(listHost, async (into) => {
-    let items: Notification[] = [];
+    const loadedLabels = await labels();
+    const ownCache = new Map<string, Promise<OwnResolution>>();
+    const cardsHost = document.createElement("div");
+    cardsHost.className = "match-cards";
+    into.appendChild(cardsHost);
+    const state = { shown: 0 };
+    let next: string | undefined;
     try {
-      const answer = await call<ListAnswer>("inbox.list", {});
-      items = answer.items ?? [];
+      next = await appendPage(undefined, cardsHost, loadedLabels, ownCache, reload, refresh, state);
     } catch (err) {
       into.appendChild(text("p", t("matches-load-failed", { detail: errText(err) }), "matches-error"));
       return;
     }
-    const labels = await loadSources();
-    const ownCache = new Map<string, Promise<OwnIntent | null>>();
-    let shown = 0;
-    for (const item of items) {
-      let own = ownCache.get(item.own_intent_id);
-      if (own === undefined) {
-        own = resolveOwn(item);
-        ownCache.set(item.own_intent_id, own);
-      }
-      const resolvedOwn = await own;
-      if (resolvedOwn === null) continue;
-      const matched = parseEnvelope(item.matched);
-      const card = await matchCard(item, resolvedOwn, matched, labels, reload, refresh);
-      into.appendChild(card);
-      shown += 1;
-    }
-    if (shown === 0) {
+    if (state.shown === 0 && !next) {
       into.appendChild(text("p", t("matches-empty"), "matches-empty"));
+      return;
+    }
+    if (next) {
+      const buttonHost = document.createElement("div");
+      const moreBtn = text(
+        "button",
+        t("matches-show-more"),
+        "button match-show-more",
+      ) as HTMLButtonElement;
+      buttonHost.appendChild(moreBtn);
+      into.appendChild(buttonHost);
+      moreBtn.onclick = async () => {
+        moreBtn.disabled = true;
+        const before = state.shown;
+        try {
+          next = await appendPage(
+            next,
+            cardsHost,
+            loadedLabels,
+            ownCache,
+            reload,
+            refresh,
+            state,
+          );
+        } catch (err) {
+          moreBtn.disabled = false;
+          buttonHost.appendChild(
+            text("p", t("matches-load-failed", { detail: errText(err) }), "matches-error"),
+          );
+          return;
+        }
+        if (state.shown === before && !next) {
+          buttonHost.replaceChildren();
+          return;
+        }
+        if (next) {
+          moreBtn.disabled = false;
+        } else {
+          buttonHost.replaceChildren();
+        }
+      };
     }
   });
 
@@ -321,7 +493,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
       const row = document.createElement("div");
       row.className = "match-muted-row";
       row.dataset.intentId = intentId;
-      row.appendChild(text("span", intentId, "match-muted-id"));
+      row.appendChild(text("span", await intentTitle(intentId), "match-muted-title"));
       const btn = text(
         "button",
         t("matches-unmute-button"),
@@ -347,6 +519,20 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
   async function refresh(): Promise<void> {
     await Promise.all([reload(), reloadMuted()]);
   }
+
+  const removeFeed = onFeed((event) => {
+    if (!box.isConnected) {
+      removeFeed();
+      return;
+    }
+    if (
+      "reload" in event ||
+      event.kind === "inbox.match" ||
+      event.kinds?.includes("inbox.match")
+    ) {
+      void refresh();
+    }
+  });
 
   await refresh();
 }
