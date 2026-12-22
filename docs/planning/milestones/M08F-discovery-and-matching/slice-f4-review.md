@@ -646,3 +646,126 @@ At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs abou
 ### Note for F5, no change asked now
 
 The inbox does not compare `source_exchange` with the caller, and the Hub shows the label of `source_exchange`. An exchange on the allow-list can therefore show another exchange's name. F5 may need a different source for a forwarded match, so F5 should decide the rule. The stored `caller` field already has the verified sender.
+
+## Code review round 2 — Claude Opus 5.5 (Claude Code), 2026-12-22
+
+Branch reviewed: `feat/m08f-f4-matching-notifications` at `c98e2ece` (PR [#455](https://github.com/syneroym/syneroym/pull/455)). This round reads the fix commits `0eb4e787` to `c98e2ece` (43 files) and checks R1 to R15. The app reports the model of this session as Claude Opus 5.6.
+
+**CI proof (`gh pr checks 455`) on `c98e2ece`: red.** `Test 4/6` fails, so `CI Pipeline` fails. One test fails in all three tries: `method_contract shapes_exchange::server_shapes` (R16). `Playwright E2E`, `Lints, licenses & checks`, the other five test jobs and the CLA check pass. `Benchmarks` and `Code Coverage` are skipped.
+
+**Local proofs run in this round.**
+
+- Core, catalog, exchange and inbox crate tests, the method shape tests, and the inbox and matching parity tests: 1,187 passed, 1 failed (the same `server_shapes`).
+- Hub tests for `matches`, `exchanges`, `wants` and `quote_form`: 79 passed.
+- A temporary parity test for the cost of a drive (R3), and a temporary Hub test for the bid form (R17). Both were removed.
+- No full local suite or `mise run verify` was run.
+
+**Summary:** 14 of the 15 fixes hold, and R12 holds in part (R21). New findings: 0 blockers, 2 major, 4 minor (R16 to R21). 6 open.
+
+### Round 1 items checked
+
+- **R1 — confirmed fixed.** `call_sibling` reads the refusal out of both wrappers. A final refusal writes the stop, and `rate-limited` waits until the next day. The new parity test shows `sent`, `stopped: true` and `again: false` on both builds. The other sibling calls to wire methods (`membership.info`, `membership.changes`) now also get the real error, which is correct.
+- **R2 — confirmed fixed.** A failed send adds one to `tries`, waits 60 s up to one hour, adds a warning and counts toward the 20 sends. In the temporary test, 50 failed sends ended with `again: false` after three drives. R19 is about other errors.
+- **R3 — confirmed fixed.** The rows are counted once in a drive, and the prune runs once. Measured with a job that queues 50 rows and a drive that tries 20 sends (release WASM, debug host, both builds in the time):
+
+  | Finished rows | Drive with no work | Drive with a full job and 20 sends |
+  | --- | --- | --- |
+  | 0 | 13 ms | 195 ms |
+  | 25,000 | 724 ms | 836 ms |
+  | 50,000 | 1,435 ms | 2,115 ms |
+
+  No drive ran out of fuel. A full drive stays under 3 s. R20 is about the drive with no work.
+- **R4 — confirmed fixed.** The screen follows `next_after`, marks hidden rows seen, and shows a match with its id when `intent.get` fails.
+- **R5 — confirmed fixed.** An `offerer` card shows the want and a **Bid** button with `source_exchange` as `homeExchange`. The deviation is recorded. R17 is a new problem with this form.
+- **R6 — confirmed fixed.** Only a queued row uses the limit of 50, and each intent is handled once. The test with 60 offerings queues the other 10.
+- **R7 — confirmed fixed.** Row errors become warnings, counts are saved on every path, and a failed job goes behind the others. R19 is about the time between tries.
+- **R8 — confirmed fixed.** The errors go to a stored list of at most 20 warnings, and the next drive reports them. Both deviations are now correct.
+- **R9 — confirmed fixed.** First matches asks the 8 newest exchanges.
+- **R10 — confirmed fixed.** `mutes/tests.rs` has two tests. T29 and story 94 wait for `notifications_stopped`. T30 checks the `expired` refusal directly.
+- **R11 — confirmed fixed.** Both docs are `draft` again.
+- **R12 — fixed in part.** The size count, the stable cursor, `limit: 0` and the prune are correct. A bad cursor still starts again (R21).
+- **R13, R14, R15 — confirmed fixed.**
+
+### Findings
+
+#### R16 — major — The build is red: one shape file does not have the new count
+
+*Where:* [exchange_info_with_synorg.json](../../../../crates/roym_web/tests/method_shapes/exchange_info_with_synorg.json), [method/exchange.rs](../../../../crates/roym_core/src/method/exchange.rs)
+
+*Problem.* The fix for R10 added `notifications_stopped` to `exchange.info.matching`. `exchange_probe_info_with_synorg.json` was updated, but `exchange_info_with_synorg.json` was not. The F4 row says "Fixes done", but it names no fix commits and no test result after the fixes. A run of `mise run verify` on this code would have found this.
+
+*Failure case.* `server_shapes` fails in CI and locally, every time.
+
+*Fix.* Add `"notifications_stopped": "number"` to the file. Run `mise run verify` with no `--skip`, and write the result and the fix commits in the F4 row.
+
+*Status:* Open
+
+#### R17 — major — An open bid form on the Matches tab is deleted when the list refreshes
+
+*Where:* [matches/screen.ts:523-535](../../../../crates/roym_web/ui/src/matches/screen.ts#L523), [events.ts:176-186](../../../../crates/roym_web/ui/src/events.ts#L176)
+
+*Problem.* The screen now refreshes on `inbox.match` and on `reload`. A refresh replaces all cards. The bid form from R5 is inside a card, so it is removed with everything the person typed. The feed also closes when the browser tab is hidden and opens again when it is shown. Each opening sends `reload`.
+
+*Failure case (proven with a temporary Hub test).* A carpenter taps **Bid**, types a price, and looks at another browser tab to check a cost. When they come back, the form is gone. A new match that arrives while they type does the same. **Mark seen** or **Stop matches for this** on another card does the same too. The refresh also closes pages opened with **Show more**.
+
+*Fix.* Do not replace the list while a bid form is open. For example, use the `canSwap` argument of `refiller`, and show a short "New matches" button that refreshes when the person taps it. Or open the bid form outside the list. Test: open the form, type a value, send `ready` and then `inbox.match`, and check that the form and the value are still there.
+
+*Status:* Open
+
+#### R18 — minor — Two size stops are passed, and the owner was not asked
+
+*Where:* plan section 7.4 ([slice-f4-implementation-plan.md:1378-1388](slice-f4-implementation-plan.md#L1378))
+
+*Problem.* The plan says to stop and ask the owner when a build passes its stop. After the fixes:
+
+| Component | Now | Stop | Over by |
+| --- | --- | --- | --- |
+| `exchange` WASM | 2,541,370 | 2,523,136 | 18,234 bytes (0.7%) |
+| Matches chunk, raw | 7,351 | 5,448 | 1,903 bytes (35%) |
+| Matches chunk, gzip | 2,554 | 1,946 | 608 bytes (31%) |
+
+The Matches chunk grew because the owner asked for **Bid** (R5) and because of the paging for R4. `inbox`, `catalog` and the Hub main script (102,315 gzip) are under their stops.
+
+*Failure case.* The limits stop having a meaning when they are passed and nobody records it.
+
+*Fix.* Ask the owner to accept new stops, then write the new sizes and stops in section 7.4 with the reason. I recommend accepting both, because the growth comes from agreed fixes and is small in bytes. Measure again after R17.
+
+*Status:* Open
+
+#### R19 — minor — Some errors are still tried again every second, and a job can be dropped after about 5 seconds
+
+*Where:* [notify_queue.rs:422](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L422), [matching_jobs.rs:329-347](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L329)
+
+*Problem.*
+- When `send_one` returns an error (for example, the stored publication cannot be read), only a warning is added. The row does not change, so it stays due and `again` stays true.
+- A failed match job is tried again in the next drive, one second later. `has_work` is true while any job exists. After 5 tries the job is dropped.
+
+*Failure case.* (1) One damaged publication row makes the drive run every second for up to 7 days, with one warning each time. (2) The data layer has a problem for 10 seconds. A job that is tried in that time fails 5 times and is dropped, so that version is never matched.
+
+*Fix.* Use `retry_delay_secs` in both places. For a send, set `tries` and `not_before_secs`, as `fail_row` does. For a job, add `not_before_secs`, and let `has_work` count only jobs that are due. Test both with `again: false` after an error.
+
+*Status:* Open
+
+#### R20 — minor — A drive with no work still reads the whole queue, and the measured times are not in the plan
+
+*Where:* [caps.rs:29-46](../../../../crates/roym_exchange/src/app/drive/notify_queue/caps.rs#L29), [work_queues.rs:38-50](../../../../crates/roym_exchange/src/app/drive/work_queues.rs#L38)
+
+*Problem.* `QueueCaps::load` reads and parses every row in each drive, also when there is no job and nothing to send. At 50,000 finished rows this is about 1.4 s of work every 60 s. The R3 fix also asked for the measured times in section 7.4, and they are not there.
+
+*Failure case.* A busy exchange uses about 2% of one processor core for nothing, all the time.
+
+*Fix.* Load the counts only when a job is due or when a new row must be queued. Write the times from the R3 table above in section 7.4, or measure again. Also measure one offering job over 500 matching wants, because that stop value still has no result.
+
+*Status:* Open
+
+#### R21 — minor — A cursor that cannot be read starts the list again, and the guide describes the old cursor
+
+*Where:* [list.rs:44-53](../../../../crates/roym_inbox/src/app/list.rs#L44), [developer-guide.md:1869](../../../developer-guide.md#L1869), [roym/inbox.rs:14-17](../../../../apps/roymctl/src/commands/roym/inbox.rs#L14)
+
+*Problem.* The cursor changed from a notification id to `<received_at_secs>:<id>`. A value that does not fit this form gives the first page, with no error. The developer guide still says `inbox list [--after <id>]`, and `roymctl` has no help text for `--after`.
+
+*Failure case.* A developer follows the guide and passes the last item's id. They get the first page again and again.
+
+*Fix.* Refuse a cursor that cannot be read with invalid params. Say in the guide and in the `--after` help that the value is `next_after` from the previous answer.
+
+*Status:* Open
