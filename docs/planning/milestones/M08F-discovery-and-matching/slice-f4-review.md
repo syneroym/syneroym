@@ -771,3 +771,66 @@ The Matches chunk grew because the owner asked for **Bid** (R5) and because of t
 *Fix.* Refuse a cursor that cannot be read with invalid params. Say in the guide and in the `--after` help that the value is `next_after` from the previous answer.
 
 *Status:* Fixed (1624b6e7). Proof: making an unreadable cursor return an empty page made `an_unreadable_cursor_is_refused` fail; restored and it passes.
+
+## Code review round 3 — Claude Opus 5.5 (Claude Code), 2026-12-22
+
+Branch reviewed: `feat/m08f-f4-matching-notifications` at `a0d32a0f` (PR [#455](https://github.com/syneroym/syneroym/pull/455)). This round reads the fix commits `086e4cdf` to `a0d32a0f` (19 files) and checks R16 to R21. The app reports the model of this session as Claude Opus 5.6.
+
+**CI proof (`gh pr checks 455`) on `a0d32a0f`: green.** `CI Pipeline`, `Lints, licenses & checks`, `Playwright E2E`, `Test 1/6` to `Test 6/6` and the CLA check pass. `Benchmarks` and `Code Coverage` are skipped. The fix session reports that each of its full `mise run verify` runs had one failed test that is not related to F4, and that each passed alone. CI has no such failure.
+
+**Local proofs run in this round.**
+
+- Exchange and inbox crate tests, the method shape tests, and the inbox and matching parity tests: all pass (190 with three temporary cost tests).
+- Hub tests for `matches`, `exchanges`, `wants` and `quote_form`: all pass (83 with three temporary tests for R22).
+- One temporary parity test with 500 matching wants (R20). All temporary tests were removed.
+- No full local suite or `mise run verify` was run.
+
+**Summary:** R16 to R19 and R21 are fixed, and R20 is fixed in part (R23). New findings: 0 blockers, 0 major, 2 minor (R22, R23). 2 open.
+
+### Round 2 items checked
+
+- **R16 — confirmed fixed.** The shape file has `notifications_stopped`, and `server_shapes` passes in CI and locally. *Correction to round 2:* R16 said that the F4 row had no fix commits and no test result. They existed, but in the F5 row of `status.md`. This round moves the evidence for rounds 1 and 2 to the F4 row.
+- **R17 — confirmed fixed.** An open bid form and its typed text stay after `ready` and `inbox.match`. The new test covers both. R22 is about the actions around the form.
+- **R18 — confirmed fixed.** The built files have the sizes that section 7.4 gives: `exchange` 2,544,521, Matches chunk 7,756 raw and 2,741 gzip, Hub main script 102,318 gzip. The new stops follow the rule in section 7.4 (size plus 10 %, rounded up to 1 KiB).
+- **R19 — confirmed fixed.** A send error now adds one to `tries` and waits. A failed job waits 60 s, then longer, so its 5 tries take about 15 minutes. `has_work` counts only jobs that are due. A new version of the intent resets the wait.
+- **R20 — fixed in part.** `QueueCaps::load` runs only when a job is due. The 500-wants stop value holds: the whole drive, with 20 sends and both builds, took 382 ms in this round, under the 1 s stop. A drive with no work still depends on the number of rows (R23).
+- **R21 — confirmed fixed.** A cursor that cannot be read is refused, and the guide and the `--after` help name `next_after`.
+
+### Findings
+
+#### R22 — minor — While the list is held, Mark seen and Stop matches show no result, and New matches deletes the bid form
+
+*Where:* [matches/screen.ts:424-468](../../../../crates/roym_web/ui/src/matches/screen.ts#L424), [matches/screen.ts:269-306](../../../../crates/roym_web/ui/src/matches/screen.ts#L269)
+
+*Problem.* The list is held while a bid form is open, and also after **Show more**. **Mark seen** and **Stop matches for this** use the same held refresh as the event feed. Three temporary Hub tests show:
+
+1. After **Show more**, or with a bid form open on another card, **Mark seen** works on the node, but the card stays unseen and its button stays disabled. **Stop matches for this** also leaves the card with a disabled button. In both cases a **New matches** button appears, but there is no new match.
+2. **New matches** is added after the last card and after **Show more**. With 50 or more cards, the person does not see it.
+3. Tapping **New matches** while a bid form is open deletes the form and its text, with no question.
+4. If a refresh is already running when the person opens the form, its result is dropped and no **New matches** button appears. The new match is not shown until the next event.
+
+*Failure case.* A person with 60 matches taps **Show more**, then **Mark seen** on five cards. All five cards still look unseen, with five disabled buttons, and the page says that there are new matches.
+
+*Fix.* After **Mark seen**, change only that card: set `data-seen` and replace the button with the "seen" label. After **Stop matches for this**, change the card and reload only the Muted section. Put **New matches** above the cards. Keep it disabled while a bid form is open, or ask before the form is deleted. When `canSwap` refuses a finished refresh, show the button too. Test points 1, 3 and 4.
+
+*Status:* Open
+
+#### R23 — minor — The plan gives old times for a drive with no work, and that drive still scans all rows
+
+*Where:* plan section 7.4, "Queue work times" ([slice-f4-implementation-plan.md](slice-f4-implementation-plan.md)), [filter.rs:396-406](../../../../crates/data_db/src/filter.rs#L396), [schema.rs:73-80](../../../../crates/data_db/src/sqlite/schema.rs#L73)
+
+*Problem.* The table in section 7.4 is a copy of the round 2 table, which was measured before the R20 fix. Measured again on `a0d32a0f`, with the same method:
+
+| Finished rows | Drive with no work: plan | Drive with no work: now | Full job and 20 sends: now |
+| --- | --- | --- | --- |
+| 0 | 13 ms | 17 ms | 259 ms |
+| 25,000 | 724 ms | about 570 ms | 1,004 ms |
+| 50,000 | 1,435 ms | about 890 ms | 2,181 ms |
+
+The time that is left comes from the filtered queries in each drive (prune, `has_work`, due rows, sent rows). Each one reads the full table. The data layer builds the index on `json_extract(payload, '$.field')`, but a filter uses `json_extract(payload, ?)`, and SQLite does not use the index for that. This is not new in F4: the deferred backlog already has it ("`create-collection`'s declared indexes are never used by `query`"). My round 1 fix text for R3 asked for indexes on `keep_until_secs` and `retry_until_secs`. They have no effect until that backlog item is done.
+
+*Failure case.* The plan gives wrong numbers to the next developer. On an exchange with 50,000 finished rows, a drive with no work still uses about 0.9 s every minute.
+
+*Fix.* Do not change the data layer in F4. Put the new times in section 7.4. Add to the backlog row that the notification queue is a new case, with these times. When that row is fixed, the queue indexes start to work with no change in `exchange`.
+
+*Status:* Open
