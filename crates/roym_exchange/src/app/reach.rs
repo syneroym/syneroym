@@ -1,5 +1,5 @@
-//! The want-reach policy (EM-42): one pure function decides who hears of a
-//! match. This release ships only the default policy.
+//! The want-reach policy: one pure function decides who hears of a match.
+//! Only the default policy is implemented.
 
 use syneroym_roym_core::method::exchange::ExchangeSettings;
 

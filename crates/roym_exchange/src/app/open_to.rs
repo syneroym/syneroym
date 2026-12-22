@@ -1,4 +1,4 @@
-//! The `open_to = members` check for a matched pair (question 12).
+//! The `open_to = members` check for a matched pair.
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{clock, method::exchange::ExchangeSettings};

@@ -223,3 +223,64 @@ async fn published_only_limits_sources_refuses_when_none_and_skips_own_offers() 
     assert_eq!(dead_calls.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert!(out.page.hits.is_empty(), "the person's own offer is skipped: {:?}", out.page);
 }
+
+async fn put_published_at(host: &TestHost, intent_id: &str, address: &str, published_at_secs: u64) {
+    crate::app::published_to::ensure_collection(host).await.unwrap();
+    let row = crate::app::published_to::PublishedToRow {
+        intent_id: intent_id.to_string(),
+        address: address.to_string(),
+        kind: IntentKind::Want,
+        closes_at_secs: None,
+        record_id: "rec_1".to_string(),
+        published_at_secs,
+        checked_at_secs: published_at_secs,
+        withdrawn: false,
+        done: false,
+        withdrawal: None,
+    };
+    let key = crate::app::published_to::row_key(intent_id, address);
+    syneroym_roym_core::store::put_json(host, crate::app::PUBLISHED_TO, &key, &row).await.unwrap();
+}
+
+#[tokio::test]
+async fn published_only_asks_the_eight_newest_exchanges() {
+    let host = TestHost::default();
+    let now = clock::now_secs();
+    host.set_now(now);
+    host.set_signing_id(syneroym_app_host::types::signing::SigningIdentity {
+        signing_did: "did:key:zCatalog".to_string(),
+        pubkey_hex: "00".to_string(),
+        owner_did: Some("did:key:zOwner".to_string()),
+    });
+    serve_intent(&host, sample_want_payload("int_nine", now + 5_000));
+    for i in 0..9u64 {
+        let address = format!("did:key:zExchange{i}");
+        put_published_at(&host, "int_nine", &address, now - i).await;
+        host.on_call(&address, "exchange.search", |_| {
+            Ok(serde_json::to_string(&syneroym_roym_core::browse::BrowseOutput::default()).unwrap())
+        });
+    }
+    let out = find_for_want(
+        &host,
+        FindForWantInput { published_only: true, intent_id: "int_nine".to_string() },
+    )
+    .await
+    .unwrap();
+    assert_eq!(out.page.outcomes.len(), 8);
+    let batch = host
+        .call_log()
+        .into_iter()
+        .rev()
+        .find(|call| call.calls.len() == 8)
+        .expect("one batch of eight sources");
+    let asked: Vec<String> = batch
+        .calls
+        .iter()
+        .filter_map(|call| match &call.target {
+            syneroym_app_host::types::proxy::CallTarget::Service(address) => Some(address.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(!asked.contains(&"did:key:zExchange8".to_string()), "the oldest is left out");
+    assert!(asked.contains(&"did:key:zExchange0".to_string()));
+}

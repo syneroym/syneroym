@@ -88,7 +88,9 @@ pub(crate) async fn run_find_with<H: AppHost>(
             }
             Err(e) => return Err(Response::internal_error(e.to_string())),
         };
-    if exclude_owner_issuer && let Ok(owner) = signing::owner_did(host).await {
+    if exclude_owner_issuer {
+        let owner =
+            signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
         gathered.page.hits.retain(|hit| hit.issuer != owner);
     }
 
