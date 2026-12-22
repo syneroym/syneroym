@@ -728,7 +728,9 @@ The Matches chunk grew because the owner asked for **Bid** (R5) and because of t
 
 *Failure case.* The limits stop having a meaning when they are passed and nobody records it.
 
-*Fix.* Ask the owner to accept new stops, then write the new sizes and stops in section 7.4 with the reason. I recommend accepting both, because the growth comes from agreed fixes and is small in bytes. Measure again after R17.
+*Fix.* After R17 is fixed, build again and measure both components. Write the new sizes, the new stops and the reason in section 7.4. Correct the "Hub strings and size" deviation in the [exchange and membership change doc](../../changes/roym-exchange-membership/change.md), which says only that the sizes were measured.
+
+*Owner decision (2026-12-22):* accept new, larger stops for the `exchange` WASM and the lazy Matches chunk. The size does not have to be reduced. The owner gave no numbers, so use the rule that section 7.4 already has: the measured size plus 10 %. With the sizes in the table above, this gives 2,795,520 for `exchange` (rounded up to 1 KiB), and 8,087 raw and 2,810 gzip for the Matches chunk. The sizes measured after R17 replace these numbers. The other stops do not change.
 
 *Status:* Open
 
