@@ -416,3 +416,231 @@ Plan reviewed: [slice-f4-implementation-plan.md](slice-f4-implementation-plan.md
 
 No other plan text changed in that commit, so the earlier checks still hold. The plan, the EM doc and the IM doc agree on the caps, the counts and the check order.
 
+
+## Code review round 1 — Claude Opus 5.5 (Claude Code), 2026-12-22
+
+Branch reviewed: `feat/m08f-f4-matching-notifications` at `e147dd4f` (PR [#455](https://github.com/syneroym/syneroym/pull/455), written by DeepSeek v4.1 Flash). Diff reviewed: `git diff origin/main...HEAD` (129 files, base `ce40fb4b`). This is the first code review round. The app reports the model of this session as Claude Opus 5.6; the heading uses the name given in the request.
+
+**CI proof (`gh pr checks 455`) on `e147dd4f`: not finished.** `Lints, licenses & checks` and `Check CLA Agreement` pass. `Benchmarks` and `Code Coverage` are skipped. `Playwright E2E` and `Test 1/6` to `Test 6/6` were still pending when this was written, so this round does not confirm that the full suite passes. No full local suite or `mise run verify` was run.
+
+**Local proofs run in this round.**
+
+- `cargo nextest run -p syneroym-roym-exchange -p syneroym-roym-inbox`: 151 passed.
+- `check-planning-refs.py`, `cargo xtask check-file-lengths` and `cargo xtask check-change-docs` pass.
+- Two temporary parity tests in `dual_build_parity/exchange_matching.rs`, for R1 and R3. The Roym WASM files were newer than the crate sources, and the tests ran (not skipped). Both tests were then removed.
+- The totals in `status.md` (6,782 Rust tests, 1,138 Hub tests, 114 Playwright tests, 6.40% duplication) were not repeated here.
+
+**Summary:** 0 blockers, 5 major, 10 minor (R1 to R15). 15 open.
+
+### What was checked and found correct
+
+- **`inbox.notify` (D-F4-13).** The check order is: caller, own issuer, size, repeat key, expiry, mute, signature and key, day limit, then prune, store and event. A refused call writes nothing. Only `inbox.notify` is in the wire table, as `VerifiedOnly`. `inbox.address` and `inbox.set-allowed` refuse a person and are not routed by `web`.
+- **Consent and identity.** `own_issuer` and `inbox_address` come from the verified index row. The inbox compares `own_issuer` with its owner. A new want has `notify` on, a new offering has it off, and an update keeps the prior state. A failed `inbox.address` call gives `inbox-unavailable`.
+- **Matching (D-F4-3 to D-F4-6).** Both jobs use `matching::query_for_want` and `browse::evaluate`. They skip a pair with one issuer, a closed or unlisted intent, and a row without `notify`. `read_listed` and `exchange_filter` give old callers the same result as before.
+- **Queue rules (D-F4-7, D-F4-8).** The 24-hour stop has the receiver, own intent and own record id. The send-time recheck, the 7-day and 30-day times, the escaped size check, the day counter keys (`day:`), `deposit_first: true` and the one-item params array match the plan. A withdrawal and a changed `inbox_address` clear the rows. R1 to R3 are the exceptions.
+- **Allow-list (D-F4-9).** Sources come first, then live `published_to` rows, at most 256. The new target is pushed before the remote publish.
+- **Drive order.** A feed error becomes a warning, and the feed keeps a minimum time. The change doc records this.
+- **Both builds and size.** Scenarios 338 to 341 compare both builds. The built `exchange` (2,509,668 bytes), `inbox` (820,961) and `catalog` (1,659,017) are under their stops. `exchange` has only 13,468 bytes left.
+- **Docs.** D-EM-25 to D-EM-30 agree with the owner's six answers and are in the correct doc. The wire changes are in the plan or in `## Deviations`. The backlog rows of plan section 8 exist. All new Hub strings are in English and Hindi.
+
+### Findings
+
+#### R1 — major — A refusal from the same node is not read as a refusal, and the drive then repeats every second
+
+*Where:* [notify_queue.rs:553-571](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L553), [method.rs:393-418](../../../../crates/roym_core/src/method.rs#L393), [dual_build.rs:46-69](../../../../crates/roym_core/src/dual_build.rs#L46), test [notify_queue/tests.rs:194](../../../../crates/roym_exchange/src/app/drive/notify_queue/tests.rs#L194)
+
+*Problem.* `inbox.notify` is a wire method, so `handle_wire_invoke` returns every refusal in the `Err` arm. It does this for a sibling caller too. `call_sibling` turns a host `Err` into `SiblingError::Transport`. So the `Err(SiblingError::Refused(_))` branch, which writes the stop, never runs on a real build. The refusal goes to `Err(_)`: the day slot is given back, `tries` stays 0, no warning is written, and the row stays `queued` and due. `has_work` is then true, so the drive answers `again: true`. The wake worker runs the drive again on its next one-second tick.
+
+*Failure case (proven on both builds).* An exchange owner publishes a want to their own exchange and mutes it. Another person publishes a matching offering. In five drives, each drive called the inbox, got `muted`, left the row `state="queued" stopped=false tries=0`, and answered `again: true`. This continues until `retry_until_secs`, up to 7 days. It also keeps the feed's reserved time reduced. This breaks EM-32 and D-F4-8. The unit test passes only because its mock returns `Ok({"error": …})`, which the real services never return for this method.
+
+*Fix.* Read the JSON-RPC error out of the failed sibling call for a wire method, in one shared helper that handles both wrappers (WASM `component returned error: "<json>"`, native `Internal error: <json>`). Or let an `Internal` caller get the error in the `Ok` arm. A final refusal must write the stop. `rate-limited` and `retry-later` must not: they wait until the next day (Q3 (a)). Change the unit test's mock to the real form, and add a parity test: mute, match, drive twice, then expect `sent`, `stopped: true` and `again: false`.
+
+*Status:* Open
+
+#### R2 — major — A send that fails has no waiting time, no try count and no warning, so the drive repeats every second
+
+*Where:* [notify_queue.rs:568-571](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L568), [notify_queue.rs:584-597](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L584)
+
+*Problem.* When `queued::enqueue` or the sibling transport fails, the code gives the day slot back and returns `Dropped`. The row does not change, so it is due at once and `again` is true. The error text is lost. `Dropped` does not count as a send, so the 20-send bound does not limit failed tries. This is separate from R1: it stays after R1 is fixed.
+
+*Failure case.* The outbox is full (`max_pending_rows`), or the inbox service is down. With 300 due rows, each drive tries as many as fit in its time window, all fail, and the next drive starts one second later. The operator sees no warning. The temporary test for R3 showed the same result: its receivers could not be reached, and every later drive answered `again: true`.
+
+*Fix.* On a failed send, add one to `tries`, set `not_before_secs` to a later time (for example 60 s, doubled up to one hour), and add one drive warning with the error. Count failed tries toward `MAX_SENDS_PER_DRIVE`. Test: an enqueue that fails gives `again: false`, and the row is sent after the wait.
+
+*Status:* Open
+
+#### R3 — major — The queue is read in full many times in one drive; a large queue stops the drive
+
+*Where:* [notify_queue.rs:161-189](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L161) (`check_caps`, called for each new row at `:335`), [notify_queue.rs:192-214](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L192) (`prune_old`, called twice in a drive), [matching_jobs.rs:168](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L168) (`write_job`, inside `exchange.publish`)
+
+*Problem.* `check_caps` loads and parses every queue row, and it runs once for each notification that a job queues. One job can queue 50. The queue may hold 5,000 pending and 50,000 finished rows, and finished rows stay for up to 30 days. A job has no time check inside it.
+
+*Failure case (measured on the release WASM build; the host was a debug build, and the time includes a small native drive).* The job matched 10 wants, one fifth of its limit.
+
+| Finished rows | Drive with no new job | Drive with one job, 10 matches |
+| --- | --- | --- |
+| 0 | 13 ms | 63 ms |
+| 2,000 | 120 ms | 399 ms |
+| 10,000 | 459 ms | 1,653 ms |
+| 25,000 | 1,069 ms | failed after 3,661 ms: `Wasm execution exceeded fuel limit` |
+
+At 2,000 rows, each queued row costs about 28 ms, so a full job of 50 needs about 1.4 s. That is past the stop value in plan section 7.4 ("one offering job over 500 matching wants takes more than 1 s"). A failed drive does not reach its send step, so notifications are late. The test allows 120 s of run time; a real node allows 5 s. No measured time for the two timing stop values is recorded in the plan, `status.md` or the change docs.
+
+*Fix.* Count the pending and finished rows once in a run, then change the counts in memory for each new row. Prune once in a drive, with an index on `keep_until_secs` and `retry_until_secs`, reading only expired rows and at most a fixed number. Read the oldest finished rows with an ordered, bounded query. In `write_job`, use `get` for the existing row, and a count for the cap. Then measure a full job and a drive with 20 sends at 25,000 and 50,000 finished rows. Write the times in section 7.4, and ask the owner if a stop value trips.
+
+*Status:* Open
+
+#### R4 — major — The badge can show a match that the Matches tab never shows, and older matches cannot be reached
+
+*Where:* [matches/screen.ts:84-97](../../../../crates/roym_web/ui/src/matches/screen.ts#L84), [matches/screen.ts:273-305](../../../../crates/roym_web/ui/src/matches/screen.ts#L273), [matches/badge.ts:18-34](../../../../crates/roym_web/ui/src/matches/badge.ts#L18), [list.rs:31](../../../../crates/roym_inbox/src/app/list.rs#L31)
+
+*Problem.* `inbox.list` counts every unseen row that is not expired. The screen hides a row when the person's own want or offering is withdrawn, or when `intent.get` fails for any reason. It does not mark that row seen. The screen also reads only the first page and ignores `next_after`.
+
+*Failure case.* (1) A person gets a match, then closes the want. The badge shows "1", the tab says there are no matches, and the person has no button to clear it. This stays for up to 7 days. (2) A person has more rows than one page holds. The older matches are never shown. If all rows of the first page are hidden, the tab says there are no matches although later pages have some.
+
+*Fix.* Follow `next_after` (a **Show more** button, or read pages until enough visible rows are found). Mark a row seen when its own intent is withdrawn. When `intent.get` fails, show the match with its intent id instead of hiding it. Add Hub tests for both cases.
+
+*Status:* Open
+
+#### R5 — major — A person who gets a match for their offering cannot open the want or bid on it
+
+*Where:* [matches/screen.ts:99-121](../../../../crates/roym_web/ui/src/matches/screen.ts#L99), test [matches/screen.test.ts:116](../../../../crates/roym_web/ui/src/matches/screen.test.ts#L116)
+
+*Problem.* For role `offerer`, the matched intent is a want, and a want has no shop address. **Open** then opens the person's own offering, or it is disabled when that offering has no shop address. The card has no Bid action. The search result card for a want ([want_hit.ts](../../../../crates/roym_web/ui/src/exchanges/want_hit.ts)) has one. The EM change doc says the bid form takes its source exchange from "the `source_exchange` of the match notification" (Design, **Want-Bid**). Nothing in the Hub does this, and no deviation records it.
+
+*Failure case.* A carpenter ticks **Tell me about matching wants**. A match arrives and shows the want's title and budget. **Open** shows the carpenter's own offering. To answer, the carpenter must search for the same want again on the Exchanges tab. The test checks **Open** only for the `wanter` card.
+
+*Fix.* For role `offerer`, show the want with the existing want card parts and a **Bid** button that calls `openQuoteForm` with `source_exchange` as `homeExchange`. If this is too large for F4, ask the owner, then record a deviation and a backlog row. In both cases, do not open the person's own offering under the label **Open**. Test the `offerer` card.
+
+*Status:* Open
+
+#### R6 — minor — The limit of 50 counts pairs that are not queued
+
+*Where:* [matching_jobs/offering.rs:177](../../../../crates/roym_exchange/src/app/matching_jobs/offering.rs#L177), [matching_jobs/want.rs:159](../../../../crates/roym_exchange/src/app/matching_jobs/want.rs#L159), [matching_jobs.rs:78](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L78)
+
+*Problem.* `budget.take` runs before `enqueue` checks for an existing row or a stop. Bound 1 of D-F4-7 is 50 queued rows for one job. In a want job, an offering with several areas has several index rows, and each uses one place.
+
+*Failure case.* A want matches 60 offerings. The first version queues 50 and cuts 10. The person edits the want. The new job finds the same 50 first, all already `done`, so it queues nothing. The other 10 owners are never told, and `notifications_cut` grows again.
+
+*Fix.* Use one place only when `enqueue` answers that it queued a row, and stop when 50 are used. Handle each intent once in a job. Test the edited want with 60 matches.
+
+*Status:* Open
+
+#### R7 — minor — One error stops the rest of the queue run, and counts are lost
+
+*Where:* [notify_queue.rs:414-417](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L414), [notify_queue.rs:715](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L715), [matching_jobs.rs:295](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L295)
+
+*Problem.* `send_due` and `poll_sent` return early on an error, before `counts::save`. D-F4-8 says that a host error on a status read keeps the row and adds a warning. The code returns the error instead and does not change `last_polled_secs`, so the same row is first again in the next drive. A job that fails also returns at once and stays the oldest job.
+
+*Failure case.* One job always fails, for example because its stored publication cannot be read. It is first in every drive, so no later job runs until it is 7 days old. Also, `exchange.publish` and a drive that overlaps it both load and save the whole counts row, so one update can be lost.
+
+*Fix.* Collect a warning for each row and continue. Save the counts on every path. Move a failed job behind the others with a try count, and drop it after 5 tries with a count. Set `last_polled_secs` on a failed status read.
+
+*Status:* Open
+
+#### R8 — minor — A failed match job write is hidden, and two docs say wrongly that it is repaired
+
+*Where:* [publication_ops.rs:299](../../../../crates/roym_exchange/src/app/publication_ops.rs#L299), [client_sources.rs:194](../../../../crates/roym_exchange/src/app/client_sources.rs#L194) (also `:213`, `:293`, `:319`), [roym-exchange-membership:985](../../changes/roym-exchange-membership/change.md), [roym-intent-matching:212](../../changes/roym-intent-matching/change.md)
+
+*Problem.* `let _ = matching_jobs::after_publish(...)` drops the error with no log. The two deviations say that the next publish or the drive repairs it. This is not true. A replay of the same version queues nothing, and the drive reads only jobs that exist. Only a new version of the intent is matched. The four `allow_list::push` calls also drop their error, although P19 asks for a warning.
+
+*Failure case.* The data layer is busy for a moment during a publish. The publisher gets a success. That version is never matched, and nobody can see why.
+
+*Fix.* Log the error in all five places. Then either correct the two deviations, or let a same-version replay write the job when none was ever stored for that record.
+
+*Status:* Open
+
+#### R9 — minor — First matches fails for a want published to more than 8 exchanges
+
+*Where:* [client_find_for_want.rs:65-77](../../../../crates/roym_exchange/src/app/client_find_for_want.rs#L65), [client_find.rs:89](../../../../crates/roym_exchange/src/app/client_find.rs#L89), [published_to.rs:16](../../../../crates/roym_exchange/src/app/published_to.rs#L16)
+
+*Problem.* A want may have 16 `published_to` rows, but a find accepts at most 8 remote sources. With 9 or more, `find` answers `TooManySources`, which becomes an internal error.
+
+*Failure case.* A person publishes a want to 9 exchanges. First matches and `roymctl … --published-only` then always fail with an internal error.
+
+*Fix.* Use the 8 exchanges with the newest `published_at_secs`, and say in the answer or the docs that the others were not asked. Test with 9 rows.
+
+*Status:* Open
+
+#### R10 — minor — Some named tests do not prove the claim they are listed for
+
+*Where:* [mutes/tests.rs](../../../../crates/roym_inbox/src/app/mutes/tests.rs), [roym_match_notify_e2e.rs:318-331](../../../../crates/substrate/tests/roym_match_notify_e2e.rs#L318), [traceability-matrix.md:139](../../traceability-matrix.md#L139)
+
+*Problem.*
+- `mutes/tests.rs` has no test. The EM-30, EM-32 and IM-17 rows and the traceability row for EM-32 give it as evidence. Mute is tested only in `notify/tests.rs`.
+- The mute part of T29 waits 8 seconds and checks that no new item came. It also passes when the exchange never tried to send. The expired part of T30 has the same gap.
+- Story 94 ends with the same kind of check after 12 seconds.
+
+*Failure case.* A change stops the second match job from running. T29 still passes.
+
+*Fix.* Add tests for `mute`, `unmute` and `mutes` in `mutes/tests.rs` (repeat mute, unknown id, list order), or remove the file and the references. In T29, wait until the exchange shows that the send was refused before checking the inbox. In T30, check the refusal itself.
+
+*Status:* Open
+
+#### R11 — minor — Two change docs are `done` while F5 is still open
+
+*Where:* [roym-exchange-membership:2](../../changes/roym-exchange-membership/change.md), [roym-intent-matching:2](../../changes/roym-intent-matching/change.md)
+
+*Problem.* Both docs changed from `draft` to `done`. F5 is not started. Both docs still have unchecked F5 tasks, and the friend half of IM-13 has no test. `AGENTS.md` sets `done` when the whole feature is finished.
+
+*Failure case.* A reader, or the person who plans F5, sees both changes as finished and does not look for the open rows.
+
+*Fix.* Set both back to `draft`. Keep the new `living-docs-touched` and `demo` entries.
+
+*Status:* Open
+
+#### R12 — minor — `inbox.list` and the prune do too much work, and an unknown cursor starts again
+
+*Where:* [list.rs:33-62](../../../../crates/roym_inbox/src/app/list.rs#L33), [notify.rs:132-172](../../../../crates/roym_inbox/src/app/notify.rs#L132)
+
+*Problem.*
+- For each row, `list` clones all items so far and serializes the whole answer again. The cost grows with the square of the row count, for an answer of up to 768 KiB.
+- When the `after` id no longer exists, the list starts at the first row. `limit: 0` gives no items and no cursor.
+- The last `if` in the loop does nothing, because `next_after` is already `None`.
+- `prune_notifications` works out "expired" twice and searches `remove` for each row.
+
+*Failure case.* A client pages through the list. The cursor row is pruned between two calls. The client gets the first page again and shows the same matches twice.
+
+*Fix.* Add up the serialized size of each row. Make the cursor `received_at_secs` plus id, so a removed row still gives a position. Refuse `limit: 0`. Split the prune rows into expired and kept in one pass.
+
+*Status:* Open
+
+#### R13 — minor — The open Matches tab does not refresh, and muted intents show only an id
+
+*Where:* [matches/screen.ts:260-352](../../../../crates/roym_web/ui/src/matches/screen.ts#L260), [matches/screen.ts:327](../../../../crates/roym_web/ui/src/matches/screen.ts#L327)
+
+*Problem.* Only the badge listens for `inbox.match`. The **Muted** list shows the raw intent id and not the title. The code that handles a missing `own` in `matchCard` and `openTarget` cannot run, because such rows are skipped before.
+
+*Failure case.* A person has the tab open when a match arrives. The badge shows "1" and the list stays empty until they leave the tab and come back. A person with three muted wants sees three long ids and cannot tell which one to turn on.
+
+*Fix.* Listen with `onFeed` while the screen is shown, and stop when it is removed. Show the title from `intent.get`, with the id only when that fails. Remove the code that cannot run, unless the R4 fix uses it.
+
+*Status:* Open
+
+#### R14 — minor — A failed read of the prior version can turn notifications on again
+
+*Where:* [intent_ops.rs:417-420](../../../../crates/roym_catalog/src/app/intent_ops.rs#L417)
+
+*Problem.* `load_intent_row(...).await.ok().flatten()` treats a read error as "no prior version". The status already worked this way on `main`. F4 now also uses this value for consent: a want with no prior version gets `notify` on.
+
+*Failure case.* A person turned notifications off for a want and then edits it with a client that does not send `notify`. The read fails once. The new signed version carries `inbox_address`.
+
+*Fix.* Return an internal error when the read fails, and treat only a missing row as new. Test with a failing `get`.
+
+*Status:* Open
+
+#### R15 — minor — Small rule breaks and leftovers
+
+*Where and fix:*
+- [open_to.rs:1](../../../../crates/roym_exchange/src/app/open_to.rs#L1) says "(question 12)", and [reach.rs:1-2](../../../../crates/roym_exchange/src/app/reach.rs#L1) says "(EM-42)" and "This release". These are planning references. Remove them and keep the reason.
+- Inline paths with several `::` in [notify_queue.rs:169, 195, 205, 226, 523](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L169), [matching_jobs.rs:219](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L219), [want.rs:187](../../../../crates/roym_exchange/src/app/matching_jobs/want.rs#L187) and [allowed.rs:41](../../../../crates/roym_inbox/src/app/allowed.rs#L41). Import the type or the parent module.
+- `NOTIFY_DAY_LIMIT` is defined in [notify_queue.rs:39](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L39) and in [method/inbox.rs:16](../../../../crates/roym_core/src/method/inbox.rs#L16). If one changes, the two sides disagree. Use the one in `roym_core`.
+- `check_caps` has an unused `_now` parameter ([notify_queue.rs:166](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L166)). Remove it.
+- [client_find.rs:91](../../../../crates/roym_exchange/src/app/client_find.rs#L91) shows the person's own offerings when `owner_did` fails. Return the error.
+- `BURST` went from 4 to 3 in [roym_membership_remote_e2e.rs](../../../../crates/substrate/tests/roym_membership_remote_e2e.rs), and no deviation records it. Add one with the reason from commit `df6ab4d5`.
+
+*Status:* Open
+
+### Note for F5, no change asked now
+
+The inbox does not compare `source_exchange` with the caller, and the Hub shows the label of `source_exchange`. An exchange on the allow-list can therefore show another exchange's name. F5 may need a different source for a forwarded match, so F5 should decide the rule. The stored `caller` field already has the verified sender.
