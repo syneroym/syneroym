@@ -698,7 +698,7 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `c98e2ece` (PR [#455](
 
 *Fix.* Add `"notifications_stopped": "number"` to the file. Run `mise run verify` with no `--skip`, and write the result and the fix commits in the F4 row.
 
-*Status:* Open
+*Status:* Fixed (a817b83c). Proof: `shapes_exchange` 10 passed after the shape file update, including `server_shapes`.
 
 #### R17 — major — An open bid form on the Matches tab is deleted when the list refreshes
 
@@ -710,7 +710,7 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `c98e2ece` (PR [#455](
 
 *Fix.* Do not replace the list while a bid form is open. For example, use the `canSwap` argument of `refiller`, and show a short "New matches" button that refreshes when the person taps it. Or open the bid form outside the list. Test: open the form, type a value, send `ready` and then `inbox.match`, and check that the form and the value are still there.
 
-*Status:* Open
+*Status:* Fixed (9457cade). Proof: making the list always swappable made the new bid-form test fail; restored and it passes.
 
 #### R18 — minor — Two size stops are passed, and the owner was not asked
 
@@ -732,7 +732,7 @@ The Matches chunk grew because the owner asked for **Bid** (R5) and because of t
 
 *Owner decision (2026-12-22):* accept new, larger stops for the `exchange` WASM and the lazy Matches chunk. The size does not have to be reduced. The owner gave no numbers, so use the rule that section 7.4 already has: the measured size plus 10 %. With the sizes in the table above, this gives 2,795,520 for `exchange` (rounded up to 1 KiB), and 8,087 raw and 2,810 gzip for the Matches chunk. The sizes measured after R17 replace these numbers. The other stops do not change.
 
-*Status:* Open
+*Status:* Fixed (2f997e3c). Measured after R17: `exchange` WASM 2,544,521 bytes (stop 2,799,616), Matches chunk 7,756 raw / 2,741 gzip (stops 9,216 / 3,072); plan section 7.4 and the EM deviation record the sizes and reason.
 
 #### R19 — minor — Some errors are still tried again every second, and a job can be dropped after about 5 seconds
 
@@ -746,7 +746,7 @@ The Matches chunk grew because the owner asked for **Bid** (R5) and because of t
 
 *Fix.* Use `retry_delay_secs` in both places. For a send, set `tries` and `not_before_secs`, as `fail_row` does. For a job, add `not_before_secs`, and let `has_work` count only jobs that are due. Test both with `again: false` after an error.
 
-*Status:* Open
+*Status:* Fixed (086e4cdf). Proof: removing the send wait failed `a_failed_send_recheck_waits_before_it_is_due_again`; removing the job wait failed `a_failing_job_goes_behind_others_and_is_dropped_after_five_tries`; both pass after restore.
 
 #### R20 — minor — A drive with no work still reads the whole queue, and the measured times are not in the plan
 
@@ -758,7 +758,7 @@ The Matches chunk grew because the owner asked for **Bid** (R5) and because of t
 
 *Fix.* Load the counts only when a job is due or when a new row must be queued. Write the times from the R3 table above in section 7.4, or measure again. Also measure one offering job over 500 matching wants, because that stop value still has no result.
 
-*Status:* Open
+*Status:* Fixed (086e4cdf; measurement and plan in 2f997e3c). Queue caps load only for a due job; plan section 7.4 has the R3 drive times and the 182 ms release-WASM measurement for one offering job over 500 matching wants.
 
 #### R21 — minor — A cursor that cannot be read starts the list again, and the guide describes the old cursor
 
@@ -770,4 +770,4 @@ The Matches chunk grew because the owner asked for **Bid** (R5) and because of t
 
 *Fix.* Refuse a cursor that cannot be read with invalid params. Say in the guide and in the `--after` help that the value is `next_after` from the previous answer.
 
-*Status:* Open
+*Status:* Fixed (1624b6e7). Proof: making an unreadable cursor return an empty page made `an_unreadable_cursor_is_refused` fail; restored and it passes.
