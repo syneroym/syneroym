@@ -1390,14 +1390,18 @@ The owner accepted larger stops for these two on 2026-12-22 because the Hub
 2,799,616 bytes, Matches chunk stop 9,216 raw / 3,072 gzip. The other stops
 do not change.
 
-**Queue work times (2026-12-22, release WASM).** Measured with a job that
-queues 50 rows and a drive that tries 20 sends:
+**Queue work times (2026-12-23, release WASM, after the R20 fix).** Measured
+with a job that queues 50 rows and a drive that tries 20 sends:
 
 | Finished rows | Drive with no work | Drive with a full job and 20 sends |
 | --- | --- | --- |
-| 0 | 13 ms | 195 ms |
-| 25,000 | 724 ms | 836 ms |
-| 50,000 | 1,435 ms | 2,115 ms |
+| 0 | 17 ms | 259 ms |
+| 25,000 | about 570 ms | 1,004 ms |
+| 50,000 | about 890 ms | 2,181 ms |
+
+The time left in a drive with no work comes from the filtered reads in each
+drive (prune, `has_work`, due rows and sent rows), because the data layer's
+indexes are not used by `query` until the backlog row below is fixed.
 
 **Stop values.** Stop and ask the owner when one trips:
 - either WASM component, Hub main script or lazy Matches chunk passes its
