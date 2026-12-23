@@ -1381,10 +1381,10 @@ measured in raw and gzip bytes.
 | `inbox` WASM (links verify/signing) | 201 398 | 921 600 |
 | `catalog` WASM | 1 648 979 | 1 814 528 |
 | Hub main script `gzip -9` | 101 717 | 112 640 |
-| Hub lazy Matches chunk | 7 756 raw / 2 741 gzip | 9 216 raw / 3 072 gzip |
+| Hub lazy Matches chunk | 8 555 raw / 3 023 gzip | 9 216 raw / 3 072 gzip |
 
 After the F4 review fixes (2026-12-23), `exchange` WASM measured 2,544,521
-bytes and the lazy Matches chunk measured 8,482 bytes raw / 2,992 bytes gzip.
+bytes and the lazy Matches chunk measured 8,555 bytes raw / 3,023 bytes gzip.
 The owner accepted larger stops for these two on 2026-12-22 because the Hub
 **Bid** button, list paging and queue fixes added code: `exchange` stop
 2,799,616 bytes, Matches chunk stop 9,216 raw / 3,072 gzip. The other stops

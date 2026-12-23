@@ -315,6 +315,88 @@ describe("the Matches screen actions", () => {
     host.remove();
   });
 
+  it("loads the list again when an inbox.match event was held by an open bid form", async () => {
+    const first = offererMatch("offerer");
+    const second = notification({
+      id: "later",
+      own_intent_id: "int_later",
+      key: { want_id: "int_later", offering_id: "int_offer_later", offering_record_id: "rec_later" },
+    });
+    let listCalls = 0;
+    let release: (() => void) | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as {
+          method: string;
+          params?: { intent_id?: string };
+        };
+        if (body.method === "inbox.list") {
+          listCalls += 1;
+          if (listCalls === 2) {
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+            return {
+              ok: true,
+              json: async () => ({ result: { items: [first], unseen: 1 } }),
+            };
+          }
+          const items = listCalls === 1 ? [first] : [first, second];
+          return {
+            ok: true,
+            json: async () => ({
+              result: { items, unseen: items.length },
+            }),
+          };
+        }
+        if (body.method === "exchange.sources") {
+          return { ok: true, json: async () => ({ result: { sources: [] } }) };
+        }
+        if (body.method === "inbox.mutes") {
+          return { ok: true, json: async () => ({ result: { mutes: [] } }) };
+        }
+        if (body.method === "intent.get") {
+          const envelope =
+            body.params?.intent_id === "int_own_offer"
+              ? offeringEnvelope("int_own_offer", "My kurta")
+              : wantEnvelope("int_later", "Later want");
+          return { ok: true, json: async () => ({ result: { envelope } }) };
+        }
+        return { ok: true, json: async () => ({ result: {} }) };
+      }),
+    );
+    startFeed();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".want-hit-bid")).not.toBeNull());
+    expect(listCalls).toBe(1);
+
+    FakeEventSource.instances[0].emit(
+      "change",
+      JSON.stringify({ kind: "inbox.match", subject: "int_w", item: "n1" }),
+    );
+    await vi.waitFor(() => expect(listCalls).toBe(2));
+
+    host.querySelector<HTMLButtonElement>(".want-hit-bid")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".quote-form")).not.toBeNull());
+    FakeEventSource.instances[0].emit(
+      "change",
+      JSON.stringify({ kind: "inbox.match", subject: "int_w", item: "n2" }),
+    );
+    await vi.waitFor(() => expect(host.querySelector(".match-new-matches")).not.toBeNull());
+
+    host.querySelector<HTMLButtonElement>(".cancel-quote-button")!.click();
+    expect(host.querySelector(".quote-form")).toBeNull();
+    release!();
+    await vi.waitFor(() =>
+      expect(host.querySelector('.match-item[data-id="later"]')).not.toBeNull(),
+    );
+    expect(listCalls).toBeGreaterThanOrEqual(3);
+    host.remove();
+  });
+
   it("shows each muted row once when two mutes overlap", async () => {
     const first = notification({
       id: "a",
@@ -379,5 +461,85 @@ describe("the Matches screen actions", () => {
       (row) => row.dataset.intentId,
     );
     expect(ids.sort()).toEqual(["int_a", "int_b"]);
+  });
+
+  it("keeps the newer mutes when an older answer arrives last", async () => {
+    const first = notification({
+      id: "a",
+      own_intent_id: "int_a",
+      key: { want_id: "int_a", offering_id: "int_offer_1", offering_record_id: "rec_1" },
+    });
+    const second = notification({
+      id: "b",
+      own_intent_id: "int_b",
+      key: { want_id: "int_b", offering_id: "int_offer_2", offering_record_id: "rec_2" },
+    });
+    const own: Record<string, string> = {
+      int_a: wantEnvelope("int_a", "Want A"),
+      int_b: wantEnvelope("int_b", "Want B"),
+    };
+    const mutes: string[] = [];
+    let muteListCalls = 0;
+    let intentGets = 0;
+    const held: Array<() => void> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as {
+          method: string;
+          params?: { intent_id?: string };
+        };
+        if (body.method === "inbox.list") {
+          return {
+            ok: true,
+            json: async () => ({ result: { items: [first, second], unseen: 2 } }),
+          };
+        }
+        if (body.method === "exchange.sources") {
+          return { ok: true, json: async () => ({ result: { sources: [] } }) };
+        }
+        if (body.method === "intent.get") {
+          intentGets += 1;
+          const envelope = own[String(body.params?.intent_id)];
+          return { ok: true, json: async () => ({ result: { envelope } }) };
+        }
+        if (body.method === "inbox.mute") {
+          mutes.push(String(body.params?.intent_id));
+          return { ok: true, json: async () => ({ result: {} }) };
+        }
+        if (body.method === "inbox.mutes") {
+          muteListCalls += 1;
+          const callNumber = muteListCalls;
+          if (callNumber >= 2) {
+            await new Promise<void>((resolve) => {
+              held.push(resolve);
+            });
+          }
+          const answer =
+            callNumber === 2 ? ["int_a"] : callNumber === 3 ? ["int_a", "int_b"] : [];
+          return { ok: true, json: async () => ({ result: { mutes: answer } }) };
+        }
+        return { ok: true, json: async () => ({ result: {} }) };
+      }),
+    );
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelectorAll(".match-item")).toHaveLength(2));
+
+    host.querySelector<HTMLButtonElement>('.match-item[data-id="a"] .match-mute')!.click();
+    host.querySelector<HTMLButtonElement>('.match-item[data-id="b"] .match-mute')!.click();
+    await vi.waitFor(() => expect(held).toHaveLength(2));
+
+    held[1]();
+    await vi.waitFor(() => expect(host.querySelectorAll(".match-muted-row")).toHaveLength(2));
+    expect(host.querySelector('.match-item[data-id="b"] .match-muted')).not.toBeNull();
+
+    const getsBefore = intentGets;
+    held[0]();
+    await vi.waitFor(() => expect(intentGets).toBeGreaterThan(getsBefore));
+    expect(host.querySelector('.match-item[data-id="a"] .match-muted')).not.toBeNull();
+    expect(host.querySelector('.match-item[data-id="b"] .match-muted')).not.toBeNull();
+    expect(host.querySelector('.match-item[data-id="b"] .match-mute')).toBeNull();
+    expect(host.querySelectorAll(".match-muted-row")).toHaveLength(2);
   });
 });

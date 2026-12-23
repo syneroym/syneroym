@@ -387,6 +387,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
   container.appendChild(box);
 
   let loadedMore = false;
+  let heldRefresh = false;
   let pendingRefresh: HTMLButtonElement | null = null;
   let pendingObserver: MutationObserver | null = null;
   const mutedIds = new Set<string>();
@@ -474,13 +475,19 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
 
   async function reloadList(): Promise<void> {
     if (holdsList()) {
+      heldRefresh = true;
       showPendingRefresh();
       return;
     }
+    heldRefresh = false;
     clearPendingRefresh();
     const swapped = await reload();
-    if (swapped !== undefined) applyMutedCards();
-    if (swapped === undefined && holdsList()) showPendingRefresh();
+    if (swapped !== undefined) {
+      applyMutedCards();
+      if (heldRefresh) await reloadList();
+    } else if (holdsList()) {
+      showPendingRefresh();
+    }
   }
 
   let sourceLabels: Map<string, string> | null = null;
@@ -544,7 +551,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
     return true;
   }, () => !holdsList());
 
-  const reloadMuted = refiller(mutedHost, async (into) => {
+  const fillMuted = refiller(mutedHost, async (into): Promise<string[] | undefined> => {
     into.appendChild(text("h3", t("matches-muted-heading")));
     let mutes: string[] = [];
     try {
@@ -556,12 +563,9 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
       );
       return;
     }
-    mutedIds.clear();
-    for (const intentId of mutes) mutedIds.add(intentId);
-    applyMutedCards();
     if (mutes.length === 0) {
       into.appendChild(text("p", t("matches-muted-empty"), "matches-muted-empty"));
-      return;
+      return mutes;
     }
     for (const intentId of mutes) {
       const row = document.createElement("div");
@@ -588,7 +592,16 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
       row.appendChild(btn);
       into.appendChild(row);
     }
+    return mutes;
   });
+
+  async function reloadMuted(): Promise<void> {
+    const mutes = await fillMuted();
+    if (mutes === undefined) return;
+    mutedIds.clear();
+    for (const intentId of mutes) mutedIds.add(intentId);
+    applyMutedCards();
+  }
 
   async function refresh(): Promise<void> {
     await Promise.all([reloadList(), reloadMuted()]);
