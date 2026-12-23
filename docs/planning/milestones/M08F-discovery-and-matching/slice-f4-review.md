@@ -933,9 +933,43 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `72035b4d` (PR [#455](
 
 *Fix.* (1) Return the ids from the fill function, and write `mutedIds` and call `applyMutedCards` only when the run was swapped in. (2) Remember that an event was held (one boolean), and load the list again after a swap when it is set. Test both. Check the chunk size after the change, because only 80 gzip bytes are left.
 
-*Status:* Open
+*Status:* Fixed (3fba3438). Confirmed in the closure check below.
 
 ### Small notes, not counted
 
 - The size table in plan section 7.4 still has 7,756 raw and 2,741 gzip for the Matches chunk. The paragraph below it has the new values. Update the table row in the same change.
 - `screen_actions.test.ts` has its own copies of the envelope builders and of a fake `EventSource`. `screen.test.ts` has the same ones. Moving them to `src/testing/` would remove about 100 lines. This can wait.
+
+## Closure check for R27 — Claude Opus 5.5 (Claude Code), 2026-12-23
+
+This check covers the owner's commits `3fba3438` (R27) and `2d20f8a4` (the forward step of demo story 50). The session ran on Claude Opus 5.6; the heading keeps the name used in the earlier rounds.
+
+**CI:** no result yet for these two commits. They were not pushed when this check was done. The run on `3dcaf948` tests the code without them.
+
+**Local proofs.**
+
+- Hub tests for `matches`, `exchanges`, `wants`, `quote_form`, `chat` and `screens`: 435 passed. `tsc` and eslint are clean.
+- With `screen.ts` and `record_forward.ts` set back to `3dcaf948`, exactly the three new tests fail. Both files were restored.
+- Matches chunk: 8,555 raw and 3,023 gzip, as the plan and the change doc say. 49 gzip bytes are left before the stop.
+
+**Result:** R27 is fixed. New findings: 0 blockers, 0 major, 1 minor (R28). 1 open.
+
+- **R27 — confirmed fixed.** The muted ids are applied only after a load was swapped in, so an old answer changes nothing. A list load that swaps in after an event was held now loads the list again. It cannot repeat without end, because each new load clears the flag first. The size table in plan section 7.4 is also correct now.
+- **Story 50 — the lost warning is fixed.** The new test shows that a redraw during the load removed the warning before this fix. This fits the CI failure on `be456165`. R28 is a side effect of the fix.
+
+#### R28 — minor — After a Forward that fails, a new message stays hidden in the open chat
+
+*Where:* [chat/record_forward.ts:345-355](../../../../crates/roym_web/ui/src/chat/record_forward.ts#L345), [screens/thread_redraw.ts:56-66](../../../../crates/roym_web/ui/src/screens/thread_redraw.ts#L56)
+
+*Problem.* While **Forward** loads, the class `record-forward-pending` holds the redraw of the thread. The waiting redraw starts again only when an element is added or removed (`childList`). Removing a class does not start it. Temporary tests, with a new message that arrives during the load, show:
+
+- the record does not verify: the new message is not shown;
+- `quote.list` gives an error: the new message is not shown;
+- there is no envelope: the new message is shown;
+- the record verifies: the warning opens, and the redraw runs later, as it should.
+
+*Failure case.* A person taps **Forward** on a quote, and a message arrives at the same moment. The check fails. The message is on the node, but the open chat does not show it until something else changes in the chat.
+
+*Fix.* Use a small child element as the marker, not a class on the box: add a `span` with the class `record-forward-pending` before the load, and remove it in `finally`. Removing it is a `childList` change, so the waiting redraw runs. `OPEN_WORK` does not change. Test the case where the record does not verify.
+
+*Status:* Open
