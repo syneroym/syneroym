@@ -1593,6 +1593,7 @@ matches-action-failed = यह काम नहीं हुआ: { $detail }
 matches-load-failed = मिलान लोड नहीं हो सके: { $detail }
 matches-empty = अभी कोई मिलान नहीं है।
 matches-muted-heading = बंद किए गए मिलान
+matches-muted-label = बंद किया गया
 matches-muted-load-failed = बंद किए गए इरादे लोड नहीं हो सके: { $detail }
 matches-muted-empty = कोई बंद किया गया इरादा नहीं है।
 matches-show-more = और दिखाएँ

@@ -573,8 +573,169 @@ describe("the Matches screen", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 220));
     await vi.waitFor(() => expect(host.querySelector(".match-new-matches")).not.toBeNull());
+    const pending = host.querySelector<HTMLButtonElement>(".match-new-matches")!;
+    expect(pending.disabled).toBe(true);
+    pending.click();
     expect(host.querySelector(".quote-form")).not.toBeNull();
     expect(host.querySelector<HTMLInputElement>(".quote-scope-input")?.value).toBe("Keep this text");
+    host.remove();
+  });
+
+  it("updates a card after Mark seen and Stop matches without reloading the list", async () => {
+    const first = notification({
+      id: "first",
+      own_intent_id: "int_a",
+      key: { want_id: "int_a", offering_id: "int_offer_1", offering_record_id: "rec_1" },
+    });
+    const second = notification({
+      id: "second",
+      own_intent_id: "int_b",
+      key: { want_id: "int_b", offering_id: "int_offer_2", offering_record_id: "rec_2" },
+    });
+    const own: Record<string, string> = {
+      int_a: wantEnvelope("int_a", "First want", NOW + 3_600),
+      int_b: wantEnvelope("int_b", "Second want", NOW + 3_600),
+    };
+    const mutes: string[] = [];
+    const calls = stubRpc({
+      "inbox.list": (params) =>
+        params.after === "cursor_1"
+          ? { items: [second], unseen: 2 }
+          : { items: [first], unseen: 2, next_after: "cursor_1" },
+      "exchange.sources": () => ({ sources: [] }),
+      "inbox.mutes": () => ({ mutes: [...mutes] }),
+      "intent.get": (params) => ({ envelope: own[String(params.intent_id)] }),
+      "inbox.mark-seen": () => ({}),
+      "inbox.mute": (params) => {
+        mutes.push(String(params.intent_id));
+        return {};
+      },
+    });
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".match-show-more")).not.toBeNull());
+    host.querySelector<HTMLButtonElement>(".match-show-more")!.click();
+    await vi.waitFor(() => expect(host.querySelectorAll(".match-item")).toHaveLength(2));
+    const listCalls = () => calls.filter((call) => call.method === "inbox.list").length;
+    expect(listCalls()).toBe(2);
+
+    host.querySelector<HTMLButtonElement>('.match-item[data-id="first"] .match-mark-seen')!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLElement>('.match-item[data-id="first"]')?.dataset.seen).toBe("true"),
+    );
+    const firstCard = host.querySelector<HTMLElement>('.match-item[data-id="first"]')!;
+    expect(firstCard.querySelector(".match-seen")).not.toBeNull();
+    expect(firstCard.querySelector(".match-mark-seen")).toBeNull();
+    expect(listCalls()).toBe(2);
+
+    host.querySelector<HTMLButtonElement>('.match-item[data-id="second"] .match-mute')!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLElement>('.match-item[data-id="second"] .match-muted')).not.toBeNull(),
+    );
+    await vi.waitFor(() =>
+      expect(host.querySelector('.match-muted-row[data-intent-id="int_b"]')).not.toBeNull(),
+    );
+    expect(listCalls(), "the list was not reloaded").toBe(2);
+  });
+
+  it("shows New matches when a refresh finishes after a bid form opened", async () => {
+    class FakeEventSource {
+      static instances: FakeEventSource[] = [];
+      readyState = 1;
+      listeners = new Map<string, Set<(e: MessageEvent) => void>>();
+      onerror: ((e: Event) => void) | null = null;
+      constructor(public url: string) {
+        FakeEventSource.instances.push(this);
+      }
+      addEventListener(type: string, fn: (e: MessageEvent) => void): void {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type)?.add(fn);
+      }
+      removeEventListener(type: string, fn: (e: MessageEvent) => void): void {
+        this.listeners.get(type)?.delete(fn);
+      }
+      emit(type: string, data: string): void {
+        const event = { data, lastEventId: "" } as MessageEvent;
+        for (const fn of this.listeners.get(type) || []) fn(event);
+      }
+      close(): void {
+        this.readyState = 2;
+      }
+    }
+    vi.stubGlobal("EventSource", FakeEventSource);
+    const want = JSON.stringify({
+      issuer: "did:key:zBuyer",
+      payload: {
+        intent_id: "int_buyer_want",
+        kind: "want",
+        slug: "need-kurta",
+        title: "Need kurta",
+        summary: "",
+        lang: "en",
+        categories: ["clothing"],
+        conversation_address: "did:key:zConv",
+        status: "active",
+        want: {
+          description: { lang: "en", text: "Need a kurta" },
+          area: { kind: "named", label: "Near the market" },
+          window: { earliest_secs: NOW, latest_secs: NOW + 3_600 },
+          closes_at_secs: NOW + 3_600,
+          gives: [{ kind: "currency", methods: ["cash"] }],
+          budget: { currency: "INR", max_minor: 50_000 },
+        },
+      },
+    });
+    const item = notification({
+      id: "offerer_form",
+      role: "offerer",
+      own_intent_id: "int_own_offer",
+      matched: want,
+      key: {
+        want_id: "int_buyer_want",
+        offering_id: "int_own_offer",
+        offering_record_id: "rec_own_offer",
+      },
+    });
+    let listCalls = 0;
+    let release: (() => void) | null = null;
+    const results: Record<string, unknown> = {
+      "exchange.sources": { sources: [{ did: "did:key:zEx", label: "Crafted Guild" }] },
+      "inbox.mutes": { mutes: [] },
+      "intent.get": { envelope: offeringEnvelope("int_own_offer", "My kurta") },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body)) as { method: string };
+        if (body.method === "inbox.list") {
+          listCalls += 1;
+          if (listCalls === 2) {
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+          }
+          return { ok: true, json: async () => ({ result: { items: [item], unseen: 1 } }) };
+        }
+        return { ok: true, json: async () => ({ result: results[body.method] }) };
+      }),
+    );
+    startFeed();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".want-hit-bid")).not.toBeNull());
+    FakeEventSource.instances[0].emit(
+      "change",
+      JSON.stringify({ kind: "inbox.match", subject: "int_w", item: "n2" }),
+    );
+    await vi.waitFor(() => expect(listCalls).toBe(2));
+    host.querySelector<HTMLButtonElement>(".want-hit-bid")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".quote-form")).not.toBeNull());
+    host.querySelector<HTMLInputElement>(".quote-scope-input")!.value = "Typed while loading";
+    release!();
+    await vi.waitFor(() => expect(host.querySelector(".match-new-matches")).not.toBeNull());
+    expect(host.querySelector(".quote-form")).not.toBeNull();
+    expect(host.querySelector<HTMLInputElement>(".quote-scope-input")?.value).toBe("Typed while loading");
     host.remove();
   });
 });

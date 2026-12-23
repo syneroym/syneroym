@@ -214,8 +214,7 @@ async function matchCard(
   own: OwnIntent | null,
   matched: ParsedEnvelope | null,
   sourceLabels: Map<string, string>,
-  reload: () => Promise<void>,
-  refresh: () => Promise<void>,
+  reloadMuted: () => Promise<void>,
 ): Promise<HTMLElement> {
   const card = document.createElement("div");
   card.className = "match-item";
@@ -277,8 +276,10 @@ async function matchCard(
       seenBtn.disabled = true;
       try {
         await call("inbox.mark-seen", { ids: [item.id] });
+        item.seen = true;
+        card.dataset.seen = "true";
+        seenBtn.replaceWith(text("span", t("matches-seen-label"), "match-seen"));
         window.dispatchEvent(new Event("roym-matches-changed"));
-        await reload();
       } catch (err) {
         seenBtn.disabled = false;
         card.appendChild(
@@ -298,7 +299,8 @@ async function matchCard(
     muteBtn.disabled = true;
     try {
       await call("inbox.mute", { intent_id: item.own_intent_id });
-      await refresh();
+      muteBtn.replaceWith(text("span", t("matches-muted-label"), "match-muted"));
+      await reloadMuted();
     } catch (err) {
       muteBtn.disabled = false;
       card.appendChild(
@@ -354,8 +356,7 @@ async function appendPage(
   into: HTMLElement,
   labels: Map<string, string>,
   ownCache: Map<string, Promise<OwnResolution>>,
-  reload: () => Promise<void>,
-  refresh: () => Promise<void>,
+  reloadMuted: () => Promise<void>,
   state: { shown: number },
 ): Promise<string | undefined> {
   let cursor = after;
@@ -380,7 +381,7 @@ async function appendPage(
         continue;
       }
       const matched = parseEnvelope(item.matched);
-      const card = await matchCard(item, resolved.own, matched, labels, reload, refresh);
+      const card = await matchCard(item, resolved.own, matched, labels, reloadMuted);
       into.appendChild(card);
       pageShown += 1;
       state.shown += 1;
@@ -409,12 +410,19 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
   let loadedMore = false;
   let forceSwap = false;
   let pendingRefresh: HTMLButtonElement | null = null;
+  let pendingObserver: MutationObserver | null = null;
+
+  function hasOpenForm(): boolean {
+    return listHost.querySelector(".quote-form") !== null;
+  }
 
   function holdsList(): boolean {
-    return !forceSwap && (loadedMore || listHost.querySelector(".quote-form") !== null);
+    return !forceSwap && (loadedMore || hasOpenForm());
   }
 
   function clearPendingRefresh(): void {
+    pendingObserver?.disconnect();
+    pendingObserver = null;
     pendingRefresh?.remove();
     pendingRefresh = null;
   }
@@ -426,7 +434,9 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
       t("matches-new-matches"),
       "button match-new-matches",
     ) as HTMLButtonElement;
+    btn.disabled = hasOpenForm();
     btn.onclick = async () => {
+      if (hasOpenForm()) return;
       forceSwap = true;
       loadedMore = false;
       clearPendingRefresh();
@@ -437,7 +447,11 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
       }
     };
     pendingRefresh = btn;
-    listHost.appendChild(btn);
+    listHost.prepend(btn);
+    pendingObserver = new MutationObserver(() => {
+      if (pendingRefresh !== null) pendingRefresh.disabled = hasOpenForm();
+    });
+    pendingObserver.observe(listHost, { childList: true, subtree: true });
   }
 
   async function reloadList(): Promise<void> {
@@ -446,7 +460,8 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
       return;
     }
     clearPendingRefresh();
-    await reload();
+    const swapped = await reload();
+    if (swapped === undefined && holdsList()) showPendingRefresh();
   }
 
   let sourceLabels: Map<string, string> | null = null;
@@ -469,17 +484,16 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
         cardsHost,
         loadedLabels,
         ownCache,
-        reloadList,
-        refresh,
+        reloadMuted,
         state,
       );
     } catch (err) {
       into.appendChild(text("p", t("matches-load-failed", { detail: errText(err) }), "matches-error"));
-      return;
+      return true;
     }
     if (state.shown === 0 && !next) {
       into.appendChild(text("p", t("matches-empty"), "matches-empty"));
-      return;
+      return true;
     }
     if (next) {
       const buttonHost = document.createElement("div");
@@ -500,8 +514,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
             cardsHost,
             loadedLabels,
             ownCache,
-            reloadList,
-            refresh,
+            reloadMuted,
             state,
           );
         } catch (err) {
@@ -522,6 +535,7 @@ export async function renderMatches(container: HTMLElement): Promise<void> {
         }
       };
     }
+    return true;
   }, () => !holdsList());
 
   async function reloadMuted(): Promise<void> {
