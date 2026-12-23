@@ -342,6 +342,7 @@ export function recordForwardAction(options: RecordForwardActionOptions): HTMLEl
   ) as HTMLButtonElement;
   button.onclick = async () => {
     button.disabled = true;
+    box.classList.add("record-forward-pending");
     try {
       const envelope = await options.loadEnvelope();
       if (!envelope) {
@@ -350,6 +351,7 @@ export function recordForwardAction(options: RecordForwardActionOptions): HTMLEl
       }
       await openRecordForward(box, options.type, envelope, options.onSent, options.statusHost);
     } finally {
+      box.classList.remove("record-forward-pending");
       button.disabled = false;
     }
   };
