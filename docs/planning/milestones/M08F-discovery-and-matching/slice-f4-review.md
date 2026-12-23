@@ -834,3 +834,64 @@ The time that is left comes from the filtered queries in each drive (prune, `has
 *Fix.* Do not change the data layer in F4. Put the new times in section 7.4. Add to the backlog row that the notification queue is a new case, with these times. When that row is fixed, the queue indexes start to work with no change in `exchange`.
 
 *Status:* Fixed (b38f3878). Plan section 7.4 has the post-R20 times and the backlog row names the notification queue with the 50,000-row drive time.
+
+## Code review round 4 — Claude Opus 5.5 (Claude Code), 2026-12-23
+
+Branch reviewed: `feat/m08f-f4-matching-notifications` at `2ef96b31` (PR [#455](https://github.com/syneroym/syneroym/pull/455)). This round covers the fixes for R22 and R23 (`725e0223`, `b38f3878`) and the code around them. The session ran on Claude Opus 5.6; the heading keeps the name used in the earlier rounds.
+
+**CI on `2ef96b31`:** lints and the CLA check pass. The six test jobs and Playwright E2E were still waiting to start when this round was written, so they are not proof yet. They must be green before the PR is marked ready. Since `a0d32a0f`, where CI was green, the only code changes are in the Hub's Matches screen, its test and two text files.
+
+**Local proofs run in this round.**
+
+- Hub tests for `matches`, `exchanges`, `wants` and `quote_form`: all pass (85 with three temporary tests for R24 to R26, which only printed what they saw). The temporary tests were removed.
+- Sizes of the built Hub files already on disk: Matches chunk 8,109 raw and 2,863 gzip (stops 9,216 and 3,072); Hub main script 102,334 gzip (stop 112,640).
+- No full local suite or `mise run verify` was run.
+
+**Summary:** R22 and R23 are fixed. New findings: 0 blockers, 0 major, 3 minor (R24, R25, R26). 3 open.
+
+### Round 3 items checked
+
+- **R22 — confirmed fixed for its four cases.** **Mark seen** and **Stop matches for this** change their own card and do not reload the list. **New matches** is above the cards and is disabled while a bid form is open. It is enabled again when the form closes. A refresh that ends after a form was opened now shows the button. The new tests cover these cases, except the button becoming enabled again, which was checked by reading. R24 and R25 are two nearby cases that this fix does not cover.
+- **R23 — confirmed fixed.** Plan section 7.4 has the round 3 times, and the backlog row names the notification queue. The four index names in that row match the ones in `notify_queue.rs`.
+
+### Findings
+
+#### R24 — minor — A card does not follow the mute state of its intent
+
+*Where:* [matches/screen.ts:293-311](../../../../crates/roym_web/ui/src/matches/screen.ts#L293), [matches/screen.ts:568-573](../../../../crates/roym_web/ui/src/matches/screen.ts#L568)
+
+*Problem.* The word "Muted" is put only on the card that was tapped, and nothing takes it away except a full list reload.
+
+1. After **Show more**, the person mutes an intent and then taps **Turn matches back on**. The node removes the mute, but the card still says "Muted" and has no **Stop matches for this** button. A **New matches** button also appears, but there is no new match, because this action still uses the held refresh. A temporary test shows both.
+2. Two cards can belong to the same intent. After the person mutes one, the other still offers **Stop matches for this**. A temporary test shows it.
+3. After any list reload, the card of a muted intent shows **Stop matches for this** again, because a new card never looks at the list of mutes.
+
+*Failure case.* A person with 60 matches taps **Show more**, mutes a want by mistake, and turns it back on. The card still says that the want is muted.
+
+*Fix.* Keep the set of muted intent ids from `inbox.mutes` in `renderMatches`. After each load of the mutes and after each list page, set every card from that set, using `data-own-intent-id`: show "Muted" or the button. Then **Turn matches back on** needs only `reloadMuted()`, not `refresh()`. Test cases 1 and 2.
+
+*Status:* Open
+
+#### R25 — minor — A bid form opened while New matches is loading is deleted
+
+*Where:* [matches/screen.ts:438-448](../../../../crates/roym_web/ui/src/matches/screen.ts#L438), [matches/screen.ts:419-421](../../../../crates/roym_web/ui/src/matches/screen.ts#L419)
+
+*Problem.* **New matches** checks for an open form only at the tap. While the list loads, `forceSwap` turns off the check before the swap. The old cards are still on the page, so the person can tap **Bid** in that time. When the load ends, the form and its text are deleted. A temporary test shows it.
+
+*Failure case.* On a slow phone, a person taps **New matches**, then **Bid** on a card, and starts to type. The form disappears.
+
+*Fix.* Remove `forceSwap`. In the click handler, set `loadedMore = false` and call `reloadList()`. With no form open, the list is then not held and the swap happens. If a form was opened during the load, the swap is refused and **New matches** appears again. Test it.
+
+*Status:* Open
+
+#### R26 — minor — Two quick mutes show each row twice in the Muted section
+
+*Where:* [matches/screen.ts:541-583](../../../../crates/roym_web/ui/src/matches/screen.ts#L541)
+
+*Problem.* `reloadMuted` empties the section first, then waits for the node, then adds the rows. When two runs overlap, both add their rows. A temporary test taps **Stop matches for this** on two cards one after the other: the section shows `int_a`, `int_a`, `int_b`, `int_b`. The same can happen when an `inbox.match` event arrives during a run. This code is older than the R22 fix; the earlier rounds missed it.
+
+*Failure case.* A person mutes two wants quickly and sees four rows. The extra rows stay until the section loads again.
+
+*Fix.* Build the section with `refiller` from `dom.ts`, as the list does. It exists for this case. Test two overlapping mutes.
+
+*Status:* Open
