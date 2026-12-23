@@ -342,7 +342,10 @@ export function recordForwardAction(options: RecordForwardActionOptions): HTMLEl
   ) as HTMLButtonElement;
   button.onclick = async () => {
     button.disabled = true;
-    box.classList.add("record-forward-pending");
+    // Holds a thread redraw while the record loads. It is an element because
+    // the waiting redraw runs when one leaves the thread, not on a class change.
+    const pending = text("span", "", "record-forward-pending");
+    box.appendChild(pending);
     try {
       const envelope = await options.loadEnvelope();
       if (!envelope) {
@@ -351,7 +354,7 @@ export function recordForwardAction(options: RecordForwardActionOptions): HTMLEl
       }
       await openRecordForward(box, options.type, envelope, options.onSent, options.statusHost);
     } finally {
-      box.classList.remove("record-forward-pending");
+      pending.remove();
       button.disabled = false;
     }
   };

@@ -346,6 +346,33 @@ describe("a feed redraw keeps the other open work", () => {
     expect(screen.querySelector(".record-forward-warning")).not.toBeNull();
   });
 
+  it("shows a message that arrived during a forward whose record does not verify", async () => {
+    const messages: unknown[] = [QUOTE_MESSAGE];
+    let releaseEnvelope: () => void = () => {};
+    const envelopeGate = new Promise<void>((resolve) => {
+      releaseEnvelope = resolve;
+    });
+    const node = stubNode(messages, [QUOTE_CARD], {
+      "quote.list": async () => {
+        await envelopeGate;
+        return { quotes: [{ record_id: "rec_quote", envelope: "ENVELOPE" }] };
+      },
+      "quote.verify": () => ({ verified: false, reason: "bad signature" }),
+    });
+    const screen = await drawScreen();
+    screen.querySelector<HTMLButtonElement>(".record-forward-button")!.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    messages.push(textMessage("msg-new", "Is Monday fine?"));
+    await feedReportsChange();
+    expect(node.historyCalls).toBe(1);
+
+    releaseEnvelope();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(node.historyCalls).toBe(2);
+    expect(screen.textContent).toContain("Is Monday fine?");
+  });
+
   it("does not drop the feed listener when an event arrives during the initial load", async () => {
     startFeed();
     const container = document.createElement("div");
