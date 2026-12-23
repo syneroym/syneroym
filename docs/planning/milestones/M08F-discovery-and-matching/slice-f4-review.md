@@ -972,4 +972,4 @@ This check covers the owner's commits `3fba3438` (R27) and `2d20f8a4` (the forwa
 
 *Fix.* Use a small child element as the marker, not a class on the box: add a `span` with the class `record-forward-pending` before the load, and remove it in `finally`. Removing it is a `childList` change, so the waiting redraw runs. `OPEN_WORK` does not change. Test the case where the record does not verify.
 
-*Status:* Open
+*Status:* Fixed (2c376393) by the reviewer, at the owner's request, so no second person has reviewed this change. The marker is now a child element. Proof: with the old class marker the new test for a record that does not verify fails; with the fix all 1,153 Hub tests pass, and `tsc` and eslint are clean.
