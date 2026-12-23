@@ -895,3 +895,47 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `2ef96b31` (PR [#455](
 *Fix.* Build the section with `refiller` from `dom.ts`, as the list does. It exists for this case. Test two overlapping mutes.
 
 *Status:* Fixed (bf8bd8ff). The muted section now uses `refiller`; the new overlapping-mutes test shows each row once.
+
+## Code review round 5 — Claude Opus 5.5 (Claude Code), 2026-12-23
+
+Branch reviewed: `feat/m08f-f4-matching-notifications` at `72035b4d` (PR [#455](https://github.com/syneroym/syneroym/pull/455)). This round covers the fixes for R24 to R26 (`bf8bd8ff`, `f43dddb6`) and the code around them. The session ran on Claude Opus 5.6; the heading keeps the name used in the earlier rounds.
+
+**CI on `72035b4d`:** lints and the CLA check pass. The six test jobs and Playwright E2E were still running when this round was written, so they are not proof yet. The push of this review stops that run and starts a new one on the same code. That run must be green before the PR is marked ready. Since `a0d32a0f`, where CI was green, the only code changes are in the Hub's Matches screen, its tests and two text files.
+
+**Earlier CI runs.** The runs on `2ef96b31` and `acf1eaed` were cancelled by later pushes, so they prove nothing. The run on `be456165` (docs only, same code as `a0d32a0f`) failed in one test: demo story 50 did not see `.record-forward-warning` within 5 s ([50-roym-deal.spec.ts:134](../../../../crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts#L134)). F4 does not change that story or the forward code, the same code was green on `a0d32a0f`, and F4's own story 94 passed in the failed run. So this is not an F4 finding.
+
+**Local proofs run in this round.**
+
+- Hub tests for `matches`, `exchanges`, `wants` and `quote_form`: all pass (87 with two temporary tests for R27, which only printed what they saw). The temporary tests were removed.
+- Sizes of the built Hub files already on disk: Matches chunk 8,482 raw and 2,992 gzip (stops 9,216 and 3,072); Hub main script 102,333 gzip (stop 112,640). Only 80 gzip bytes are left in the Matches chunk.
+- No full local suite or `mise run verify` was run.
+
+**Summary:** R24, R25 and R26 are fixed. New findings: 0 blockers, 0 major, 1 minor (R27). 1 open.
+
+### Round 4 items checked
+
+- **R24 — confirmed fixed.** All cards of an intent follow one set of muted ids. It is applied after each load of the mutes, each list swap and each **Show more** page. **Turn matches back on** no longer reloads the list, so no false **New matches** appears. The new test covers two cards of one intent and the way back.
+- **R25 — confirmed fixed.** `forceSwap` is gone. A form opened during the load stays, with its text, and **New matches** comes back disabled. The new test covers it.
+- **R26 — confirmed fixed.** The Muted section uses `refiller`. The new test holds two loads at the same time and gets each row once.
+
+### Findings
+
+#### R27 — minor — An older load that ends late can replace newer state
+
+*Where:* [matches/screen.ts:547-561](../../../../crates/roym_web/ui/src/matches/screen.ts#L547), [matches/screen.ts:475-484](../../../../crates/roym_web/ui/src/matches/screen.ts#L475)
+
+*Problem.* `refiller` stops an old run from drawing. Two things are outside that protection. Temporary tests show both.
+
+1. The Muted load writes `mutedIds` and changes the cards inside the fill function, before `refiller` checks that the run is the newest. If an old `inbox.mutes` answer arrives after a newer one, the card shows **Stop matches for this** again, while the Muted section correctly shows the intent as muted.
+2. A list load is running. The person opens a bid form, and a second `inbox.match` event arrives. The list is held, so no new load starts and **New matches** appears. The person closes the form. Then the first load ends, swaps in its older list and removes the button. The second match is not on the page, and nothing says so until the next event.
+
+*Failure case.* Both need an unusual order of answers, so they are rare. No data is lost on the node, and opening the tab again shows the right state.
+
+*Fix.* (1) Return the ids from the fill function, and write `mutedIds` and call `applyMutedCards` only when the run was swapped in. (2) Remember that an event was held (one boolean), and load the list again after a swap when it is set. Test both. Check the chunk size after the change, because only 80 gzip bytes are left.
+
+*Status:* Open
+
+### Small notes, not counted
+
+- The size table in plan section 7.4 still has 7,756 raw and 2,741 gzip for the Matches chunk. The paragraph below it has the new values. Update the table row in the same change.
+- `screen_actions.test.ts` has its own copies of the envelope builders and of a fake `EventSource`. `screen.test.ts` has the same ones. Moving them to `src/testing/` would remove about 100 lines. This can wait.
