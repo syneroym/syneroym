@@ -870,7 +870,7 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `2ef96b31` (PR [#455](
 
 *Fix.* Keep the set of muted intent ids from `inbox.mutes` in `renderMatches`. After each load of the mutes and after each list page, set every card from that set, using `data-own-intent-id`: show "Muted" or the button. Then **Turn matches back on** needs only `reloadMuted()`, not `refresh()`. Test cases 1 and 2.
 
-*Status:* Open
+*Status:* Fixed (bf8bd8ff). Proof: removing `applyMutedCards` after loading mutes made the new mute/unmute test fail; restored and all 85 targeted Hub tests pass.
 
 #### R25 — minor — A bid form opened while New matches is loading is deleted
 
@@ -882,7 +882,7 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `2ef96b31` (PR [#455](
 
 *Fix.* Remove `forceSwap`. In the click handler, set `loadedMore = false` and call `reloadList()`. With no form open, the list is then not held and the swap happens. If a form was opened during the load, the swap is refused and **New matches** appears again. Test it.
 
-*Status:* Open
+*Status:* Fixed (bf8bd8ff). Proof: removing the held-refresh button check made the new New matches loading test fail; restored and it passes.
 
 #### R26 — minor — Two quick mutes show each row twice in the Muted section
 
@@ -894,4 +894,4 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `2ef96b31` (PR [#455](
 
 *Fix.* Build the section with `refiller` from `dom.ts`, as the list does. It exists for this case. Test two overlapping mutes.
 
-*Status:* Open
+*Status:* Fixed (bf8bd8ff). The muted section now uses `refiller`; the new overlapping-mutes test shows each row once.
