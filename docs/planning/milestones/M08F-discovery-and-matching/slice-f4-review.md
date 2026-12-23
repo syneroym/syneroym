@@ -813,7 +813,7 @@ Branch reviewed: `feat/m08f-f4-matching-notifications` at `a0d32a0f` (PR [#455](
 
 *Fix.* After **Mark seen**, change only that card: set `data-seen` and replace the button with the "seen" label. After **Stop matches for this**, change the card and reload only the Muted section. Put **New matches** above the cards. Keep it disabled while a bid form is open, or ask before the form is deleted. When `canSwap` refuses a finished refresh, show the button too. Test points 1, 3 and 4.
 
-*Status:* Open
+*Status:* Fixed (725e0223). Proof: breaking the local Mark seen, local mute, disabled New matches, or held-refresh checks made the new Hub tests fail; restored and all 82 targeted Hub tests pass.
 
 #### R23 — minor — The plan gives old times for a drive with no work, and that drive still scans all rows
 
@@ -833,4 +833,4 @@ The time that is left comes from the filtered queries in each drive (prune, `has
 
 *Fix.* Do not change the data layer in F4. Put the new times in section 7.4. Add to the backlog row that the notification queue is a new case, with these times. When that row is fixed, the queue indexes start to work with no change in `exchange`.
 
-*Status:* Open
+*Status:* Fixed (b38f3878). Plan section 7.4 has the post-R20 times and the backlog row names the notification queue with the 50,000-row drive time.
