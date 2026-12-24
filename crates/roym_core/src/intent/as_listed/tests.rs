@@ -44,6 +44,7 @@ fn base() -> IntentPayload {
         categories: vec!["gardening".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
         shop_address: None,
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,

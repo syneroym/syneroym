@@ -538,7 +538,10 @@ async fn setup_mixed(
             .mailbox_pull_now()
             .await
             .expect("security.mailbox-pull-now must answer");
-        assert_eq!(summary.registered, 1, "the issuer's queue must register: {summary:?}");
+        assert_eq!(
+            summary.registered, 2,
+            "the issuer's obligation and inbox queues must register: {summary:?}"
+        );
     }
 
     let x_conv_did = node_x.dids["conversation"].clone();

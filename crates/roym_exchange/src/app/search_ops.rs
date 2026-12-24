@@ -13,7 +13,8 @@ use syneroym_roym_core::{
     browse::{self, AreaMatch, BrowseColumns, BrowseItem, BrowseQuery},
     clock,
     envelope::Response,
-    intent::{self, IntentKind, IntentStatus},
+    intent::{self, IntentKind, IntentStatus, OpenTo},
+    matching,
     method::{NoParams, Reply, exchange::ExchangeSettings},
     paging::{self, Pages},
 };
@@ -60,6 +61,16 @@ pub(in crate::app) struct BrowseIndexRow {
     pub(in crate::app) listed_from_secs: u64,
     pub(in crate::app) listed_until_secs: u64,
     pub(in crate::app) closes_at_secs: u64,
+    // A want's query, the fields matching and notification decisions read,
+    // and the flags the match jobs filter on without reading envelopes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) inbox_address: Option<String>,
+    #[serde(default)]
+    pub(in crate::app) notify: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) want_query: Option<BrowseQuery>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::app) members_of: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(in crate::app) listed_by: Option<String>,
     pub(in crate::app) browse: BrowseItem,
@@ -134,6 +145,15 @@ pub(in crate::app) fn search_index_key(intent_id: &str, area_index: u32) -> Stri
     format!("{intent_id}#{area_index}")
 }
 
+/// Every index row of one intent, across its stated areas.
+pub(in crate::app) async fn rows_for_intent<H: AppHost>(
+    host: &H,
+    intent_id: &str,
+) -> Result<Vec<BrowseIndexRow>, String> {
+    let filter = json!({ "intent_id": intent_id }).to_string();
+    paging::query_all(host, SEARCH_INDEX, Some(filter)).await
+}
+
 pub(in crate::app) fn build_index_rows(
     payload: &intent::IntentPayload,
     record_id: &str,
@@ -153,6 +173,14 @@ pub(in crate::app) fn build_index_rows(
     let columns = BrowseColumns::from_payload(payload);
     let browse = BrowseItem::from_payload(payload, issued_at_secs);
     let text = index_text(payload, shop_name);
+    let inbox_address = payload.inbox_address.clone();
+    let notify = inbox_address.is_some();
+    let want_query = (payload.kind == IntentKind::Want).then(|| matching::query_for_want(payload));
+    let members_of = (payload.kind == IntentKind::Offer)
+        .then_some(payload.relationship.as_ref())
+        .flatten()
+        .filter(|rel| rel.open_to == OpenTo::Members)
+        .and_then(|rel| rel.member_of.clone());
 
     let areas = payload.areas();
     let closes_at_secs = payload.closes_at_secs().unwrap_or(status_cache::OPEN_LISTED_UNTIL_SECS);
@@ -176,6 +204,10 @@ pub(in crate::app) fn build_index_rows(
             listed_from_secs,
             listed_until_secs,
             closes_at_secs,
+            inbox_address,
+            notify,
+            want_query,
+            members_of,
             listed_by,
             browse,
         }];
@@ -208,6 +240,10 @@ pub(in crate::app) fn build_index_rows(
                 listed_from_secs,
                 listed_until_secs,
                 closes_at_secs,
+                inbox_address: inbox_address.clone(),
+                notify,
+                want_query: want_query.clone(),
+                members_of: members_of.clone(),
                 listed_by: listed_by.clone(),
                 browse: browse.clone(),
             }

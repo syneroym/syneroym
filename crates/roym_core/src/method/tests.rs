@@ -42,6 +42,7 @@ use crate::{
 
 mod exchange;
 mod membership;
+mod wire_refusal;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

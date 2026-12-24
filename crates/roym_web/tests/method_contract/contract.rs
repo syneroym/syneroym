@@ -51,6 +51,21 @@ fn every_conversation_method_has_typed_input_and_output() {
 }
 
 #[test]
+fn every_inbox_method_has_typed_input_and_output() {
+    let table = inbox_api::method_table();
+    assert_eq!(table.len(), 9);
+    let wire: Vec<&str> = inbox_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
+    assert_eq!(wire, ["inbox.notify"]);
+    assert_service_table_with_unrouted(
+        services::INBOX,
+        &table,
+        &wire,
+        &["inbox.notify", "inbox.set-allowed", "inbox.address"],
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_inbox/src"),
+    );
+}
+
+#[test]
 fn every_catalog_method_has_typed_input_and_output() {
     let table = catalog_api::method_table();
     assert_eq!(table.len(), 23);

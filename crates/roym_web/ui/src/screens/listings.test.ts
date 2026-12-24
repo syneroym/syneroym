@@ -275,6 +275,41 @@ describe("the listing list", () => {
   });
 });
 
+describe("the listing notification checkbox", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await activate("en");
+  });
+
+  it("starts unticked and sends notify true when ticked", async () => {
+    const sent: Record<string, unknown>[] = [];
+    stubRpc({
+      "storefront.get": () => null,
+      "intent.list": () => ({ intents: [] }),
+      "availability.list": () => ({ slots: [] }),
+      "intent.set": (params) => {
+        sent.push(params);
+        return { intent_id: "l1", record_id: "r1", version_count: 1 };
+      },
+    });
+    const host = document.createElement("div");
+    await renderListings(host);
+    const box = host.querySelector<HTMLInputElement>(".listing-notify")!;
+    expect(box.checked).toBe(false);
+    host.querySelector<HTMLInputElement>(".listing-title-input")!.value = "Cotton kurta";
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].notify).toBe(false);
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLButtonElement>(".save-listing")!.disabled).toBe(false),
+    );
+    box.checked = true;
+    host.querySelector<HTMLButtonElement>(".save-listing")!.click();
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1].notify).toBe(true);
+  });
+});
+
 describe("listings and their images", () => {
   afterEach(async () => {
     vi.unstubAllGlobals();

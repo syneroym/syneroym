@@ -26,6 +26,7 @@ fn base_payload() -> IntentPayload {
         categories: vec!["clothing".to_string()],
         conversation_address: "did:key:zConv".to_string(),
         shop_address: None,
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,

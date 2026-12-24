@@ -18,6 +18,8 @@ serde_json.workspace = true
 
 [dev-dependencies]
 syneroym-roym-core = { workspace = true, features = ["test-host"] }
+syneroym-identity.workspace = true
+z32.workspace = true
 tokio.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

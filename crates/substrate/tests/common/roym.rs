@@ -238,7 +238,8 @@ pub struct RoymNode {
     pub cert_overrides: CertOverrides,
     /// Whether the gateway has remote access, which turns `local` login off.
     pub remote_access: bool,
-    /// The mailbox node of this node's `obligation` service, when it has one.
+    /// The mailbox node of this node's `obligation` and `inbox` services,
+    /// when it has one.
     pub mailbox_node_did: Option<String>,
 
     pub builder: super::NodeBuilder,

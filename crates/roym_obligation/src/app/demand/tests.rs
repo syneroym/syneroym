@@ -36,6 +36,7 @@ pub(crate) fn sign_intent(
         categories: vec!["food".to_string()],
         conversation_address: format!("did:key:roym-conv-{}", owner.master_did),
         shop_address: None,
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,

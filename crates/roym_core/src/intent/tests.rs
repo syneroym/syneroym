@@ -1,5 +1,6 @@
 #![allow(clippy::cognitive_complexity)]
 
+use serde_json::Value;
 use syneroym_identity::{Identity, substrate};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
@@ -90,6 +91,7 @@ fn core() -> IntentPayload {
         categories: vec!["gardening".to_string(), "outdoor".to_string()],
         conversation_address: "did:key:zListingOwnerConv".to_string(),
         shop_address: None,
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
@@ -126,6 +128,38 @@ fn set_currency_methods(p: &mut IntentPayload, methods: Vec<String>) {
         AcceptEntry::Currency { methods: slot, .. } => *slot = methods,
         _ => panic!("the fixture accepts currency"),
     }
+}
+
+#[test]
+fn inbox_address_round_trips_in_a_signed_intent() {
+    let mut p = core();
+    p.inbox_address = Some("did:key:zInboxAddress".to_string());
+    let env = sign_offering_with_own_issuer(&p, 1000);
+    let verdict = verify_envelope(&env, 1000);
+    assert!(verdict.verified, "{:?}", verdict.reason);
+    assert_eq!(verdict.payload.unwrap().inbox_address.as_deref(), Some("did:key:zInboxAddress"));
+}
+
+#[test]
+fn inbox_address_refuses_too_long_and_non_did_values() {
+    let mut long = core();
+    long.inbox_address = Some(format!("did:key:{}", "z".repeat(300)));
+    assert!(matches!(long.validate(), Err(IntentError::InboxAddressTooLong)));
+
+    let mut not_did = core();
+    not_did.inbox_address = Some("https://example.org/inbox".to_string());
+    assert!(matches!(not_did.validate(), Err(IntentError::InboxAddressNotDid(_))));
+}
+
+#[test]
+fn an_old_envelope_without_inbox_address_verifies() {
+    let p = core();
+    let env = sign_offering_with_own_issuer(&p, 1000);
+    let value: Value = serde_json::from_str(&env).unwrap();
+    assert!(value["payload"].get("inbox_address").is_none());
+    let verdict = verify_envelope(&env, 1000);
+    assert!(verdict.verified, "{:?}", verdict.reason);
+    assert_eq!(verdict.payload.unwrap().inbox_address, None);
 }
 
 #[test]
@@ -652,6 +686,7 @@ fn want_payload() -> IntentPayload {
         categories: vec!["grain".to_string()],
         conversation_address: "did:key:zWanterConv".to_string(),
         shop_address: None,
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,

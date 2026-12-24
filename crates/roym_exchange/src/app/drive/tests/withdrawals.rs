@@ -50,6 +50,10 @@ fn row(intent_id: &str, address: &str, now: u64) -> PublishedToRow {
     }
 }
 
+fn allow_inbox(host: &TestHost) {
+    host.on_call("inbox", "inbox.set-allowed", |_| Ok("{}".to_string()));
+}
+
 async fn put_row(host: &TestHost, row: &PublishedToRow) {
     published_to::store_row(host, row).await.unwrap();
 }
@@ -77,6 +81,7 @@ async fn a_node_with_no_settings_still_sends_a_withdrawal() {
     let real = clock::now_secs();
     host.set_now(real);
     answer_withdrawn(&host);
+    allow_inbox(&host);
     put_row(&host, &row("int_w1", "did:key:zExchange", real)).await;
     let deadline = clock::now_ms() as u64 + 3_000;
     let out = drive_until(&host, deadline).await.unwrap();
@@ -96,6 +101,7 @@ async fn a_failed_feed_read_does_not_stop_the_withdrawal() {
     put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
     super::failing(&host, "zAddr");
     answer_withdrawn(&host);
+    allow_inbox(&host);
     put_row(&host, &row("int_w2", "did:key:zExchange", real)).await;
     let deadline = clock::now_ms() as u64 + 3_000;
     let _ = drive_until(&host, deadline).await;
@@ -112,6 +118,7 @@ async fn a_failed_withdrawal_step_does_not_stop_the_feed_read() {
     put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
     super::answering(&host, "zAddr", "zIssuer", Vec::new());
     host.on_call("catalog", "intent.get", |_| Err(ProxyError::Internal("bad row".to_string())));
+    allow_inbox(&host);
     put_row(&host, &row("int_w_fail", "did:key:zExchange", real)).await;
     let deadline = clock::now_ms() as u64 + 3_000;
     let out = drive_until(&host, deadline).await.unwrap();
@@ -493,6 +500,7 @@ async fn three_hundred_active_rows_still_reach_a_withdrawn_want_within_a_few_dri
 #[tokio::test]
 async fn sixteen_hundred_active_rows_examine_one_hundred_and_let_the_feed_run() {
     let host = TestHost::default();
+    allow_inbox(&host);
     let now = clock::now_secs();
     host.set_now(now);
     let settings = settings_for(&[("zAddr", "zIssuer")]);

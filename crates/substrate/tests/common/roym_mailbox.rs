@@ -56,14 +56,14 @@ pub async fn boot_with_ttl(registry_url: &str, relay_url: &str, max_ttl_secs: u6
     RoymMailbox { node, _dir: dir }
 }
 
-/// The mailbox key and record route for one member of a Roym plan. Only the
-/// `obligation` service accepts delivery from a mailbox today.
+/// The mailbox key and record route for one member of a Roym plan. The
+/// `obligation` and `inbox` services accept delivery from a mailbox today.
 pub fn member_mailbox(
     service: &str,
     master: &Identity,
     mailbox_node_did: Option<&str>,
 ) -> Option<(MailboxSecretKey, EndpointMailbox)> {
-    if service != "obligation" {
+    if service != "obligation" && service != "inbox" {
         return None;
     }
     let host = mailbox_node_did?;

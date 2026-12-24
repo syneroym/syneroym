@@ -41,15 +41,11 @@ function givesWords(gives: Array<Record<string, unknown>> | undefined): string {
     .join(", ");
 }
 
-export function renderWantHit(
+export function appendWantDetails(
+  card: HTMLElement,
   hit: MergedHit,
-  runId: string,
   sourceLabel?: string,
-): HTMLElement {
-  const card = document.createElement("div");
-  card.className = "search-hit want-hit";
-  card.dataset.intentId = hit.intent_id;
-  card.dataset.verified = String(hit.verified);
+): void {
   const want = hit.want;
   drawWantText(card, {
     intent_id: hit.intent_id,
@@ -101,14 +97,22 @@ export function renderWantHit(
     ),
   );
   card.appendChild(text("p", t("want-hit-issuer", { issuer: hit.issuer }), "want-hit-issuer"));
+}
 
+export function appendWantBid(
+  card: HTMLElement,
+  hit: MergedHit,
+  sourceLabel: string | undefined,
+  loadEnvelope: () => Promise<string | null>,
+): void {
+  const source = hit.sources[0]?.source ?? "";
   const bidHost = document.createElement("div");
   bidHost.className = "want-hit-bid-form";
   const bidBtn = text("button", t("want-hit-bid"), "button want-hit-bid") as HTMLButtonElement;
   bidBtn.onclick = async () => {
     bidBtn.disabled = true;
     try {
-      const envelope = await runEnvelope(runId, hit.record_id);
+      const envelope = await loadEnvelope();
       if (!envelope) {
         card.appendChild(text("p", t("exchanges-engage-gone"), "want-hit-gone"));
         return;
@@ -134,5 +138,18 @@ export function renderWantHit(
     }
   };
   card.append(bidBtn, bidHost);
+}
+
+export function renderWantHit(
+  hit: MergedHit,
+  runId: string,
+  sourceLabel?: string,
+): HTMLElement {
+  const card = document.createElement("div");
+  card.className = "search-hit want-hit";
+  card.dataset.intentId = hit.intent_id;
+  card.dataset.verified = String(hit.verified);
+  appendWantDetails(card, hit, sourceLabel);
+  appendWantBid(card, hit, sourceLabel, () => runEnvelope(runId, hit.record_id));
   return card;
 }

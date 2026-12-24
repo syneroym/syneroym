@@ -5,10 +5,13 @@ use std::fmt;
 
 use serde_json::Value;
 use syneroym_app_host::AppHost;
-use syneroym_roym_core::dual_build::{extract_request_param, handle_invoke};
+use syneroym_roym_core::{dual_build, envelope::Response};
 use syneroym_rpc::{
-    CallerContext, NativeInvocation, NativeResponse, NativeService, RpcError, RpcResult,
+    CALL_RETRY_LATER_RPC_CODE, CallerContext, NativeInvocation, NativeResponse, NativeService,
+    RpcError, RpcResult,
 };
+
+use crate::{api::WIRE_REACHABLE, app};
 
 pub struct NativeInbox<H: AppHost + 'static> {
     service_id: String,
@@ -36,19 +39,33 @@ impl<H: AppHost + 'static> NativeService for NativeInbox<H> {
         let host = (self.host_for)(inv.caller);
         match inv.method.as_str() {
             "invoke" => {
-                let req_str = extract_request_param(&inv.params).ok_or_else(|| {
+                let req_str = dual_build::extract_request_param(&inv.params).ok_or_else(|| {
                     RpcError::InvalidParams("expected one string param".to_string())
                 })?;
-                match handle_invoke(&host, &req_str, crate::app::invoke).await {
+                match dual_build::handle_wire_invoke(&host, &req_str, WIRE_REACHABLE, app::invoke)
+                    .await
+                {
                     Ok(payload) => Ok(NativeResponse { payload: Value::String(payload) }),
-                    Err(e) => Err(RpcError::InternalError(e)),
+                    Err(e) => Err(wire_rpc_error(e)),
                 }
             }
-            "status" => match crate::app::status(&host).await {
+            "status" => match app::status(&host).await {
                 Ok(payload) => Ok(NativeResponse { payload: Value::String(payload) }),
                 Err(e) => Err(RpcError::InternalError(e)),
             },
             other => Err(RpcError::MethodNotFound(other.to_string())),
         }
+    }
+}
+
+fn wire_rpc_error(body: String) -> RpcError {
+    let is_retry_later = serde_json::from_str::<Response>(&body)
+        .ok()
+        .and_then(|resp| resp.error)
+        .is_some_and(|err| err.code == i64::from(CALL_RETRY_LATER_RPC_CODE));
+    if is_retry_later {
+        RpcError::Custom(CALL_RETRY_LATER_RPC_CODE, body, None)
+    } else {
+        RpcError::InternalError(body)
     }
 }

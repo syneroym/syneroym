@@ -32,6 +32,7 @@ use super::{
 };
 
 mod checks;
+mod inbox_address;
 mod input;
 #[cfg(test)]
 mod tests;
@@ -356,12 +357,17 @@ fn payload_of_row(row: &IntentRow) -> Option<IntentPayload> {
         .and_then(|envelope| serde_json::from_value(envelope.payload).ok())
 }
 
+struct BuiltPayload {
+    payload: IntentPayload,
+    notify: bool,
+}
+
 async fn build_payload<H: AppHost>(
     host: &H,
     p: SetIntentInput,
     owner: &str,
     forced_status: Option<IntentStatus>,
-) -> Result<IntentPayload, Response> {
+) -> Result<BuiltPayload, Response> {
     let slug = match p.slug {
         Some(s) => s,
         None => match intent::slug_from_title(&p.title) {
@@ -408,8 +414,14 @@ async fn build_payload<H: AppHost>(
     // than defaulting to `Active` -- editing the title of a withdrawn
     // offering must not silently republish it. `Active` is the default only
     // for a brand-new offering.
-    let prior_status = load_intent_row(host, &intent_id).await.ok().flatten().map(|r| r.status);
-    Ok(IntentPayload {
+    let prior_row = match load_intent_row(host, &intent_id).await {
+        Ok(row) => row,
+        Err(e) => return Err(Response::internal_error(e)),
+    };
+    let prior_payload = prior_row.as_ref().and_then(payload_of_row);
+    let prior_status = prior_row.as_ref().map(|r| r.status);
+    let notify = inbox_address::effective_notify(p.kind, p.notify, prior_payload.as_ref());
+    let payload = IntentPayload {
         intent_id,
         kind: p.kind,
         slug,
@@ -419,6 +431,7 @@ async fn build_payload<H: AppHost>(
         translations: p.translations,
         categories: p.categories,
         conversation_address: address,
+        inbox_address: None,
         shop_address,
         status: forced_status.or(p.status).or(prior_status).unwrap_or(IntentStatus::Active),
         extension: p.extension,
@@ -439,7 +452,8 @@ async fn build_payload<H: AppHost>(
         variants: p.variants,
         links: p.links,
         want: p.want,
-    })
+    };
+    Ok(BuiltPayload { payload, notify })
 }
 
 /// An offering copies the shop address from its input or its owner's
@@ -473,15 +487,21 @@ pub(crate) async fn set<H: AppHost>(host: &H, input: SetIntentInput) -> Reply<In
         }
         Err(e) => return Err(Response::internal_error(e.to_string())),
     };
-    let payload = build_payload(host, input, &owner, None).await?;
+    let built = build_payload(host, input, &owner, None).await?;
+    let mut payload = built.payload;
     require_known_extension(payload.extension.as_ref())?;
     // The record's own refusals run first, so a want that names an image is
-    // refused by name and a bad count or price keeps its code. The check is
-    // pure; `write_version` runs it again with the same values.
+    // refused by name and a bad count or price keeps its code. The sibling
+    // inbox call runs only after every refusal has passed.
     checks::before_signing(&payload, now)?;
     checks::check_attribute_types(&payload)?;
     checks::check_links(host, &payload, &owner).await?;
     image_ops::check_stored(host, &payload.images).await?;
+    if built.notify {
+        payload.inbox_address = Some(inbox_address::fetch(host).await?);
+    } else {
+        payload.inbox_address = None;
+    }
     let count_publication = payload.kind == IntentKind::Offer;
     write_version(host, payload, count_publication, now).await
 }

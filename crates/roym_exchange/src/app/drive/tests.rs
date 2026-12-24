@@ -1,7 +1,11 @@
 mod withdrawals;
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
+    time::Duration,
 };
 
 use serde_json::{Value, json};
@@ -15,14 +19,22 @@ use syneroym_roym_core::{
     membership::MembershipEvidence,
     method::{
         exchange::ExchangeSettings,
+        inbox::NotifyRole,
         membership::{MemberStatusRow, MembershipChangesNext, MembershipChangesOutput},
     },
     testing::{HostCallKind, LoggedHostCall, TestHost},
 };
 
-use super::{drive_until, rounds};
+use super::{
+    drive_until,
+    notify_queue::{self, QueueRow, QueueState},
+    rounds,
+    work_queues::feed_deadline,
+};
 use crate::app::{
-    AUTHORITY_STATE, NODE_STATE, SETTINGS, SETTINGS_KEY, STATUS_CACHE, ensure_coll, get_json,
+    AUTHORITY_STATE, NODE_STATE, NOTIFY_QUEUE, SETTINGS, SETTINGS_KEY, SOURCES, STATUS_CACHE,
+    counts, ensure_coll, get_json,
+    matching_jobs::has_work,
     put_json,
     status_cache::{AuthorityState, CacheRow, cache_key, ensure_status_cache, load_state},
 };
@@ -269,4 +281,148 @@ async fn an_authority_that_left_the_policy_loses_its_rows_and_state() {
     rounds::remove_dropped_authorities(&host, &settings).await.unwrap();
     assert!(load_state(&host, "zGone").await.unwrap().is_none());
     assert!(host.stored_rows(STATUS_CACHE).is_empty());
+}
+
+#[tokio::test]
+async fn allow_list_push_runs_on_a_node_with_no_exchange_settings() {
+    use std::sync::{Arc, Mutex};
+
+    let host = TestHost::default();
+    let seen = Arc::new(Mutex::new(Vec::<Vec<String>>::new()));
+    let sink = seen.clone();
+    host.on_call("inbox", "inbox.set-allowed", move |params: String| {
+        let input: Value = serde_json::from_str(&params).unwrap();
+        let list: Vec<String> = input["exchanges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        sink.lock().unwrap().push(list);
+        Ok("{}".to_string())
+    });
+    put_json(&host, SOURCES, "did:key:hSource", &json!({ "did": "did:key:hSource" }))
+        .await
+        .unwrap();
+    let out = drive_until(&host, deadline()).await.unwrap();
+    assert_eq!(out.rounds, 0);
+    assert_eq!(seen.lock().unwrap().as_slice(), [vec!["did:key:hSource".to_string()]]);
+}
+
+#[tokio::test]
+async fn a_feed_error_is_a_warning_and_the_queue_still_runs() {
+    let settings = settings_for(&[("zAddr", "zIssuer")]);
+    let host = host_with(&settings).await;
+    answering(&host, "zAddr", "zIssuer", Vec::new());
+    host.fail_read(AUTHORITY_STATE, "*");
+    let now = clock::now_secs();
+    notify_queue::ensure_queue(&host).await.unwrap();
+    let row = QueueRow {
+        key: "nt:stale".to_string(),
+        role: NotifyRole::Wanter,
+        own_intent_id: "int_missing".to_string(),
+        own_record_id: "rec_1".to_string(),
+        own_issuer: "did:key:zOwner".to_string(),
+        match_intent_id: "int_o".to_string(),
+        matched_record_id: "rec_m".to_string(),
+        inbox_address: "did:key:zInbox".to_string(),
+        source_exchange: "did:key:zExchange".to_string(),
+        retry_until_secs: now + 3_600,
+        keep_until_secs: now + 3_600,
+        state: QueueState::Queued,
+        stopped: false,
+        tries: 0,
+        queued_at_secs: now,
+        not_before_secs: 0,
+        daily_limited_day: None,
+        last_polled_secs: 0,
+    };
+    put_json(&host, NOTIFY_QUEUE, &row.key, &row).await.unwrap();
+    let out = drive_until(&host, deadline()).await.unwrap();
+    assert!(!out.warnings.is_empty(), "the feed error must be a warning");
+    assert_eq!(counts::load(&host).await.unwrap().dropped_stale, 1);
+    assert!(host.stored_rows(NOTIFY_QUEUE).is_empty());
+}
+
+#[tokio::test]
+async fn future_and_sent_rows_do_not_reserve_feed_time() {
+    let host = TestHost::default();
+    let now = clock::now_secs();
+    notify_queue::ensure_queue(&host).await.unwrap();
+    let future = QueueRow {
+        key: "nt:future".to_string(),
+        role: NotifyRole::Wanter,
+        own_intent_id: "int_w".to_string(),
+        own_record_id: "rec_w".to_string(),
+        own_issuer: "did:key:zOwner".to_string(),
+        match_intent_id: "int_o".to_string(),
+        matched_record_id: "rec_o".to_string(),
+        inbox_address: "did:key:zInbox".to_string(),
+        source_exchange: "did:key:zExchange".to_string(),
+        retry_until_secs: now + 3_600,
+        keep_until_secs: now + 3_600,
+        state: QueueState::Queued,
+        stopped: false,
+        tries: 0,
+        queued_at_secs: now,
+        not_before_secs: now + 3_600,
+        daily_limited_day: None,
+        last_polled_secs: 0,
+    };
+    put_json(&host, NOTIFY_QUEUE, &future.key, &future).await.unwrap();
+    for i in 0..60u64 {
+        let mut row = future.clone();
+        row.key = format!("nt:sent{i}");
+        row.state = QueueState::Sent;
+        row.not_before_secs = 0;
+        row.last_polled_secs = i;
+        put_json(&host, NOTIFY_QUEUE, &row.key, &row).await.unwrap();
+    }
+    let mut warnings = Vec::new();
+    let deadline = clock::now_ms().max(0) as u64 + 5_000;
+    let effective = feed_deadline(&host, deadline, now, &mut warnings).await;
+    assert_eq!(effective, deadline);
+    assert!(warnings.is_empty());
+    assert!(!notify_queue::has_work(&host, now).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_slow_feed_still_leaves_time_for_a_job_and_a_send() {
+    use crate::app::matching_jobs::tests::{offering, put_job, seed_intent, want};
+
+    let settings = settings_for(&[("zAddr", "zIssuer")]);
+    let host = host_with(&settings).await;
+    let now = clock::now_secs();
+    let slow = Duration::from_millis(3_000);
+    host.on_call("zAddr", "membership.changes", move |_| {
+        thread::sleep(slow);
+        Err(ProxyError::Internal("slow".to_string()))
+    });
+    host.on_call("inbox", "inbox.address", |_| {
+        Ok(json!({ "address": "did:key:zLocalInbox" }).to_string())
+    });
+    let offer = offering("slow-offer", &["carpentry"], None);
+    seed_intent(&host, &offer, "rec_o", "did:key:zSeller", now, |_| {}).await;
+    let wanted = want("slow-want", &["carpentry"], Some("did:key:zRemoteInbox"), now + 36_000);
+    seed_intent(&host, &wanted, "rec_w", "did:key:zWanter", now, |_| {}).await;
+    put_job(&host, &offer, "rec_o", now).await;
+    for issuer in ["did:key:zSeller", "did:key:zWanter"] {
+        let row = CacheRow {
+            issuer_did: "zIssuer".to_string(),
+            member_did: issuer.to_string(),
+            evidence: MembershipEvidence::default(),
+            authority_updated_at_secs: now,
+            read_at_secs: now,
+            listed_windows_synced: true,
+            valid_from_secs: now.saturating_sub(10),
+            valid_until_secs: now + 3_600,
+            intent_suspensions: Vec::new(),
+        };
+        put_json(&host, STATUS_CACHE, &cache_key("zIssuer", issuer), &row).await.unwrap();
+    }
+    let deadline = clock::now_ms().max(0) as u64 + 5_000;
+    let out = drive_until(&host, deadline).await.unwrap();
+    assert!(out.rounds >= 1, "the slow feed ran");
+    assert_eq!(host.tracked_calls().len(), 1, "the queued send still ran");
+    assert!(!has_work(&host, now).await.unwrap());
 }

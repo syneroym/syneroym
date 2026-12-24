@@ -1504,6 +1504,13 @@ writes a size M kurta want with a budget and money plus EEPs, taps **Find offeri
 the notice and the remote and unpriced offerings (not the goods-only one), then searches
 `garden` in **Exchanges** with **For you** and sees the better text match first.
 
+Story 94 (`crates/substrate/tests/e2e/demo/94-roym-match-notify.spec.ts`) shows match
+notifications. Alice writes a size M cotton kurta want, leaves **Tell me about new
+offerings** ticked and publishes it to Bob's exchange; **First matches** says there is none
+yet. Bob publishes a matching cotton kurta, and Alice's **Matches** tab shows one unseen
+match with the kurta. Alice taps **Stop matches for this**, so when Bob edits and publishes
+a new version of the kurta, nothing new arrives for that want.
+
 ### R6 Group chat
 
 ```bash

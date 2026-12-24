@@ -186,7 +186,11 @@ export async function fillAsListedSection(
 }
 
 /// Publishes one existing listing row and retries while the wake's drive
-/// has not yet refreshed the exchange's cached membership status.
+/// has not yet refreshed the exchange's cached membership status. The drive
+/// can run every 60 s and may be busy with earlier work, so wait for one
+/// wake plus a slow machine, as a message wait does.
+const PUBLISH_WAIT_MS = 120_000;
+
 export async function publishExistingListing(
   page: Page,
   title: string,
@@ -197,12 +201,14 @@ export async function publishExistingListing(
   await row.locator('.publish-exchanges-did').fill(exchangeDid);
   const status = row.locator('.publish-status');
   const published = hubMessage(lang, 'listing-published');
-  for (let attempt = 0; attempt < 20; attempt++) {
+  const deadline = Date.now() + PUBLISH_WAIT_MS;
+  for (;;) {
     await row.locator('.publish-listing').click();
     await expect(status).not.toHaveText('', { timeout: 15_000 });
     const text = await status.innerText();
     if (text.includes(published)) return;
-    await page.waitForTimeout(250);
+    if (Date.now() >= deadline) break;
+    await page.waitForTimeout(500);
   }
   await expect(status).toContainText(published, { timeout: 1_000 });
 }

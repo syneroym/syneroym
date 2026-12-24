@@ -6,6 +6,7 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
     envelope::Response,
+    exchange::MAX_SOURCES,
     intent::{IntentKind, IntentPayload, IntentStatus},
     matching::query_for_want,
     method::{
@@ -16,12 +17,14 @@ use syneroym_roym_core::{
     services,
 };
 
-use super::{client_find, client_find::FindOutput};
+use super::{client_find, client_find::FindOutput, published_to};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FindForWantInput {
     pub intent_id: String,
+    #[serde(default)]
+    pub published_only: bool,
 }
 
 fn refusal(code: &str) -> Response {
@@ -60,6 +63,24 @@ pub(crate) async fn find_for_want<H: AppHost>(
         return Err(refusal("want-closed"));
     }
     let query = query_for_want(&payload);
+    if input.published_only {
+        let rows = published_to::rows_for_intent(host, &input.intent_id)
+            .await
+            .map_err(Response::internal_error)?;
+        let mut live: Vec<published_to::PublishedToRow> =
+            rows.into_iter().filter(|row| !row.withdrawn).collect();
+        live.sort_by(|a, b| {
+            b.published_at_secs.cmp(&a.published_at_secs).then_with(|| a.address.cmp(&b.address))
+        });
+        let mut addresses: Vec<String> =
+            live.into_iter().take(MAX_SOURCES).map(|row| row.address).collect();
+        addresses.sort();
+        addresses.dedup();
+        if addresses.is_empty() {
+            return Err(refusal("not-published"));
+        }
+        return client_find::run_find_with(host, query, Some(addresses), true).await;
+    }
     client_find::run_find(host, query).await
 }
 

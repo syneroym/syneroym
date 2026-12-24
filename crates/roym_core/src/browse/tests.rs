@@ -37,6 +37,7 @@ pub(crate) fn payload(categories: &[&str]) -> IntentPayload {
         categories: categories.iter().map(|code| code.to_string()).collect(),
         conversation_address: "did:key:zConversation".to_string(),
         shop_address: Some("did:key:zShop".to_string()),
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,

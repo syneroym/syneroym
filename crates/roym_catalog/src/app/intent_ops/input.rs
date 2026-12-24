@@ -32,6 +32,10 @@ pub struct SetIntentInput {
     pub conversation_address: Option<String>,
     #[serde(default)]
     pub shop_address: Option<String>,
+    /// Whether the owner wants match notifications. Absent on a new intent
+    /// follows the kind default; absent on an update keeps the prior state.
+    #[serde(default)]
+    pub notify: Option<bool>,
     pub status: Option<IntentStatus>,
     #[serde(default)]
     pub extension: Option<ExtensionRef>,

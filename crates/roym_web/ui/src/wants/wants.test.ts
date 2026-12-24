@@ -69,6 +69,7 @@ describe("the want editor", () => {
     await vi.waitFor(() => expect(sent).toBeDefined());
     expect(sent!.kind).toBe("want");
     expect(sent!.title).toBe("Rice");
+    expect(sent!.notify).toBe(true);
     expect((sent!.want as Record<string, unknown>).area).toEqual({
       kind: "circle",
       lat_e6: 52_020_000,
@@ -79,6 +80,24 @@ describe("the want editor", () => {
       (el) => el.textContent,
     );
     expect(labels).toContain("Do not write a street address. Everyone can read a published want.");
+  });
+
+  it("ticks the new-offerings box by default and sends a cleared box as false", async () => {
+    const sent: Record<string, unknown>[] = [];
+    stubRpc({
+      "intent.set": (params) => {
+        sent.push(params);
+        return { intent_id: "int_w", record_id: "rec_w", version_count: 1 };
+      },
+    });
+    const editor = buildWantEditor(async () => {});
+    const box = editor.element.querySelector<HTMLInputElement>(".want-notify")!;
+    expect(box.checked).toBe(true);
+    fillEditor(editor.element);
+    box.checked = false;
+    editor.element.querySelector<HTMLButtonElement>(".want-editor-submit")!.click();
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].notify).toBe(false);
   });
 });
 
@@ -130,6 +149,14 @@ describe("publishing a want", () => {
         ],
       }),
       "exchange.publish-to-source": () => ({ intent_id: "int_w" }),
+      "exchange.find-for-want": () => ({
+        run_id: "run_1",
+        outcomes: [],
+        hits: [],
+        hits_truncated: false,
+        refused: [],
+        refused_truncated: false,
+      }),
     });
     const host = document.createElement("div");
     host.appendChild(buildWantPublish("int_w"));

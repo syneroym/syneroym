@@ -145,6 +145,15 @@ impl fmt::Debug for TestHost {
     }
 }
 
+/// Registers the `inbox.address` sibling handler on a test host, answering
+/// this node's inbox routing id for a catalog `intent.set` that saves a want.
+pub fn register_inbox_address(host: &TestHost, address: impl Into<String>) {
+    let address = address.into();
+    host.on_call("inbox", "inbox.address", move |_params: String| {
+        Ok(serde_json::json!({ "address": address }).to_string())
+    });
+}
+
 impl TestHost {
     pub fn set_storage_row<T: serde::Serialize>(&self, collection: &str, id: &str, val: &T) {
         let payload = serde_json::to_vec(val).expect("serialize value");

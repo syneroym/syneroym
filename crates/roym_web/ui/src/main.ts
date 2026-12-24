@@ -9,6 +9,7 @@ import { startFeed } from "./events";
 import { renderBackup } from "./screens/backup";
 import { renderContacts } from "./screens/contacts";
 import { renderExchanges } from "./screens/exchanges";
+import { createMatchesBadge } from "./matches/badge";
 import { renderGroups } from "./screens/groups";
 import { renderMemberships } from "./screens/memberships";
 import {
@@ -175,6 +176,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     groups: renderGroups,
     listings: (host) => import("./screens/listings").then((m) => m.renderListings(host, did)),
     wants: (host) => import("./wants/screen").then((m) => m.renderWants(host, did)),
+    matches: (host) => import("./matches/screen").then((m) => m.renderMatches(host)),
     exchanges: renderExchanges,
     shop: (host, initial) => import("./screens/shop").then((m) => m.renderShop(host, initial)),
     memberships: renderMemberships,
@@ -208,6 +210,7 @@ async function renderTabs(container: HTMLElement, did: string) {
     [t("tab-groups"), "groups"],
     [t("tab-listings"), "listings"],
     [t("tab-wants"), "wants"],
+    [t("tab-matches"), "matches"],
     [t("tab-exchanges"), "exchanges"],
     [t("tab-memberships"), "memberships"],
     [t("tab-synorg"), "synorg"],
@@ -218,11 +221,16 @@ async function renderTabs(container: HTMLElement, did: string) {
     [t("tab-components"), "components"],
   ];
 
+  const matchesBadge = createMatchesBadge();
   for (const [name, tabKey] of tabs) {
     const btn = document.createElement("button");
     btn.className = "button tab-button";
     btn.dataset.tab = tabKey;
     btn.textContent = name;
+    if (tabKey === "matches") {
+      btn.appendChild(document.createTextNode(" "));
+      btn.appendChild(matchesBadge.element);
+    }
     btn.onclick = () => void show(tabKey);
     nav.appendChild(btn);
   }

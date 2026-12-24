@@ -63,3 +63,5 @@ async fn no_active_offering_answers_an_empty_set_and_zero() {
     assert!(out.currencies.is_empty());
     assert_eq!(out.active_offers, 0);
 }
+
+mod inbox_notify;

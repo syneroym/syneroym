@@ -80,6 +80,9 @@ export async function renderWants(container: HTMLElement, did = ""): Promise<voi
 
   const closeOut = text("p", "", "want-close-out");
   box.appendChild(closeOut);
+  const firstMatchesHost = document.createElement("div");
+  firstMatchesHost.className = "want-first-matches-host";
+  box.appendChild(firstMatchesHost);
   const listHost = document.createElement("div");
   listHost.className = "want-list";
   box.appendChild(listHost);
@@ -151,7 +154,7 @@ export async function renderWants(container: HTMLElement, did = ""): Promise<voi
         publishHost.replaceChildren();
         return;
       }
-      publishHost.appendChild(buildWantPublish(row.intent_id, reload));
+      publishHost.appendChild(buildWantPublish(row.intent_id, reload, firstMatchesHost));
     };
     card.appendChild(publishBtn);
     card.appendChild(publishHost);

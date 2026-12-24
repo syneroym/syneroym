@@ -232,7 +232,23 @@ neighbourhood.
 - **Find offerings:** the action on a want that calls
   `exchange.find-for-want` to search every exchange source for fitting
   offerings, after a notice saying it sends the want's category, area, budget
-  and gives to every exchange the person uses.
+  and gives to every exchange the person uses. After a publish, **First
+  matches** runs this search with `published_only: true` on the exchanges the
+  want was published to.
+- **Standing want:** a published want that stays open at an exchange until its
+  `closes_at_secs`, so new or changed offerings are matched against it.
+- **Match notification:** one message from an exchange to a person's `inbox`
+  service saying that a published offering and want match. It carries the
+  matched signed intent, the receiver's own intent id, the role (`wanter` or
+  `offerer`), the sender exchange and a `valid_until_secs`. The receiver checks
+  who sent it, the owner issuer, size, idempotency key, expiry, mutes, the
+  matched signature and a daily limit, then stores it and records an
+  `inbox.match` event. A repeated notification has no new effect. The Hub's
+  **Matches** tab lists them.
+- **Allow-list (inbox):** the exchange routing ids a person's node searches or
+  published to, which the node pushes to its `inbox` service. `inbox.notify`
+  admits a verified caller on this list, or an internal exchange on the same
+  node; any other caller gets `not-my-exchange`. At most 256 entries.
 - **Bid:** a quote whose `answers` is `{ kind: "want", intent_id, record_id }`
   that answers a published want. The wanter's node takes it only for its own
   active want before its close time; otherwise it declines it automatically

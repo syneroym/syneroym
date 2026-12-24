@@ -342,8 +342,10 @@ fn singleton_entry(name: &str) -> syneroym_app_orchestration::TopologyEntry {
 pub(crate) const ROYM_BINDINGS: &[(&str, &str)] = &[
     (services::CONVERSATION.name, services::PROFILE.name),
     (services::CATALOG.name, services::PROFILE.name),
+    (services::CATALOG.name, services::INBOX.name),
     (services::EXCHANGE.name, services::CATALOG.name),
     (services::EXCHANGE.name, services::MEMBERSHIP.name),
+    (services::EXCHANGE.name, services::INBOX.name),
     (services::TRANSACTION.name, services::CONVERSATION.name),
     (services::TRANSACTION.name, services::SCHEDULING.name),
     (services::TRANSACTION.name, services::CATALOG.name),

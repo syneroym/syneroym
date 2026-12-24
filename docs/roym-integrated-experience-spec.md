@@ -905,6 +905,17 @@ For the first release (D1):
   match) and the cut message when more exist. The want editor has the
   required-attribute picker and can state money, EEPs and goods or service
   together.
+- **Matches and notifications.** A want asks to be told about new offerings
+  (ticked by default) and an offering asks to be told about matching wants
+  (unticked by default). After a want is published the Hub shows **First
+  matches** from the exchanges it was published to. When an exchange later
+  matches an offering or want it queues a notification to the person's
+  `inbox` service, directly or through the person's mailbox, at most 20 a day
+  from one exchange and 50 for one version. The **Matches** tab shows the
+  unseen count, each match with its role, own and matched titles, price or
+  budget and exchange label, and offers Open, Mark seen, Stop matches for this
+  and Turn matches back on; it hides matches for a withdrawn or past-close
+  want. A repeated notification has no new effect.
 
 The M8 Matching Fabric replaces the "which exchanges do I ask" step with
 deterministic placement and shard lookup. It does not change the verification

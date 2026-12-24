@@ -25,8 +25,8 @@ mod tests;
 
 use super::{
     NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, WITHDRAWALS,
-    admission, ensure_coll, ensure_search_index, get_json, idx, no_exchange, owner_did_or_node,
-    put_json, search_ops, status_cache, synorg, thumbnail_ops,
+    admission, ensure_coll, ensure_search_index, get_json, idx, matching_jobs, no_exchange,
+    owner_did_or_node, put_json, search_ops, status_cache, synorg, thumbnail_ops, warning_log,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -229,6 +229,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
             shop: &shop,
             published_by: &published_by,
             settings: &settings,
+            same_version,
         },
     )
     .await
@@ -245,6 +246,7 @@ struct PublishContext<'a> {
     shop: &'a ShopName,
     published_by: &'a str,
     settings: &'a ExchangeSettings,
+    same_version: bool,
 }
 
 async fn finish_publish<H: AppHost>(
@@ -258,7 +260,12 @@ async fn finish_publish<H: AppHost>(
     let RecordStamp { record_id, issued_at_secs, now } = context.stamp;
     if let Err(e) = store_publication_and_index(
         host,
-        PublishedRecord { envelope, record_id: record_id.clone(), issuer, issued_at_secs },
+        PublishedRecord {
+            envelope,
+            record_id: record_id.clone(),
+            issuer: issuer.clone(),
+            issued_at_secs,
+        },
         payload,
         context.shop,
         context.published_by,
@@ -280,6 +287,17 @@ async fn finish_publish<H: AppHost>(
     .await
     {
         return Err(Response::internal_error(e));
+    }
+    let version = matching_jobs::PublishedVersion {
+        intent_id: payload.intent_id.clone(),
+        record_id: record_id.clone(),
+        kind: payload.kind,
+        inbox_address: payload.inbox_address.clone(),
+    };
+    // The publication is already stored, so a job write that fails must not
+    // turn the publish into an error; it is recorded for the next drive.
+    if let Err(e) = matching_jobs::after_publish(host, &version, context.same_version, now).await {
+        warning_log::record(host, format!("after-publish: {e}")).await;
     }
     Ok(PublishOutput {
         intent_id: payload.intent_id.clone(),
@@ -434,6 +452,9 @@ async fn withdraw_publication<H: AppHost>(
         return Err(Response::internal_error(e));
     }
     if let Err(e) = thumbnail_ops::delete_for(host, intent_id).await {
+        return Err(Response::internal_error(e));
+    }
+    if let Err(e) = matching_jobs::forget(host, intent_id).await {
         return Err(Response::internal_error(e));
     }
     Ok(PublishOutput { intent_id: intent_id.to_string(), record_id: None, withdrawn: Some(true) })

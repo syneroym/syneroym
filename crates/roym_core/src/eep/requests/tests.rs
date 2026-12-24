@@ -372,6 +372,7 @@ fn sample_offering(price: Option<Price>, variants: Vec<Variant>) -> IntentPayloa
         categories: vec!["tutoring".to_string()],
         conversation_address: "did:key:zOwnerConv".to_string(),
         shop_address: Some("did:key:zOwnerShop".to_string()),
+        inbox_address: None,
         status: IntentStatus::Active,
         extension: None,
         booking: None,
