@@ -99,7 +99,7 @@ All four are answered. I raise no new question.
 
 #### P5 — major — A call that the host gives up on is not handled, and the plan's "30 days" is wrong
 
-*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597), [section 11](slice-f5-implementation-plan.md#L1317), [S10](slice-f5-implementation-plan.md#L1026). Criteria IM-12 and IM-13. Code: the queue attempt limit ([sandbox.rs:326](../../../../crates/core/src/config/sandbox.rs#L326)), `enqueue_tracked` ([router.rs:665](../../../../crates/router/src/proxy/router.rs#L665)), and the retry of `GivenUp` ([withdrawals.rs:168](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L168)).
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597), [section 11](slice-f5-implementation-plan.md#L1323), [S10](slice-f5-implementation-plan.md#L1026). Criteria IM-12 and IM-13. Code: the queue attempt limit ([sandbox.rs:326](../../../../crates/core/src/config/sandbox.rs#L326)), `enqueue_tracked` ([router.rs:665](../../../../crates/router/src/proxy/router.rs#L665)), and the retry of `GivenUp` ([withdrawals.rs:168](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L168)).
 
 *Problem.* `exchange` has no mailbox. The host stops a queued call to such a node after 54 attempts, about 10 hours. The state is then `GivenUp`. `retry_until_secs` can only end it earlier. D-F5-10 handles only "a refused call". Section 11 says that a friend misses a want only when it is off for more than 30 days or until the want closes. That is not true. Also, a refusal can arrive in two ways: as `Rejected` in a later poll, or as an `Err` from `enqueue_tracked` at once, because the host tries the call right away. The plan names only the first.
 

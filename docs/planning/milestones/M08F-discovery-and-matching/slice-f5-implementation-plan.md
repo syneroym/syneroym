@@ -1213,10 +1213,16 @@ same answer.
 
 The stop of the Matches chunk is new. Under the F4 stop (9 216 / 3 072) only 49 gzip
 bytes were left, and S13 adds the second name to this chunk. The owner accepted a
-larger stop on 2026-12-24. The implementer asks again only when the chunk passes this
-new stop. They do not raise a stop alone.
+larger stop on 2026-12-24.
 
-**Stop and ask the owner** when: a component passes its stop; a measured time passes
+**The two Hub sizes do not stop the work** (owner, 2026-12-24). When the Hub main script or
+the Matches chunk passes its stop, the implementer does not wait for the owner. They first
+look for code that can be removed or loaded later. Then they write the new size and the
+reason below this table and in the EM doc ("Hub strings and size"), name it in the pull
+request text, and go on. This is only for the two Hub sizes. The implementer does not raise
+any other stop alone.
+
+**Stop and ask the owner** when: a WASM component passes its stop; a measured time passes
 its stop (S0, S6); one offering job over 500 local and 500 forwarded wants takes more
 than 1 s on the WASM build; a drive goes past its 3 s work time; or the duplicate
 percentage rises.
