@@ -1224,7 +1224,8 @@ Times of the two measurements on the same machine (release WASM build in both):
 The "test build" is the build of the test program that runs the WASM engine and the
 database. The plan's first numbers came from the normal test build on another machine.
 With that build, the own search is over 1 s here, and T18 sometimes passes its own limit
-of 1.5 s.
+of 1.5 s. The owner decided on 2026-12-24 to judge the 1 s stop on the optimized build
+(S0 and S6).
 
 The stop of the Matches chunk is new. Under the F4 stop (9 216 / 3 072) only 49 gzip
 bytes were left, and S13 adds the second name to this chunk. The owner accepted a
