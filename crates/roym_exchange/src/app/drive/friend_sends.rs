@@ -1,0 +1,412 @@
+//! The last step of a drive: sends what is kept for friend exchanges, with at
+//! most one open call for each friend, and reads what became of the calls.
+//!
+//! A friend that is off must not fill the node's queue of calls, which all
+//! services share, so nothing more goes to a friend until its call ends.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use syneroym_app_host::{
+    AppDataLayer, AppHost, AppQueued,
+    types::{
+        data_layer::QueryOptions,
+        queued::{QueueOptions, QueuedState},
+    },
+};
+use syneroym_roym_core::{
+    clock,
+    method::exchange::{ExchangeSettings, MatchingCounts},
+    paging, services,
+};
+
+use super::{
+    super::{
+        FRIEND_SENDS, NODE_STATE, PUBLICATIONS, counts, ensure_coll,
+        friends::sends::{self, FriendSend, SendItem, SendState, SendWhat},
+        get_json,
+        publication_ops::PublicationRow,
+        put_json, search_ops, status_cache,
+        status_cache::{AuthorityView, CacheRowMap, ListedGuard},
+    },
+    queued,
+};
+
+#[cfg(test)]
+mod tests;
+
+const MAX_SENDS_PER_DRIVE: usize = 2;
+/// The most waiting rows of all friends that one drive reads.
+const MAX_ROWS_EXAMINED: u32 = 100;
+const MAX_OLD_ROWS_PER_DRIVE: u32 = 100;
+/// A send starts only with this much of the drive's time left.
+const SEND_FLOOR_MS: u64 = 500;
+const RETRY_UNTIL_SECS: u64 = 30 * 86_400;
+/// The wait of a row whose want cannot be sent now.
+const NOT_LISTED_WAIT_SECS: u64 = 3_600;
+const CALL_ROW: &str = "friend-call";
+const TURN_KEY: &str = "friend-turn";
+
+/// The call the host holds for one friend, kept in `node_state`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct OpenCall {
+    row_kind: String,
+    friend: String,
+    key: String,
+    row_id: String,
+}
+
+/// Turns the list so that the friend after `served` comes first.
+fn start_after(friends: &mut [String], served: &str) {
+    if let Some(at) = friends.iter().position(|f| f == served) {
+        let turn = (at + 1) % friends.len();
+        friends.rotate_left(turn);
+    }
+}
+
+fn call_id(friend: &str) -> String {
+    format!("{CALL_ROW}:{friend}")
+}
+
+struct Run<'a, 'v, H: AppHost> {
+    host: &'a H,
+    settings: &'a ExchangeSettings,
+    views: &'a [AuthorityView<'v>],
+    now: u64,
+    counts: &'a mut MatchingCounts,
+    cache_rows: CacheRowMap,
+    warnings: &'a mut Vec<String>,
+}
+
+/// Returns whether a due row still waits for a friend with no open call.
+pub(in crate::app) async fn run<H: AppHost>(
+    host: &H,
+    settings: &ExchangeSettings,
+    deadline_ms: u64,
+    warnings: &mut Vec<String>,
+) -> Result<bool, String> {
+    sends::ensure_sends(host).await?;
+    ensure_coll(host, NODE_STATE, &[]).await?;
+    let now = clock::now_secs();
+    delete_old_rows(host, now).await?;
+    let views = status_cache::load_views(host, settings, now).await?;
+    let mut counts = counts::load(host).await?;
+    let result = Run {
+        host,
+        settings,
+        views: &views,
+        now,
+        counts: &mut counts,
+        cache_rows: CacheRowMap::new(),
+        warnings,
+    }
+    .run(deadline_ms)
+    .await;
+    counts::save(host, &counts).await?;
+    result
+}
+
+async fn delete_old_rows<H: AppHost>(host: &H, now: u64) -> Result<(), String> {
+    let filter = json!({ "keep_until_secs": { "$lt": now } });
+    for (id, _) in first_rows(host, filter, MAX_OLD_ROWS_PER_DRIVE).await? {
+        sends::remove(host, &id).await?;
+    }
+    Ok(())
+}
+
+async fn first_rows<H: AppHost>(
+    host: &H,
+    filter: Value,
+    limit: u32,
+) -> Result<Vec<(String, FriendSend)>, String> {
+    let opts = QueryOptions { filter: Some(filter.to_string()), limit: Some(limit), cursor: None };
+    let page = AppDataLayer::query(host, FRIEND_SENDS.to_string(), opts)
+        .await
+        .map_err(|e| e.to_string())?;
+    page.records
+        .into_iter()
+        .map(|record| {
+            let row = serde_json::from_slice(&record.payload).map_err(|e| e.to_string())?;
+            Ok((record.id, row))
+        })
+        .collect()
+}
+
+impl<H: AppHost> Run<'_, '_, H> {
+    async fn run(mut self, deadline_ms: u64) -> Result<bool, String> {
+        for call in self.open_calls().await? {
+            if let Err(e) = self.read_call(&call).await {
+                self.warnings.push(format!("friend call {}: {e}", call.row_id));
+            }
+        }
+        let mut friends = self.friends_in_turn().await?;
+        let mut sent = 0;
+        let mut examined = 0;
+        while sent < MAX_SENDS_PER_DRIVE && examined < MAX_ROWS_EXAMINED {
+            let now_ms = clock::now_ms().max(0) as u64;
+            if deadline_ms.saturating_sub(now_ms) < SEND_FLOOR_MS {
+                break;
+            }
+            let Some(row) = self.next_row(&friends).await? else {
+                break;
+            };
+            let friend = row.friend.clone();
+            examined += 1;
+            match self.send(row).await {
+                Ok(true) => {
+                    sent += 1;
+                    self.pass_turn(&friend).await?;
+                    start_after(&mut friends, &friend);
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    self.warnings.push(format!("friend send to {friend}: {e}"));
+                    break;
+                }
+            }
+        }
+        Ok(self.next_row(&friends).await?.is_some())
+    }
+
+    async fn open_calls(&self) -> Result<Vec<OpenCall>, String> {
+        let filter = json!({ "row_kind": CALL_ROW }).to_string();
+        paging::query_all(self.host, NODE_STATE, Some(filter)).await
+    }
+
+    /// The listed friends, and those that have left the list but still have a
+    /// row waiting. The one after the last served comes first.
+    async fn friends_in_turn(&self) -> Result<Vec<String>, String> {
+        let mut friends: Vec<String> =
+            self.settings.friends.iter().map(|f| f.address.clone()).collect();
+        let mut left = vec![json!({ "state": "waiting" })];
+        left.extend(friends.iter().map(|f| json!({ "friend": { "$ne": f } })));
+        for (_, row) in first_rows(self.host, json!({ "$and": left }), MAX_ROWS_EXAMINED).await? {
+            if !friends.contains(&row.friend) {
+                friends.push(row.friend);
+            }
+        }
+        let last: Option<Value> = get_json(self.host, NODE_STATE, TURN_KEY).await?;
+        let last = last.as_ref().and_then(|v| v.get("friend")).and_then(Value::as_str);
+        if let Some(last) = last {
+            start_after(&mut friends, last);
+        }
+        Ok(friends)
+    }
+
+    async fn pass_turn(&self, friend: &str) -> Result<(), String> {
+        put_json(self.host, NODE_STATE, TURN_KEY, &json!({ "friend": friend })).await
+    }
+
+    /// The next due row of the first friend that has no open call.
+    async fn next_row(&self, friends: &[String]) -> Result<Option<FriendSend>, String> {
+        let share = MAX_ROWS_EXAMINED / u32::try_from(friends.len().max(1)).unwrap_or(1);
+        for friend in friends {
+            let open: Option<OpenCall> = get_json(self.host, NODE_STATE, &call_id(friend)).await?;
+            if open.is_some() {
+                continue;
+            }
+            if let Some(row) = self.due_row(friend, share.max(1)).await? {
+                return Ok(Some(row));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Ends go before new wants. Within each, the oldest goes first.
+    async fn due_row(&self, friend: &str, limit: u32) -> Result<Option<FriendSend>, String> {
+        let classes =
+            [json!({ "what": { "$in": ["withdrawn", "paused"] } }), json!({ "kind": "want" })];
+        for class in classes {
+            let filter = json!({ "$and": [
+                { "state": "waiting" },
+                { "friend": friend },
+                { "not_before_secs": { "$lte": self.now } },
+                class,
+            ] });
+            let rows = first_rows(self.host, filter, limit).await?;
+            if let Some((_, row)) =
+                rows.into_iter().min_by_key(|(id, row)| (row.queued_at_secs, id.clone()))
+            {
+                return Ok(Some(row));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Makes the call for one waiting row. `false` when no call was made.
+    async fn send(&mut self, mut row: FriendSend) -> Result<bool, String> {
+        let listed_friend = self.settings.friends.iter().any(|f| f.address == row.friend);
+        let withdrawn = matches!(row.item, SendItem::Want { what: SendWhat::Withdrawn, .. });
+        if !listed_friend && !withdrawn {
+            row.state = SendState::Done;
+            sends::store(self.host, &row).await?;
+            return Ok(false);
+        }
+        let Some(envelope) = self.envelope_of(&row).await? else {
+            row.not_before_secs = self.now.saturating_add(NOT_LISTED_WAIT_SECS);
+            sends::store(self.host, &row).await?;
+            return Ok(false);
+        };
+        let call = OpenCall {
+            row_kind: CALL_ROW.to_string(),
+            friend: row.friend.clone(),
+            key: row.call_key(),
+            row_id: row.id(),
+        };
+        // The open call is stored first. A row that is not `sent` was then
+        // never sent with this key.
+        put_json(self.host, NODE_STATE, &call_id(&call.friend), &call).await?;
+        row.state = SendState::Sent;
+        if let SendItem::Want { sent_before, .. } = &mut row.item {
+            *sent_before = true;
+        }
+        sends::store(self.host, &row).await?;
+        match self.enqueue(&row, &call.key, &envelope).await {
+            Ok(()) => self.end_if_delivered(&call).await?,
+            Err(e) => {
+                self.warnings.push(format!("friend send to {}: {e}", row.friend));
+                self.end_failed(&call, row).await?;
+            }
+        }
+        Ok(true)
+    }
+
+    async fn enqueue(&self, row: &FriendSend, key: &str, envelope: &str) -> Result<(), String> {
+        let frame =
+            json!({ "method": "exchange.forward-want", "params": { "envelope": envelope } })
+                .to_string();
+        let until = row.keep_until_secs.min(self.now.saturating_add(RETRY_UNTIL_SECS));
+        queued::enqueue(
+            self.host,
+            row.friend.clone(),
+            services::EXCHANGE.interface.to_string(),
+            frame,
+            key.to_string(),
+            QueueOptions { deposit_first: false, retry_until_secs: Some(until) },
+        )
+        .await
+    }
+
+    /// The signed version to send, or `None` when it cannot be sent now.
+    async fn envelope_of(&mut self, row: &FriendSend) -> Result<Option<String>, String> {
+        let SendItem::Want { what, envelope, .. } = &row.item else {
+            return Ok(None);
+        };
+        if *what == SendWhat::Withdrawn {
+            return Ok(envelope.clone());
+        }
+        if *what == SendWhat::Active && !self.is_listed(row).await? {
+            return Ok(None);
+        }
+        let publication: Option<PublicationRow> =
+            get_json(self.host, PUBLICATIONS, &row.record_id).await?;
+        Ok(publication.filter(|p| p.intent_id == row.intent_id).map(|p| p.envelope))
+    }
+
+    async fn is_listed(&mut self, row: &FriendSend) -> Result<bool, String> {
+        let index = search_ops::rows_for_intent(self.host, &row.intent_id).await?;
+        let Some(want) = index.iter().find(|r| r.record_id == row.record_id) else {
+            return Ok(false);
+        };
+        status_cache::listed(
+            self.host,
+            self.settings,
+            self.views,
+            &want.issuer,
+            &want.intent_id,
+            ListedGuard {
+                listed_by: want.listed_by.as_deref(),
+                from_secs: want.listed_from_secs,
+                until_secs: want.listed_until_secs,
+                now: self.now,
+            },
+            &mut self.cache_rows,
+        )
+        .await
+    }
+
+    async fn status_of(&self, key: &str) -> Result<Option<QueuedState>, String> {
+        AppQueued::queued_status(self.host, key.to_string())
+            .await
+            .map(|status| status.map(|s| s.state))
+            .map_err(|e| e.to_string())
+    }
+
+    /// The row the call is for, when the call still is about what it holds.
+    async fn row_of(&self, call: &OpenCall) -> Result<Option<FriendSend>, String> {
+        let row = sends::load(self.host, &call.row_id).await?;
+        Ok(row.filter(|r| r.state == SendState::Sent && r.call_key() == call.key))
+    }
+
+    async fn close_call(&self, call: &OpenCall) -> Result<(), String> {
+        AppDataLayer::delete(self.host, NODE_STATE.to_string(), call_id(&call.friend))
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    async fn end_failed(&mut self, call: &OpenCall, mut row: FriendSend) -> Result<(), String> {
+        row.fail(self.now, self.counts);
+        sends::store(self.host, &row).await?;
+        self.close_call(call).await
+    }
+
+    async fn end_done(&mut self, call: &OpenCall, mut row: FriendSend) -> Result<(), String> {
+        row.state = SendState::Done;
+        sends::store(self.host, &row).await?;
+        self.close_call(call).await
+    }
+
+    /// A friend that answers at once has its call ended in the same drive.
+    async fn end_if_delivered(&mut self, call: &OpenCall) -> Result<(), String> {
+        if matches!(self.status_of(&call.key).await?, Some(QueuedState::Delivered))
+            && let Some(row) = self.row_of(call).await?
+        {
+            self.end_done(call, row).await?;
+        }
+        Ok(())
+    }
+
+    async fn read_call(&mut self, call: &OpenCall) -> Result<(), String> {
+        let status = self.status_of(&call.key).await?;
+        if matches!(status, Some(QueuedState::Pending | QueuedState::Deposited)) {
+            return Ok(());
+        }
+        let Some(row) = self.row_of(call).await? else {
+            return self.close_call(call).await;
+        };
+        match status {
+            Some(QueuedState::Delivered) => self.end_done(call, row).await,
+            Some(QueuedState::Rejected { .. }) => self.end_failed(call, row).await,
+            Some(QueuedState::GivenUp) => self.given_up(call, row).await,
+            None => self.send_again(call, row).await,
+            Some(QueuedState::Pending | QueuedState::Deposited) => Ok(()),
+        }
+    }
+
+    async fn given_up(&mut self, call: &OpenCall, mut row: FriendSend) -> Result<(), String> {
+        if row.keep_until_secs > self.now {
+            return self.end_failed(call, row).await;
+        }
+        row.state = SendState::Stopped;
+        sends::store(self.host, &row).await?;
+        self.close_call(call).await
+    }
+
+    /// The host has no status for a row marked `sent`: the drive stopped before
+    /// the call, or the status was deleted. A friend that took the call already
+    /// does nothing with a repeat.
+    async fn send_again(&mut self, call: &OpenCall, mut row: FriendSend) -> Result<(), String> {
+        let Some(envelope) = self.envelope_of(&row).await? else {
+            row.state = SendState::Waiting;
+            row.not_before_secs = self.now.saturating_add(NOT_LISTED_WAIT_SECS);
+            sends::store(self.host, &row).await?;
+            return self.close_call(call).await;
+        };
+        match self.enqueue(&row, &call.key, &envelope).await {
+            Ok(()) => self.end_if_delivered(call).await,
+            Err(e) => {
+                self.warnings.push(format!("friend send to {}: {e}", row.friend));
+                self.end_failed(call, row).await
+            }
+        }
+    }
+}

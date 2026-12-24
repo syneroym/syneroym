@@ -1026,7 +1026,7 @@ with a full `mise run verify`. Commit after each step.
 **S10. Send a want to the friends.** (`roym_exchange`)
 
 - `reach.rs`: `default_reach` answers `forward_to_friends: true` for a want job.
-  Rename the test `default_reach_notifies_the_other_side_and_no_friends`, and change
+  Rename the test `default_reach_notifies_the_other_side_and_forwards_wants`, and change
   its name in the EM and IM Test cells and in the traceability matrix. Correct the
   doc comment.
 - The want job ([want.rs:37](../../../../crates/roym_exchange/src/app/matching_jobs/want.rs#L37))

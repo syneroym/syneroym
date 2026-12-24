@@ -55,6 +55,8 @@ async fn exchange_info_reports_the_matching_counts() {
         daily_limited: 8,
         jobs_dropped: 9,
         notifications_stopped: 10,
+        forwards_cut: 11,
+        forwards_refused: 12,
     };
     counts::save(&host, &counts).await.unwrap();
     let out = info(&host, WireNoParams {}).await.unwrap().unwrap();

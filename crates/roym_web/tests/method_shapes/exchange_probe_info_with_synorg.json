@@ -18,6 +18,8 @@
   "matching": {
     "daily_limited": "number",
     "dropped_stale": "number",
+    "forwards_cut": "number",
+    "forwards_refused": "number",
     "jobs_dropped": "number",
     "notifications_cut": "number",
     "notifications_evicted": "number",

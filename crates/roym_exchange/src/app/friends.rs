@@ -13,7 +13,7 @@ use super::{matching_jobs, no_exchange, synorg};
 
 pub(in crate::app) mod sends;
 #[cfg(test)]
-mod tests;
+pub(in crate::app) mod tests;
 pub(crate) mod wants;
 
 /// The friend on the other end of this call, with this exchange's settings. A

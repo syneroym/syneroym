@@ -20,11 +20,11 @@ use crate::app::{
     synorg,
 };
 
-const FRIEND_B: &str = "did:key:zFriendB";
-const FRIEND_C: &str = "did:key:zFriendC";
+pub(in crate::app) const FRIEND_B: &str = "did:key:zFriendB";
+pub(in crate::app) const FRIEND_C: &str = "did:key:zFriendC";
 const INBOX: &str = "did:key:zInbox";
 
-fn settings_with(friends: &[&str]) -> ExchangeSettings {
+pub(in crate::app) fn settings_with(friends: &[&str]) -> ExchangeSettings {
     let mut settings = open_settings();
     settings.friends = friends
         .iter()
@@ -34,7 +34,7 @@ fn settings_with(friends: &[&str]) -> ExchangeSettings {
 }
 
 /// An exchange with `FRIEND_B` and `FRIEND_C`, called by `FRIEND_B`.
-async fn host_with_friends() -> TestHost {
+pub(in crate::app) async fn host_with_friends() -> TestHost {
     let host = TestHost::default();
     store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
     store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings_with(&[FRIEND_B, FRIEND_C]))
@@ -56,7 +56,11 @@ fn owner() -> (Identity, String) {
 
 /// A want of one owner, signed `age_secs` ago. The same slug gives the same
 /// intent id.
-fn want(slug: &str, age_secs: u64, change: impl Fn(&mut IntentPayload)) -> (String, String) {
+pub(in crate::app) fn want(
+    slug: &str,
+    age_secs: u64,
+    change: impl Fn(&mut IntentPayload),
+) -> (String, String) {
     let (key, issuer) = owner();
     let now = clock::now_secs();
     let mut payload = sample_want_payload("int_x", now + 86_400);

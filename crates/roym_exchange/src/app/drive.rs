@@ -13,6 +13,7 @@ use super::{WIRE_SLOT_STORE, forward_search, friends::wants, status_cache::DRIVE
 
 pub(in crate::app) mod allow_list;
 mod feed;
+pub(in crate::app) mod friend_sends;
 pub(in crate::app) mod notify_queue;
 pub(in crate::app) mod queued;
 mod rounds;
@@ -92,5 +93,10 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     let (more, mut queue_warnings) = work_queues::run(host, deadline_ms, Some(&settings)).await;
     again |= more;
     warnings.append(&mut queue_warnings);
+    // Last, so that a friend that is off cannot take time from the rest.
+    match friend_sends::run(host, &settings, deadline_ms, &mut warnings).await {
+        Ok(more) => again |= more,
+        Err(e) => warnings.push(format!("friend-sends: {e}")),
+    }
     Ok(DriveOutput { rounds: feed_out.rounds, again, warnings })
 }

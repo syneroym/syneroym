@@ -101,6 +101,12 @@ pub struct MatchingCounts {
     pub jobs_dropped: u64,
     #[serde(default)]
     pub notifications_stopped: u64,
+    /// Wants and matches not kept for a friend because its share was full.
+    #[serde(default)]
+    pub forwards_cut: u64,
+    /// Wants and matches a friend refused too often.
+    #[serde(default)]
+    pub forwards_refused: u64,
 }
 
 /// One authority in `exchange.info`, with its last successful read and

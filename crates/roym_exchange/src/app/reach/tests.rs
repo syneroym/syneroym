@@ -26,7 +26,7 @@ fn want(inbox_address: Option<&str>) -> ReachWant<'_> {
 }
 
 #[test]
-fn default_reach_notifies_the_other_side_and_no_friends() {
+fn default_reach_notifies_the_other_side_and_forwards_wants() {
     let settings = settings();
     let offering = default_reach(&want(Some("did:key:hInbox")), 0, &settings, JobKind::Offering);
     assert!(offering.notify_wanter);
@@ -36,5 +36,5 @@ fn default_reach_notifies_the_other_side_and_no_friends() {
     let want_job = default_reach(&want(Some("did:key:hInbox")), 9, &settings, JobKind::Want);
     assert!(!want_job.notify_wanter);
     assert!(want_job.notify_offerer);
-    assert!(!want_job.forward_to_friends);
+    assert!(want_job.forward_to_friends);
 }

@@ -22,6 +22,7 @@ use super::{
 use crate::app::{
     browse_ops::{self, BrowseContext},
     drive::notify_queue::{self, EnqueueOutcome, QueueRequest},
+    friends::sends::{self, Ending, OpenWant, SendWhat},
     open_to::open_to_admits,
     reach::{JobKind, ReachWant, default_reach},
     search_ops::{self, BrowseIndexRow},
@@ -38,9 +39,18 @@ pub(super) async fn run<H: AppHost>(
     ctx: &mut JobContext<'_, '_, H>,
     job: &MatchJob,
 ) -> Result<(), String> {
-    let Some(want) = load_want(ctx, job).await? else {
+    let Some(row) = current_row(ctx, job).await? else {
         return Ok(());
     };
+    // Before the listed check: the friends stop also when the want is not
+    // listed here now.
+    if row.inbox_address.is_none() {
+        pause_at_friends(ctx, job, &row).await?;
+    }
+    let Some(want) = load_want(ctx, job, row).await? else {
+        return Ok(());
+    };
+    forward_to_friends(ctx, job, &want.row).await?;
     let reads = browse::reads(&want.query, ctx.taxonomy);
     let browse_ctx = BrowseContext {
         query: &want.query,
@@ -75,20 +85,26 @@ pub(super) async fn run<H: AppHost>(
     Ok(())
 }
 
-async fn load_want<H: AppHost>(
-    ctx: &mut JobContext<'_, '_, H>,
+/// The index row of the job's version, while it is an open want.
+async fn current_row<H: AppHost>(
+    ctx: &JobContext<'_, '_, H>,
     job: &MatchJob,
-) -> Result<Option<WantMatch>, String> {
+) -> Result<Option<BrowseIndexRow>, String> {
     let rows = search_ops::rows_for_intent(ctx.host, &job.intent_id).await?;
     let Some(row) = rows.into_iter().find(|row| row.record_id == job.record_id) else {
         return Ok(None);
     };
-    if row.status != "active"
-        || row.columns.kind != IntentKind::Want
-        || row.closes_at_secs <= ctx.now
-    {
-        return Ok(None);
-    }
+    let open = row.status == "active"
+        && row.columns.kind == IntentKind::Want
+        && row.closes_at_secs > ctx.now;
+    Ok(open.then_some(row))
+}
+
+async fn load_want<H: AppHost>(
+    ctx: &mut JobContext<'_, '_, H>,
+    job: &MatchJob,
+    row: BrowseIndexRow,
+) -> Result<Option<WantMatch>, String> {
     let keep = status_cache::listed(
         ctx.host,
         ctx.settings,
@@ -116,6 +132,48 @@ async fn load_want<H: AppHost>(
     Ok(Some(WantMatch { row, query, envelope: publication.envelope }))
 }
 
+async fn pause_at_friends<H: AppHost>(
+    ctx: &JobContext<'_, '_, H>,
+    job: &MatchJob,
+    row: &BrowseIndexRow,
+) -> Result<(), String> {
+    let ending = Ending {
+        intent_id: &job.intent_id,
+        record_id: &job.record_id,
+        what: SendWhat::Paused,
+        envelope: None,
+        closes_at_secs: Some(row.closes_at_secs),
+    };
+    sends::end_want(ctx.host, ending, ctx.now).await
+}
+
+async fn forward_to_friends<H: AppHost>(
+    ctx: &mut JobContext<'_, '_, H>,
+    job: &MatchJob,
+    row: &BrowseIndexRow,
+) -> Result<(), String> {
+    let reach = default_reach(&reach_of(row, ctx.now), 0, ctx.settings, JobKind::Want);
+    if row.inbox_address.is_none() || !reach.forward_to_friends {
+        return Ok(());
+    }
+    let want = OpenWant {
+        intent_id: &job.intent_id,
+        record_id: &job.record_id,
+        closes_at_secs: row.closes_at_secs,
+    };
+    sends::queue_want(ctx.host, &ctx.settings.friends, want, ctx.now, ctx.counts).await
+}
+
+fn reach_of(row: &BrowseIndexRow, now_secs: u64) -> ReachWant<'_> {
+    ReachWant {
+        issuer: &row.issuer,
+        inbox_address: row.inbox_address.as_deref(),
+        closes_at_secs: row.closes_at_secs,
+        issued_at_secs: row.issued_at_secs,
+        now_secs,
+    }
+}
+
 async fn notify_offer<H: AppHost>(
     ctx: &mut JobContext<'_, '_, H>,
     job: &MatchJob,
@@ -136,18 +194,8 @@ async fn notify_offer<H: AppHost>(
     let Some(inbox_address) = row.inbox_address.as_deref() else {
         return Ok(());
     };
-    let reach = default_reach(
-        &ReachWant {
-            issuer: &want.row.issuer,
-            inbox_address: want.row.inbox_address.as_deref(),
-            closes_at_secs: want.row.closes_at_secs,
-            issued_at_secs: want.row.issued_at_secs,
-            now_secs: ctx.now,
-        },
-        *matches_so_far,
-        ctx.settings,
-        JobKind::Want,
-    );
+    let reach =
+        default_reach(&reach_of(&want.row, ctx.now), *matches_so_far, ctx.settings, JobKind::Want);
     *matches_so_far += 1;
     if !reach.notify_offerer {
         return Ok(());

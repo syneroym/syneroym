@@ -26,8 +26,10 @@ mod tests;
 
 use super::{
     NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, WITHDRAWALS,
-    admission, ensure_coll, ensure_search_index, get_json, idx, matching_jobs, no_exchange,
-    owner_did_or_node, put_json, search_ops, status_cache, synorg, thumbnail_ops, warning_log,
+    admission, ensure_coll, ensure_search_index,
+    friends::sends::{self, Ending, SendWhat},
+    get_json, idx, matching_jobs, no_exchange, owner_did_or_node, put_json, search_ops,
+    status_cache, synorg, thumbnail_ops, warning_log,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -161,26 +163,9 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         return Err(Response::internal_error(e));
     }
 
-    let existing_row = match load_publication_for_offering(host, &payload.intent_id).await {
-        Ok(v) => v,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
-    let mark = match marks::load(host, &payload.intent_id).await {
-        Ok(v) => v,
-        Err(e) => return Err(Response::internal_error(e)),
-    };
-    let held = existing_row
-        .as_ref()
-        .map(|row| StoredVersion { record_id: &row.record_id, issued_at_secs: row.issued_at_secs });
-    marks::check_not_stale(
-        held,
-        mark.as_ref(),
-        &record_id,
-        issued_at_secs,
-        supersedes.as_deref(),
-        now,
-        settings.retention_secs,
-    )?;
+    let version = VersionStamp { record_id: &record_id, issued_at_secs, supersedes: &supersedes };
+    let existing_row =
+        current_publication(host, &payload.intent_id, version, now, &settings).await?;
 
     if matches!(payload.status, IntentStatus::Withdrawn) {
         return withdraw_publication(
@@ -189,6 +174,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
             RecordStamp { record_id, issued_at_secs, now },
             payload.closes_at_secs(),
             existing_row.is_some(),
+            &envelope,
         )
         .await;
     }
@@ -237,6 +223,40 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         },
     )
     .await
+}
+
+/// What a new version says about its place among the versions of its intent.
+struct VersionStamp<'a> {
+    record_id: &'a str,
+    issued_at_secs: u64,
+    supersedes: &'a Option<String>,
+}
+
+/// The publication held for this intent, after the new version has passed the
+/// check that it is not older than what was published or withdrawn.
+async fn current_publication<H: AppHost>(
+    host: &H,
+    intent_id: &str,
+    version: VersionStamp<'_>,
+    now: u64,
+    settings: &ExchangeSettings,
+) -> Result<Option<PublicationRow>, Response> {
+    let existing_row =
+        load_publication_for_offering(host, intent_id).await.map_err(Response::internal_error)?;
+    let mark = marks::load(host, intent_id).await.map_err(Response::internal_error)?;
+    let held = existing_row
+        .as_ref()
+        .map(|row| StoredVersion { record_id: &row.record_id, issued_at_secs: row.issued_at_secs });
+    marks::check_not_stale(
+        held,
+        mark.as_ref(),
+        version.record_id,
+        version.issued_at_secs,
+        version.supersedes.as_deref(),
+        now,
+        settings.retention_secs,
+    )?;
+    Ok(existing_row)
 }
 
 struct RecordStamp {
@@ -433,7 +453,20 @@ async fn withdraw_publication<H: AppHost>(
     stamp: RecordStamp,
     closes_at_secs: Option<u64>,
     held_publication: bool,
+    envelope: &str,
 ) -> Reply<PublishOutput> {
+    // Friends that were sent this want get this signed version, so it is kept
+    // before the publication goes.
+    let ending = Ending {
+        intent_id,
+        record_id: &stamp.record_id,
+        what: SendWhat::Withdrawn,
+        envelope: Some(envelope),
+        closes_at_secs,
+    };
+    if let Err(e) = sends::end_want(host, ending, stamp.now).await {
+        return Err(Response::internal_error(e));
+    }
     if held_publication {
         let mark = marks::WithdrawalMark {
             intent_id: intent_id.to_string(),

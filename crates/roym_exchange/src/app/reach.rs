@@ -28,8 +28,8 @@ pub struct Reach {
 }
 
 /// The default policy: an offering job notifies each matching wanter; a want
-/// job notifies each matching offerer whose offering opted in; nothing goes
-/// to friends yet.
+/// job notifies each matching offerer whose offering opted in, and the want
+/// goes to the friend exchanges.
 #[must_use]
 pub fn default_reach(
     _want: &ReachWant<'_>,
@@ -42,7 +42,7 @@ pub fn default_reach(
             Reach { notify_wanter: true, notify_offerer: false, forward_to_friends: false }
         }
         JobKind::Want => {
-            Reach { notify_wanter: false, notify_offerer: true, forward_to_friends: false }
+            Reach { notify_wanter: false, notify_offerer: true, forward_to_friends: true }
         }
     }
 }
