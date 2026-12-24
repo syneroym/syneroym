@@ -56,6 +56,7 @@
       "at_least": "boolean",
       "count": "number"
     },
+    "source": "string",
     "truncated": {
       "facets": "boolean",
       "results": "boolean"

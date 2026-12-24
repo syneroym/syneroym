@@ -34,6 +34,7 @@ fn browse_result(id: &str, envelope_bytes: usize) -> BrowseResult {
         variant_ids: Vec::new(),
         area_match: AreaMatch::NotQueried,
         thumb: None,
+        sources: Vec::new(),
     }
 }
 
@@ -46,6 +47,7 @@ fn empty_output() -> BrowseOutput {
         truncated: Truncated::default(),
         skipped_currency: SkippedCurrency::default(),
         answered_at_secs: 0,
+        ..Default::default()
     }
 }
 

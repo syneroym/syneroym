@@ -209,6 +209,7 @@ async fn published_only_limits_sources_refuses_when_none_and_skips_own_offers() 
                 variant_ids: Vec::new(),
                 area_match: AreaMatch::NotQueried,
                 thumb: None,
+                sources: Vec::new(),
             }],
             ..Default::default()
         };

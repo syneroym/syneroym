@@ -11,6 +11,7 @@ fn result(intent_id: &str, record_id: &str, issued_at_secs: u64) -> BrowseResult
         variant_ids: Vec::new(),
         area_match: AreaMatch::NotQueried,
         thumb: None,
+        sources: Vec::new(),
     }
 }
 

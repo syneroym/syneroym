@@ -402,7 +402,10 @@ async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
     seed_published_rows(&host, now, 1_500, 20);
     let out = browse_ops::browse(
         &host,
-        SearchInput { query: serde_json::from_value(serde_json::json!({})).unwrap() },
+        SearchInput {
+            query: serde_json::from_value(serde_json::json!({})).unwrap(),
+            ..Default::default()
+        },
     )
     .await
     .unwrap();
@@ -417,6 +420,7 @@ async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
         &host2,
         SearchInput {
             query: serde_json::from_value(serde_json::json!({ "kind": "want" })).unwrap(),
+            ..Default::default()
         },
     )
     .await
@@ -539,6 +543,7 @@ async fn relevance_without_text_reports_the_first_two_hundred_cut() {
         &host,
         SearchInput {
             query: serde_json::from_value(serde_json::json!({ "sort": "relevance" })).unwrap(),
+            ..Default::default()
         },
     )
     .await

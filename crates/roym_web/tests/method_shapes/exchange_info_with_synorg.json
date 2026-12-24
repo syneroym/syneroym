@@ -13,6 +13,7 @@
     "string"
   ],
   "dispute_path": "string",
+  "friends": [],
   "issuer_did": "string",
   "matching": {
     "daily_limited": "number",

@@ -3,7 +3,8 @@ use syneroym_roym_core::{
     method::{
         WireNoParams,
         exchange::{
-            ExchangeInfoOutput, ExchangeSettings, MatchingCounts, PolicyMode, PublishingPolicy,
+            ExchangeInfoOutput, ExchangeSettings, FriendRef, MatchingCounts, PolicyMode,
+            PublishingPolicy,
         },
     },
     safety::PublicationLimits,
@@ -11,7 +12,7 @@ use syneroym_roym_core::{
     testing::TestHost,
 };
 
-use super::{ExchangeSettingsInput, info};
+use super::{ExchangeSettingsInput, info, set_settings};
 use crate::app::{SETTINGS, SETTINGS_KEY, counts};
 
 #[test]
@@ -74,6 +75,7 @@ fn exchange_settings_input_matches_settings_fields() {
         policy: PublishingPolicy { mode: PolicyMode::Open, authorities: Vec::new() },
         status_cache_secs: 900,
         friends: Vec::new(),
+        max_hops: Some(1),
     };
     let input_json = serde_json::to_value(&input).unwrap();
     let settings = input.into_settings();
@@ -83,4 +85,47 @@ fn exchange_settings_input_matches_settings_fields() {
     expected["policy"] = settings_json["policy"].clone();
     assert_eq!(expected, settings_json);
     assert!(settings.validate().is_ok());
+}
+
+fn settings_input(friends: &[&str], max_hops: Option<u8>) -> ExchangeSettingsInput {
+    let mut input = serde_json::json!({
+        "name": "Guild",
+        "retention_secs": 2_592_000,
+        "policy": { "mode": "open" },
+    });
+    input["friends"] =
+        friends.iter().map(|address| serde_json::json!({ "address": address })).collect();
+    if let Some(hops) = max_hops {
+        input["max_hops"] = serde_json::json!(hops);
+    }
+    serde_json::from_value(input).unwrap()
+}
+
+#[tokio::test]
+async fn saving_without_max_hops_keeps_the_stored_value() {
+    let host = TestHost::default();
+    let first = set_settings(&host, settings_input(&[], None)).await.unwrap();
+    assert_eq!(first.max_hops, 1);
+    set_settings(&host, settings_input(&[], Some(0))).await.unwrap();
+    let kept = set_settings(&host, settings_input(&["did:key:zFriend"], None)).await.unwrap();
+    assert_eq!(kept.max_hops, 0);
+    let friends = info(&host, WireNoParams {}).await.unwrap().unwrap().friends;
+    assert_eq!(
+        friends,
+        vec![FriendRef { address: "did:key:zFriend".to_string(), label: String::new() }]
+    );
+}
+
+#[tokio::test]
+async fn a_friend_list_fault_and_the_own_address_are_refused_with_their_codes() {
+    let host = TestHost::default();
+    host.set_service_id("did:key:zOwn");
+    let cases: [(&[&str], &str); 2] = [
+        (&["did:key:zA", "did:key:zA"], "duplicate-friend"),
+        (&["did:key:zA", "did:key:zOwn"], "own-address"),
+    ];
+    for (friends, code) in cases {
+        let refused = set_settings(&host, settings_input(friends, None)).await.unwrap_err();
+        assert_eq!(refused.error.unwrap().data.unwrap()["code"], code);
+    }
 }

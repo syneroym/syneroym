@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use serde_json::{Value, json};
 use syneroym_app_host::{AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
+    admit,
     area::{self, Area},
     browse::{
         self, AreaMatch, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
@@ -109,6 +110,9 @@ pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
         truncated: Truncated { results: results_truncated, facets: facets_truncated },
         skipped_currency,
         answered_at_secs: now,
+        source: Some(admit::service_id(host).await),
+        friends: settings.friends.clone(),
+        parts: Vec::new(),
     };
     Ok(browse::fill_exchange_page(output, paged, selection.next_cursor))
 }
@@ -423,6 +427,7 @@ async fn build_result<H: AppHost>(
         variant_ids,
         area_match,
         thumb,
+        sources: Vec::new(),
     }
 }
 

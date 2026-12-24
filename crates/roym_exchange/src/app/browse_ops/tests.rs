@@ -33,7 +33,7 @@ async fn a_search_with_remote_authorities_makes_no_outbound_call() {
     store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
     store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
     let query = serde_json::from_value(json!({ "category": "gardening" })).unwrap();
-    let _ = browse(&host, SearchInput { query }).await.unwrap();
+    let _ = browse(&host, SearchInput { query, ..Default::default() }).await.unwrap();
     assert!(host.last_call().is_none(), "search made an outbound call: {:?}", host.last_call());
     assert!(host.tracked_calls().is_empty());
 }

@@ -504,6 +504,7 @@ pub fn canned_browse_result(
         variant_ids: Vec::new(),
         area_match: AreaMatch::NotQueried,
         thumb: None,
+        sources: Vec::new(),
     }
 }
 

@@ -52,7 +52,7 @@ use crate::api;
 
 /// The exchange bundle schema version. Bump when a stored exchange row changes
 /// meaning, so an older bundle is refused instead of failing row by row.
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 
 pub const SETTINGS: &str = "settings";
 pub const PUBLICATIONS: &str = "publications";

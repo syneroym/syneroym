@@ -5,6 +5,7 @@
   ],
   "dispute_path": "string",
   "friends": [],
+  "max_hops": "number",
   "name": "string",
   "policy": {
     "authorities": [
