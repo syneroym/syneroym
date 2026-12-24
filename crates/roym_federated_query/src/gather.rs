@@ -8,8 +8,7 @@ use syneroym_app_host::{
 use syneroym_roym_core::{
     browse::{BROWSE_CALL_CAP_BYTES, BrowseOutput, BrowseQuery, SourceError},
     envelope::Response,
-    exchange::FIND_SOURCE_TIMEOUT_MS,
-    services,
+    exchange, services,
 };
 
 /// A remote exchange source with its routing id.
@@ -40,7 +39,7 @@ pub fn build_requests(sources: &[Source], query: &BrowseQuery) -> Vec<CallReques
             options: Some(CallOptions {
                 protocol: None,
                 idempotent: true,
-                timeout_ms: Some(FIND_SOURCE_TIMEOUT_MS),
+                timeout_ms: Some(exchange::find_budget_ms(0)),
                 routing_key: None,
                 idempotency_key: None,
             }),

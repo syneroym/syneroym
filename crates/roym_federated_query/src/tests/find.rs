@@ -5,8 +5,7 @@ use syneroym_roym_core::{
     browse::{
         BROWSE_CALL_CAP_BYTES, BrowseQuery, BrowseSort, PageRequest, PriceFilter, SourceError,
     },
-    exchange::FIND_SOURCE_TIMEOUT_MS,
-    services,
+    exchange, services,
 };
 
 use super::helpers::{
@@ -51,7 +50,7 @@ async fn each_call_is_built_like_a_browse_source() {
 
     let opts = req.options.as_ref().unwrap();
     assert!(opts.idempotent);
-    assert_eq!(opts.timeout_ms, Some(FIND_SOURCE_TIMEOUT_MS));
+    assert_eq!(opts.timeout_ms, Some(exchange::find_budget_ms(0)));
 }
 
 #[tokio::test]
