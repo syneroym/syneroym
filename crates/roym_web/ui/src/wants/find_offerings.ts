@@ -5,7 +5,7 @@ import { errText, text } from "../dom";
 import { t } from "../i18n/i18n";
 import { call } from "../rpc";
 import type { MergedHit, RefusedHit } from "../exchanges/search";
-import { renderHitCard } from "../screens/exchanges";
+import { renderHitCard } from "../exchanges/hit_card";
 
 interface FindForWantReply {
   run_id: string;

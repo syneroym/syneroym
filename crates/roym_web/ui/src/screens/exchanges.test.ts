@@ -6,7 +6,8 @@ import type { MergedHit } from "../exchanges/search";
 import { setTabOpener } from "../navigation";
 import { bytesToBase64url } from "../images/codec";
 import { clearImageCache } from "../images/cache";
-import { membershipLine, renderExchanges } from "./exchanges";
+import { renderExchanges } from "./exchanges";
+import { membershipLine } from "../exchanges/hit_card";
 
 const NOW = Math.floor(Date.now() / 1000);
 
