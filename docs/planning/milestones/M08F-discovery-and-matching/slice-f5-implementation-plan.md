@@ -6,8 +6,8 @@ do not have the planning conversation. This plan is meant to stand alone.*
 
 **Status: plan written 2026-12-24 by Claude Opus 5.6 (Claude Code). The owner
 answered all four questions (Q1 to Q4) on 2026-12-24, each as recommended. The
-findings P1 to P16 of [plan review round 1](slice-f5-review.md) are worked into
-this text. The implementer is DeepSeek v4.1 Flash.**
+findings of [plan review rounds 1 and 2](slice-f5-review.md) (P1 to P22) are worked
+into this text. The implementer is DeepSeek v4.1 Flash.**
 
 **Base.** The code links were checked on `2349d83e` (`main`, with F4 merged as
 [PR #455](https://github.com/syneroym/syneroym/pull/455)). The branch is
@@ -349,7 +349,7 @@ The product is not released. There is no migration. A stored settings row withou
 | B13 | `exchange.set-settings` takes `max_hops`, and refuses a duplicate friend, its own address and a label over 64 bytes (`data.code`: `duplicate-friend`, `own-address`, `friend-label`) | the owner |
 | B14 | A published want with an `inbox_address` is sent to each friend. A withdrawn version, and a version without an `inbox_address`, go to the friends that already have the want | friends, the wanter |
 | B15 | `exchange.info.matching` gains `forwards_cut` and `forwards_refused` | everyone |
-| B16 | `exchange.drive` gets one more step, at its end. One call to a friend that is off can take 2 s, at most once in 10 minutes for each friend | the node |
+| B16 | `exchange.drive` gets one more step, at its end. The first call to a friend that is off can take 2 s. Then nothing more is sent to that friend until this call ends | the node |
 | B17 | The match card and the hit card name both exchanges when they differ | the person |
 | B18 | `roymctl roym exchange serve` keeps the stored friends when no `--friend` is given | the operator |
 | B19 | An intent that the owner hid with `exchange.hide` is also removed from friends' results and friends' matches | the person, the owner |
@@ -399,7 +399,8 @@ The numbers in this section follow the owner's answers: Q1 (b), Q2 (a), Q3 (a).
 | `MAX_FORWARDED_WANTS` | 1 000, for one forwarding exchange |
 | `MAX_WAITING_MATCHES` | 1 000, for one friend |
 | `MAX_FINISHED_MATCHES` | 5 000, for one friend |
-| `FRIEND_HOLD_SECS` | 600 |
+| `MAX_FAILED_FRIEND_CHECKS` | 20, for one `find` |
+| `MAX_FAILED_CHECKS_PER_FRIEND` | 5, for one friend part in one `find` |
 
 The first value for one caller was 30 a minute. With one start in each 2 seconds the
 whole exchange can start only 30 a minute, so one caller could take every step. With
@@ -454,6 +455,28 @@ friend's copy with a false, newer time cannot push out the exchange's own copy. 
 reach `try_group`, which takes the first one that verifies. One answer still gives at
 most 5 copies of one intent.
 
+*The check budget.* One `find` checks at most 70 envelopes
+([verify.rs:28](../../../../crates/roym_federated_query/src/verify.rs#L28)), and the newest
+claimed copy is checked first. A **friend copy** is a copy whose origin is not the exchange
+that answered. The person did not choose that node, so its copies must not use up the checks
+that good results need:
+
+- After 5 failed checks of copies from one friend part, the client skips the other copies of
+  that part. So one bad friend does not take the place of the good ones.
+- After 20 failed checks of friend copies in one `find`, it skips every other friend copy.
+  At least 50 checks stay for good results, which is a full page.
+- When a group already has a verified copy, a friend copy with another envelope is not
+  checked and not listed. Today `try_group` checks each other version
+  ([verify.rs:244](../../../../crates/roym_federated_query/src/verify.rs#L244)). A friend could
+  send real but older versions, which pass the check and still use the budget.
+
+A part with a skipped copy is marked `truncated` in its report, so the Hub offers
+**Search this friend**.
+
+*A refused copy* names its origin in `sources`. It counts in the `refused` number of that
+friend's part, which stands under the exchange that answered. It does not count in the
+`refused` number of that exchange.
+
 *Limits the client checks.* The answer is `unreadable` as a whole when it has:
 
 - more than 4 `parts`, a repeated part, a part that is not a `did:key`, or a part that
@@ -462,7 +485,10 @@ most 5 copies of one intent.
   answering exchange nor one of its `parts`.
 
 Of the `friends` list, the client keeps the first 4 entries with a valid address, and
-cuts a label to 64 bytes. The same function cleans the list of `exchange.info`. One bad
+cuts a label at the last full character at or before 64 bytes. It uses `truncate_utf8`
+([method.rs:310](../../../../crates/roym_core/src/method.rs#L310)), which `friends.rs` can call as it is.
+A cut inside a character would stop the guest, and a Hindi letter has 3 bytes. The same
+function cleans the list of `exchange.info`. One bad
 exchange then costs only its own answer, never the whole `find`.
 
 **D-F5-4. Evidence stays with its exchange.** Each part carries its own
@@ -559,25 +585,35 @@ needs no identity, and a same-node call is not counted.
 
 **D-F5-10. One collection for calls to friends, `friend_sends`.** It has two kinds of
 row. Both hold the friend, the ids, `state` (`waiting`, `sent`, `done`, `stopped`),
-`tries`, `not_before_secs`, the key of the host's queued call and `keep_until_secs`.
+`tries`, `not_before_secs` and `keep_until_secs`. The key of the call that the host has now is
+not in the row. It is in the friend's open-call row (D-F5-11).
 
 *A want row* has the key `want|<friend>|<intent_id>`. There is one for each friend and
 want, whatever the version. It holds the record id to send, what to send (`active`,
 `paused` or `withdrawn`) and `sent_before`, which is set before the first send.
 
-- A new version changes the same row. So a withdrawal never needs a new row, and no cap
-  can drop it. An older call that is still in the host's queue does no harm, because the
-  friend refuses an old version (D-F5-8).
+- A new version changes the same row. So a withdrawal never needs a new row, and no cap can
+  drop it. An older call that is still in the host's queue does no harm: it arrives first, or
+  the friend refuses it as an old version (D-F5-8).
+- The change sets `state` to `waiting`, and `tries` and `not_before_secs` to 0, also when the
+  row was `done` or `stopped`. A friend that refused the first version 5 times may have added
+  this exchange since.
 - A `withdrawn` or `paused` version goes only to a friend whose row has `sent_before`. If
   the want was never sent, the row is deleted.
 - A `withdrawn` row also holds the signed envelope, because the publication is deleted at
   that moment ([publication_ops.rs:442](../../../../crates/roym_exchange/src/app/publication_ops.rs#L442)).
   Other rows read the envelope from `publications` when they are sent. An `active` row
   first needs a listed check.
-- The row stays until the want closes. It is the proof that this friend got this want.
+- The row stays until the want closes: `keep_until_secs` is the close time of the version it
+  names. It is the proof that this friend got this want.
 
 *A match row* has the key `match|<friend>|<want record id>|<offering record id>`. It
-holds no envelope. A finished one stays until the want closes and stops a second send.
+holds no envelope. Its `keep_until_secs` is the close time of the forwarded want. A finished
+one stays until then and stops a second send.
+
+*Old rows.* The drive deletes rows past `keep_until_secs`, in every state, at most 100 in one
+run, oldest first, beside `prune_wire_slot_counters`. Without this, the want rows of one friend
+would reach their cap after 1 000 wants, and no new want would go out.
 
 *Before a send* the friend must still be on this exchange's list. If not: a match row is
 deleted, and a want row is set to `done`. A `withdrawn` row is sent all the same, because
@@ -591,27 +627,39 @@ the old friend still holds the want.
 | waiting and sent match rows | 1 000 | the match is not written, `forwards_cut` rises |
 | finished match rows | 5 000 | the oldest is deleted. The match may be sent again, and the other side's queue id then drops it |
 
+*The call key* is `fs:<tries>:<digest>`, where the digest covers the friend, the kind of row,
+the record ids, what is sent and the try number, like `withdrawal_key`
+([withdrawals.rs:242](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L242)). The
+receiver remembers its answer by sender and key only, and does not compare the content
+([dedup.rs:248](../../../../crates/async_queue/src/dedup.rs#L248)). So the row key must never be
+the call key: a `paused` or `withdrawn` version would get the old answer, and the friend would
+never read it.
+
 *Sending* uses `queued::enqueue`
 ([queued.rs:14](../../../../crates/roym_exchange/src/app/drive/queued.rs#L14)) with
 `deposit_first: false`, because `exchange` has no mailbox. `retry_until_secs` is the want's
 close time, at most 30 days from now. With that field the host does not stop after its 54
 attempts. It goes on, at most 15 minutes apart, until that time
-([outbox_forwarding.rs:252-268](../../../../crates/router/src/proxy/outbox_forwarding.rs#L252)). The
-row is stored as `sent` with its key before the call. Then:
+([outbox_forwarding.rs:252-268](../../../../crates/router/src/proxy/outbox_forwarding.rs#L252)).
+Before the call, the step stores the open-call row, and then the row as `sent`. Then:
 
 | What the host says | Where it shows | What the step does |
 | --- | --- | --- |
 | `Delivered` | a status read | the row is `done` |
-| `Pending` | a status read | wait. Right after the send it also starts the hold of D-F5-11 |
+| `Pending` or `Deposited` | a status read | the call stays open. Nothing more goes to this friend (D-F5-11) |
 | a refusal | an `Err` from `enqueue_tracked` when the friend answers at once; `Rejected` in a later status read | a failed try |
 | `GivenUp` | a status read | `stopped` when the want is closed; else a failed try |
-| no status | a status read | send again with the **same** key; it counts as a try. The drive was stopped between the two writes, or the host deleted the status 14 days after the call ended |
+| no status | a status read | send again with the **same** key; `tries` does not change. The drive was stopped before the call, or the host deleted the status 14 days after the call ended. A friend that already took the call answers from its memory or takes a repeat, which does nothing |
 
-A failed try gets a **new** key, because the receiver keeps its answer under the old one.
-It waits 24 hours. After 5 tries the row is `stopped` and `forwards_refused` rises. The
-usual reason is that the other owner has not added this exchange yet. A refusal
-`rate-limited` is not a failed try: the host itself tries it again
-([dual_build.rs:45](../../../../crates/roym_core/src/dual_build.rs#L45)).
+Every result except `Pending` and `Deposited` ends the open call. The result changes the row
+only when the row is still `sent` and its call key is still that key. When a new version has
+changed the row in between, or the row was deleted, the step only deletes the open-call row. A
+new version is then sent next.
+
+A failed try raises `tries`, so the next call has a **new** key. It waits 24 hours. After 5
+tries the row is `stopped` and `forwards_refused` rises. The usual reason is that the other
+owner has not added this exchange yet. A refusal `rate-limited` is not a failed try: the host
+itself tries it again ([dual_build.rs:45](../../../../crates/roym_core/src/dual_build.rs#L45)).
 
 **D-F5-11. The place in the drive, and a friend that is off.** The first try to a node
 that is off can take 2 s ([proxy.rs:99](../../../../crates/router/src/proxy.rs#L99)). The drive
@@ -624,12 +672,23 @@ send before the feed would always stop the feed.
   end is 2.5 s + 2 s = 4.5 s, inside the 5 s of the wake.
 - **At most 2 sends in one drive.** Friends take turns. For one friend, `withdrawn` and
   `paused` rows go first, then `active` rows, then matches; the oldest first.
-- **The hold is for the friend, not for the row.** When the status right after a send is
-  not `Delivered`, the step writes the row `friend-hold:<address>` in `node_state`, with
-  `hold_until_secs` 10 minutes ahead (not `at_secs`, see D-F5-7). Until then nothing new
-  is sent to that friend. So a friend that is off costs at most one slow try in 10 minutes,
-  however many rows wait. The host's own queue keeps the call that was already sent.
-- **`again` is true only when a due row waits for a friend with no hold.** So an off friend
+- **One open call for each friend.** The row `friend-call:<address>` in `node_state` holds the
+  key of the call that the host has for this friend, and the id of its row in `friend_sends`.
+  While it exists, nothing more is sent to this friend. Each drive reads the status of the open
+  calls first, before it sends. A friend that answers at once has its open call ended in the
+  same drive.
+- **Why only one.** The host tries each waiting call again, at least every 15 minutes. One loop
+  does this for **all services of the node**, one call after another
+  ([outbox_forwarding.rs:72](../../../../crates/router/src/proxy/outbox_forwarding.rs#L72)), and a
+  service may have at most 10 000 waiting calls
+  ([types.rs:92](../../../../crates/async_queue/src/queue/types.rs#L92)). If every row for a friend
+  that is off became a waiting call, the notifications of every service would wait behind them.
+  With this rule, a friend that is off costs the drive one slow try, and costs the host one call
+  in each turn, however many rows wait.
+- **When the friend comes back,** the host delivers the open call within 15 minutes. The next
+  drive sees it and sends the rest, 2 in each drive. A withdrawal that came later is the first
+  of them.
+- **`again` is true only when a due row waits for a friend with no open call.** So an off friend
   does not make the drives follow each other.
 - When other work fills every drive, the step waits. Notifications and status reads for
   this exchange's own people are more urgent than a friend's copy.
@@ -829,6 +888,8 @@ with a full `mise run verify`. Commit after each step.
 - `parse_single_response` checks the limits of D-F5-3 before anything else reads the
   answer. The names on one result are checked against a set, not against a list. A bad
   answer is `unreadable`, and the other exchanges' results stay.
+- `verify_outcomes` and `try_group` follow "The check budget" and "A refused copy" of D-F5-3.
+  Each part has its own `verified`, `refused` and `truncated` in the report.
 - `probe_info` ([client_sources.rs:86](../../../../crates/roym_exchange/src/app/client_sources.rs#L86))
   cleans the friend list with the same function.
 - One result makes one `HitSource` for each name in `sources`. `via` holds the
@@ -960,9 +1021,10 @@ with a full `mise run verify`. Commit after each step.
   friend that is no longer on the list. A want row that was never sent is deleted.
 - `drive/friend_sends.rs` sends and polls (D-F5-10, D-F5-11), with the pattern of
   [withdrawals.rs](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs) for the states, but
-  as the last step of `drive_until`, with the hold for each friend and the friend check
-  before each send. At most 100 rows are examined in one drive. The next drive goes on
-  after the last one. The three caps are read once for each job, as `QueueCaps` does.
+  as the last step of `drive_until`, with one open call for each friend and the friend check
+  before each send. It polls the open calls only, never all rows. At most 100 waiting rows are
+  examined in one drive. The next drive goes on after the last one. It also deletes old rows
+  (D-F5-10). The three caps are read once for each job, as `QueueCaps` does.
 - `MatchingCounts` gains the two counters of B15.
 - Tests: T18, T23, T24.
 
@@ -1047,8 +1109,8 @@ same answer.
 | T7 | full own page + 4 full parts + report ≤ 768 KiB; a friend's cursor names the last result it sent; one too large result between two small ones, and one at the start, are skipped and the rest is sent; a part has no facets; a part that is too large is `unreadable` | unit |
 | T8 | one slow, one refusing and one off friend are named; the others' results are there; the answer comes in time | unit and parity |
 | T9 | `browse-source` with a friend's address works and adds no source row; `find` gives the `friends` list also with `hops: 0` and with `max_hops` 0 | unit |
-| T10 | the client reads parts; `sources[0]` is the own exchange; evidence of one friend never labels another's result; a friend's copy with a newer claimed time and a bad envelope is refused, and the own copy still shows; each limit of D-F5-3 makes that answer `unreadable` and keeps the other exchanges' results; a friend list with 1 000 entries keeps 4 | unit, library |
-| T11 | 8 sources with 4 full parts: at most 70 envelope checks, also when every friend sends a bad newer copy of the own results | unit, library |
+| T10 | the client reads parts; `sources[0]` is the own exchange; evidence of one friend never labels another's result; a friend's copy with a newer claimed time and a bad envelope is refused, and the own copy still shows; each limit of D-F5-3 makes that answer `unreadable` and keeps the other exchanges' results; a friend list with 1 000 entries keeps 4; a long Hindi label is cut at a full character; a refused friend copy names the friend and counts in that friend's part, not in the exchange that answered | unit, library |
+| T11 | 8 sources with 4 full parts: at most 70 envelope checks. One exchange with 50 good own results, and 4 friends that each send bad newer copies of 10 of them: all 50 still show. The same with 4 friends that send real older versions. One bad friend does not stop the results of a good friend, and its part is `truncated` | unit, library |
 | T12 | the minute window counts and resets; the prune deletes old minute rows and keeps the current one | unit, `wire_slot` |
 | T13 | the 61st forwarded search in a minute is refused; it does not use the hour slot; a false last `visited` entry uses the hour slot; `visited` with the caller's own DID and `hops: 1` uses the hour slot; the 11th search of one caller in a minute does not forward; own-node calls count for forwarding only | unit |
 | T14 | the worst `find` fits the time (measured, not in CI) | parity, ignored test |
@@ -1060,7 +1122,7 @@ same answer.
 | T20 | after the close time: no match, row pruned | unit |
 | T21 | a match now, and a match from a later offering; `open_to` is respected; the offerer is not told; the want is in no search and goes to no other friend | unit |
 | T22 | each check of `forwarded-match`, one test each, with the hidden offering and the want without an `inbox_address`; an edited want gets no old match | unit |
-| T23 | every line of the table in D-F5-10: an `Err` at once, `Rejected`, `GivenUp` before and after the close time, no status; a failed try waits 24 h with a new key and stops after 5; an off friend with 200 rows gets one try in 10 minutes, and the feed read, a notification and the other friend's rows still go in the same drive; at most 100 rows examined and none starved; each cap of D-F5-10, and a withdrawal is written when every cap is full; an active want or match row for a removed friend is not sent | unit |
+| T23 | every line of the table in D-F5-10: an `Err` at once, `Rejected`, `GivenUp` before and after the close time, `Deposited`, no status; a failed try waits 24 h with a new key and stops after 5; a new version of a `done` and of a `stopped` row is sent, with another call key; a withdrawal that comes while an older call is open is sent after that call ends, and the old result does not change its row; a drive that stops between the open-call row and the call loses nothing; an off friend with 200 rows has exactly one call in the host's queue after many drives, and the feed read, a notification and the other friend's rows still go in the same drive; when it comes back, all rows are sent; at most 100 rows examined and none starved; rows past `keep_until_secs` are deleted in every state, and the 1 001st want over time is still sent; each cap of D-F5-10, and a withdrawal is written when every cap is full; an active want or match row for a removed friend is not sent | unit |
 | T24 | the default reach policy, now with friends | unit, `reach/tests.rs` |
 | T25 | a friend's match is sent with its own envelope; it is dropped when the want is hidden, and when the offering is hidden while the row waits; the same offering on both exchanges notifies once | unit |
 | T26 | scenarios 342, 343 and 344 | parity |
@@ -1096,7 +1158,7 @@ same answer.
 | Writes with no limit for any verified caller (F1a P3, F2 P5) | friend check first, 1 000 wants, 50 matches, a cap for each friend and kind of row |
 | Remote answers with no size limit (F1b P2) | parts checked for size, count and names |
 | `call-all` slots (F0 P6, F1b P1) | D-F5-7 |
-| A dead peer is called every second (F1b R3, F2 R13, F4 R1, R2, R19) | one try, then the host's queue; a 10 minute hold for that friend; the step is last in the drive |
+| A dead peer is called every second (F1b R3, F2 R13, F4 R1, R2, R19) | one open call for each friend; the step is last in the drive |
 | A queued frame must be a JSON array (F2 R1) | `queued::enqueue` only |
 | A test for "offline" before the box is ticked (F2 R2) | T32 stops a real node |
 | Row limits and starvation (F2 P4, P20, P22) | T23 |
@@ -1161,6 +1223,10 @@ All in [deferred-backlog.md](../../deferred-backlog.md).
 - "A find across exchanges has no facets, no sort across sources and no next page"
   (695): each friend part has a `next_cursor`, and the Hub opens the friend directly.
 - "More want-reach policies than the default" (729): the friend half now exists.
+- "One unreachable peer slows the whole outbox tick" (303): add that the notifications of
+  `exchange` have this problem too. Calls to an `inbox` that is off add up, at most 20 a day
+  for one receiver, each for up to 7 days. The calls of F5 do not add up, because there is one
+  open call for each friend.
 
 **Add:**
 
