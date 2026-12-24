@@ -1,0 +1,140 @@
+//! Tests for a search that one exchange passes on to its friend exchanges:
+//! the same answer on both builds, and what a burst of searches does to the
+//! node while its friends are slow.
+
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+use serde_json::{Value, json};
+use syneroym_roym_core::{clock, services};
+use syneroym_rpc::JsonRpcRequest;
+use syneroym_sandbox_wasm::AppSandboxEngine;
+use tokio::{task::JoinSet, time};
+
+use super::{fixtures::*, fixtures_status::*, helpers::*, slow_friend};
+
+/// Writes this exchange's settings again, now with these friends.
+async fn set_friends(h: &Harness, friends: Value) {
+    let (current, _) = both_rpc(h, "exchange.settings", json!({})).await;
+    let mut settings = current["result"].clone();
+    settings["friends"] = friends;
+    let (w, n) = both_rpc(h, "exchange.set-settings", settings).await;
+    assert!(w["result"].is_object(), "set-settings wasm: {w}");
+    assert!(n["result"].is_object(), "set-settings native: {n}");
+}
+
+#[tokio::test]
+async fn scenario_342_a_search_passed_on_to_a_friend_matches_the_native_and_wasm_builds() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    ensure_dir2_synorg(&h).await;
+    enrol_signing(&h, "catalog").await;
+    let friend = did_for_service("exchange2");
+    set_friends(&h, json!([{ "address": friend, "label": "Second exchange" }])).await;
+    publish_offering_to_primary(&h, "near-hedge", "Hedge trimming here").await;
+    publish_offering_to_dir2(&h, "far-hedge", "Hedge trimming there").await;
+    both_rpc(&h, "exchange.add-source", json!({ "did": "did:key:hForeignWire" })).await;
+
+    let (mut wasm, mut native) = both_rpc(&h, "exchange.find", json!({})).await;
+    wasm["result"]["run_id"] = json!("stripped_run_id");
+    native["result"]["run_id"] = json!("stripped_run_id");
+    assert_eq!(stripped(&wasm), stripped(&native));
+
+    let outcome = &wasm["result"]["outcomes"][0];
+    assert_eq!(outcome["error"], Value::Null, "{wasm}");
+    assert_eq!(outcome["friends"][0]["address"], json!(friend), "{wasm}");
+    assert_eq!(outcome["parts"][0]["source"], json!(friend), "{wasm}");
+    assert_eq!(outcome["parts"][0]["outcome"], "ok", "{wasm}");
+    assert_eq!(outcome["parts"][0]["verified"], 1, "{wasm}");
+
+    let hits = wasm["result"]["hits"].as_array().unwrap();
+    assert_eq!(hits.len(), 2, "{wasm}");
+    let found: Vec<(&str, &Value, &Value)> = hits
+        .iter()
+        .map(|hit| {
+            let source = &hit["sources"][0];
+            (hit["title"].as_str().unwrap(), &source["source"], &source["via"])
+        })
+        .collect();
+    let asked = json!("did:key:hForeignWire");
+    assert!(found.contains(&("Hedge trimming here", &asked, &Value::Null)), "{wasm}");
+    assert!(found.contains(&("Hedge trimming there", &json!(friend), &asked)), "{wasm}");
+}
+
+/// The words of the engine when a service already runs as many instances as
+/// it may. A caller then tries again.
+const ALL_INSTANCES_BUSY: &str = "concurrent limit";
+
+/// Searches as one caller, again and again, until the time is over.
+async fn search_until(engine: Arc<AppSandboxEngine>, caller_did: String, end: Instant) {
+    let search = env("exchange.search", json!({ "query": {}, "hops": 1 })).to_string();
+    let request = JsonRpcRequest {
+        jsonrpc: "2.0".to_string(),
+        method: "invoke".to_string(),
+        params: json!([search]),
+        id: None,
+        idempotency_key: None,
+    };
+    let exchange = did_for_service("exchange");
+    while Instant::now() < end {
+        let answer = engine
+            .execute_wasm_json_from_wire(
+                &exchange,
+                services::EXCHANGE.interface,
+                &request,
+                Some(custom_caller(&caller_did)),
+            )
+            .await;
+        if let Err(error) = answer {
+            assert!(error.to_string().contains(ALL_INSTANCES_BUSY), "a search failed: {error}");
+        }
+        time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Runs the drive as soon as an instance is free for it.
+async fn drive_when_free(h: &Harness) -> Value {
+    for _ in 0..100 {
+        let (drive, _) =
+            h.local_invoke(services::EXCHANGE, &env("exchange.drive", json!({}))).await;
+        if !drive.to_string().contains(ALL_INSTANCES_BUSY) {
+            return drive;
+        }
+        time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("no instance became free for the drive");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_burst_of_searches_waits_for_a_slow_friend_in_at_most_two_batches() {
+    let h = harness().await;
+    let authority = FixtureAuthority::new("forward-burst");
+    let now = clock::now_secs();
+    let member = "did:key:zBurstMember".to_string();
+    authority.set_members(vec![valid_member_row(&authority, &member, now - 200, now - 100)]);
+    let mut settings = settings_body(policy_of("members", &[&authority]));
+    settings["friends"] = json!([{ "address": slow_friend::address(), "label": "Slow" }]);
+    let (w, _) = both_rpc(&h, "exchange.set-settings", settings).await;
+    assert!(w["result"].is_object(), "set-settings: {w}");
+
+    let end = Instant::now() + Duration::from_secs(5);
+    let mut callers = JoinSet::new();
+    for i in 0..20 {
+        let caller = format!("did:key:zBurstCaller{i}");
+        callers.spawn(search_until(h.wasm.engine.clone(), caller, end));
+    }
+    time::sleep(Duration::from_millis(2_500)).await;
+    let drive = drive_when_free(&h).await;
+    while let Some(caller) = callers.join_next().await {
+        caller.unwrap();
+    }
+
+    assert!(drive["result"].is_object(), "exchange.drive: {drive}");
+    let rows = service_row_count(&h, true, "exchange", "status_cache").await;
+    assert_eq!(rows, 1, "the drive read its remote authority");
+    assert!(slow_friend::held_in_all() >= 2, "searches were passed on");
+    let most = slow_friend::held_at_once();
+    assert!(most <= 2, "{most} batches waited at once");
+}

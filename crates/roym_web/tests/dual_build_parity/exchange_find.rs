@@ -435,15 +435,27 @@ async fn find_ceiling_run_of_eight_sources_fits_the_dispatch_budget() {
 
     let outcomes = fw["result"]["outcomes"].as_array().unwrap();
     assert_eq!(outcomes.len(), 8);
-    let total_verified: u64 = outcomes.iter().map(|o| o["verified"].as_u64().unwrap_or(0)).sum();
+    let parts: Vec<&Value> = outcomes.iter().flat_map(|o| o["parts"].as_array().unwrap()).collect();
+    assert_eq!(parts.len(), 32, "each source has four friend parts");
+    let total_verified: u64 = outcomes
+        .iter()
+        .chain(parts.iter().copied())
+        .map(|report| report["verified"].as_u64().unwrap_or(0))
+        .sum();
     assert_eq!(total_verified, 50, "at most fifty results are verified: {fw}");
     for outcome in outcomes {
         assert_eq!(outcome["refused"], 0);
         assert_eq!(outcome["error"], Value::Null);
     }
+    for part in parts {
+        assert_eq!(part["outcome"], "ok", "{part}");
+        assert_eq!(part["refused"], 0, "{part}");
+    }
 
     let hits = fw["result"]["hits"].as_array().unwrap();
     assert_eq!(hits.len(), 50);
+    let through_a_friend = hits.iter().filter(|hit| hit["sources"][0]["via"].is_string()).count();
+    assert_eq!(through_a_friend, 26, "three own results of each of eight sources come first");
     assert_eq!(fw["result"]["hits_truncated"], true);
 
     for hit in hits {

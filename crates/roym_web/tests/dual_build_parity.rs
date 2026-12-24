@@ -73,6 +73,8 @@ mod exchange_compat;
 mod exchange_filters;
 #[path = "dual_build_parity/exchange_find.rs"]
 mod exchange_find;
+#[path = "dual_build_parity/exchange_forward.rs"]
+mod exchange_forward;
 #[path = "dual_build_parity/exchange_matching.rs"]
 mod exchange_matching;
 #[path = "dual_build_parity/exchange_publish.rs"]
@@ -113,6 +115,8 @@ mod scheduling;
 mod search_scripts;
 #[path = "dual_build_parity/shop.rs"]
 mod shop;
+#[path = "dual_build_parity/slow_friend.rs"]
+mod slow_friend;
 #[path = "dual_build_parity/split.rs"]
 mod split;
 #[path = "dual_build_parity/statement.rs"]
