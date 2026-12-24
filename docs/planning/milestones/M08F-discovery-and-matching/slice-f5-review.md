@@ -34,6 +34,11 @@ All four are answered. I raise no new question.
 - **Q4 (a).** Agree. The four stages build in order.
 - **One thing the owner can decide early.** The Hub Matches chunk has 49 gzip bytes left (section 7.4). S13 will probably pass the stop, and the implementer will then stop and ask. A new stop value chosen now avoids that pause.
 
+**Owner decisions after this round (2026-12-24).**
+
+- The owner confirmed Q1 (b), Q2 (a), Q3 (a) and Q4 (a). P10 and P13 stay open. Confirming an answer does not close them.
+- The owner accepted a new stop for the Hub Matches chunk: 10 240 raw / 3 584 gzip bytes. It is recorded in the plan, section 7.4.
+
 ### Findings
 
 #### P1 — major — A friend on the same node has no DID, and the plan does not say what happens

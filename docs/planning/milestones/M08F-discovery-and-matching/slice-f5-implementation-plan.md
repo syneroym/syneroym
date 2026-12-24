@@ -926,10 +926,12 @@ same answer.
 | `inbox` WASM, bytes | 201 398 | | 921 600 |
 | `catalog` WASM, bytes | 1 648 979 | | 1 814 528 |
 | Hub main script, gzip bytes | 102 318 | | 112 640 |
-| Hub Matches chunk, raw / gzip bytes | 8 555 / 3 023 | | 9 216 / 3 072 |
+| Hub Matches chunk, raw / gzip bytes | 8 555 / 3 023 | | 10 240 / 3 584 |
 
-The Matches chunk has only 49 gzip bytes left. The second name in S13 will probably
-pass its stop. The implementer then asks the owner. They do not raise the stop alone.
+The stop of the Matches chunk is new. Under the F4 stop (9 216 / 3 072) only 49 gzip
+bytes were left, and S13 adds the second name to this chunk. The owner accepted a
+larger stop on 2026-12-24. The implementer asks again only when the chunk passes this
+new stop. They do not raise a stop alone.
 
 **Stop and ask the owner** when: a component passes its stop; a measured time passes
 its stop (S0, S6); one offering job over 500 local and 500 forwarded wants takes more
