@@ -158,6 +158,19 @@ async fn a_refused_call_of_a_friend_method_reaches_the_sender_as_a_failure() {
         }
     }
 
+    let matched = env(
+        "exchange.forwarded-match",
+        json!({ "want_id": "int_none", "matched": "{}", "source_exchange": "did:key:zFriend" }),
+    );
+    for (label, (wasm, native)) in [
+        ("wire", wire_invoke(&h, services::EXCHANGE, &matched).await),
+        ("same node", h.local_invoke(services::EXCHANGE, &matched).await),
+    ] {
+        for reply in [wasm, native] {
+            assert_eq!(reply["error"]["code"], -32603, "{label}: {reply}");
+        }
+    }
+
     // `exchange.publish` is not sent through a queue: its refusal is still an
     // answer the caller reads.
     let publish = env("exchange.publish", json!({ "envelope": "{}" }));

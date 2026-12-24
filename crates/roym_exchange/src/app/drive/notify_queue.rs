@@ -72,6 +72,10 @@ pub(in crate::app) struct QueueRow {
     pub matched_record_id: String,
     pub inbox_address: String,
     pub source_exchange: String,
+    /// The signed offering of a friend's match. A match found here is read
+    /// from the publications when it is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_envelope: Option<String>,
     pub retry_until_secs: u64,
     pub keep_until_secs: u64,
     pub state: QueueState,
@@ -172,6 +176,8 @@ pub(in crate::app) struct QueueRequest<'a> {
     pub match_intent_id: &'a str,
     pub matched_record_id: &'a str,
     pub matched_envelope: &'a str,
+    /// Keep the envelope in the row, because this exchange does not publish it.
+    pub keep_envelope: bool,
     pub want_closes_at_secs: u64,
     pub source_exchange: &'a str,
 }
@@ -289,6 +295,7 @@ pub(in crate::app) async fn enqueue_with_state<H: AppHost>(
         matched_record_id: request.matched_record_id.to_string(),
         inbox_address: request.inbox_address.to_string(),
         source_exchange: request.source_exchange.to_string(),
+        matched_envelope: request.keep_envelope.then(|| request.matched_envelope.to_string()),
         retry_until_secs,
         keep_until_secs,
         state: QueueState::Queued,
@@ -437,7 +444,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
     }
 
     async fn send_one(&mut self, row: &mut QueueRow) -> Result<SendOutcome, String> {
-        let Some(publication) =
+        let Some(matched) =
             recheck_row(self.host, self.settings, self.views, row, self.now, &mut self.cache_rows)
                 .await?
         else {
@@ -450,7 +457,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             role: row.role,
             own_intent_id: row.own_intent_id.clone(),
             own_issuer: row.own_issuer.clone(),
-            matched: publication.envelope,
+            matched,
             source_exchange: row.source_exchange.clone(),
             valid_until_secs: row.retry_until_secs,
         };

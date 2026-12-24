@@ -128,6 +128,7 @@ fn request<'a>(
         match_intent_id: offer_id,
         matched_record_id: offer_rec,
         matched_envelope: matching_envelope,
+        keep_envelope: false,
         want_closes_at_secs: closes,
         source_exchange: "did:key:zExchange",
     }
@@ -384,6 +385,7 @@ fn sent_row(key: &str, inbox: &str, retry_until: u64, keep_until: u64, queued_at
         matched_record_id: "rec_o".to_string(),
         inbox_address: inbox.to_string(),
         source_exchange: "did:key:zExchange".to_string(),
+        matched_envelope: None,
         retry_until_secs: retry_until,
         keep_until_secs: keep_until,
         state: QueueState::Sent,

@@ -170,7 +170,11 @@ async fn publication_for_intent<H: AppHost>(
     Ok(rows.into_iter().next())
 }
 
-async fn rewrite_intent<H: AppHost>(host: &H, intent_id: &str, now: u64) -> Result<(), String> {
+pub(in crate::app) async fn rewrite_intent<H: AppHost>(
+    host: &H,
+    intent_id: &str,
+    now: u64,
+) -> Result<(), String> {
     let Some(settings) = synorg::load_settings(host).await? else {
         return Ok(());
     };

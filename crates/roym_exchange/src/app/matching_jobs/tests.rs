@@ -378,6 +378,7 @@ fn finished_row(id: &str, keep_until: u64, queued_at: u64) -> QueueRow {
         matched_record_id: "rec_o".to_string(),
         inbox_address: "did:key:zInbox".to_string(),
         source_exchange: "did:key:zExchange".to_string(),
+        matched_envelope: None,
         retry_until_secs: keep_until,
         keep_until_secs: keep_until,
         state: QueueState::Done,
@@ -400,6 +401,7 @@ fn sample_request<'a>(inbox: &'a str) -> QueueRequest<'a> {
         match_intent_id: "int_o2",
         matched_record_id: "rec_o2",
         matched_envelope: "{}",
+        keep_envelope: false,
         want_closes_at_secs: 5_000,
         source_exchange: "did:key:zExchange",
     }
@@ -603,6 +605,7 @@ async fn an_oversized_notification_is_never_queued_or_sent() {
         match_intent_id: "int_o",
         matched_record_id: "rec_o",
         matched_envelope: &big,
+        keep_envelope: false,
         want_closes_at_secs: now + 3_600,
         source_exchange: "did:key:zExchange",
     };

@@ -237,6 +237,7 @@ async fn offer_one<H: AppHost>(
         match_intent_id: &job.intent_id,
         matched_record_id: &job.record_id,
         matched_envelope: &offering.envelope,
+        keep_envelope: false,
         want_closes_at_secs: row.closes_at_secs,
         source_exchange: ctx.source_exchange,
     };

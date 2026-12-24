@@ -18,7 +18,7 @@ use super::{
     helpers::{Harness, did_for_service, harness, owner_did, owner_identity, stripped},
 };
 
-fn signed_intent(key: &Identity, issuer: &str, mut payload: Value, now: u64) -> String {
+pub(super) fn signed_intent(key: &Identity, issuer: &str, mut payload: Value, now: u64) -> String {
     let slug = payload["slug"].as_str().unwrap().to_string();
     let kind: IntentKind = serde_json::from_value(payload["kind"].clone()).unwrap();
     let intent_id = derive_intent_id(issuer, kind, &slug).unwrap();
@@ -36,7 +36,7 @@ fn signed_intent(key: &Identity, issuer: &str, mut payload: Value, now: u64) -> 
     env.to_json().unwrap()
 }
 
-fn offering_payload(slug: &str, inbox: Option<&str>) -> Value {
+pub(super) fn offering_payload(slug: &str, inbox: Option<&str>) -> Value {
     let mut payload = json!({
         "kind": "offer",
         "slug": slug,
@@ -55,7 +55,7 @@ fn offering_payload(slug: &str, inbox: Option<&str>) -> Value {
     payload
 }
 
-fn want_payload(slug: &str, category: &str, inbox: Option<&str>, now: u64) -> Value {
+pub(super) fn want_payload(slug: &str, category: &str, inbox: Option<&str>, now: u64) -> Value {
     let mut payload = json!({
         "kind": "want",
         "slug": slug,
@@ -79,7 +79,7 @@ fn want_payload(slug: &str, category: &str, inbox: Option<&str>, now: u64) -> Va
     payload
 }
 
-async fn publish_intent(h: &Harness, envelope: &str) -> String {
+pub(super) async fn publish_intent(h: &Harness, envelope: &str) -> String {
     let (w, n) = publish_signed_offering(h, envelope).await;
     assert_eq!(stripped(&w), stripped(&n), "publish parity");
     assert!(w["result"]["intent_id"].is_string(), "publish failed: {w}");

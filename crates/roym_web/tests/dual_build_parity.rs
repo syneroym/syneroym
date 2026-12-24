@@ -75,6 +75,8 @@ mod exchange_filters;
 mod exchange_find;
 #[path = "dual_build_parity/exchange_forward.rs"]
 mod exchange_forward;
+#[path = "dual_build_parity/exchange_forward_wants.rs"]
+mod exchange_forward_wants;
 #[path = "dual_build_parity/exchange_matching.rs"]
 mod exchange_matching;
 #[path = "dual_build_parity/exchange_publish.rs"]

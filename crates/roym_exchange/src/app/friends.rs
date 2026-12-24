@@ -11,6 +11,7 @@ use syneroym_roym_core::{
 
 use super::{matching_jobs, no_exchange, synorg};
 
+pub(crate) mod matches;
 pub(in crate::app) mod sends;
 #[cfg(test)]
 pub(in crate::app) mod tests;
