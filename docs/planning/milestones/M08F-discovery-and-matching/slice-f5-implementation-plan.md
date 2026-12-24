@@ -6,7 +6,7 @@ do not have the planning conversation. This plan is meant to stand alone.*
 
 **Status: plan written 2026-12-24 by Claude Opus 5.6 (Claude Code). The owner
 answered all four questions (Q1 to Q4) on 2026-12-24, each as recommended. The
-findings of [plan review rounds 1 and 2](slice-f5-review.md) (P1 to P22) are worked
+findings of [plan review rounds 1 to 3](slice-f5-review.md) (P1 to P25) are worked
 into this text. The implementer is DeepSeek v4.1 Flash.**
 
 **Base.** The code links were checked on `2349d83e` (`main`, with F4 merged as
@@ -455,11 +455,19 @@ friend's copy with a false, newer time cannot push out the exchange's own copy. 
 reach `try_group`, which takes the first one that verifies. One answer still gives at
 most 5 copies of one intent.
 
+*The order in which copies are tried.* `build_order` sorts the copies of one intent by these
+keys: first the newest claimed time, then a copy that is not a friend copy, then merge order.
+A **friend copy** is a copy whose origin is not the exchange that answered. The second key is
+needed because a friend can change the text of a real envelope, for example add a space or an
+unknown field. The changed copy still passes the check, with the same record id and time: the
+signature and the record id are computed from the parsed envelope
+([envelope.rs:189](../../../../crates/signed_record/src/envelope.rs#L189)). With this order the
+exchange's own copy is checked first, and its text is the one that is kept.
+
 *The check budget.* One `find` checks at most 70 envelopes
 ([verify.rs:28](../../../../crates/roym_federated_query/src/verify.rs#L28)), and the newest
-claimed copy is checked first. A **friend copy** is a copy whose origin is not the exchange
-that answered. The person did not choose that node, so its copies must not use up the checks
-that good results need:
+claimed copy is checked first. The person did not choose the node that a friend copy comes
+from, so friend copies must not use up the checks that good results need:
 
 - After 5 failed checks of copies from one friend part, the client skips the other copies of
   that part. So one bad friend does not take the place of the good ones.
@@ -468,10 +476,13 @@ that good results need:
 - When a group already has a verified copy, a friend copy with another envelope is not
   checked and not listed. Today `try_group` checks each other version
   ([verify.rs:244](../../../../crates/roym_federated_query/src/verify.rs#L244)). A friend could
-  send real but older versions, which pass the check and still use the budget.
+  send real copies that are older or have a changed text. They pass the check and still use
+  the budget.
 
-A part with a skipped copy is marked `truncated` in its report, so the Hub offers
-**Search this friend**.
+A part is marked `truncated` in its report when one of the two limits (5 or 20) skipped a copy
+of it. The Hub then says that there is more, and offers **Search this friend** (S7). The third
+rule does not mark the part: a friend that has an older version is normal, and the person
+already sees that intent.
 
 *A refused copy* names its origin in `sources`. It counts in the `refused` number of that
 friend's part, which stands under the exchange that answered. It does not count in the
@@ -641,7 +652,9 @@ never read it.
 close time, at most 30 days from now. With that field the host does not stop after its 54
 attempts. It goes on, at most 15 minutes apart, until that time
 ([outbox_forwarding.rs:252-268](../../../../crates/router/src/proxy/outbox_forwarding.rs#L252)).
-Before the call, the step stores the open-call row, and then the row as `sent`. Then:
+Before the call, the step stores the open-call row. Then it stores the row as `sent`, and a
+want row gets `sent_before` in the same write. Only then it makes the call. So a row that is
+not `sent` was never sent with this key. Then:
 
 | What the host says | Where it shows | What the step does |
 | --- | --- | --- |
@@ -649,9 +662,10 @@ Before the call, the step stores the open-call row, and then the row as `sent`. 
 | `Pending` or `Deposited` | a status read | the call stays open. Nothing more goes to this friend (D-F5-11) |
 | a refusal | an `Err` from `enqueue_tracked` when the friend answers at once; `Rejected` in a later status read | a failed try |
 | `GivenUp` | a status read | `stopped` when the want is closed; else a failed try |
-| no status | a status read | send again with the **same** key; `tries` does not change. The drive was stopped before the call, or the host deleted the status 14 days after the call ended. A friend that already took the call answers from its memory or takes a repeat, which does nothing |
+| no status, and the row is `sent` with this key | a status read | send again with the **same** key; `tries` does not change, and the call stays open. The drive was stopped before the call, or the host deleted the status 14 days after the call ended. A friend that already took the call answers from its memory or takes a repeat, which does nothing |
+| no status, and any other row | a status read | only delete the open-call row. The drive was stopped before the row became `sent`, or a new version changed the row. The row then goes out in the normal way |
 
-Every result except `Pending` and `Deposited` ends the open call. The result changes the row
+The call stays open only in the two lines that say so. Every other line ends it. The result changes the row
 only when the row is still `sent` and its call key is still that key. When a new version has
 changed the row in between, or the row was deleted, the step only deletes the open-call row. A
 new version is then sent next.
@@ -897,8 +911,12 @@ with a full `mise run verify`. Commit after each step.
 - `dedupe_source` runs once for each origin of an answer (D-F5-3). The answer still gives
   one ordered list to `build_order`, so own results stay before friends' results.
 - `build_order` ([merge.rs:150](../../../../crates/roym_federated_query/src/merge.rs#L150)) keeps each
-  exchange's own order. In a group, the first source is the first in merge order,
-  and an own copy goes before a copy through a friend (point 2.2-10).
+  exchange's own order. It sorts the copies of a group by the three keys of D-F5-3:
+  newest claimed time, not a friend copy, merge order. This replaces the sort by time,
+  record id and address.
+- The `sources` of a hit have their own order, made after the check: a source that is not
+  through a friend goes first, then merge order (point 2.2-10). The two orders differ only
+  when a friend has a newer version that passes the check.
 - The labeler gets each part's `memberships` under its own key (D-F5-4). Held
   evidence names the friend as its source.
 - `run_find_with` ([client_find.rs:43](../../../../crates/roym_exchange/src/app/client_find.rs#L43))
@@ -939,20 +957,22 @@ with a full `mise run verify`. Commit after each step.
 - The hit card says "Found at B, through A" when `via` is set. The names come from the
   source labels and from the `friends` list. An unknown exchange shows its DID.
 - `friend_parts.ts`: under each exchange, one line for each friend that did not answer
-  `ok`, and a **Search this friend** button. The friends come from the `friends` list of the
+  `ok` or whose part is `truncated`, and a **Search this friend** button. For a `truncated`
+  part the line says that this friend has more results. It does not say that the friend
+  failed. The friends come from the `friends` list of the
   `find` answer. So the button is also there when no part exists: with
   **Also search friend exchanges** not ticked, or with `max_hops` 0. The button uses
   `createExchangeBrowse`
   ([exchange_browse.ts](../../../../crates/roym_web/ui/src/shop/exchange_browse.ts)) with the friend's
   address. It does not add the friend to the person's list.
-- When all friends are fine but own results already fill the page, one line says that
+- When no friend has such a line but own results already fill the page, one line says that
   the friends' results are after the own ones, with the same buttons.
 - The search form gets **Also search friend exchanges**, ticked by default.
 - English and Hindi strings for all of it.
 - `roymctl`: `serve --friend <address>[=<label>]` (repeatable), `--no-friends` and
   `--max-hops`. Without any of them, `serve` reads the stored settings first and sends
   the friends back (B18). `find --hops <0|1>`. The output prints `via` and one line
-  for each friend. `source_error_words`
+  for each friend, with the same words for a `truncated` part. `source_error_words`
   ([find.rs:18](../../../../apps/roymctl/src/commands/roym/find.rs#L18)) learns `rate-limited`.
 - Tests: T28, T30. Then `mise run verify`.
 
@@ -1110,7 +1130,7 @@ same answer.
 | T8 | one slow, one refusing and one off friend are named; the others' results are there; the answer comes in time | unit and parity |
 | T9 | `browse-source` with a friend's address works and adds no source row; `find` gives the `friends` list also with `hops: 0` and with `max_hops` 0 | unit |
 | T10 | the client reads parts; `sources[0]` is the own exchange; evidence of one friend never labels another's result; a friend's copy with a newer claimed time and a bad envelope is refused, and the own copy still shows; each limit of D-F5-3 makes that answer `unreadable` and keeps the other exchanges' results; a friend list with 1 000 entries keeps 4; a long Hindi label is cut at a full character; a refused friend copy names the friend and counts in that friend's part, not in the exchange that answered | unit, library |
-| T11 | 8 sources with 4 full parts: at most 70 envelope checks. One exchange with 50 good own results, and 4 friends that each send bad newer copies of 10 of them: all 50 still show. The same with 4 friends that send real older versions. One bad friend does not stop the results of a good friend, and its part is `truncated` | unit, library |
+| T11 | 8 sources with 4 full parts: at most 70 envelope checks. One exchange with 50 good own results, and 4 friends that each send bad newer copies of 10 of them: all 50 still show. The same with 4 friends that send real older versions; no part is `truncated`. The same with 4 friends whose addresses sort first and that send own results with one added field: all 50 show, and each keeps the own envelope. A friend with a newer version that passes gives the shown version, and the own exchange is still `sources[0]`. One bad friend does not stop the results of a good friend, and its part is `truncated` | unit, library |
 | T12 | the minute window counts and resets; the prune deletes old minute rows and keeps the current one | unit, `wire_slot` |
 | T13 | the 61st forwarded search in a minute is refused; it does not use the hour slot; a false last `visited` entry uses the hour slot; `visited` with the caller's own DID and `hops: 1` uses the hour slot; the 11th search of one caller in a minute does not forward; own-node calls count for forwarding only | unit |
 | T14 | the worst `find` fits the time (measured, not in CI) | parity, ignored test |
@@ -1122,12 +1142,12 @@ same answer.
 | T20 | after the close time: no match, row pruned | unit |
 | T21 | a match now, and a match from a later offering; `open_to` is respected; the offerer is not told; the want is in no search and goes to no other friend | unit |
 | T22 | each check of `forwarded-match`, one test each, with the hidden offering and the want without an `inbox_address`; an edited want gets no old match | unit |
-| T23 | every line of the table in D-F5-10: an `Err` at once, `Rejected`, `GivenUp` before and after the close time, `Deposited`, no status; a failed try waits 24 h with a new key and stops after 5; a new version of a `done` and of a `stopped` row is sent, with another call key; a withdrawal that comes while an older call is open is sent after that call ends, and the old result does not change its row; a drive that stops between the open-call row and the call loses nothing; an off friend with 200 rows has exactly one call in the host's queue after many drives, and the feed read, a notification and the other friend's rows still go in the same drive; when it comes back, all rows are sent; at most 100 rows examined and none starved; rows past `keep_until_secs` are deleted in every state, and the 1 001st want over time is still sent; each cap of D-F5-10, and a withdrawal is written when every cap is full; an active want or match row for a removed friend is not sent | unit |
+| T23 | every line of the table in D-F5-10: an `Err` at once, `Rejected`, `GivenUp` before and after the close time, `Deposited`, no status; a failed try waits 24 h with a new key and stops after 5; a new version of a `done` and of a `stopped` row is sent, with another call key; a withdrawal that comes while an older call is open is sent after that call ends, and the old result does not change its row; a drive that stops between the row marked `sent` and the call sends again with the same key; a drive that stops between the open-call row and the `sent` mark only deletes the open-call row, and the row then goes out with `sent_before` set, so a later withdrawal reaches a friend that was off; an off friend with 200 rows has exactly one call in the host's queue after many drives, and the feed read, a notification and the other friend's rows still go in the same drive; when it comes back, all rows are sent; at most 100 rows examined and none starved; rows past `keep_until_secs` are deleted in every state, and the 1 001st want over time is still sent; each cap of D-F5-10, and a withdrawal is written when every cap is full; an active want or match row for a removed friend is not sent | unit |
 | T24 | the default reach policy, now with friends | unit, `reach/tests.rs` |
 | T25 | a friend's match is sent with its own envelope; it is dropped when the want is hidden, and when the offering is hidden while the row waits; the same offering on both exchanges notifies once | unit |
 | T26 | scenarios 342, 343 and 344 | parity |
 | T27 | method contract and golden files for the new and changed methods; `shop_browse.json` is the same | `method_contract` |
-| T28 | friends editor; every settings writer keeps both fields; friend lines; **Search this friend**; Hindi | Vitest |
+| T28 | friends editor; every settings writer keeps both fields; friend lines, also for a `truncated` part, with words that do not say it failed; **Search this friend**; Hindi | Vitest |
 | T29 | the match card and hit card name two exchanges; the publish screen names friends | Vitest |
 | T30 | `serve` keeps, sets and clears friends; `find --hops`; output | `roymctl`, `tests/friends.rs` |
 | T31 | a search adds no exchange to the person's list, also after a removal | unit |
