@@ -104,11 +104,15 @@ pub async fn publish_offering_locally(
     title: &str,
     summary: &str,
 ) -> String {
-    let saved =
-        node.rpc_ok("intent.set", offering_payload(node, slug, category, title, summary)).await;
-    let intent_id = saved["intent_id"].as_str().expect("offering id").to_string();
+    publish_locally(node, offering_payload(node, slug, category, title, summary)).await
+}
+
+/// Saves the intent and publishes it to the exchange on the same node.
+pub async fn publish_locally(node: &Node, intent: Value) -> String {
+    let saved = node.rpc_ok("intent.set", intent).await;
+    let intent_id = saved["intent_id"].as_str().expect("intent id").to_string();
     let got = node.rpc_ok("intent.get", json!({ "intent_id": intent_id })).await;
-    let envelope = got["envelope"].as_str().expect("offering envelope").to_string();
+    let envelope = got["envelope"].as_str().expect("intent envelope").to_string();
     let published = node.rpc_ok("exchange.publish", json!({ "envelope": envelope })).await;
     assert_eq!(published["intent_id"], intent_id, "local exchange.publish: {published}");
     intent_id

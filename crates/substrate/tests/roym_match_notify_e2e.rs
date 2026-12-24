@@ -25,7 +25,8 @@ use common::{
     roym_exchange::establish_synorg,
     roym_mailbox::{self, RoymMailbox},
     roym_match::{
-        inbox_items, publish_offering_locally, publish_offering_to, publish_want_to, want_payload,
+        inbox_items, publish_locally, publish_offering_locally, publish_offering_to,
+        publish_want_to, want_payload,
     },
 };
 use syneroym_sdk::SyneroymClient;
@@ -79,14 +80,7 @@ async fn publish_want_locally(
     close_at_secs: u64,
     now: u64,
 ) -> String {
-    let saved =
-        node.rpc_ok("intent.set", want_payload(node, slug, category, close_at_secs, now)).await;
-    let intent_id = saved["intent_id"].as_str().expect("want id").to_string();
-    let got = node.rpc_ok("intent.get", json!({ "intent_id": intent_id })).await;
-    let envelope = got["envelope"].as_str().expect("want envelope").to_string();
-    let published = node.rpc_ok("exchange.publish", json!({ "envelope": envelope })).await;
-    assert_eq!(published["intent_id"], intent_id, "local exchange.publish: {published}");
-    intent_id
+    publish_locally(node, want_payload(node, slug, category, close_at_secs, now)).await
 }
 
 async fn pull_mailbox(node: &Node) -> mailbox::PullSummary {
