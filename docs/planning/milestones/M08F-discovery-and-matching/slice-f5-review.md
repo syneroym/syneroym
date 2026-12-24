@@ -368,7 +368,7 @@ The new stop for the Hub Matches chunk is in section 7.4. The four owner answers
 
 Plan reviewed: [slice-f5-implementation-plan.md](slice-f5-implementation-plan.md) after `bdf97416` (1 313 lines). The code facts are checked against the code of `main`. I checked each round 2 fix, and then I looked for new problems in the text that changed.
 
-**Summary:** 0 blockers, 0 major, 3 minor (P23 to P25). All 3 fixed in `8701cc78` by Claude Opus 5.6 (Claude Code), 2026-12-24, with an *Answer* at each finding. No later round has checked these fixes yet. All 6 round 2 fixes hold. No item stops the implementation. Each new item is a small change to the plan.
+**Summary:** 0 blockers, 0 major, 3 minor (P23 to P25). All 3 fixed in `8701cc78` by Claude Opus 5.6 (Claude Code), 2026-12-24, with an *Answer* at each finding. Round 4 checked these fixes: all 3 hold. All 6 round 2 fixes hold. No item stops the implementation. Each new item is a small change to the plan.
 
 ### The round 2 fixes, one by one
 
@@ -428,3 +428,22 @@ S5 has the rule that stops this: "an own copy goes before a copy through a frien
 *Answer:* D-F5-10: "no status" now has two lines in the table. The call is sent again only when the row is `sent` with this key. For any other row, only the open-call row is deleted. The text also says that `sent` and `sent_before` are stored in one write, before the call. Test T23.
 
 *Status:* Fixed (8701cc78)
+
+## Plan review round 4 — Claude Sonnet 5.6 (Claude Code), 2026-12-24
+
+Plan reviewed: [slice-f5-implementation-plan.md](slice-f5-implementation-plan.md) after `8701cc78` (1 333 lines). This round checks only the three round 3 fixes and the text that they changed.
+
+**Summary:** 0 open. All three fixes hold. No new item. The plan review is closed, and the implementation can start.
+
+### The round 3 fixes, one by one
+
+| Id | Result |
+| --- | --- |
+| P23 | Holds. The try order has the three sort keys, so the own copy is checked first. A friend's second copy is then skipped by the third rule of the check budget. T11 has the case with one added field. |
+| P24 | Holds. Only the limits of 5 and 20 mark a part, and the Hub and `roymctl` show a line for it. |
+| P25 | Holds. A row is stored as `sent` before the call, and a resend happens only for such a row. T23 has both places where a drive can stop. |
+
+### Two notes, not findings
+
+- [S5](slice-f5-implementation-plan.md#L917) says that the two orders differ only when a friend has a newer version. They also differ when two of the person's own exchanges hold different versions. The rule itself is complete. The Hub uses the first source for a label, for `home_exchange` and for `found_at`, and it loads the envelope by record id ([want_hit.ts:91](../../../../crates/roym_web/ui/src/exchanges/want_hit.ts#L91)). So nothing breaks.
+- A friend with more than 10 matches and no skipped copy gets no line, unless own results fill the page. The person sees 10 of them. `find` has no next page for any exchange today, and the backlog already records that ("A find across exchanges has no facets, no sort across sources and no next page"). So this is not an item. If the owner wants a "more results" line, the part's `next_cursor` is enough to draw it.
