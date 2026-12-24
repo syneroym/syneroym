@@ -1,6 +1,8 @@
 //! The calls this exchange keeps for its friends, one row each: a want to pass
 //! on, or a match to tell a friend about.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::IndexType};
@@ -14,6 +16,10 @@ use crate::app::{FRIEND_SENDS, ensure_coll, get_json, idx, put_json};
 
 /// The most want rows one friend may have.
 pub(in crate::app) const MAX_WANT_ROWS_PER_FRIEND: usize = 1_000;
+/// The most match rows of one friend that may be waiting or sent.
+pub(in crate::app) const MAX_OPEN_MATCHES_PER_FRIEND: usize = 1_000;
+/// The most finished match rows of one friend that are remembered.
+pub(in crate::app) const MAX_FINISHED_MATCHES_PER_FRIEND: usize = 5_000;
 const RETRY_WAIT_SECS: u64 = 86_400;
 const MAX_TRIES: u32 = 5;
 
@@ -248,6 +254,95 @@ pub(in crate::app) async fn end_want<H: AppHost>(
             row.restart(now);
             store(host, &row).await?;
         }
+    }
+    Ok(())
+}
+
+/// A match to tell one friend about.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::app) struct NewMatch<'a> {
+    pub friend: &'a str,
+    pub intent_id: &'a str,
+    pub record_id: &'a str,
+    pub offering_intent_id: &'a str,
+    pub offering_record_id: &'a str,
+    pub keep_until_secs: u64,
+}
+
+/// How many match rows each friend has open, read once for each job.
+#[derive(Debug, Default)]
+pub(in crate::app) struct MatchQueue {
+    open: BTreeMap<String, usize>,
+}
+
+impl MatchQueue {
+    /// Writes a row for this match, unless there is one already or the
+    /// friend's share is full. Returns whether it wrote one.
+    pub(in crate::app) async fn add<H: AppHost>(
+        &mut self,
+        host: &H,
+        found: NewMatch<'_>,
+        now: u64,
+        counts: &mut MatchingCounts,
+    ) -> Result<bool, String> {
+        ensure_sends(host).await?;
+        let row = FriendSend {
+            friend: found.friend.to_string(),
+            intent_id: found.intent_id.to_string(),
+            record_id: found.record_id.to_string(),
+            item: SendItem::Match {
+                offering_intent_id: found.offering_intent_id.to_string(),
+                offering_record_id: found.offering_record_id.to_string(),
+            },
+            state: SendState::Waiting,
+            tries: 0,
+            not_before_secs: 0,
+            queued_at_secs: now,
+            keep_until_secs: found.keep_until_secs,
+        };
+        if load(host, &row.id()).await?.is_some() {
+            return Ok(false);
+        }
+        let open = match self.open.get(found.friend) {
+            Some(open) => *open,
+            None => {
+                forget_oldest_finished(host, found.friend).await?;
+                let filter = matches_in(found.friend, &["waiting", "sent"]);
+                paging::count(host, FRIEND_SENDS, Some(filter)).await?
+            }
+        };
+        if open >= MAX_OPEN_MATCHES_PER_FRIEND {
+            self.open.insert(found.friend.to_string(), open);
+            counts.forwards_cut = counts.forwards_cut.saturating_add(1);
+            return Ok(false);
+        }
+        store(host, &row).await?;
+        self.open.insert(found.friend.to_string(), open + 1);
+        Ok(true)
+    }
+}
+
+fn matches_in(friend: &str, states: &[&str]) -> String {
+    json!({ "$and": [
+        { "friend": friend },
+        { "kind": "match" },
+        { "state": { "$in": states } },
+    ] })
+    .to_string()
+}
+
+/// A forgotten row may be sent again; the other side then drops the repeat.
+async fn forget_oldest_finished<H: AppHost>(host: &H, friend: &str) -> Result<(), String> {
+    let filter = matches_in(friend, &["done", "stopped"]);
+    let held = paging::count(host, FRIEND_SENDS, Some(filter.clone())).await?;
+    if held < MAX_FINISHED_MATCHES_PER_FRIEND {
+        return Ok(());
+    }
+    let mut rows: Vec<(String, FriendSend)> =
+        paging::query_all_with_ids(host, FRIEND_SENDS, Some(filter)).await?;
+    rows.sort_by_key(|(id, row)| (row.queued_at_secs, id.clone()));
+    for (id, _) in rows.into_iter().take(held + 1 - MAX_FINISHED_MATCHES_PER_FRIEND) {
+        remove(host, &id).await?;
     }
     Ok(())
 }

@@ -3,8 +3,10 @@ use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     clock,
-    intent::{self, IntentKind, IntentPayload, IntentStatus},
-    method::exchange::{ExchangeSettings, FriendRef, friends::ForwardWantInput},
+    intent::{self, IntentKind, IntentPayload, IntentStatus, OpenTo, RelationshipTerms},
+    method::exchange::{
+        AuthorityRef, ExchangeSettings, FriendRef, PublishInput, friends::ForwardWantInput,
+    },
     paging, store,
     testing::TestHost,
 };
@@ -14,9 +16,15 @@ use super::{
     wants::{self, ForwardedWant, MAX_WANTS_PER_FRIEND, WantStatus, forward_want},
 };
 use crate::app::{
-    FORWARDED_WANTS, FRIEND_SENDS, MATCH_JOBS, PUBLICATIONS, SETTINGS, SETTINGS_KEY,
-    matching_jobs::{self, MATCH_JOBS_CAP, MatchJob, PublishedVersion, tests::open_settings},
+    FORWARDED_WANTS, FRIEND_SENDS, MATCH_JOBS, NOTIFY_QUEUE, PUBLICATIONS, SEARCH_INDEX, SETTINGS,
+    SETTINGS_KEY, STATUS_CACHE,
+    matching_jobs::{
+        self, MATCH_JOBS_CAP, MatchJob, PublishedVersion,
+        tests::{offering, open_settings},
+    },
+    publication_ops,
     search_ops::tests::{sample_payload, sample_want_payload, signed_envelope},
+    status_cache::{self, CacheRow},
     synorg,
 };
 
@@ -280,4 +288,121 @@ async fn friends_jobs_neither_delay_an_own_job_nor_are_dropped_for_it() {
     let after = jobs(&host).await;
     assert_eq!(after.iter().filter(|j| j.forwarder.is_some()).count(), 1_000);
     assert_eq!(after.iter().filter(|j| j.forwarder.is_none()).count(), MATCH_JOBS_CAP - 2);
+}
+
+fn signed_offer(slug: &str, change: impl Fn(&mut IntentPayload)) -> String {
+    let (key, issuer) = owner_of_offers();
+    let mut payload = offering(slug, &["carpentry"], Some(INBOX));
+    payload.intent_id = intent::derive_intent_id(&issuer, payload.kind, slug).unwrap();
+    change(&mut payload);
+    signed_envelope(&payload, &key, clock::now_secs())
+}
+
+fn owner_of_offers() -> (Identity, String) {
+    let key = Identity::from_bytes(&[6; 32]);
+    let issuer = substrate::derive_did_key(&key.public_key());
+    (key, issuer)
+}
+
+async fn publish_here(host: &TestHost, envelope: String) {
+    host.set_caller_origin(CallerOrigin::Internal);
+    publication_ops::publish(host, PublishInput { envelope, storefront: None, thumbnail: None })
+        .await
+        .unwrap();
+    call_from(host, FRIEND_B);
+}
+
+async fn work_jobs(host: &TestHost) {
+    let settings = synorg::load_settings(host).await.unwrap().unwrap();
+    let mut warnings = Vec::new();
+    let deadline = clock::now_ms() as u64 + 3_000;
+    matching_jobs::run(host, &settings, &[], clock::now_secs(), deadline, &mut warnings)
+        .await
+        .unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// The friends and offerings of the match rows, sorted.
+async fn matches(host: &TestHost) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = match_rows(host)
+        .await
+        .into_iter()
+        .filter(|(_, row)| row["kind"] == "match")
+        .map(|(_, row)| {
+            let text = |key: &str| row[key].as_str().unwrap().to_string();
+            (text("friend"), text("offering_intent_id"))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+#[tokio::test]
+async fn a_friends_want_matches_offerings_listed_now_and_published_later() {
+    let host = host_with_friends().await;
+    publish_here(&host, signed_offer("first", |_| {})).await;
+    work_jobs(&host).await;
+    let (envelope, intent_id) = want("doors", 2, |_| {});
+    send(&host, &envelope).await.unwrap();
+    work_jobs(&host).await;
+
+    let (_, offerer) = owner_of_offers();
+    let id_of = |slug: &str| intent::derive_intent_id(&offerer, IntentKind::Offer, slug).unwrap();
+    assert_eq!(matches(&host).await, [(FRIEND_B.to_string(), id_of("first"))]);
+
+    publish_here(&host, signed_offer("second", |_| {})).await;
+    work_jobs(&host).await;
+    let mut expected =
+        vec![(FRIEND_B.to_string(), id_of("first")), (FRIEND_B.to_string(), id_of("second"))];
+    expected.sort();
+    assert_eq!(matches(&host).await, expected);
+
+    let told: Vec<Value> = paging::query_all(&host, NOTIFY_QUEUE, None).await.unwrap_or_default();
+    assert!(told.is_empty(), "no one here is told: {told:?}");
+    let searchable: Vec<Value> = paging::query_all(&host, SEARCH_INDEX, None).await.unwrap();
+    assert!(searchable.iter().all(|row| row["intent_id"] != intent_id.as_str()));
+}
+
+#[tokio::test]
+async fn an_offering_for_members_only_is_not_matched_to_a_lapsed_member() {
+    let authority = "did:key:zAuthority";
+    let host = host_with_friends().await;
+    let mut settings = settings_with(&[FRIEND_B]);
+    settings.policy.authorities.push(AuthorityRef {
+        address: "did:key:zAuthorityAddr".to_string(),
+        issuer_did: authority.to_string(),
+        label: String::new(),
+    });
+    store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    let (_, wanter) = owner();
+    let now = clock::now_secs();
+    let lapsed = CacheRow {
+        issuer_did: authority.to_string(),
+        member_did: wanter.clone(),
+        evidence: Default::default(),
+        authority_updated_at_secs: 1,
+        read_at_secs: 1,
+        listed_windows_synced: false,
+        valid_from_secs: now - 100,
+        valid_until_secs: now - 10,
+        intent_suspensions: Vec::new(),
+    };
+    store::ensure_coll(&host, STATUS_CACHE, &[]).await.unwrap();
+    let key = status_cache::cache_key(authority, &wanter);
+    store::put_json(&host, STATUS_CACHE, &key, &lapsed).await.unwrap();
+
+    publish_here(
+        &host,
+        signed_offer("members", |p| {
+            p.relationship = Some(RelationshipTerms {
+                open_to: OpenTo::Members,
+                member_of: Some(authority.to_string()),
+            });
+        }),
+    )
+    .await;
+    let (envelope, _) = want("doors", 2, |_| {});
+    send(&host, &envelope).await.unwrap();
+    work_jobs(&host).await;
+    assert!(matches(&host).await.is_empty());
 }

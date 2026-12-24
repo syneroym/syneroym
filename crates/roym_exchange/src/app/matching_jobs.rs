@@ -11,6 +11,7 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     admit, clock,
+    envelope::Response,
     intent::IntentKind,
     method::exchange::{ExchangeSettings, MatchingCounts},
     paging,
@@ -28,6 +29,7 @@ use super::{
     status_cache::{AuthorityView, CacheRowMap},
 };
 
+mod forwarded;
 mod offering;
 #[cfg(test)]
 pub(in crate::app) mod tests;
@@ -384,7 +386,7 @@ impl<H: AppHost> JobRun<'_, '_, H> {
                     queue_caps: &mut *self.queue_caps,
                 };
                 let outcome = match (&job.forwarder, job.kind) {
-                    (Some(_), _) => Ok(()),
+                    (Some(_), _) => forwarded::run(&mut ctx, &job).await,
                     (None, IntentKind::Offer) => offering::run(&mut ctx, &job).await,
                     (None, IntentKind::Want) => want::run(&mut ctx, &job).await,
                 };
@@ -429,4 +431,11 @@ pub(in crate::app) async fn matched_publication<H: AppHost>(
         return Ok(None);
     }
     Ok(Some(publication))
+}
+
+fn response_message(response: Response) -> String {
+    response
+        .error
+        .map(|error| error.message)
+        .unwrap_or_else(|| "the offering read failed".to_string())
 }

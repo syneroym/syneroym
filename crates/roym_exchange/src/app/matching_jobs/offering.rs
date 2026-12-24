@@ -15,10 +15,11 @@ use syneroym_roym_core::{
 
 use super::{
     CANDIDATE_PAGE, JobContext, MAX_CANDIDATE_ROWS, MAX_WANTS_PER_OFFERING, MatchJob,
-    NotificationBudget, matched_publication,
+    NotificationBudget, forwarded, matched_publication,
 };
 use crate::app::{
     drive::notify_queue::{self, EnqueueOutcome, QueueRequest},
+    friends::sends::{MatchQueue, NewMatch},
     open_to::open_to_admits,
     reach::{JobKind, ReachWant, default_reach},
     search_ops::{self, BrowseIndexRow, CandidateError},
@@ -69,6 +70,49 @@ pub(super) async fn run<H: AppHost>(
             continue;
         }
         offer_one(ctx, job, &offering, &row, &mut budget, &mut matches_so_far).await?;
+    }
+    offer_to_friends(ctx, job, &offering, &codes).await
+}
+
+/// Queues this offering for each friend's want that it matches.
+async fn offer_to_friends<H: AppHost>(
+    ctx: &mut JobContext<'_, '_, H>,
+    job: &MatchJob,
+    offering: &OfferingMatch,
+    codes: &[String],
+) -> Result<(), String> {
+    let mut queue = MatchQueue::default();
+    for want in forwarded::wants_for_offering(ctx, codes).await? {
+        if want.issuer == offering.issuer
+            || !browse::evaluate(
+                &want.query,
+                ctx.taxonomy,
+                &offering.item,
+                &offering.areas,
+                Skip::Nothing,
+                ctx.now,
+            )
+            .is_match()
+            || !open_to_admits(
+                ctx.host,
+                ctx.settings,
+                offering.members_of.as_deref(),
+                &want.issuer,
+                &mut ctx.cache_rows,
+            )
+            .await?
+        {
+            continue;
+        }
+        let found = NewMatch {
+            friend: &want.forwarder,
+            intent_id: &want.intent_id,
+            record_id: &want.record_id,
+            offering_intent_id: &job.intent_id,
+            offering_record_id: &job.record_id,
+            keep_until_secs: want.closes_at_secs,
+        };
+        queue.add(ctx.host, found, ctx.now, ctx.counts).await?;
     }
     Ok(())
 }

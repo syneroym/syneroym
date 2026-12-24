@@ -8,7 +8,6 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     area::Area,
     browse::{self, BrowseQuery, Skip},
-    envelope::Response,
     intent::IntentKind,
     matching::query_for_want,
     method::inbox::NotifyRole,
@@ -17,7 +16,7 @@ use syneroym_roym_core::{
 
 use super::{
     CANDIDATE_PAGE, JobContext, MAX_OFFERINGS_PER_WANT, MatchJob, NotificationBudget,
-    matched_publication,
+    matched_publication, response_message,
 };
 use crate::app::{
     browse_ops::{self, BrowseContext},
@@ -243,11 +242,4 @@ fn query_of(row: &BrowseIndexRow, envelope: &str) -> Option<BrowseQuery> {
     let env = Envelope::from_json(envelope).ok()?;
     let payload = serde_json::from_value(env.payload).ok()?;
     Some(query_for_want(&payload))
-}
-
-fn response_message(response: Response) -> String {
-    response
-        .error
-        .map(|error| error.message)
-        .unwrap_or_else(|| "the offering read failed".to_string())
 }

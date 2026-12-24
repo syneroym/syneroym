@@ -14,15 +14,19 @@ use syneroym_app_host::{
     },
 };
 use syneroym_roym_core::{
-    clock,
+    admit, clock,
     method::exchange::{ExchangeSettings, MatchingCounts},
     paging, services,
 };
 
 use super::{
     super::{
-        FRIEND_SENDS, NODE_STATE, PUBLICATIONS, counts, ensure_coll,
-        friends::sends::{self, FriendSend, SendItem, SendState, SendWhat},
+        FORWARDED_WANTS, FRIEND_SENDS, NODE_STATE, PUBLICATIONS, counts, ensure_coll,
+        friends::{
+            forwarded_key,
+            sends::{self, FriendSend, SendItem, SendState, SendWhat},
+            wants::{ForwardedWant, WantStatus},
+        },
         get_json,
         publication_ops::PublicationRow,
         put_json, search_ops, status_cache,
@@ -46,6 +50,16 @@ const NOT_LISTED_WAIT_SECS: u64 = 3_600;
 const CALL_ROW: &str = "friend-call";
 const TURN_KEY: &str = "friend-turn";
 
+/// What a waiting row does now.
+enum Outgoing {
+    /// The request to queue.
+    Frame(String),
+    /// Try again later.
+    Wait,
+    /// The row is of no use any more.
+    Drop,
+}
+
 /// The call the host holds for one friend, kept in `node_state`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct OpenCall {
@@ -61,6 +75,11 @@ fn start_after(friends: &mut [String], served: &str) {
         let turn = (at + 1) % friends.len();
         friends.rotate_left(turn);
     }
+}
+
+fn forward_want_frame(envelope: &str) -> Outgoing {
+    let params = json!({ "envelope": envelope });
+    Outgoing::Frame(json!({ "method": "exchange.forward-want", "params": params }).to_string())
 }
 
 fn call_id(friend: &str) -> String {
@@ -211,10 +230,14 @@ impl<H: AppHost> Run<'_, '_, H> {
         Ok(None)
     }
 
-    /// Ends go before new wants. Within each, the oldest goes first.
+    /// Ends go before new wants, and wants before matches. Within each, the
+    /// oldest goes first.
     async fn due_row(&self, friend: &str, limit: u32) -> Result<Option<FriendSend>, String> {
-        let classes =
-            [json!({ "what": { "$in": ["withdrawn", "paused"] } }), json!({ "kind": "want" })];
+        let classes = [
+            json!({ "what": { "$in": ["withdrawn", "paused"] } }),
+            json!({ "kind": "want" }),
+            json!({ "kind": "match" }),
+        ];
         for class in classes {
             let filter = json!({ "$and": [
                 { "state": "waiting" },
@@ -234,17 +257,17 @@ impl<H: AppHost> Run<'_, '_, H> {
 
     /// Makes the call for one waiting row. `false` when no call was made.
     async fn send(&mut self, mut row: FriendSend) -> Result<bool, String> {
-        let listed_friend = self.settings.friends.iter().any(|f| f.address == row.friend);
-        let withdrawn = matches!(row.item, SendItem::Want { what: SendWhat::Withdrawn, .. });
-        if !listed_friend && !withdrawn {
-            row.state = SendState::Done;
-            sends::store(self.host, &row).await?;
-            return Ok(false);
-        }
-        let Some(envelope) = self.envelope_of(&row).await? else {
-            row.not_before_secs = self.now.saturating_add(NOT_LISTED_WAIT_SECS);
-            sends::store(self.host, &row).await?;
-            return Ok(false);
+        let frame = match self.outgoing(&row).await? {
+            Outgoing::Frame(frame) => frame,
+            Outgoing::Wait => {
+                row.not_before_secs = self.now.saturating_add(NOT_LISTED_WAIT_SECS);
+                sends::store(self.host, &row).await?;
+                return Ok(false);
+            }
+            Outgoing::Drop => {
+                self.drop_row(&mut row).await?;
+                return Ok(false);
+            }
         };
         let call = OpenCall {
             row_kind: CALL_ROW.to_string(),
@@ -260,7 +283,7 @@ impl<H: AppHost> Run<'_, '_, H> {
             *sent_before = true;
         }
         sends::store(self.host, &row).await?;
-        match self.enqueue(&row, &call.key, &envelope).await {
+        match self.enqueue(&row, &call.key, frame).await {
             Ok(()) => self.end_if_delivered(&call).await?,
             Err(e) => {
                 self.warnings.push(format!("friend send to {}: {e}", row.friend));
@@ -270,10 +293,17 @@ impl<H: AppHost> Run<'_, '_, H> {
         Ok(true)
     }
 
-    async fn enqueue(&self, row: &FriendSend, key: &str, envelope: &str) -> Result<(), String> {
-        let frame =
-            json!({ "method": "exchange.forward-want", "params": { "envelope": envelope } })
-                .to_string();
+    /// A match row is deleted. A want row is kept as done: it still says which
+    /// friend was sent the want.
+    async fn drop_row(&self, row: &mut FriendSend) -> Result<(), String> {
+        if matches!(row.item, SendItem::Match { .. }) {
+            return sends::remove(self.host, &row.id()).await;
+        }
+        row.state = SendState::Done;
+        sends::store(self.host, row).await
+    }
+
+    async fn enqueue(&self, row: &FriendSend, key: &str, frame: String) -> Result<(), String> {
         let until = row.keep_until_secs.min(self.now.saturating_add(RETRY_UNTIL_SECS));
         queued::enqueue(
             self.host,
@@ -286,37 +316,86 @@ impl<H: AppHost> Run<'_, '_, H> {
         .await
     }
 
-    /// The signed version to send, or `None` when it cannot be sent now.
-    async fn envelope_of(&mut self, row: &FriendSend) -> Result<Option<String>, String> {
-        let SendItem::Want { what, envelope, .. } = &row.item else {
-            return Ok(None);
-        };
-        if *what == SendWhat::Withdrawn {
-            return Ok(envelope.clone());
+    /// The request for one row, as things are now. Only a withdrawal goes to
+    /// a friend that has left the list.
+    async fn outgoing(&mut self, row: &FriendSend) -> Result<Outgoing, String> {
+        let listed_friend = self.settings.friends.iter().any(|f| f.address == row.friend);
+        if let SendItem::Want { what: SendWhat::Withdrawn, envelope, .. } = &row.item {
+            return Ok(envelope.as_deref().map_or(Outgoing::Drop, forward_want_frame));
         }
-        if *what == SendWhat::Active && !self.is_listed(row).await? {
-            return Ok(None);
+        if !listed_friend {
+            return Ok(Outgoing::Drop);
         }
-        let publication: Option<PublicationRow> =
-            get_json(self.host, PUBLICATIONS, &row.record_id).await?;
-        Ok(publication.filter(|p| p.intent_id == row.intent_id).map(|p| p.envelope))
+        match &row.item {
+            SendItem::Want { what, .. } => self.want_frame(row, *what).await,
+            SendItem::Match { offering_intent_id, offering_record_id } => {
+                self.match_frame(row, offering_intent_id, offering_record_id).await
+            }
+        }
     }
 
-    async fn is_listed(&mut self, row: &FriendSend) -> Result<bool, String> {
-        let index = search_ops::rows_for_intent(self.host, &row.intent_id).await?;
-        let Some(want) = index.iter().find(|r| r.record_id == row.record_id) else {
+    async fn want_frame(&mut self, row: &FriendSend, what: SendWhat) -> Result<Outgoing, String> {
+        if what == SendWhat::Active && !self.is_listed(&row.intent_id, &row.record_id).await? {
+            return Ok(Outgoing::Wait);
+        }
+        let envelope = self.envelope_of(&row.intent_id, &row.record_id).await?;
+        Ok(envelope.as_deref().map_or(Outgoing::Wait, forward_want_frame))
+    }
+
+    /// A match goes while the friend's want is open and the offering is listed.
+    async fn match_frame(
+        &mut self,
+        row: &FriendSend,
+        offering_intent_id: &str,
+        offering_record_id: &str,
+    ) -> Result<Outgoing, String> {
+        let key = forwarded_key(&row.friend, &row.intent_id);
+        let want: Option<ForwardedWant> = get_json(self.host, FORWARDED_WANTS, &key).await?;
+        let open = want.is_some_and(|w| {
+            w.record_id == row.record_id
+                && w.status == WantStatus::Active
+                && w.closes_at_secs > self.now
+        });
+        if !open || !self.is_listed(offering_intent_id, offering_record_id).await? {
+            return Ok(Outgoing::Drop);
+        }
+        let Some(matched) = self.envelope_of(offering_intent_id, offering_record_id).await? else {
+            return Ok(Outgoing::Drop);
+        };
+        let params = json!({
+            "want_id": row.intent_id,
+            "matched": matched,
+            "source_exchange": admit::service_id(self.host).await,
+        });
+        let frame = json!({ "method": "exchange.forwarded-match", "params": params });
+        Ok(Outgoing::Frame(frame.to_string()))
+    }
+
+    async fn envelope_of(
+        &self,
+        intent_id: &str,
+        record_id: &str,
+    ) -> Result<Option<String>, String> {
+        let publication: Option<PublicationRow> =
+            get_json(self.host, PUBLICATIONS, record_id).await?;
+        Ok(publication.filter(|p| p.intent_id == intent_id).map(|p| p.envelope))
+    }
+
+    async fn is_listed(&mut self, intent_id: &str, record_id: &str) -> Result<bool, String> {
+        let index = search_ops::rows_for_intent(self.host, intent_id).await?;
+        let Some(found) = index.iter().find(|r| r.record_id == record_id) else {
             return Ok(false);
         };
         status_cache::listed(
             self.host,
             self.settings,
             self.views,
-            &want.issuer,
-            &want.intent_id,
+            &found.issuer,
+            &found.intent_id,
             ListedGuard {
-                listed_by: want.listed_by.as_deref(),
-                from_secs: want.listed_from_secs,
-                until_secs: want.listed_until_secs,
+                listed_by: found.listed_by.as_deref(),
+                from_secs: found.listed_from_secs,
+                until_secs: found.listed_until_secs,
                 now: self.now,
             },
             &mut self.cache_rows,
@@ -395,13 +474,20 @@ impl<H: AppHost> Run<'_, '_, H> {
     /// the call, or the status was deleted. A friend that took the call already
     /// does nothing with a repeat.
     async fn send_again(&mut self, call: &OpenCall, mut row: FriendSend) -> Result<(), String> {
-        let Some(envelope) = self.envelope_of(&row).await? else {
-            row.state = SendState::Waiting;
-            row.not_before_secs = self.now.saturating_add(NOT_LISTED_WAIT_SECS);
-            sends::store(self.host, &row).await?;
-            return self.close_call(call).await;
+        let frame = match self.outgoing(&row).await? {
+            Outgoing::Frame(frame) => frame,
+            Outgoing::Wait => {
+                row.state = SendState::Waiting;
+                row.not_before_secs = self.now.saturating_add(NOT_LISTED_WAIT_SECS);
+                sends::store(self.host, &row).await?;
+                return self.close_call(call).await;
+            }
+            Outgoing::Drop => {
+                self.drop_row(&mut row).await?;
+                return self.close_call(call).await;
+            }
         };
-        match self.enqueue(&row, &call.key, &envelope).await {
+        match self.enqueue(&row, &call.key, frame).await {
             Ok(()) => self.end_if_delivered(call).await,
             Err(e) => {
                 self.warnings.push(format!("friend send to {}: {e}", row.friend));
