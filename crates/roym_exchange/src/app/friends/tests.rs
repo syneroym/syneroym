@@ -14,7 +14,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    forwarded_key,
+    forwarded_key, sends,
     wants::{self, ForwardedWant, MAX_WANTS_PER_FRIEND, WantStatus, forward_want},
 };
 use crate::app::{
@@ -97,7 +97,7 @@ async fn jobs(host: &TestHost) -> Vec<MatchJob> {
 }
 
 async fn put_match_row(host: &TestHost, id: &str, friend: &str, intent_id: &str, state: &str) {
-    super::sends::ensure_sends(host).await.unwrap();
+    sends::ensure_sends(host).await.unwrap();
     let row = json!({ "friend": friend, "kind": "match", "state": state, "intent_id": intent_id });
     store::put_json(host, FRIEND_SENDS, id, &row).await.unwrap();
 }

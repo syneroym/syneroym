@@ -15,7 +15,7 @@ use syneroym_roym_core::{
     membership::{ModerationAction, ModerationDecisionPayload, ModerationScope},
     method::exchange::{ExchangeSettings, SearchInput, friends::PartOutcome},
     store,
-    testing::{HostCallKind, TestHost},
+    testing::{HostCallKind, RecordedCall, TestHost},
 };
 
 use crate::app::{
@@ -138,7 +138,7 @@ fn batches(host: &TestHost) -> Vec<Vec<(String, SearchInput, u32, bool)>> {
         .collect()
 }
 
-fn sent(call: syneroym_roym_core::testing::RecordedCall) -> (String, SearchInput, u32, bool) {
+fn sent(call: RecordedCall) -> (String, SearchInput, u32, bool) {
     let CallTarget::Service(friend) = call.target else { panic!("not a service call") };
     let args: Vec<String> = serde_json::from_str(&call.params).unwrap();
     let request: Value = serde_json::from_str(&args[0]).unwrap();

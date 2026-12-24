@@ -18,8 +18,11 @@ use super::{
     FRIEND_B, FRIEND_C, INBOX, host_with_friends, owner, signed_envelope, want, work_jobs,
 };
 use crate::app::{
-    DECISIONS, NOTIFY_QUEUE, drive,
-    drive::notify_queue::{self, QueueRow},
+    DECISIONS, NOTIFY_QUEUE,
+    drive::{
+        friend_sends,
+        notify_queue::{self, QueueRow},
+    },
     friends::{
         matches::{self, MAX_MATCHES_PER_WANT},
         sends::{self, SendItem, want_row_id},
@@ -52,7 +55,7 @@ async fn host_that_sent_a_want() -> (TestHost, String) {
     put_out(&host, envelope).await;
     let settings = synorg::load_settings(&host).await.unwrap().unwrap();
     let deadline = clock::now_ms() as u64 + 3_000;
-    drive::friend_sends::run(&host, &settings, deadline, &mut Vec::new()).await.unwrap();
+    friend_sends::run(&host, &settings, deadline, &mut Vec::new()).await.unwrap();
     host.set_caller_origin(CallerOrigin::Verified(FRIEND_B.to_string()));
     (host, want_id)
 }
