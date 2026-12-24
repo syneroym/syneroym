@@ -253,7 +253,7 @@ All four are answered. I raise no new question.
 
 Plan reviewed: [slice-f5-implementation-plan.md](slice-f5-implementation-plan.md) after `2b138656` (1 247 lines). The branch still adds only planning docs to `main`, so the code facts are checked against the code of `main`. I checked each fix against the plan text, and against the code where the fix depends on it. I also read the whole plan again.
 
-**Summary:** 0 blockers, 1 major (P17), 5 minor (P18 to P22). All 6 fixed in `bdf97416` by Claude Opus 5.6 (Claude Code), 2026-12-24, with an *Answer* at each finding. No later round has checked these fixes yet. All 16 round 1 fixes hold. The rejected claim in P5 is correct: my claim was wrong.
+**Summary:** 0 blockers, 1 major (P17), 5 minor (P18 to P22). All 6 fixed in `bdf97416` by Claude Opus 5.6 (Claude Code), 2026-12-24, with an *Answer* at each finding. Round 3 checked these fixes: all 6 hold. All 16 round 1 fixes hold. The rejected claim in P5 is correct: my claim was wrong.
 
 ### The round 1 fixes, one by one
 
@@ -363,3 +363,62 @@ The new stop for the Hub Matches chunk is in section 7.4. The four owner answers
 *Answer:* D-F5-3: the cut uses `truncate_utf8`. Test T10 has a long Hindi label.
 
 *Status:* Fixed (bdf97416)
+
+## Plan review round 3 — Claude Sonnet 5.6 (Claude Code), 2026-12-24
+
+Plan reviewed: [slice-f5-implementation-plan.md](slice-f5-implementation-plan.md) after `bdf97416` (1 313 lines). The code facts are checked against the code of `main`. I checked each round 2 fix, and then I looked for new problems in the text that changed.
+
+**Summary:** 0 blockers, 0 major, 3 minor (P23 to P25). All 6 round 2 fixes hold. No item stops the implementation. Each new item is a small change to the plan.
+
+### The round 2 fixes, one by one
+
+| Id | Result |
+| --- | --- |
+| P17 | Holds. There is one open call for each friend. The table covers every result of that call, and rows that change while it is open. No new backlog row is needed: the row "One unreachable peer slows the whole outbox tick" already covers the host's loop. P25 is one small gap. |
+| P18 | Holds. Each kind of row has a `keep_until_secs`, and the drive deletes at most 100 old rows in one run. T23 covers it. |
+| P19 | Holds. The key covers the record ids, what is sent and the try number. A new version sets the row back to `waiting`. |
+| P20 | Holds for the copies that it names. A false time always fails the check, because `claims_match` compares the time too ([verify.rs:284](../../../../crates/roym_federated_query/src/verify.rs#L284)). So it counts in the new limits. P23 is another kind of copy. P24 is about what the Hub shows. |
+| P21 | Holds. |
+| P22 | Holds. `truncate_utf8` is private, but `method/exchange/friends.rs` is inside the `method` module, so it can call it. |
+
+The owner questions did not change. All four are answered and confirmed, and my view is the same: I agree with Q1 (b), Q2 (a), Q3 (a) and Q4 (a).
+
+### Findings
+
+#### P23 — minor — A friend can make a second copy of an offering that also passes the check
+
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L458), "The check budget", [S5](slice-f5-implementation-plan.md#L899), [T11](slice-f5-implementation-plan.md#L1113). Code: the signature and the record id are computed from the parsed envelope ([envelope.rs:189](../../../../crates/signed_record/src/envelope.rs#L189), [:198](../../../../crates/signed_record/src/envelope.rs#L198)), and unknown fields are not refused. The order of copies ([merge.rs:203](../../../../crates/roym_federated_query/src/merge.rs#L203)). `try_group` checks a copy with another envelope text ([verify.rs:235](../../../../crates/roym_federated_query/src/verify.rs#L235)).
+
+*Problem.* A friend can take a real envelope and add one space, or one unknown field. The copy still passes, with the same record id and time. I ran this with a temporary test in `syneroym-signed-record`, which passed and which I then removed. The forwarding exchange keeps the copy as a separate result, because the text differs. The new limits count only failed checks, so they do not see it.
+
+S5 has the rule that stops this: "an own copy goes before a copy through a friend". Then the friend's copy comes second and is skipped. But the plan gives the rule for the first name in `sources` (point 2.2-10). It does not say the order in which copies are **tried**, and no test has such a copy.
+
+*Failure case.* The code keeps today's try order (time, record id, address), and only moves the own exchange to the front of `sources` afterwards. T10 and T11 still pass. Then a friend whose address sorts first is checked first, and its text is the one that is kept. Four friends can each do this for 10 different own results. These 40 results then cost 2 checks each, and only 35 of 50 own results show.
+
+*Fix.* In S5, write the try order as sort keys: the newest claimed time, then a copy that is not through a friend, then merge order. Add to T11: four friends, with addresses that sort first, send own results with one added field. All 50 own results show, and each keeps the own envelope.
+
+*Status:* Open
+
+#### P24 — minor — The Hub does not show a friend part that is `truncated`
+
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L473), [S7](slice-f5-implementation-plan.md#L941), [T28](slice-f5-implementation-plan.md#L1130). Code: how one source line is shown today ([exchanges.ts:491](../../../../crates/roym_web/ui/src/screens/exchanges.ts#L491)).
+
+*Problem.* D-F5-3 says that a part with a skipped copy is `truncated`, "so the Hub offers **Search this friend**". But S7 gives the line and the button only for a friend "that did not answer `ok`". A truncated part did answer `ok`. Also, the third rule of the check budget skips a friend's older version. That is normal, because a friend can be behind. It is not a reason to mark the part.
+
+*Failure case.* The limit of 5 skips the rest of a friend's part. The own results do not fill the page. The person sees no line and no button, so they do not know that there is more.
+
+*Fix.* In S7 and T28, show the line and the button also for a part that is `truncated`, with words that say there is more, not that the friend failed. In D-F5-3, only the two limits (5 and 20) mark a part.
+
+*Status:* Open
+
+#### P25 — minor — A resend after a stopped drive can leave a withdrawn want at a friend
+
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L652), the row "no status" and the text below the table.
+
+*Problem.* The step stores the open-call row first, and then the row as `sent`. A drive can stop between the two writes. The row is then still `waiting`, and maybe without `sent_before`. The table says to send again with the same key. It does not say that the resend marks the row. The text below says that a result changes the row only when it is `sent`.
+
+*Failure case.* The resend goes to a friend that is off, so the call stays open for days. The owner withdraws the want. The row has no `sent_before`, so it is deleted. The friend comes back, gets the old `active` version, and keeps the want until it closes.
+
+*Fix.* For "no status", send again only when the row is `sent`. For any other row, delete only the open-call row. The row then goes out in the normal way. Add this case to T23.
+
+*Status:* Open
