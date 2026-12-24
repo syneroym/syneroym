@@ -1,5 +1,5 @@
 ---
-status: draft
+status: done
 living-docs-touched:
   - docs/system-requirements-spec.md
   - docs/system-architecture.md
@@ -8,10 +8,12 @@ living-docs-touched:
   - docs/TERMINOLOGY.md
   - docs/demo/demo.md
   - docs/planning/deferred-backlog.md
+  - docs/planning/traceability-matrix.md
   - AGENTS.md
 demo:
   - crates/substrate/tests/e2e/demo/93-roym-find-filters.spec.ts
   - crates/substrate/tests/e2e/demo/94-roym-match-notify.spec.ts
+  - crates/substrate/tests/e2e/demo/95-roym-friend-exchange.spec.ts
 ---
 # Roym intent matching
 
@@ -78,8 +80,8 @@ Today's directory search keeps an ASCII-folded `text` field and filters with SQL
 | IM-9 | When a want is published, the exchange matches it once against current offerings and returns the first page to the wanter. | Unit: `crates/roym_exchange/src/app/matching_jobs/tests.rs` (`want_job_queues_only_opted_in_matching_offerings_as_offerer`, `after_publish_replay_does_nothing_and_new_versions_clean_stale_rows`), `client_find_for_want/tests.rs` (`published_only_limits_sources_refuses_when_none_and_skips_own_offers`, `published_only_asks_the_eight_newest_exchanges`); Parity: `crates/roym_web/tests/dual_build_parity/exchange_matching.rs` (scenario 341); Hub: `crates/roym_web/ui/src/wants/publish.test.ts`; Story: `94-roym-match-notify.spec.ts`. |
 | IM-10 | Until its close time, a want is a standing want. When an offering is published or changed, the exchange matches it against standing wants and notifies each matching wanter once per offering version. | Unit: `crates/roym_exchange/src/app/matching_jobs/tests.rs` (`offering_job_queues_only_matching_notified_wants`, `offering_job_pairs_equal_matching_pair_for_a_fixture`, `offering_job_cuts_at_five_hundred_wants_and_fifty_notifications`, `open_to_members_passes_without_a_row_and_checks_a_cached_one`), `reach/tests.rs` (`default_reach_notifies_the_other_side_and_forwards_wants`), `crates/roym_exchange/src/app/open_to/tests.rs`; Parity: `crates/roym_web/tests/dual_build_parity/exchange_matching.rs` (scenario 341); Substrate: `crates/substrate/tests/roym_match_notify_e2e.rs`; Story: `94-roym-match-notify.spec.ts`. |
 | IM-11 | When a want is published, the exchange also notifies the owners of matching offerings who opted in for that offering. | Unit: `crates/roym_exchange/src/app/matching_jobs/tests.rs` (`want_job_queues_only_opted_in_matching_offerings_as_offerer`), `reach/tests.rs` (`default_reach_notifies_the_other_side_and_forwards_wants`); Parity: `crates/roym_web/tests/dual_build_parity/exchange_matching.rs` (scenario 341); Substrate: `crates/substrate/tests/roym_match_notify_e2e.rs`. |
-| IM-12 | An exchange forwards a want once to its friend exchanges. A friend keeps it as a standing want until its close time, and sends matches back to the forwarding exchange, which notifies the wanter. A friend never forwards it on. | |
-| IM-13 | Closing a want, or its close time passing, ends all matching for it at every exchange that holds it. | F4 half: Unit: `crates/roym_exchange/src/app/matching_jobs/tests.rs` (`withdrawal_forgets_job_and_rows_on_both_sides`, `offering_job_queues_only_matching_notified_wants`), `drive/notify_queue/tests.rs` (`hidden_matched_offer_is_dropped_at_send`, `same_node_refusal_records_a_stop_and_stays_stopped`); Substrate: `crates/substrate/tests/roym_match_notify_e2e.rs`; Hub: `crates/roym_web/ui/src/matches/screen.test.ts` (hides a closed or withdrawn own want). The friend half is F5. |
+| IM-12 | An exchange forwards a want once to its friend exchanges. A friend keeps it as a standing want until its close time, and sends matches back to the forwarding exchange, which notifies the wanter. A friend never forwards it on. | Unit: `crates/roym_exchange/src/app/friends/tests.rs`, `friends/tests/matches.rs`, `drive/friend_sends/tests.rs`; Parity: `crates/roym_web/tests/dual_build_parity/exchange_forward_wants.rs` (`scenario_343_a_want_goes_to_a_friend_and_its_match_comes_back_parity`, `scenario_344_every_refusal_of_the_two_friend_methods_parity`); Substrate: `crates/substrate/tests/roym_friend_exchanges_e2e.rs` (`a_want_passed_to_a_friend_is_matched_and_a_closed_one_is_not`); Hub: `crates/roym_web/ui/src/wants/publish.test.ts`, `matches/screen.test.ts`; demo story 95. |
+| IM-13 | Closing a want, or its close time passing, ends all matching for it at every exchange that holds it. | F4 half: Unit: `crates/roym_exchange/src/app/matching_jobs/tests.rs` (`withdrawal_forgets_job_and_rows_on_both_sides`, `offering_job_queues_only_matching_notified_wants`), `drive/notify_queue/tests.rs` (`hidden_matched_offer_is_dropped_at_send`, `same_node_refusal_records_a_stop_and_stays_stopped`); Substrate: `crates/substrate/tests/roym_match_notify_e2e.rs`; Hub: `crates/roym_web/ui/src/matches/screen.test.ts` (hides a closed or withdrawn own want). Friend half: Unit: `crates/roym_exchange/src/app/friends/tests.rs` (`a_withdrawn_or_paused_version_removes_jobs_and_waiting_matches`, `a_want_past_its_close_time_is_pruned`), `drive/friend_sends/tests.rs` (`an_end_goes_only_to_the_friends_that_were_sent_the_want`); Substrate: `crates/substrate/tests/roym_friend_exchanges_e2e.rs` (`a_want_passed_to_a_friend_is_matched_and_a_closed_one_is_not`). |
 | **Notifications** | | |
 | IM-14 | A match notification is a call to a wire-reachable `notify` method on the receiver's `inbox` service, a small Roym service that does nothing else. It carries the matched intent's signed record and an idempotency key (want id, offering id, offering version). A repeated notification has no new effect. | Unit: `crates/roym_inbox/src/app/notify/tests.rs` (`a_repeat_answers_ok_and_stores_nothing_new`, `an_inbox_match_event_is_recorded_per_stored_row`), `crates/roym_exchange/src/app/drive/notify_queue/tests.rs` (`remote_send_builds_the_expected_queued_call`, `delivered_row_blocks_a_repeat_until_its_keep_until`), `matching_jobs/tests.rs` (`after_publish_replay_does_nothing_and_new_versions_clean_stale_rows`); Parity: `crates/roym_web/tests/dual_build_parity/inbox.rs` (`scenario_338_inbox_notify_list_and_mute_parity`); Substrate: `crates/substrate/tests/roym_match_notify_e2e.rs`. |
 | IM-15 | When the receiver is offline, the notification waits in the receiver's mailbox and is delivered when it wakes. Its time-to-live is the shorter of the want's remaining time and the mailbox's maximum. | Unit: `crates/roym_exchange/src/app/drive/notify_queue/tests.rs` (`remote_send_builds_the_expected_queued_call`), `crates/roym_inbox/src/app/notify/tests.rs` (`bad_inputs_get_their_order_refusals`), `app/list/tests.rs` (`pruning_drops_old_expired_and_excess_rows_oldest_first`); Substrate: `crates/substrate/tests/roym_match_notify_e2e.rs` (`offline_buyer_pulls_a_valid_notification_and_an_expired_one_is_refused`). |
@@ -160,10 +162,10 @@ The cost is bounded: an offering change is matched against the standing wants in
 
 ## Tasks
 
-- [ ] Write the slice plans (in M08F, together with wants and bids from the Value Exchange change).
+- [x] Write the slice plans (in M08F, together with wants and bids from the Value Exchange change).
 - [x] In-return terms on offerings and wants (built in M08D with the intent record; IM-1 and IM-2 through IN-4 and IN-5).
 - [x] Hard filters and FTS5 relevance at the exchange.
-- [ ] Standing wants, both match directions, forwarding to friends. F4 built standing wants (as the want rows of the search index) and both match directions at the publishing exchange; forwarding to friends is F5.
+- [x] Standing wants, both match directions, forwarding to friends. F4 built standing wants (as the want rows of the search index) and both match directions at the publishing exchange; F5 built forwarding to friend exchanges.
 - [x] The `inbox` service with its `notify` method, mailbox path, exchange allow-list, rate limits, size cap, `match` events.
 - [x] The time filter (IM-3, IM-21).
 - [x] Personal ranking on the participant's node.
@@ -185,7 +187,7 @@ Added when the [exchange and membership](../roym-exchange-membership/change.md) 
 
 - **IM-18: the event kind is `inbox.match`**, because every event kind has its service's prefix.
 - **IM-16: the exchange list is built by the node.** It holds every exchange that the person searches or published to. The person manages nothing.
-- **IM-11 and IM-12: one want-reach policy** at the exchange decides which friends get a want and which offerers are notified. M08F ships only the default policy, which does what IM-11 and IM-12 say.
+- **IM-11 and IM-12: one want-reach policy** at the exchange decides which friends get a want and which offerers are notified. M08F ships only the default policy, which does what IM-11 and IM-12 say. The friend half of it sends each want once to each friend.
 
 Added for F3 from the owner's answers to the F3 plan's questions on 2026-12-20 ([slice-f3-implementation-plan.md](../../milestones/M08F-discovery-and-matching/slice-f3-implementation-plan.md), section 2.1, Q3, Q4 and Q6) and the plan review:
 
@@ -200,7 +202,7 @@ Added for F4 from the owner's answers to the F4 plan's questions on 2026-12-21 (
 
 - **IM-9: the first page is a client search right after the publish (Q1 (a)).** `exchange.publish` keeps its answer. The Hub calls `exchange.find-for-want { intent_id, published_only: true }` after a successful publish, limited to the want's live `published_to` exchanges; none gives `not-published`. **First matches** skips the person's own issuer. A same-version publish replay queues no job (P5), and a delivered row stays `done` for the inbox's memory time (`keep_until_secs`: 30 days after queueing or the want's close time, whichever is earlier), or until the intent is withdrawn or its `inbox_address` changes.
 - **IM-10: pairs with the same issuer are skipped (P10).** Both match jobs and First matches skip an offering whose issuer is the want's issuer, so a person is not notified of their own offering. Each new offering version still notifies a matching wanter up to the daily limit; dedupe per `(want_id, offering_id)` for a week is a backlog row.
-- **IM-13: F4 builds the half at the publishing exchange; F5 the friend half.** A withdrawn version and a closed want stop matching at the exchange that holds the want; forwarding to friends is F5.
+- **IM-13: F4 builds the half at the publishing exchange; F5 the friend half.** A withdrawn version and a closed want stop matching at the exchange that holds the want. F5 sends the withdrawn version to friends.
 - **IM-15: the time to live is enforced by `valid_until_secs` checked in the inbox (P3).** The mailbox deposit lives up to 7 days whatever `retry_until_secs` says, because `max_wait_secs` comes from the row's age limit. The notification therefore carries `valid_until_secs` (the earlier of the want's close time and 7 days); the inbox refuses `expired` after it and hides it from the list, and `retry_until_secs` still stops needless sends.
 - **IM-17: turning off offerer notifications is a mute or a new version without `inbox_address`.** A muted intent is refused with `muted`; the exchange stops for that receiver and intent version for 24 hours on any final refusal (Q2 (a), P8). Both daily limits are 20 and use `day:` keys; a repeat is checked before the day slot.
 - **IM-14: a new version of a want does not send an old match again (P20, P24).** `done` and stopped `sent` rows keep their key across a new version of the want; they stay until `keep_until_secs` (the want's close time or 30 days after queueing, whichever is earlier, same as the inbox's memory) or are cleared on withdrawal or an `inbox_address` change. `retry_until_secs` bounds sending only. Only a truly new offering is queued, counted apart from an oversized drop (`notifications_oversize`, P23). Pending rows alone count toward the 5 000-row cap; finished memory rows have a 50 000-row cap (P25).
@@ -208,7 +210,7 @@ Added for F4 from the owner's answers to the F4 plan's questions on 2026-12-21 (
 **Written while building M08F F4 (2026-12-21 to 2026-12-22).**
 
 - **`open_to: members` is checked in matching.** `open_to_admits` admits an offering open to members only when the cached membership of the wanter is valid for the listed authority; the search filter still has no `open_to` field.
-- **The default reach policy is one function.** `reach::default_reach` answers the targets for both job kinds: wanters always, only opted-in offerers, and no friends yet. A later policy replaces this one function.
+- **The default reach policy is one function.** `reach::default_reach` answers the targets for both job kinds: wanters always, only opted-in offerers, and, since F5, each friend for a want. A later policy replaces this one function.
 - **`after_publish` failure leaves the publish answer unchanged.** A failure while writing the job or queue row is not reported to the publisher, because the publish answer had no warnings field; it is recorded in the exchange's durable warning log (`node_state`) and the next drive reports it. A same-version replay does not repair it; only a new version is matched.
 - **The inbox ignores unknown input fields on `inbox.notify`**, as wire methods do; its local methods refuse them.
 
@@ -216,6 +218,11 @@ Added for F5 from the owner's answers to the F5 plan's questions on 2026-12-24 (
 
 - **IM-12: only a want with an `inbox_address` goes to friend exchanges (Q2 (a)).** A match can only lead to a notification, and only a want with an `inbox_address` can be notified (EM-42). A want has one by default, because its **notify me** box is ticked. The Hub's publish screen names the friends of each exchange, so the person knows before they publish.
 - **IM-12: a new friend gets only want versions published after it was added (Q3 (a)).** Saving the friend list sends no existing want. The Hub says so next to the friends list, and F5 adds a backlog row for it.
+
+**Written while building M08F F5 (2026-12-24).**
+
+- **IM-13: a hide, an unpublish or a suspension of a want cannot be told to friends.** These give the exchange nothing signed to send. The friend keeps the want until it closes, and this exchange refuses the matches it sends back.
+- **IM-12: two exchanges on one node cannot forward wants to each other**, because a call inside one node carries no sender identity.
 
 ## Close-out
 

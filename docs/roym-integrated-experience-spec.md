@@ -866,6 +866,12 @@ For the first release (D1):
   answers queries by category, area, and filters.
 - A searcher's node queries each exchange it has been given, in parallel,
   and merges the answers.
+- **Friend exchanges.** An exchange owner may name up to 4 friend exchanges.
+  A search can be passed on to them, one hop, never further. A friend's
+  results come after the exchange's own results, and each names both
+  exchanges. A friend that does not answer in time is named. A published want
+  that asks to be told of new offerings also goes to each friend, and a match
+  from a friend notifies the wanter after their exchange has checked it.
 - Text search works in every script and across scripts. A word in Latin
   letters finds the same word written in Devanagari or Tamil, and common
   Latin spellings meet. Every word of the query must match. Chat search and

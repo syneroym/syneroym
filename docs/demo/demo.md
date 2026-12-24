@@ -1511,6 +1511,12 @@ yet. Bob publishes a matching cotton kurta, and Alice's **Matches** tab shows on
 match with the kurta. Alice taps **Stop matches for this**, so when Bob edits and publishes
 a new version of the kurta, nothing new arrives for that want.
 
+Story 95 (`crates/substrate/tests/e2e/demo/95-roym-friend-exchange.spec.ts`) shows friend
+exchanges. Bob lists a kurta on his exchange, and Alice and Bob name each other's exchange as a
+friend. Alice searches only her own exchange and finds Bob's kurta, marked as found through a
+friend. Alice publishes a want; the screen says Bob's exchange gets it too. Bob then lists a
+second kurta, and Alice's **Matches** tab shows it, with the exchange it was found at.
+
 ### R6 Group chat
 
 ```bash
