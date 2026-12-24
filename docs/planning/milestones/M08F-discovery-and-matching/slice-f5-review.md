@@ -10,7 +10,7 @@ Plan reviewed: [slice-f5-implementation-plan.md](slice-f5-implementation-plan.md
 
 **Words used here.** *Home exchange:* the exchange that holds the wanter's want, and forwards it. *Friend:* an exchange on the other exchange's friend list.
 
-**Summary:** 0 blockers, 7 major (P1 to P7), 9 minor (P8 to P16). All 16 answered in `2b138656` by Claude Opus 5.6 (Claude Code), 2026-12-24: 15 fixed, and P5 fixed with one claim rejected. Each finding has an *Answer*. The fixes are not checked by a second review yet.
+**Summary:** 0 blockers, 7 major (P1 to P7), 9 minor (P8 to P16). All 16 answered in `2b138656` by Claude Opus 5.6 (Claude Code), 2026-12-24: 15 fixed, and P5 fixed with one claim rejected. Each finding has an *Answer*. Round 2, below, checked the fixes: all 16 hold.
 
 ### What was checked and found correct
 
@@ -248,3 +248,106 @@ All four are answered. I raise no new question.
 *Answer:* S0 step 4: T32 and T33 (two nodes, real router) are the proof, and F4's `roym_match_notify_e2e` is named.
 
 *Status:* Fixed (2b138656)
+
+## Plan review round 2 — Claude Sonnet 5.6 (Claude Code), 2026-12-24
+
+Plan reviewed: [slice-f5-implementation-plan.md](slice-f5-implementation-plan.md) after `2b138656` (1 247 lines). The branch still adds only planning docs to `main`, so the code facts are checked against the code of `main`. I checked each fix against the plan text, and against the code where the fix depends on it. I also read the whole plan again.
+
+**Summary:** 0 blockers, 1 major (P17), 5 minor (P18 to P22). All 16 round 1 fixes hold. The rejected claim in P5 is correct: my claim was wrong.
+
+### The round 1 fixes, one by one
+
+| Id | Result |
+| --- | --- |
+| P1 | Holds. D-F5-9, S9 and T36 refuse `Internal`. A same-node refusal still reaches the sender as an error, because `handle_wire_invoke` chooses by method name, not by caller. |
+| P2 | Holds. `dedupe_source` runs once for each origin, and `try_group` takes the first copy that verifies. So the own copy shows. My round 1 key was not enough, because a friend can copy a record id. Two side effects are P20 and P21. |
+| P3 | Holds. The hide list applies to the merged answer, to a match when it arrives and when it is sent. `exchange.hide` does need a publication ([hide_ops.rs:189](../../../../crates/roym_exchange/src/app/hide_ops.rs#L189)), so the new backlog row is right. |
+| P4 | Holds. The higher limit needs `hops` 0 or absent, so such a call never starts a forward. |
+| P5 | Holds, and the rejection is right. With `retry_until_secs` the host does not stop at the attempt limit ([outbox_forwarding.rs:252](../../../../crates/router/src/proxy/outbox_forwarding.rs#L252)). The new table covers the other results. P19 names the gaps that are left. |
+| P6 | Holds for the drive. The step is the last one. My other proposal could not work, because 2 s plus 2 s is more than 3 s. The plan's sentence about the cost of a friend that is off is not true for the whole node (P17). |
+| P7 | Holds. Each cap is for one friend and one kind of row, and a withdrawal changes a row that already exists. P18 is about removing old rows. |
+| P8 | Holds. P22 is about how the label is cut. |
+| P9 | Holds. |
+| P10 | Holds: 10 a minute for one caller. |
+| P11 | Holds. T35 is new, and S14 names the old texts. With one start in each 2 s step and a wait of at most 1.75 s, at most 2 batches can wait at the same time. |
+| P12 | Holds. |
+| P13 | Holds. A `paused` version also needs a new call key (P19). |
+| P14 | Holds. The job run reads all due jobs before it sorts them ([matching_jobs.rs:293](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L293)), so "own jobs first" works. |
+| P15 | Holds. |
+| P16 | Holds. |
+
+The new stop for the Hub Matches chunk is in section 7.4. The four owner answers did not change.
+
+### Findings
+
+#### P17 — major — Calls to a friend that is off collect in the host's queue
+
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L560), [D-F5-11](slice-f5-implementation-plan.md#L616), [T23](slice-f5-implementation-plan.md#L1063). Code: the queue loop ([outbox_forwarding.rs:72](../../../../crates/router/src/proxy/outbox_forwarding.rs#L72), [:109](../../../../crates/router/src/proxy/outbox_forwarding.rs#L109)), 16 calls in a turn ([proxy_outbox.rs:69](../../../../crates/router/src/proxy_outbox.rs#L69)), the longest wait of 900 s ([sandbox.rs:329](../../../../crates/core/src/config/sandbox.rs#L329)), the limit of 10 000 ([types.rs:92](../../../../crates/async_queue/src/queue/types.rs#L92), [proxy_outbox.rs:307](../../../../crates/router/src/proxy_outbox.rs#L307)).
+
+*Problem.* D-F5-11 says that a friend that is off costs at most one slow try in 10 minutes. This is true for the drive only. Each such try leaves one call in the host's queue. The host then tries that call again, at least every 15 minutes, until the want closes (at most 30 days). So the waiting calls add up: 144 a day for one friend, up to about 2 000 (1 000 want rows and 1 000 match rows). One loop sends the queued calls of **all services on the node**. It takes up to 16 calls of one service in a turn, and sends them one after another. A try to a node that does not answer can take more than 5 s ([router.rs:618](../../../../crates/router/src/proxy/router.rs#L618)). One service can have at most 10 000 waiting calls. `exchange` uses the same queue for its notifications (up to 5 000) and its withdrawals.
+
+*Failure case.* One friend is off for one day, and 144 of its calls wait. At 5 s for a try, they need 720 s of work in each 900 s. Queued calls of every service on the node then wait much longer, notifications too. With 4 friends off for two weeks, about 8 000 calls wait. `exchange` is then near its limit, and new calls can be refused.
+
+*Fix.* Keep at most one waiting call for each friend in the host's queue. Store its key in the `friend-hold` row. While its status is `Pending` or `Deposited`, send nothing more to this friend. When it ends, send the next one. This takes the place of the 10 minute timer, or stands next to it. When the friend returns, the host delivers the waiting call within 15 minutes, and the drive then sends the rest. In T23: after many drives, with a friend that is off and 200 rows, the host's queue holds one call for that friend. F4's notifications have the same property with a smaller bound (20 a day for one receiver, 7 days), so add a backlog row for the host's loop.
+
+*Status:* Open
+
+#### P18 — minor — No step removes old `friend_sends` rows
+
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L560), [S10](slice-f5-implementation-plan.md#L945), [T23](slice-f5-implementation-plan.md#L1063).
+
+*Problem.* Each row has `keep_until_secs`, and "the row stays until the want closes". No step says who removes it after that. S9 removes old `forwarded_wants` rows only. T23 does not test it.
+
+*Failure case.* If nothing removes them, the want rows of one friend reach the cap of 1 000 after 1 000 wants. From then on, no new want goes to that friend. Only `forwards_cut` rises.
+
+*Fix.* The step removes rows past `keep_until_secs`, in every state, at most 100 in one run. Say what `keep_until_secs` is for each kind of row. Add the case to T23.
+
+*Status:* Open
+
+#### P19 — minor — The call key after a new version, and the state `Deposited`
+
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L560). Code: the receiver's memory of calls ([dedup.rs:248](../../../../crates/async_queue/src/dedup.rs#L248)), `withdrawal_key` ([withdrawals.rs:242](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L242)), `Deposited` ([withdrawals.rs:163](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L163)).
+
+*Problem.* (1) The receiver remembers its answer by sender and key only. It does not compare the content. D-F5-10 says that a failed try gets a new key. It does not say how a key is built, or that a new version gets a new key. The row key `want|<friend>|<intent_id>` is the same for every version. (2) The plan does not say what a new version does to `state` and `tries`. (3) The table has no line for the status `Deposited`. The Roym `exchange` has no mailbox, but the code must still choose what to do.
+
+*Failure case.* The implementer builds the call key from the row key and the try number. The friend already answered that key for the first version. So a `paused` or `withdrawn` version gets the old answer: the sender reads `done`, and the friend never sees the change. Also: a row stopped after 5 tries, because the friend had not added this exchange yet. A later version of the want is then never sent.
+
+*Fix.* The call key is a digest of the friend, the record id, what is sent and the try number, like `withdrawal_key`. A new version, or a new thing to send, sets `state` to `waiting` and sets `tries` and `not_before_secs` to 0, also for a `stopped` or `done` row. Treat `Deposited` like `Pending`. Add these cases to T23.
+
+*Status:* Open
+
+#### P20 — minor — Bad copies from friends use the shared check budget
+
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L448), [T11](slice-f5-implementation-plan.md#L1051). Code: at most 70 checks ([verify.rs:28](../../../../crates/roym_federated_query/src/verify.rs#L28)), the loop ends there ([verify.rs:69](../../../../crates/roym_federated_query/src/verify.rs#L69)), the order of copies ([merge.rs:203](../../../../crates/roym_federated_query/src/merge.rs#L203)).
+
+*Problem.* One `find` checks at most 70 envelopes. The copies of one intent are checked in the order of their **claimed** time, newest first. So a friend's bad copy with a false, newer time is checked before the good copy. Each bad copy uses one of the 70 checks. A friend can learn the own results, because search is open. A source that the person added could already do this. With forwarding, a node that the person never chose can do it too.
+
+*Failure case.* The person's exchange has 50 good results. Four friends send bad copies of 10 different results each. 40 results now need 2 checks each. The 70 checks end after 35 results, so 15 good results are not shown. T11 passes, because it only counts the checks.
+
+*Fix.* After 20 failed checks of copies that came through a friend, skip every other copy that came through a friend. At least 50 checks then stay for good results. T11 also checks that all 50 own results still show.
+
+*Status:* Open
+
+#### P21 — minor — A refused friend copy: whose name and whose count
+
+*Where:* [S5](slice-f5-implementation-plan.md#L821), [T10](slice-f5-implementation-plan.md#L1050). Code: `verify_outcomes` ([verify.rs:74](../../../../crates/roym_federated_query/src/verify.rs#L74)).
+
+*Problem.* Today a refused copy is listed under the exchange that answered, and counted in its `refused` number. The plan says that a result belongs to its origin. It does not say what a refused copy shows.
+
+*Failure case.* A friend sends one bad copy. The person's screen says that their own exchange sent a result that failed the check.
+
+*Fix.* A refused copy names its origin in `sources`. It counts in the report of that friend, not in the `refused` number of the exchange that answered. Add it to T10.
+
+*Status:* Open
+
+#### P22 — minor — A label cut at 64 bytes must end on a full character
+
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L457), "Limits the client checks". Code: `truncate_utf8` ([method.rs:310](../../../../crates/roym_core/src/method.rs#L310)).
+
+*Problem.* The client "cuts a label to 64 bytes". In Rust, a cut in the middle of a character panics and stops the guest. A Hindi letter uses 3 bytes.
+
+*Failure case.* A bad exchange sends a long Hindi label. The cut stops the `find`, so the results of all exchanges are lost. P8 was written to prevent exactly this.
+
+*Fix.* Cut at the last full character at or before 64 bytes, as `truncate_utf8` does. T10 uses a long Hindi label.
+
+*Status:* Open
