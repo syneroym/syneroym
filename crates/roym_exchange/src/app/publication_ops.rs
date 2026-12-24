@@ -18,7 +18,8 @@ use syneroym_roym_core::{
     storefront,
 };
 
-mod marks;
+pub(in crate::app) mod marks;
+use marks::StoredVersion;
 
 #[cfg(test)]
 mod tests;
@@ -168,8 +169,11 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
+    let held = existing_row
+        .as_ref()
+        .map(|row| StoredVersion { record_id: &row.record_id, issued_at_secs: row.issued_at_secs });
     marks::check_not_stale(
-        existing_row.as_ref(),
+        held,
         mark.as_ref(),
         &record_id,
         issued_at_secs,
