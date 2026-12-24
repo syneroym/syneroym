@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
-use syneroym_core::config::AppSandboxRole;
+use syneroym_core::{config::AppSandboxRole, mailbox};
 use syneroym_identity::Identity;
 use tokio::time::sleep;
 
@@ -188,7 +188,7 @@ async fn inbox_items(node: &Node) -> Vec<Value> {
     node.rpc_ok("inbox.list", json!({})).await["items"].as_array().cloned().unwrap_or_default()
 }
 
-async fn pull_mailbox(node: &Node) -> syneroym_core::mailbox::PullSummary {
+async fn pull_mailbox(node: &Node) -> mailbox::PullSummary {
     node.node
         .as_ref()
         .unwrap()

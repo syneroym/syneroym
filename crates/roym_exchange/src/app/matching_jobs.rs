@@ -1,6 +1,8 @@
 //! Match jobs: written by `exchange.publish` for a new active version and
 //! worked by `exchange.drive`, one job at a time.
 
+use std::mem;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use syneroym_app_host::{
@@ -312,7 +314,7 @@ impl<H: AppHost> JobRun<'_, '_, H> {
                 continue;
             }
             let result = {
-                let cache = std::mem::take(&mut cache_rows);
+                let cache = mem::take(&mut cache_rows);
                 let mut ctx = JobContext {
                     host: self.host,
                     settings: self.settings,

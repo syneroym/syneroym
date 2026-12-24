@@ -1,6 +1,11 @@
 use syneroym_roym_core::{
     area::Area,
-    method::exchange::{ExchangeInfoOutput, MatchingCounts, PolicyMode, PublishingPolicy},
+    method::{
+        WireNoParams,
+        exchange::{
+            ExchangeInfoOutput, ExchangeSettings, MatchingCounts, PolicyMode, PublishingPolicy,
+        },
+    },
     safety::PublicationLimits,
     store,
     testing::TestHost,
@@ -28,16 +33,15 @@ fn exchange_info_without_matching_counts_still_reads_with_zeroes() {
 #[tokio::test]
 async fn exchange_info_reports_the_matching_counts() {
     let host = TestHost::default();
-    let settings: syneroym_roym_core::method::exchange::ExchangeSettings =
-        serde_json::from_value(serde_json::json!({
-            "name": "Guild", "rules": "r", "area": [], "categories": [],
-            "support_contact": "s@example.org", "dispute_path": "d",
-            "retention_secs": 2_592_000,
-            "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
-            "policy": { "mode": "open" },
-            "status_cache_secs": 900
-        }))
-        .unwrap();
+    let settings: ExchangeSettings = serde_json::from_value(serde_json::json!({
+        "name": "Guild", "rules": "r", "area": [], "categories": [],
+        "support_contact": "s@example.org", "dispute_path": "d",
+        "retention_secs": 2_592_000,
+        "publication_limits": { "window_secs": 86400, "max_per_window": 20 },
+        "policy": { "mode": "open" },
+        "status_cache_secs": 900
+    }))
+    .unwrap();
     store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
     store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
     let counts = MatchingCounts {
@@ -52,7 +56,7 @@ async fn exchange_info_reports_the_matching_counts() {
         notifications_stopped: 10,
     };
     counts::save(&host, &counts).await.unwrap();
-    let out = info(&host, syneroym_roym_core::method::WireNoParams {}).await.unwrap().unwrap();
+    let out = info(&host, WireNoParams {}).await.unwrap().unwrap();
     assert_eq!(out.matching, counts);
 }
 

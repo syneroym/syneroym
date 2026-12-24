@@ -6,7 +6,7 @@ use std::sync::{
 use serde_json::{Value, json};
 use syneroym_app_host::types::proxy::ProxyError;
 use syneroym_roym_core::{
-    intent::IntentKind,
+    intent::{IntentKind, IntentStatus},
     method::{
         catalog::IntentGetOutput,
         exchange::PublishOutput,
@@ -19,12 +19,14 @@ use syneroym_roym_core::{
 use super::{
     super::super::{
         PUBLISHED_TO, SOURCES,
-        client_sources::{AddSourceInput, PublishToSourceInput, add_source, publish_to_source},
+        client_sources::{
+            AddSourceInput, PublishToSourceInput, add_source, publish_to_source, remove_source,
+        },
         published_to::{self, PublishedToRow},
     },
     build_list, push,
 };
-use crate::app::NODE_STATE;
+use crate::app::{DidInput, NODE_STATE};
 
 async fn source(host: &TestHost, did: &str) {
     store::put_json(host, SOURCES, did, &json!({ "did": did })).await.unwrap();
@@ -119,7 +121,7 @@ async fn publish_to_source_pushes_the_new_target_before_the_remote_call() {
             record_id: "rec_1".to_string(),
             intent_id: "int_1".to_string(),
             kind: IntentKind::Offer,
-            status: syneroym_roym_core::intent::IntentStatus::Active,
+            status: IntentStatus::Active,
             updated_at_secs: 1,
         };
         Ok(serde_json::to_string(&out).unwrap())
@@ -172,11 +174,6 @@ async fn add_and_remove_source_push_the_allow_list() {
         seen.lock().unwrap().first().map(Vec::as_slice),
         Some(&["did:key:hSource".to_string()][..])
     );
-    let _ = crate::app::client_sources::remove_source(
-        &host,
-        crate::app::DidInput { did: "did:key:hSource".to_string() },
-    )
-    .await
-    .unwrap();
+    let _ = remove_source(&host, DidInput { did: "did:key:hSource".to_string() }).await.unwrap();
     assert_eq!(seen.lock().unwrap().last().map(Vec::as_slice), Some(&[][..]));
 }

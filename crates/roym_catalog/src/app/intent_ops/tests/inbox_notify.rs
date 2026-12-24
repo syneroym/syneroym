@@ -1,23 +1,30 @@
-use std::sync::{Arc, atomic::AtomicUsize};
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use serde_json::{Value, json};
 use syneroym_app_host::types::{
     invocation::CallerOrigin,
+    proxy::ProxyError,
     signing::{Principal, SigningIdentity},
 };
-use syneroym_identity::Identity;
+use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     clock,
+    envelope::Response,
     intent::IntentPayload,
     record::{Envelope, RecordDraft},
     signing::{
         CERTIFICATE_ID, CERTIFICATES, DelegationCertificate, MAX_CERTIFICATE_LIFETIME_SECS,
         SCOPE_RECORD_SIGNING, StoredCertificate,
     },
+    store,
     testing::{TestHost, register_inbox_address},
 };
 
 use super::super::{SetIntentInput, set};
+use crate::app::INTENTS;
 
 const INBOX: &str = "did:key:zInboxAddress";
 
@@ -28,9 +35,9 @@ struct Person {
 
 fn person() -> Person {
     let master = Arc::new(Identity::generate().unwrap());
-    let owner_did = syneroym_identity::substrate::derive_did_key(&master.public_key());
+    let owner_did = substrate::derive_did_key(&master.public_key());
     let service_key = Identity::from_bytes(&[7; 32]);
-    let service_did = syneroym_identity::substrate::derive_did_key(&service_key.public_key());
+    let service_did = substrate::derive_did_key(&service_key.public_key());
     let cert = DelegationCertificate::issue(
         &master,
         service_key.public_key(),
@@ -50,7 +57,7 @@ fn person() -> Person {
         CERTIFICATES,
         CERTIFICATE_ID,
         &StoredCertificate {
-            signing_did: syneroym_identity::substrate::derive_did_key(&service_key.public_key()),
+            signing_did: substrate::derive_did_key(&service_key.public_key()),
             master_did: owner_did.clone(),
             issued_at_secs: cert.issued_at_secs,
             expires_at_secs: cert.expires_at_secs,
@@ -62,7 +69,7 @@ fn person() -> Person {
     let signs = Arc::new(AtomicUsize::new(0));
     let key = Arc::new(service_key);
     host.set_record_signer(move |draft, principal, now| {
-        signs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        signs.fetch_add(1, Ordering::SeqCst);
         let (issuer, delegation) = match principal {
             Principal::Service => (owner_for_signer.clone(), None),
             Principal::Delegated(_) => (owner_for_signer.clone(), Some(cert_json.clone())),
@@ -126,20 +133,11 @@ fn offer_params(slug: &str, notify: Option<bool>) -> Value {
     value
 }
 
-async fn save(
-    person: &Person,
-    params: Value,
-) -> Result<IntentPayload, syneroym_roym_core::envelope::Response> {
+async fn save(person: &Person, params: Value) -> Result<IntentPayload, Response> {
     let input: SetIntentInput = serde_json::from_value(params).unwrap();
     let out = set(&person.host, input).await?;
-    let stored = syneroym_roym_core::store::get_json::<_, Value>(
-        &person.host,
-        crate::app::INTENTS,
-        &out.intent_id,
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let stored =
+        store::get_json::<_, Value>(&person.host, INTENTS, &out.intent_id).await.unwrap().unwrap();
     let envelope = stored["envelope"].as_str().unwrap();
     let env = Envelope::from_json(envelope).unwrap();
     Ok(serde_json::from_value(env.payload).unwrap())
@@ -179,9 +177,9 @@ async fn an_update_without_notify_keeps_the_prior_state() {
 #[tokio::test]
 async fn a_failing_inbox_sibling_gives_inbox_unavailable() {
     let person = person();
-    person.host.on_call("inbox", "inbox.address", |_| {
-        Err(syneroym_app_host::types::proxy::ProxyError::Internal("down".to_string()))
-    });
+    person
+        .host
+        .on_call("inbox", "inbox.address", |_| Err(ProxyError::Internal("down".to_string())));
     let err = save(&person, want_params("want-fail", None)).await.unwrap_err();
     assert_eq!(err.error.unwrap().message, "inbox-unavailable");
 }
@@ -201,10 +199,10 @@ async fn a_failed_prior_read_does_not_turn_notifications_back_on() {
     let person = person();
     let off = save(&person, want_params("want-read-fail", Some(false))).await.unwrap();
     assert_eq!(off.inbox_address, None);
-    person.host.fail_read(crate::app::INTENTS, &off.intent_id);
+    person.host.fail_read(INTENTS, &off.intent_id);
     let err = save(&person, want_params("want-read-fail", None)).await.unwrap_err();
     assert_eq!(err.error.unwrap().code, -32603);
-    person.host.fail_read(crate::app::INTENTS, "int_");
+    person.host.fail_read(INTENTS, "int_");
     let err = save(&person, want_params("want-new-read-fail", None)).await.unwrap_err();
     assert_eq!(err.error.unwrap().code, -32603);
 }

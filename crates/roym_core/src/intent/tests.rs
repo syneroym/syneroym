@@ -1,5 +1,6 @@
 #![allow(clippy::cognitive_complexity)]
 
+use serde_json::Value;
 use syneroym_identity::{Identity, substrate};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
@@ -154,7 +155,7 @@ fn inbox_address_refuses_too_long_and_non_did_values() {
 fn an_old_envelope_without_inbox_address_verifies() {
     let p = core();
     let env = sign_offering_with_own_issuer(&p, 1000);
-    let value: serde_json::Value = serde_json::from_str(&env).unwrap();
+    let value: Value = serde_json::from_str(&env).unwrap();
     assert!(value["payload"].get("inbox_address").is_none());
     let verdict = verify_envelope(&env, 1000);
     assert!(verdict.verified, "{:?}", verdict.reason);

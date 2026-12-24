@@ -2,13 +2,16 @@ use serde_json::Value;
 use syneroym_roym_core::{
     area::Area,
     clock,
-    intent::{IntentKind, IntentPayload},
+    intent::{
+        AddressDisclosure, AttributeScalar, AttributeValue, IntentKind, IntentPayload,
+        LocationTerms, ServiceLocation,
+    },
     matching,
     method::{
         exchange::{ExchangeSettings, MatchingCounts},
         inbox::{NotifyKey, NotifyRole, notify_digest},
     },
-    store, taxonomy,
+    paging, store, taxonomy,
     testing::TestHost,
 };
 
@@ -23,7 +26,10 @@ use crate::app::{
     },
     ensure_coll,
     publication_ops::PublicationRow,
-    search_ops::{self, BrowseIndexRow, build_index_rows, search_index_key},
+    search_ops::{
+        BrowseIndexRow, build_index_rows, search_index_key,
+        tests::{sample_payload, sample_want_payload},
+    },
     status_cache,
 };
 
@@ -44,15 +50,15 @@ pub(in crate::app) fn offering(
     categories: &[&str],
     inbox: Option<&str>,
 ) -> IntentPayload {
-    let mut payload = search_ops::tests::sample_payload();
+    let mut payload = sample_payload();
     payload.intent_id = format!("int_offer_{slug}");
     payload.slug = slug.to_string();
     payload.categories = categories.iter().map(|c| (*c).to_string()).collect();
     payload.inbox_address = inbox.map(str::to_string);
-    payload.location = Some(syneroym_roym_core::intent::LocationTerms {
-        where_: syneroym_roym_core::intent::ServiceLocation::AtGiver,
+    payload.location = Some(LocationTerms {
+        where_: ServiceLocation::AtGiver,
         service_area: vec![Area::Named { label: "Kothrud".to_string(), code: None }],
-        address_disclosure: syneroym_roym_core::intent::AddressDisclosure::OnAgreement,
+        address_disclosure: AddressDisclosure::OnAgreement,
     });
     payload
 }
@@ -63,8 +69,7 @@ pub(in crate::app) fn want(
     inbox: Option<&str>,
     closes_at_secs: u64,
 ) -> IntentPayload {
-    let mut payload =
-        search_ops::tests::sample_want_payload(&format!("int_want_{slug}"), closes_at_secs);
+    let mut payload = sample_want_payload(&format!("int_want_{slug}"), closes_at_secs);
     payload.slug = slug.to_string();
     payload.categories = categories.iter().map(|c| (*c).to_string()).collect();
     payload.inbox_address = inbox.map(str::to_string);
@@ -141,7 +146,7 @@ pub(in crate::app) async fn run_one(
 }
 
 pub(in crate::app) async fn queue_rows(host: &TestHost) -> Vec<QueueRow> {
-    syneroym_roym_core::paging::query_all(host, NOTIFY_QUEUE, None).await.unwrap()
+    paging::query_all(host, NOTIFY_QUEUE, None).await.unwrap()
 }
 
 pub(in crate::app) async fn load_counts(host: &TestHost) -> MatchingCounts {
@@ -155,9 +160,9 @@ async fn offering_job_queues_only_matching_notified_wants() {
     let now = clock::now_secs();
     let issuer = "did:key:zSeller";
     let mut offer = offering("kurta", &["carpentry"], None);
-    offer.attributes = vec![syneroym_roym_core::intent::AttributeValue {
+    offer.attributes = vec![AttributeValue {
         code: "fabric".to_string(),
-        value: syneroym_roym_core::intent::AttributeScalar::Text("cotton".to_string()),
+        value: AttributeScalar::Text("cotton".to_string()),
     }];
     seed_intent(&host, &offer, "rec_offer", issuer, now, |_| {}).await;
     put_job(&host, &offer, "rec_offer", now).await;
@@ -165,11 +170,10 @@ async fn offering_job_queues_only_matching_notified_wants() {
     let good = want("good", &["home-repair"], Some("did:key:zInbox1"), now + 3_600);
     seed_intent(&host, &good, "rec_w1", "did:key:zW1", now, |_| {}).await;
     let mut cotton = want("cotton", &["carpentry"], Some("did:key:zInbox9"), now + 3_600);
-    cotton.want.as_mut().unwrap().required_attributes =
-        vec![syneroym_roym_core::intent::AttributeValue {
-            code: "fabric".to_string(),
-            value: syneroym_roym_core::intent::AttributeScalar::Text("cotton".to_string()),
-        }];
+    cotton.want.as_mut().unwrap().required_attributes = vec![AttributeValue {
+        code: "fabric".to_string(),
+        value: AttributeScalar::Text("cotton".to_string()),
+    }];
     seed_intent(&host, &cotton, "rec_w9", "did:key:zW9", now, |_| {}).await;
     let child = want("child", &["carpentry"], Some("did:key:zInbox2"), now + 3_600);
     seed_intent(&host, &child, "rec_w2", "did:key:zW2", now, |_| {}).await;
@@ -185,11 +189,10 @@ async fn offering_job_queues_only_matching_notified_wants() {
     wrong_area.want.as_mut().unwrap().area = Area::Named { label: "Baner".to_string(), code: None };
     seed_intent(&host, &wrong_area, "rec_w7", "did:key:zW7", now, |_| {}).await;
     let mut wrong_attribute = want("attr", &["carpentry"], Some("did:key:zInbox8"), now + 3_600);
-    wrong_attribute.want.as_mut().unwrap().required_attributes =
-        vec![syneroym_roym_core::intent::AttributeValue {
-            code: "fabric".to_string(),
-            value: syneroym_roym_core::intent::AttributeScalar::Text("silk".to_string()),
-        }];
+    wrong_attribute.want.as_mut().unwrap().required_attributes = vec![AttributeValue {
+        code: "fabric".to_string(),
+        value: AttributeScalar::Text("silk".to_string()),
+    }];
     seed_intent(&host, &wrong_attribute, "rec_w8", "did:key:zW8", now, |_| {}).await;
 
     run_one(&host, &settings, now).await;
@@ -346,8 +349,7 @@ async fn match_job_cap_drops_the_oldest_and_old_jobs_expire() {
         inbox_address: None,
     };
     after_publish(&host, &version, false, now).await.unwrap();
-    let jobs: Vec<MatchJob> =
-        syneroym_roym_core::paging::query_all(&host, MATCH_JOBS, None).await.unwrap();
+    let jobs: Vec<MatchJob> = paging::query_all(&host, MATCH_JOBS, None).await.unwrap();
     assert_eq!(jobs.len(), 5_000);
     assert!(jobs.iter().any(|job| job.intent_id == "int_new"));
     assert!(!jobs.iter().any(|job| job.intent_id == "int_job_0"));

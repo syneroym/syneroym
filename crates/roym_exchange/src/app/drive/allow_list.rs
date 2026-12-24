@@ -2,7 +2,7 @@
 //! searches plus every exchange a live publication went to.
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::DataLayerError};
 use syneroym_roym_core::{
     image::sha256_hex,
@@ -36,8 +36,7 @@ pub(in crate::app) async fn build_list<H: AppHost>(
 ) -> Result<Vec<String>, String> {
     ensure_coll(host, SOURCES, &[]).await?;
     published_to::ensure_collection(host).await?;
-    let source_rows: Vec<(String, serde_json::Value)> =
-        paging::query_all_with_ids(host, SOURCES, None).await?;
+    let source_rows: Vec<(String, Value)> = paging::query_all_with_ids(host, SOURCES, None).await?;
     let mut sources: Vec<String> = source_rows.into_iter().map(|(id, _)| id).collect();
     sources.sort();
     sources.dedup();

@@ -5,6 +5,7 @@ use syneroym_roym_core::{
     admit::NOT_LOCAL,
     area::Area,
     clock,
+    deal::LocalText,
     envelope::Request,
     intent::{
         Acceptance, Budget, DEFAULT_INSTANT_CAP, GiveEntry, INTENT_VERSION, IntentKind,
@@ -78,10 +79,7 @@ pub(crate) fn sign_intent(
 ) -> SignedIntent {
     let intent_id = derive_intent_id(&actor.did, kind, slug).unwrap();
     let want = (kind == IntentKind::Want).then(|| WantTerms {
-        description: syneroym_roym_core::deal::LocalText::plain(
-            LangTag::parse("en").unwrap(),
-            "Need a thing".to_string(),
-        ),
+        description: LocalText::plain(LangTag::parse("en").unwrap(), "Need a thing".to_string()),
         required_attributes: Vec::new(),
         area: Area::Named { label: "Near the market".to_string(), code: None },
         window: TimeWindow { earliest_secs: 0, latest_secs: issued_at + 3_600 },

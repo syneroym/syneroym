@@ -1,13 +1,17 @@
+use std::fmt;
+
 use serde_json::json;
 use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
-    dual_build::handle_wire_invoke,
-    envelope::Response,
+    dual_build::{CALL_RETRY_LATER_RPC_CODE, handle_wire_invoke},
+    envelope::{Request, Response},
     intent::IntentKind,
     method::inbox::{
         MAX_NOTIFY_FRAME_BYTES, MuteInput, Notification, NotifyInput, NotifyKey, NotifyRole,
         SetAllowedInput,
     },
+    store,
+    testing::TestHost,
     wire_slot,
 };
 
@@ -15,12 +19,12 @@ use super::{notify, prune_notifications};
 use crate::{
     api::WIRE_REACHABLE,
     app::{
-        INBOX_STORE, NOTIFICATIONS, WIRE_SLOTS, allowed, invoke, mutes,
+        INBOX_STORE, NOTIFICATIONS, WIRE_SLOTS, allowed, ensure_notifications, invoke, mutes,
         tests::{actor, current_time, offering_input, owner_host, sign_intent},
     },
 };
 
-fn verified(host: &syneroym_roym_core::testing::TestHost, did: &str) {
+fn verified(host: &TestHost, did: &str) {
     host.set_caller_origin(CallerOrigin::Verified(did.to_string()));
 }
 
@@ -28,12 +32,12 @@ fn error_message(res: Response) -> String {
     res.error.map(|e| e.message).unwrap_or_default()
 }
 
-fn assert_refused<T: std::fmt::Debug>(res: Result<T, Response>, code: &str) {
+fn assert_refused<T: fmt::Debug>(res: Result<T, Response>, code: &str) {
     let err = res.expect_err(code);
     assert_eq!(error_message(err), code);
 }
 
-async fn allow(host: &syneroym_roym_core::testing::TestHost, exchanges: Vec<String>) {
+async fn allow(host: &TestHost, exchanges: Vec<String>) {
     allowed::set_allowed(host, SetAllowedInput { exchanges }).await.unwrap();
 }
 
@@ -206,12 +210,12 @@ async fn the_retry_later_code_comes_through_handle_wire_invoke() {
     }
     let (input, _) = offering_input(now, &wanter, &seller, "int_r21", "kurta");
     let request = json!({ "method": "inbox.notify", "params": input }).to_string();
-    let err = handle_wire_invoke(&host, &request, WIRE_REACHABLE, crate::app::invoke)
+    let err = handle_wire_invoke(&host, &request, WIRE_REACHABLE, invoke)
         .await
         .expect_err("rate-limited is a wire refusal");
     let parsed: Response = serde_json::from_str(&err).unwrap();
     let error = parsed.error.unwrap();
-    assert_eq!(error.code, i64::from(syneroym_roym_core::dual_build::CALL_RETRY_LATER_RPC_CODE));
+    assert_eq!(error.code, i64::from(CALL_RETRY_LATER_RPC_CODE));
     assert_eq!(error.message, "rate-limited");
 }
 
@@ -225,14 +229,8 @@ async fn an_inbox_match_event_is_recorded_per_stored_row() {
     let now = current_time();
     let (input, _) = offering_input(now, &wanter, &seller, "int_w1", "kurta-1");
     verified(&host, &exchange.did);
-    let response = invoke(
-        &host,
-        syneroym_roym_core::envelope::Request {
-            method: "inbox.notify".to_string(),
-            params: json!(input),
-        },
-    )
-    .await;
+    let response =
+        invoke(&host, Request { method: "inbox.notify".to_string(), params: json!(input) }).await;
     assert!(response.result.is_some(), "{response:?}");
     let events = host.events();
     assert_eq!(events.len(), 1);
@@ -263,12 +261,12 @@ fn stored_notification(id: &str, received_at_secs: u64, valid_until_secs: u64) -
 #[tokio::test]
 async fn pruning_drops_old_expired_and_excess_rows_oldest_first() {
     let host = owner_host(&actor(1));
-    crate::app::ensure_notifications(&host).await.unwrap();
+    ensure_notifications(&host).await.unwrap();
     let now = current_time();
     for i in 0..510u64 {
         let id = format!("id_{i:04}");
         let row = stored_notification(&id, now.saturating_sub(510 - i), now + 86_400);
-        syneroym_roym_core::store::put_json(&host, NOTIFICATIONS, &id, &row).await.unwrap();
+        store::put_json(&host, NOTIFICATIONS, &id, &row).await.unwrap();
     }
     prune_notifications(&host, now).await.unwrap();
     let rows = host.stored_rows(NOTIFICATIONS);
@@ -276,9 +274,9 @@ async fn pruning_drops_old_expired_and_excess_rows_oldest_first() {
     assert!(!rows.iter().any(|(id, _)| id == "id_0000"), "the oldest row was evicted");
 
     let host2 = owner_host(&actor(1));
-    crate::app::ensure_notifications(&host2).await.unwrap();
+    ensure_notifications(&host2).await.unwrap();
     let old_id = "old_1";
-    syneroym_roym_core::store::put_json(
+    store::put_json(
         &host2,
         NOTIFICATIONS,
         old_id,
@@ -287,7 +285,7 @@ async fn pruning_drops_old_expired_and_excess_rows_oldest_first() {
     .await
     .unwrap();
     let expired_id = "exp_1";
-    syneroym_roym_core::store::put_json(
+    store::put_json(
         &host2,
         NOTIFICATIONS,
         expired_id,

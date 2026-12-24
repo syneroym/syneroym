@@ -2,7 +2,7 @@
 //! becomes a drive warning so the allow-list push, match jobs and the
 //! notification queue still run.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, fmt};
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -184,7 +184,7 @@ trait WarnResult<T> {
     fn map_err_as_warning(self, warnings: &mut Vec<String>, label: &str) -> Option<T>;
 }
 
-impl<T, E: std::fmt::Display> WarnResult<T> for Result<T, E> {
+impl<T, E: fmt::Display> WarnResult<T> for Result<T, E> {
     fn map_err_as_warning(self, warnings: &mut Vec<String>, label: &str) -> Option<T> {
         match self {
             Ok(value) => Some(value),

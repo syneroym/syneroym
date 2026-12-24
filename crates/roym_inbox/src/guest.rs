@@ -5,6 +5,8 @@ use bindings::exports::syneroym_roym::inbox::api::Guest as ApiGuest;
 use syneroym_app_host::guest::{GuestHost, block_on};
 use syneroym_roym_core::dual_build;
 
+use crate::{api, app};
+
 #[allow(unsafe_code)]
 mod bindings {
     wit_bindgen::generate!({
@@ -49,12 +51,12 @@ impl ApiGuest for Inbox {
         block_on(dual_build::handle_wire_invoke(
             &GuestHost,
             &request,
-            crate::api::WIRE_REACHABLE,
-            crate::app::invoke,
+            api::WIRE_REACHABLE,
+            app::invoke,
         ))
     }
 
     fn status() -> Result<String, String> {
-        block_on(crate::app::status(&GuestHost))
+        block_on(app::status(&GuestHost))
     }
 }

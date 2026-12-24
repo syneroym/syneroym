@@ -17,7 +17,7 @@ use crate::{
     extension::SCHEDULING_EXTENSION,
     image::{ImageRef, MAX_IMAGES},
     lang::LangTag,
-    link,
+    link, person,
 };
 
 pub mod as_listed;
@@ -58,7 +58,7 @@ pub const MAX_PAYEE_LEN: usize = 256;
 /// The routing id of the owner's `catalog`, signed with the offering.
 pub const MAX_SHOP_ADDRESS_LEN: usize = 256;
 /// The routing id of the owner's `conversation`, signed with the offering.
-pub const MAX_CONVERSATION_ADDRESS_LEN: usize = crate::person::MAX_ADDRESS_LEN;
+pub const MAX_CONVERSATION_ADDRESS_LEN: usize = person::MAX_ADDRESS_LEN;
 pub const MAX_PAYMENT_METHODS: usize = 16;
 pub const MAX_PAYMENT_METHOD_LEN: usize = 32;
 pub const MAX_UNIT_LEN: usize = 32;
@@ -367,7 +367,7 @@ impl IntentPayload {
             if address.len() > MAX_SHOP_ADDRESS_LEN {
                 return Err(IntentError::InboxAddressTooLong);
             }
-            if !crate::person::is_did_key(address) {
+            if !person::is_did_key(address) {
                 return Err(IntentError::InboxAddressNotDid(address.clone()));
             }
         }
@@ -448,7 +448,7 @@ impl IntentPayload {
         if let Some(rel) = &self.relationship {
             match (&rel.open_to, &rel.member_of) {
                 (OpenTo::Members, None) => return Err(IntentError::MemberOfRequired),
-                (_, Some(did)) if !crate::person::is_did_key(did) => {
+                (_, Some(did)) if !person::is_did_key(did) => {
                     return Err(IntentError::MemberOfNotDid(did.clone()));
                 }
                 _ => {}

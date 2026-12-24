@@ -8,21 +8,24 @@ use syneroym_app_host::types::{
 use syneroym_roym_core::{
     clock,
     method::{
-        exchange::MatchingCounts,
+        exchange::{ExchangeSettings, MatchingCounts},
         inbox::{NotifyKey, NotifyRole, notify_digest},
     },
+    paging::{query_all, query_all_with_ids},
     store,
     testing::TestHost,
     wire_slot,
 };
 
 use super::{
-    EnqueueOutcome, QueueRequest, QueueRow, QueueState, enqueue, prune_old, run, stop_is_active,
+    DAY_SECS, EnqueueOutcome, QueueRequest, QueueRow, QueueState, RETRY_MAX_SECS, enqueue,
+    ensure_queue, prune_old, run, stop_is_active,
 };
 use crate::app::{
-    NOTIFY_QUEUE, NOTIFY_STOPS, WIRE_SLOT_STORE,
-    drive::notify_queue::{DAY_SECS, RETRY_MAX_SECS},
+    NOTIFY_QUEUE, NOTIFY_STOPS, PUBLICATIONS, SEARCH_INDEX, STATUS_CACHE, WIRE_SLOT_STORE,
+    WIRE_SLOTS,
     matching_jobs::tests::{load_counts, offering, open_settings, queue_rows, seed_intent, want},
+    search_ops::search_index_key,
     status_cache::{self, CacheRow, cache_key},
 };
 
@@ -42,7 +45,7 @@ fn register_inbox_notify(host: &TestHost) -> Arc<Mutex<Vec<String>>> {
     seen
 }
 
-fn member_settings() -> syneroym_roym_core::method::exchange::ExchangeSettings {
+fn member_settings() -> ExchangeSettings {
     serde_json::from_value(json!({
         "name": "Guild", "rules": "r", "area": [], "categories": [],
         "support_contact": "s@example.org", "dispute_path": "d",
@@ -75,11 +78,7 @@ fn member_row(issuer: &str, member: &str, from: u64, until: u64, now: u64) -> Ca
     }
 }
 
-async fn run_queue(
-    host: &TestHost,
-    settings: &syneroym_roym_core::method::exchange::ExchangeSettings,
-    now: u64,
-) -> bool {
+async fn run_queue(host: &TestHost, settings: &ExchangeSettings, now: u64) -> bool {
     let views = status_cache::load_views(host, settings, now).await.unwrap();
     let mut warnings = Vec::new();
     run(host, settings, &views, now, clock::now_ms().max(0) as u64 + 60_000, &mut warnings)
@@ -353,8 +352,7 @@ async fn a_failed_enqueue_gives_the_day_slot_back() {
     assert!(rows[0].not_before_secs >= now + 60);
     let day_key = "day:notify:did:key:zRemoteInbox|did:key:zOwner";
     let counter_id = wire_slot::counter_key(day_key, now / DAY_SECS);
-    let row: Option<Value> =
-        store::get_json(&host, crate::app::WIRE_SLOTS, &counter_id).await.unwrap();
+    let row: Option<Value> = store::get_json(&host, WIRE_SLOTS, &counter_id).await.unwrap();
     assert!(row.is_none_or(|value| value["n"].as_u64() == Some(0)));
     run_queue(&host, &settings, rows[0].not_before_secs).await;
     assert_eq!(host.tracked_calls().len(), 1);
@@ -364,7 +362,7 @@ async fn a_failed_enqueue_gives_the_day_slot_back() {
 async fn old_queued_and_sent_rows_are_pruned_by_their_time_bounds() {
     let host = TestHost::default();
     let now = clock::now_secs();
-    crate::app::drive::notify_queue::ensure_queue(&host).await.unwrap();
+    ensure_queue(&host).await.unwrap();
     let mut queued = sent_row("queued_past_retry", "did:key:zInbox", now - 1, now + 100, 0);
     queued.state = QueueState::Queued;
     queued.retry_until_secs = now - 1;
@@ -402,13 +400,8 @@ fn status(state: QueuedState, mailbox: ReceiverMailbox) -> CallStatus {
     CallStatus { state, receiver_mailbox: mailbox, deposit_proofs: Vec::new() }
 }
 
-async fn poll_with(
-    host: &TestHost,
-    settings: &syneroym_roym_core::method::exchange::ExchangeSettings,
-    now: u64,
-    rows: &[QueueRow],
-) {
-    crate::app::drive::notify_queue::ensure_queue(host).await.unwrap();
+async fn poll_with(host: &TestHost, settings: &ExchangeSettings, now: u64, rows: &[QueueRow]) {
+    ensure_queue(host).await.unwrap();
     for row in rows {
         store::put_json(host, NOTIFY_QUEUE, &row.key, row).await.unwrap();
     }
@@ -440,8 +433,7 @@ async fn poll_statuses_handle_delivered_rejected_and_stopped_rows() {
     let rejected = rows.iter().find(|r| r.key == "rejected").unwrap();
     assert_eq!(rejected.state, QueueState::Sent);
     assert!(rejected.stopped);
-    let stops: Vec<(String, Value)> =
-        syneroym_roym_core::paging::query_all_with_ids(&host, NOTIFY_STOPS, None).await.unwrap();
+    let stops: Vec<(String, Value)> = query_all_with_ids(&host, NOTIFY_STOPS, None).await.unwrap();
     assert_eq!(stops.len(), 1);
     assert!(stop_is_active(&host, "did:key:zI2", "int_w", "rec_w", now + 10).await.unwrap());
     assert!(!stop_is_active(&host, "did:key:zI2", "int_w", "rec_new", now + 10).await.unwrap());
@@ -466,8 +458,7 @@ async fn given_up_deletes_only_the_row_and_writes_no_stop() {
     );
     poll_with(&host, &settings, now, &[row]).await;
     assert!(queue_rows(&host).await.is_empty());
-    let stops: Vec<Value> =
-        syneroym_roym_core::paging::query_all(&host, NOTIFY_STOPS, None).await.unwrap();
+    let stops: Vec<Value> = query_all(&host, NOTIFY_STOPS, None).await.unwrap();
     assert!(stops.is_empty());
 }
 
@@ -508,11 +499,11 @@ async fn send_time_recheck_drops_stale_rows() {
     let req = request(&wid, &wrec, &oid, &orec, "did:key:zRemoteInbox", &envelope, now + 3_600);
     let mut counts = MatchingCounts::default();
     enqueue(&host, &req, &mut counts, now).await.unwrap();
-    let key = crate::app::search_ops::search_index_key(&wid, 0);
-    let row: Option<Value> = store::get_json(&host, crate::app::SEARCH_INDEX, &key).await.unwrap();
+    let key = search_index_key(&wid, 0);
+    let row: Option<Value> = store::get_json(&host, SEARCH_INDEX, &key).await.unwrap();
     let mut row = row.unwrap();
     row["inbox_address"] = json!("did:key:zNewInbox");
-    store::put_json(&host, crate::app::SEARCH_INDEX, &key, &row).await.unwrap();
+    store::put_json(&host, SEARCH_INDEX, &key, &row).await.unwrap();
     run_queue(&host, &settings, now).await;
     assert!(host.tracked_calls().is_empty());
     assert!(queue_rows(&host).await.is_empty());
@@ -552,7 +543,7 @@ async fn polls_rotate_by_last_polled_secs() {
     let host = TestHost::default();
     let settings = open_settings();
     let now = clock::now_secs();
-    crate::app::drive::notify_queue::ensure_queue(&host).await.unwrap();
+    ensure_queue(&host).await.unwrap();
     for i in 0..51u64 {
         let mut row = sent_row(&format!("rot_{i}"), "did:key:zI", now + 3_600, now + 3_600, now);
         row.last_polled_secs = i;
@@ -623,11 +614,11 @@ async fn hidden_matched_offer_is_dropped_at_send() {
     let req = request(&wid, &wrec, &oid, &orec, "did:key:zRemoteInbox", &envelope, now + 3_600);
     let mut counts = MatchingCounts::default();
     enqueue(&host, &req, &mut counts, now).await.unwrap();
-    let key = crate::app::search_ops::search_index_key(&oid, 0);
-    let row: Option<Value> = store::get_json(&host, crate::app::SEARCH_INDEX, &key).await.unwrap();
+    let key = search_index_key(&oid, 0);
+    let row: Option<Value> = store::get_json(&host, SEARCH_INDEX, &key).await.unwrap();
     let mut row = row.unwrap();
     row["listed_until_secs"] = json!(now.saturating_sub(1));
-    store::put_json(&host, crate::app::SEARCH_INDEX, &key, &row).await.unwrap();
+    store::put_json(&host, SEARCH_INDEX, &key, &row).await.unwrap();
     run_queue(&host, &settings, now).await;
     assert!(host.tracked_calls().is_empty());
     assert!(queue_rows(&host).await.is_empty());
@@ -646,12 +637,8 @@ async fn suspended_member_is_dropped_at_send() {
     let seller = "did:key:zSeller";
     let valid = member_row(authority, wanter, now - 10, now + 3_600, now);
     let suspended = member_row(authority, seller, 0, 0, now);
-    store::put_json(&host, crate::app::STATUS_CACHE, &cache_key(authority, wanter), &valid)
-        .await
-        .unwrap();
-    store::put_json(&host, crate::app::STATUS_CACHE, &cache_key(authority, seller), &suspended)
-        .await
-        .unwrap();
+    store::put_json(&host, STATUS_CACHE, &cache_key(authority, wanter), &valid).await.unwrap();
+    store::put_json(&host, STATUS_CACHE, &cache_key(authority, seller), &suspended).await.unwrap();
     let envelope = format!("{{\"record\":\"{orec}\"}}");
     let req = request(&wid, &wrec, &oid, &orec, "did:key:zRemoteInbox", &envelope, now + 3_600);
     let mut counts = MatchingCounts::default();
@@ -700,7 +687,7 @@ async fn a_failed_send_recheck_waits_before_it_is_due_again() {
     let req = request(&wid, &wrec, &oid, &orec, "did:key:zRemoteInbox", &envelope, now + 3_600);
     let mut counts = MatchingCounts::default();
     enqueue(&host, &req, &mut counts, now).await.unwrap();
-    host.fail_read(crate::app::PUBLICATIONS, &orec);
+    host.fail_read(PUBLICATIONS, &orec);
     let more = run_queue(&host, &settings, now).await;
     assert!(!more, "a failed send waits before it is due again");
     assert!(host.tracked_calls().is_empty());

@@ -4,7 +4,10 @@
 use serde_json::{Value, json};
 use syneroym_data_db::host_store::QueryOptions;
 use syneroym_identity::Identity;
-use syneroym_roym_core::{intent::IntentKind, services};
+use syneroym_roym_core::{
+    intent::{IntentKind, derive_intent_id},
+    services,
+};
 use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::{
@@ -12,13 +15,13 @@ use super::{
         both_rpc, drive_exchange, env, peer_did, peer_identity, publish_signed_offering, wall_now,
     },
     fixtures_filters::ensure_filter_exchange,
-    helpers::{did_for_service, harness, owner_did, owner_identity, stripped},
+    helpers::{Harness, did_for_service, harness, owner_did, owner_identity, stripped},
 };
 
 fn signed_intent(key: &Identity, issuer: &str, mut payload: Value, now: u64) -> String {
     let slug = payload["slug"].as_str().unwrap().to_string();
     let kind: IntentKind = serde_json::from_value(payload["kind"].clone()).unwrap();
-    let intent_id = syneroym_roym_core::intent::derive_intent_id(issuer, kind, &slug).unwrap();
+    let intent_id = derive_intent_id(issuer, kind, &slug).unwrap();
     payload["intent_id"] = json!(intent_id);
     let draft = RecordDraft {
         version: 1,
@@ -76,14 +79,14 @@ fn want_payload(slug: &str, category: &str, inbox: Option<&str>, now: u64) -> Va
     payload
 }
 
-async fn publish_intent(h: &super::helpers::Harness, envelope: &str) -> String {
+async fn publish_intent(h: &Harness, envelope: &str) -> String {
     let (w, n) = publish_signed_offering(h, envelope).await;
     assert_eq!(stripped(&w), stripped(&n), "publish parity");
     assert!(w["result"]["intent_id"].is_string(), "publish failed: {w}");
     w["result"]["intent_id"].as_str().unwrap().to_string()
 }
 
-async fn queue_rows(h: &super::helpers::Harness, wasm: bool) -> Vec<Value> {
+async fn queue_rows(h: &Harness, wasm: bool) -> Vec<Value> {
     let (storage, ks) =
         if wasm { (&h.wasm_storage, &h.wasm_ks) } else { (&h.native_storage, &h.native_ks) };
     let db = storage.open_service_db(&did_for_service("exchange"), ks).await.unwrap();

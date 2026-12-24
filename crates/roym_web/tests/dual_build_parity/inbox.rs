@@ -9,7 +9,7 @@ use super::{
         both_rpc, enrol_signing, env, full_offering_params, set_and_get, wall_now, want_params,
         wire_invoke_with,
     },
-    helpers::{custom_caller, did_for_service, harness, owner_did, stripped},
+    helpers::{Harness, custom_caller, did_for_service, harness, owner_did, stripped},
 };
 
 const EXCHANGE: &str = "did:key:hInboxExchange";
@@ -28,7 +28,7 @@ fn parse_wire_refusal(resp: &Value) -> Value {
     serde_json::from_str(&inner).expect("inner JSON-RPC response")
 }
 
-async fn inbox_allow(h: &super::helpers::Harness, exchanges: &[&str]) {
+async fn inbox_allow(h: &Harness, exchanges: &[&str]) {
     let (w, n) = h
         .local_invoke(services::INBOX, &env("inbox.set-allowed", json!({ "exchanges": exchanges })))
         .await;
@@ -37,7 +37,7 @@ async fn inbox_allow(h: &super::helpers::Harness, exchanges: &[&str]) {
     assert!(n.get("result").is_some(), "set-allowed native: {n}");
 }
 
-async fn signed_offer(h: &super::helpers::Harness, slug: &str) -> (String, String, String) {
+async fn signed_offer(h: &Harness, slug: &str) -> (String, String, String) {
     let (_id, gw, gn) = set_and_get(h, full_offering_params(slug, "Cotton kurta")).await;
     assert_eq!(stripped(&gw), stripped(&gn));
     let intent_id = gw["result"]["intent_id"].as_str().unwrap().to_string();
@@ -159,11 +159,11 @@ async fn scenario_339_inbox_notify_refusals_parity() {
     assert_eq!(parse_wire_refusal(&tw)["error"]["message"], "too-large");
 }
 
-async fn stored_payload(h: &super::helpers::Harness, intent_id: &str) -> serde_json::Value {
+async fn stored_payload(h: &Harness, intent_id: &str) -> Value {
     let (gw, gn) = both_rpc(h, "intent.get", json!({ "intent_id": intent_id })).await;
     assert_eq!(stripped(&gw), stripped(&gn));
     let envelope = gw["result"]["envelope"].as_str().unwrap();
-    let env: serde_json::Value = serde_json::from_str(envelope).unwrap();
+    let env: Value = serde_json::from_str(envelope).unwrap();
     env["payload"].clone()
 }
 

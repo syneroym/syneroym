@@ -14,6 +14,7 @@ demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
   - crates/substrate/tests/e2e/demo/91-roym-want-bid.spec.ts
+  - crates/substrate/tests/e2e/demo/94-roym-match-notify.spec.ts
 ---
 # Roym intents
 
