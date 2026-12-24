@@ -1227,6 +1227,16 @@ With that build, the own search is over 1 s here, and T18 sometimes passes its o
 of 1.5 s. The owner decided on 2026-12-24 to judge the 1 s stop on the optimized build
 (S0 and S6).
 
+After S6, on the optimized test build, with the worst answers of 8 sources (each with its own
+page and four full friend pages):
+
+| What | Time |
+| --- | --- |
+| The client's `find` over the worst answers | 0.46 s alone, 0.65 s in the parity test |
+| An exchange's own search: 200 offerings, 8 authorities | 0.52 to 0.53 s |
+
+Both are inside their stops (1 150 ms and 1 s).
+
 The stop of the Matches chunk is new. Under the F4 stop (9 216 / 3 072) only 49 gzip
 bytes were left, and S13 adds the second name to this chunk. The owner accepted a
 larger stop on 2026-12-24.
