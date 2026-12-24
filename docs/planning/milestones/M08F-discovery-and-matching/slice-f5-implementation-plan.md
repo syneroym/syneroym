@@ -4,8 +4,9 @@
 this plan, and the project owner, who answers the questions in section 2.1. You
 do not have the planning conversation. This plan is meant to stand alone.*
 
-**Status: plan written 2026-12-24 by Claude Opus 5.6 (Claude Code). The four
-owner questions (Q1 to Q4) are open. The implementer is DeepSeek v4.1 Flash.**
+**Status: plan written 2026-12-24 by Claude Opus 5.6 (Claude Code). The owner
+answered all four questions (Q1 to Q4) on 2026-12-24, each as recommended. The
+plan is not reviewed yet. The implementer is DeepSeek v4.1 Flash.**
 
 **Base.** The code links were checked on `2349d83e` (`main`, with F4 merged as
 [PR #455](https://github.com/syneroym/syneroym/pull/455)). The branch is
@@ -144,6 +145,8 @@ often be named "did not answer in time". Also, a search without friends would ge
 same 2 seconds gets only the exchange's own results, and a line that says the
 friends are busy.
 
+Owner answer: (b), 2026-12-24 (D-EM-31).
+
 **Q2. Which wants go to friend exchanges, and does the person know?**
 
 IM-12 says "an exchange forwards a want". But a match only leads to a
@@ -158,6 +161,8 @@ rule 1).
 **Recommendation: (a).** Forwarding a want that nobody can be told about only
 gives its text to more nodes.
 
+Owner answer: (a), 2026-12-24 (IM doc, "Deviations").
+
 **Q3. When an owner adds a friend, are the wants already on the exchange sent too?**
 
 - (a) No. Only want versions published after that are sent. The Hub says so next
@@ -166,6 +171,8 @@ gives its text to more nodes.
 
 **Recommendation: (a).** (b) needs a new resumable job that can queue thousands
 of sends, for something an owner does a few times a year.
+
+Owner answer: (a), 2026-12-24 (IM doc, "Deviations").
 
 **Q4. One pull request or two?**
 
@@ -177,6 +184,8 @@ of sends, for something an owner does a few times a year.
 
 **Recommendation: (a).** The stages are separate commits, so a reviewer can still
 read them one at a time. The friends list belongs to both halves.
+
+Owner answer: (a), 2026-12-24 (D-EM-32).
 
 ### 2.2 Points found while reading
 
@@ -238,11 +247,11 @@ read them one at a time. The friends list belongs to both halves.
 
 ### 2.3 Deviations the implementer writes
 
-Into the **EM doc**, "Deviations", under "Written while building M08F F5". The
-owner's answers go under "Decisions", from **D-EM-31**.
+The owner's answers are already written: D-EM-31 and D-EM-32 in the EM doc, and
+the two IM-12 rows in the IM doc. Do not write them again.
 
-- `BASE_MS`, `DISPATCH_HEADROOM_MS` and the gap between forwarded searches, as Q1
-  is answered (EM-34, EM-37, "First values").
+Into the **EM doc**, "Deviations", under "Written while building M08F F5":
+
 - The own page of a forwarding exchange is at most 352 KiB, not 384 KiB (D-F5-5).
 - A friend cuts its own answer to 96 KiB. The forwarding exchange does not cut it
   (D-F5-5).
@@ -258,8 +267,6 @@ owner's answers go under "Decisions", from **D-EM-31**.
 
 Into the **IM doc**, "Deviations":
 
-- IM-12: only a want with an `inbox_address` is forwarded, if Q2 is (a), and only
-  versions published after the friend was added, if Q3 is (a).
 - IM-13: an exchange that hides or unpublishes a want cannot tell its friends,
   because it holds no signed withdrawal. It ignores their matches (D-F5-14).
 
@@ -325,7 +332,7 @@ The product is not released. There is no migration. A stored settings row withou
 | B8 | `exchange.find` takes `hops` (0 or 1, default 1), also for `exchange.find-for-want`. The default changes what every client does: a search now also reaches friends of the person's exchanges | the person, friends |
 | B9 | Each `find` outcome gains `parts`. Each `HitSource` may gain `via` | the Hub, `roymctl` |
 | B10 | `sources[0]` of a hit is the first exchange in merge order. Until now it was the lowest address. This can change `home_exchange` and `found_at` for a hit found at two exchanges | deals |
-| B11 | The wait for one source with `hops: 1` rises from 1.7 s to 2.4 s, if Q1 is (b) | the person |
+| B11 | The wait for one source with `hops: 1` rises from 1.7 s to 2.4 s (Q1) | the person |
 | B12 | A search updates only exchanges that are on the person's list (point 2.2-4) | the person |
 | B13 | `exchange.set-settings` takes `max_hops`, and refuses a duplicate friend, its own address and a label over 64 bytes (`data.code`: `duplicate-friend`, `own-address`, `friend-label`) | the owner |
 | B14 | A published want with an `inbox_address` is sent to each friend, and a withdrawn version too | friends, the wanter |
@@ -356,7 +363,7 @@ the wake events and `depends_on` in `roym.toml` stay as they are.
 
 ## 5. Decisions this plan makes
 
-The numbers in this section assume Q1 (b), Q2 (a) and Q3 (a).
+The numbers in this section follow the owner's answers: Q1 (b), Q2 (a), Q3 (a).
 
 **D-F5-1. Constants** in [roym_core/src/exchange.rs](../../../../crates/roym_core/src/exchange.rs#L24):
 
@@ -556,9 +563,8 @@ with a full `mise run verify`. Commit after each step.
 
 ### S0. Checks before code
 
-1. The owner's answers to Q1 to Q4 are written in this plan and in the EM doc
-   (D-EM-31 and later). If an answer is not the recommended one, change section 5
-   first.
+1. Done on 2026-12-24: the owner's answers to Q1 to Q4 are in section 2.1, in the
+   EM doc (D-EM-31, D-EM-32) and in the IM doc ("Deviations").
 2. Run `mise run build:roym` and the Hub build. Fill the baseline column of the
    second table in section 7.4.
 3. Run the two measurements of Q1 again and write the numbers in section 7.4:
@@ -999,7 +1005,7 @@ audit has passed.
 
 ## 10. Exit criteria
 
-- [ ] The owner's answers are in the EM doc.
+- [x] The owner's answers are in the EM doc and the IM doc.
 - [ ] Every criterion of section 3.1 has a Test cell that names a test which proves it.
 - [ ] A search on one node finds an offering on a friend's node, and the person sees
       both names (T32, T34).

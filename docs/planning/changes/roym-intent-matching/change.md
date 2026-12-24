@@ -212,6 +212,11 @@ Added for F4 from the owner's answers to the F4 plan's questions on 2026-12-21 (
 - **`after_publish` failure leaves the publish answer unchanged.** A failure while writing the job or queue row is not reported to the publisher, because the publish answer had no warnings field; it is recorded in the exchange's durable warning log (`node_state`) and the next drive reports it. A same-version replay does not repair it; only a new version is matched.
 - **The inbox ignores unknown input fields on `inbox.notify`**, as wire methods do; its local methods refuse them.
 
+Added for F5 from the owner's answers to the F5 plan's questions on 2026-12-24 ([slice-f5-implementation-plan.md](../../milestones/M08F-discovery-and-matching/slice-f5-implementation-plan.md), section 2.1, Q2 and Q3):
+
+- **IM-12: only a want with an `inbox_address` goes to friend exchanges (Q2 (a)).** A match can only lead to a notification, and only a want with an `inbox_address` can be notified (EM-42). A want has one by default, because its **notify me** box is ticked. The Hub's publish screen names the friends of each exchange, so the person knows before they publish.
+- **IM-12: a new friend gets only want versions published after it was added (Q3 (a)).** Saving the friend list sends no existing want. The Hub says so next to the friends list, and F5 adds a backlog row for it.
+
 ## Close-out
 
 Before merge, update the living docs (requirements `[P2P-DSC]`, integrated spec search section, architecture, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
