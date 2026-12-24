@@ -1,6 +1,9 @@
 //! Candidate ordering and result shapes across fanned-out sources.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use serde::{Deserialize, Serialize};
 use syneroym_roym_core::{
@@ -17,6 +20,9 @@ use crate::LocalPart;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HitSource {
     pub source: String,
+    /// The exchange that answered, when `source` is one of its friends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
     pub record_id: String,
     pub received_at_secs: u64,
     pub membership: Option<MembershipLabel>,
@@ -100,47 +106,72 @@ pub struct RefusedHit {
     pub sources: Vec<String>,
 }
 
-/// One unverified result from one source, waiting for its envelope check.
+/// One unverified result from one answer, waiting for its envelope check.
 #[derive(Debug, Clone)]
 pub(crate) struct SourceCandidate {
+    /// The exchange that answered.
     pub source: String,
+    /// The exchanges that hold this copy: the answering one, its friends, or
+    /// both. Never empty.
+    pub names: Vec<String>,
     pub result: BrowseResult,
     pub received_at_secs: u64,
 }
 
-/// Every source's result for one offering id, newest first.
+impl SourceCandidate {
+    /// The exchange this copy came from first.
+    pub fn origin(&self) -> &str {
+        self.names.first().map_or(self.source.as_str(), String::as_str)
+    }
+
+    /// Whether the person did not choose the exchange this copy came from.
+    pub fn is_friend_copy(&self) -> bool {
+        self.origin() != self.source
+    }
+}
+
+/// Every copy of one offering id, in the order they are tried.
 #[derive(Debug, Clone)]
 pub(crate) struct CandidateGroup {
     pub intent_id: String,
     pub occurrences: Vec<SourceCandidate>,
 }
 
-/// Removes duplicate offering ids inside one source, keeping the newest
-/// version in the position it first appeared. Every source page keeps its
-/// own order.
+/// Removes duplicate offering ids among the results of one answer that came
+/// from the same exchange, keeping the newest claimed version where the id
+/// first appeared. A friend's copy never pushes out the exchange's own one.
+/// The answer keeps its own order.
 fn dedupe_source(
     source: &str,
     results: &[BrowseResult],
     received_at_secs: u64,
 ) -> Vec<SourceCandidate> {
-    let mut by_id: BTreeMap<String, BrowseResult> = BTreeMap::new();
-    let mut order: Vec<String> = Vec::new();
+    let mut by_key: BTreeMap<(String, String), SourceCandidate> = BTreeMap::new();
+    let mut order: Vec<(String, String)> = Vec::new();
     for result in results {
-        match by_id.get(&result.intent_id) {
-            Some(existing) if existing.issued_at_secs >= result.issued_at_secs => {}
+        let names = if result.sources.is_empty() {
+            vec![source.to_string()]
+        } else {
+            result.sources.clone()
+        };
+        let candidate = SourceCandidate {
+            source: source.to_string(),
+            names,
+            result: result.clone(),
+            received_at_secs,
+        };
+        let key = (candidate.origin().to_string(), result.intent_id.clone());
+        match by_key.get(&key) {
+            Some(existing) if existing.result.issued_at_secs >= result.issued_at_secs => {}
             _ => {
-                if !by_id.contains_key(&result.intent_id) {
-                    order.push(result.intent_id.clone());
+                if !by_key.contains_key(&key) {
+                    order.push(key.clone());
                 }
-                by_id.insert(result.intent_id.clone(), result.clone());
+                by_key.insert(key, candidate);
             }
         }
     }
-    order
-        .into_iter()
-        .filter_map(|id| by_id.remove(&id))
-        .map(|result| SourceCandidate { source: source.to_string(), result, received_at_secs })
-        .collect()
+    order.into_iter().filter_map(|key| by_key.remove(&key)).collect()
 }
 
 /// Builds the round-robin verification order: the local part first, then
@@ -200,12 +231,12 @@ pub(crate) fn build_order(
         .into_iter()
         .filter_map(|intent_id| {
             groups_by_id.remove(&intent_id).map(|mut occurrences| {
-                occurrences.sort_by(|a, b| {
-                    b.result
-                        .issued_at_secs
-                        .cmp(&a.result.issued_at_secs)
-                        .then(a.result.record_id.cmp(&b.result.record_id))
-                        .then(a.source.cmp(&b.source))
+                // Newest claimed time, then a copy the person's own
+                // exchange gave, then the order the copies came in. A friend
+                // can change the text of a real envelope so that it still
+                // verifies; this way the other copy is the one kept.
+                occurrences.sort_by_key(|copy| {
+                    (Reverse(copy.result.issued_at_secs), copy.is_friend_copy())
                 });
                 CandidateGroup { intent_id, occurrences }
             })

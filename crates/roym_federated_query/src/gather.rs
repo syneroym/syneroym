@@ -1,5 +1,7 @@
 //! Request building, proxy call fan-out, and remote response parsing.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 use syneroym_app_host::{
     AppProxy,
@@ -8,7 +10,9 @@ use syneroym_app_host::{
 use syneroym_roym_core::{
     browse::{BrowseOutput, BrowseQuery, SourceError},
     envelope::Response,
-    exchange, services,
+    exchange,
+    method::exchange::MAX_FRIENDS,
+    person, services,
 };
 
 /// A remote exchange source with its routing id.
@@ -23,14 +27,15 @@ pub enum SourceOutcome {
     Error { source: Source, error: SourceError },
 }
 
-pub fn build_requests(sources: &[Source], query: &BrowseQuery) -> Vec<CallRequest> {
+pub fn build_requests(sources: &[Source], query: &BrowseQuery, hops: u8) -> Vec<CallRequest> {
     let mut bound_query = query.clone();
     bound_query.thumbnails = false;
-    let params = json!({ "method": "exchange.search", "params": { "query": bound_query } });
-    sources
-        .iter()
-        .map(|s| search_request(&s.address, &params, true, exchange::find_budget_ms(0)))
-        .collect()
+    let budget_ms = exchange::find_budget_ms(hops);
+    let params = json!({
+        "method": "exchange.search",
+        "params": { "query": bound_query, "hops": hops, "budget_ms": budget_ms },
+    });
+    sources.iter().map(|s| search_request(&s.address, &params, true, budget_ms)).collect()
 }
 
 /// One `exchange.search` call to the exchange at `address`.
@@ -133,7 +138,35 @@ fn parse_single_response(
         }
     };
 
+    if breaks_friend_limits(&output, &source.address) {
+        let reason = "the answer breaks the limits on friend results".to_string();
+        return SourceOutcome::Error { source, error: SourceError::Unreadable { reason } };
+    }
+
     SourceOutcome::Success { source, output }
+}
+
+/// Whether the friend parts or the names on a result are ones no exchange
+/// sends. Nothing else reads such an answer.
+fn breaks_friend_limits(output: &BrowseOutput, answering: &str) -> bool {
+    if output.parts.len() > MAX_FRIENDS {
+        return true;
+    }
+    let mut parts = BTreeSet::new();
+    let bad_part = output.parts.iter().any(|part| {
+        !person::is_did_key_address(&part.source)
+            || part.source == answering
+            || !parts.insert(part.source.as_str())
+    });
+    bad_part
+        || output.results.iter().any(|result| {
+            let mut names = BTreeSet::new();
+            result.sources.len() > MAX_FRIENDS + 1
+                || result.sources.iter().any(|name| {
+                    !names.insert(name.as_str())
+                        || (name != answering && !parts.contains(name.as_str()))
+                })
+        })
 }
 
 pub fn map_proxy_error(e: &ProxyError) -> SourceError {

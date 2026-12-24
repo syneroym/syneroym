@@ -12,7 +12,7 @@ use syneroym_roym_core::{
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,
         catalog::{IntentGetOutput, IntentKeyInput},
-        exchange::{ExchangeInfoOutput, PublishOutput},
+        exchange::{ExchangeInfoOutput, PublishOutput, friends},
         shop::{ImageReadInput, ImageReadOutput},
         storefront::StorefrontGetOutput,
     },
@@ -125,6 +125,15 @@ fn read_probe(raw: &str, now: u64) -> ProbeRead {
     }
 }
 
+/// The friend list comes from another node, so it is cut to what this node
+/// will show.
+fn clean_info(info: Option<ExchangeInfoOutput>) -> Option<ExchangeInfoOutput> {
+    info.map(|mut info| {
+        info.friends = friends::clean_friends(info.friends);
+        info
+    })
+}
+
 pub(crate) async fn probe_info_verb<H: AppHost>(
     host: &H,
     input: app::DidInput,
@@ -133,7 +142,7 @@ pub(crate) async fn probe_info_verb<H: AppHost>(
         return Err(Response::invalid_params("did is required"));
     }
     match probe_info(host, &input.did).await {
-        Ok(raw) => remote_reply::<Option<ExchangeInfoOutput>>(&raw),
+        Ok(raw) => remote_reply::<Option<ExchangeInfoOutput>>(&raw).map(clean_info),
         Err(e) => Err(Response::internal_error(format!("{e:?}"))),
     }
 }

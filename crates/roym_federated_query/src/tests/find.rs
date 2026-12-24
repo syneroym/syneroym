@@ -29,7 +29,7 @@ async fn each_call_is_built_like_a_browse_source() {
     let resp = canned_browse_response(Vec::new(), Vec::new(), false);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
 
-    find(&proxy, None, &[source], &query, &[], 1000).await.unwrap();
+    find(&proxy, None, &[source], &query, 0, &[], 1000).await.unwrap();
 
     let calls = proxy.calls();
     assert_eq!(calls.len(), 1);
@@ -61,7 +61,7 @@ async fn results_follow_the_source_order() {
     let resp2 = canned_browse_response(Vec::new(), Vec::new(), false);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp1), Ok(resp2)]));
 
-    let res = find(&proxy, None, &[s1, s2], &BrowseQuery::default(), &[], 1000).await.unwrap();
+    let res = find(&proxy, None, &[s1, s2], &BrowseQuery::default(), 0, &[], 1000).await.unwrap();
     assert_eq!(res.page.outcomes.len(), 2);
     assert_eq!(res.page.outcomes[0].source, "did:key:s1");
     assert_eq!(res.page.outcomes[1].source, "did:key:s2");
@@ -71,7 +71,7 @@ async fn results_follow_the_source_order() {
 async fn a_missing_service_is_not_found() {
     let proxy = FakeProxy::new(Ok(vec![Err(ProxyError::ServiceNotFound("s1".to_string()))]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     assert_eq!(res.page.outcomes[0].error, Some(SourceError::NotFound));
@@ -81,7 +81,7 @@ async fn a_missing_service_is_not_found() {
 async fn a_slow_call_is_timed_out() {
     let proxy = FakeProxy::new(Ok(vec![Err(ProxyError::TimedOut)]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     assert_eq!(res.page.outcomes[0].error, Some(SourceError::TimedOut));
@@ -95,7 +95,7 @@ async fn a_callee_error_is_refused_with_its_code() {
         data: None,
     }))]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     assert_eq!(
@@ -108,7 +108,7 @@ async fn a_callee_error_is_refused_with_its_code() {
 async fn another_proxy_error_is_refused_32603() {
     let proxy = FakeProxy::new(Ok(vec![Err(ProxyError::Internal("crash".to_string()))]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     match &res.page.outcomes[0].error {
@@ -121,7 +121,7 @@ async fn another_proxy_error_is_refused_32603() {
 async fn a_reply_that_is_not_json_rpc_is_unreadable() {
     let proxy = FakeProxy::new(Ok(vec![Ok("plain html 404".to_string())]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     match &res.page.outcomes[0].error {
@@ -140,7 +140,7 @@ async fn a_json_rpc_error_is_refused() {
     .to_string();
     let proxy = FakeProxy::new(Ok(vec![Ok(error_body)]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     assert_eq!(
@@ -159,7 +159,7 @@ async fn results_that_do_not_parse_are_unreadable() {
     .to_string();
     let proxy = FakeProxy::new(Ok(vec![Ok(bad_body)]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     match &res.page.outcomes[0].error {
@@ -181,7 +181,7 @@ async fn a_reply_over_the_size_cap_is_unreadable_and_does_not_stop_the_others() 
     let proxy = FakeProxy::new(Ok(vec![Ok(huge_text), Ok(good_text)]));
 
     let res =
-        find(&proxy, None, &[s_huge, s_good], &BrowseQuery::default(), &[], 1000).await.unwrap();
+        find(&proxy, None, &[s_huge, s_good], &BrowseQuery::default(), 0, &[], 1000).await.unwrap();
     assert_eq!(res.page.outcomes.len(), 2);
     assert_eq!(
         res.page.outcomes[0].error,
@@ -227,6 +227,7 @@ async fn a_fifty_result_maximum_evidence_reply_exceeds_size_cap_and_is_unreadabl
         None,
         &[source("did:key:s1")],
         &BrowseQuery::default(),
+        0,
         &[TrustedIssuer { issuer_did, label: "Guild".to_string() }],
         1000,
     )
@@ -249,7 +250,7 @@ async fn a_truncated_flag_that_is_not_a_boolean_is_unreadable() {
     .to_string();
     let proxy = FakeProxy::new(Ok(vec![Ok(bad_trunc)]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     match &res.page.outcomes[0].error {
@@ -265,7 +266,7 @@ async fn the_result_truncated_flag_is_reported_per_source() {
     let resp = canned_browse_response(vec![result], Vec::new(), true);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     assert!(res.page.outcomes[0].truncated);
@@ -276,7 +277,7 @@ async fn a_source_with_no_results_still_reports_truncated() {
     let resp = canned_browse_response(Vec::new(), Vec::new(), true);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
 
-    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), &[], 1000)
+    let res = find(&proxy, None, &[source("did:key:s1")], &BrowseQuery::default(), 0, &[], 1000)
         .await
         .unwrap();
     assert_eq!(res.page.outcomes[0].verified, 0);
@@ -289,14 +290,15 @@ async fn a_refused_batch_marks_every_source_not_started() {
     let s2 = source("did:key:s2");
 
     let proxy1 = FakeProxy::new(Err(ProxyError::Internal("call-all busy".to_string())));
-    let res1 = find(&proxy1, None, &[s1.clone(), s2.clone()], &BrowseQuery::default(), &[], 1000)
-        .await
-        .unwrap();
+    let res1 =
+        find(&proxy1, None, &[s1.clone(), s2.clone()], &BrowseQuery::default(), 0, &[], 1000)
+            .await
+            .unwrap();
     assert_eq!(res1.page.outcomes[0].error, Some(SourceError::NotStarted));
     assert_eq!(res1.page.outcomes[1].error, Some(SourceError::NotStarted));
 
     let proxy2 = FakeProxy::new(Err(ProxyError::UnsupportedTarget("too many calls".to_string())));
-    let res2 = find(&proxy2, None, &[s1, s2], &BrowseQuery::default(), &[], 1000).await.unwrap();
+    let res2 = find(&proxy2, None, &[s1, s2], &BrowseQuery::default(), 0, &[], 1000).await.unwrap();
     assert_eq!(res2.page.outcomes[0].error, Some(SourceError::NotStarted));
     assert_eq!(res2.page.outcomes[1].error, Some(SourceError::NotStarted));
 }
@@ -304,7 +306,7 @@ async fn a_refused_batch_marks_every_source_not_started() {
 #[tokio::test]
 async fn no_sources_makes_no_call() {
     let proxy = FakeProxy::new(Ok(Vec::new()));
-    let res = find(&proxy, None, &[], &BrowseQuery::default(), &[], 1000).await.unwrap();
+    let res = find(&proxy, None, &[], &BrowseQuery::default(), 0, &[], 1000).await.unwrap();
     assert!(res.page.outcomes.is_empty());
     assert!(res.page.hits.is_empty());
     assert!(proxy.calls().is_empty());
@@ -315,7 +317,8 @@ async fn more_than_max_sources_is_an_error_and_no_call_runs() {
     let sources: Vec<Source> = (0..9).map(|i| source(&format!("did:key:s{i}"))).collect();
     let proxy = FakeProxy::new(Ok(Vec::new()));
 
-    let err = find(&proxy, None, &sources, &BrowseQuery::default(), &[], 1000).await.unwrap_err();
+    let err =
+        find(&proxy, None, &sources, &BrowseQuery::default(), 0, &[], 1000).await.unwrap_err();
     match err {
         FindError::TooManySources { count } => assert_eq!(count, 9),
         other => panic!("expected TooManySources, got {other:?}"),
@@ -330,7 +333,7 @@ async fn find_refuses_a_cursor_with_cursor_not_supported_and_clamps_page_size_an
         ..Default::default()
     };
     let proxy = FakeProxy::new(Ok(Vec::new()));
-    let err = find(&proxy, None, &[source("did:key:s1")], &query, &[], 1000).await.unwrap_err();
+    let err = find(&proxy, None, &[source("did:key:s1")], &query, 0, &[], 1000).await.unwrap_err();
     assert!(matches!(err, FindError::CursorNotSupported));
 
     let query = BrowseQuery {
@@ -341,7 +344,7 @@ async fn find_refuses_a_cursor_with_cursor_not_supported_and_clamps_page_size_an
     };
     let resp = canned_browse_response(Vec::new(), Vec::new(), false);
     let proxy = FakeProxy::new(Ok(vec![Ok(resp)]));
-    find(&proxy, None, &[source("did:key:s1")], &query, &[], 1000).await.unwrap();
+    find(&proxy, None, &[source("did:key:s1")], &query, 0, &[], 1000).await.unwrap();
     let calls = proxy.calls();
     let params_val: serde_json::Value = serde_json::from_str(&calls[0].params).unwrap();
     let inner: serde_json::Value = serde_json::from_str(params_val[0].as_str().unwrap()).unwrap();

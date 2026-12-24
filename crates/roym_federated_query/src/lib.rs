@@ -19,6 +19,7 @@ use syneroym_app_host::AppProxy;
 use syneroym_roym_core::{
     browse::{BROWSE_CALL_CAP_BYTES, BrowseOutput, BrowseQuery, SourceError},
     exchange::{MAX_SEARCH_RESULTS, MAX_SOURCES},
+    method::exchange::{FriendRef, friends::PartOutcome},
     taxonomy,
 };
 use thiserror::Error;
@@ -54,6 +55,24 @@ pub struct SourceReport {
     pub refused: u32,
     pub truncated: bool,
     pub error: Option<SourceError>,
+    /// One report for each friend the exchange asked.
+    #[serde(default)]
+    pub parts: Vec<PartReport>,
+    /// The exchange's friends, so the person can search one directly.
+    #[serde(default)]
+    pub friends: Vec<FriendRef>,
+}
+
+/// How the friend part of one exchange's answer went.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PartReport {
+    pub source: String,
+    pub outcome: PartOutcome,
+    pub verified: u32,
+    pub refused: u32,
+    /// Copies of this friend were left unchecked, so there is more there.
+    pub truncated: bool,
+    pub next_cursor: Option<String>,
 }
 
 /// Merged search results, refusal list, and per-source outcome reports.
@@ -75,13 +94,15 @@ pub struct Gathered {
     pub evidence: Vec<HeldEvidence>,
 }
 
-/// Run federated search fan-out across sources, verifying envelopes,
+/// Run federated search fan-out across sources, each of which may take `hops`
+/// more steps to its friends, verifying envelopes,
 /// evaluating membership, and merging results into a page.
 pub async fn find<P: AppProxy>(
     proxy: &P,
     local: Option<LocalPart>,
     remote: &[Source],
     query: &BrowseQuery,
+    hops: u8,
     trusted: &[TrustedIssuer],
     now_secs: u64,
 ) -> Result<Gathered, FindError> {
@@ -101,7 +122,7 @@ pub async fn find<P: AppProxy>(
     }
     let taxonomy = taxonomy::base().ok_or(FindError::TaxonomyUnavailable)?;
     let query_check = QueryCheck { query: &bounded, taxonomy };
-    let requests = gather::build_requests(remote, &bounded);
+    let requests = gather::build_requests(remote, &bounded, hops);
     let outcomes = gather::execute_and_parse(proxy, remote, requests, BROWSE_CALL_CAP_BYTES).await;
     Ok(verify::verify_outcomes(local.as_ref(), outcomes, trusted, query_check, now_secs))
 }

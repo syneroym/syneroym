@@ -25,6 +25,9 @@ pub(crate) struct FindForWantInput {
     pub intent_id: String,
     #[serde(default)]
     pub published_only: bool,
+    /// Steps each exchange may take to its friends, as in `exchange.find`.
+    #[serde(default)]
+    pub hops: Option<u8>,
 }
 
 fn refusal(code: &str) -> Response {
@@ -35,6 +38,7 @@ pub(crate) async fn find_for_want<H: AppHost>(
     host: &H,
     input: FindForWantInput,
 ) -> Reply<FindOutput> {
+    let hops = client_find::friend_steps(input.hops)?;
     let got = call_sibling::<_, IntentKeyInput, Option<IntentGetOutput>>(
         host,
         services::CATALOG,
@@ -79,9 +83,9 @@ pub(crate) async fn find_for_want<H: AppHost>(
         if addresses.is_empty() {
             return Err(refusal("not-published"));
         }
-        return client_find::run_find_with(host, query, Some(addresses), true).await;
+        return client_find::run_find_with(host, query, hops, Some(addresses), true).await;
     }
-    client_find::run_find(host, query).await
+    client_find::run_find(host, query, hops).await
 }
 
 #[cfg(test)]
