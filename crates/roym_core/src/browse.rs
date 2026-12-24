@@ -29,6 +29,7 @@ mod eval;
 mod facets;
 mod in_return;
 mod item;
+mod merge_parts;
 mod output;
 mod page;
 mod reads;
@@ -40,12 +41,13 @@ pub use eval::{Skip, Verdict, area_match, evaluate, item_area_match};
 pub use facets::{AttributeFacet, FacetCount, FacetRow, Facets, facets};
 pub use in_return::returns_fit;
 pub use item::{BrowseItem, ItemPrice, ItemVariant, text_contains, text_fields, text_matches};
+pub use merge_parts::{FriendResults, merge_parts};
 pub use output::{
     BrowseOutput, BrowseResult, ResultCheck, ResultThumb, SkippedCurrency, ThumbSource, Truncated,
 };
 pub use page::{
-    MAX_ANSWER_BYTES, Matched, PageSelection, PagedResult, fill_exchange_page, fill_page, page,
-    serialized_len,
+    FRAME_BYTES, MAX_ANSWER_BYTES, Matched, PageCap, PageSelection, PagedResult,
+    fill_exchange_page, fill_page, page, serialized_len,
 };
 pub use reads::{category_clause_filter, reads};
 pub use relevance::{RelevanceInput, relevance_key};

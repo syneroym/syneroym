@@ -103,11 +103,20 @@ pub(in crate::app) fn signed_suspension(
         reason: "test".to_string(),
         until_secs,
     };
+    signed_decision(key, issuer_did, &payload, issued_at_secs)
+}
+
+pub(in crate::app) fn signed_decision(
+    key: &Identity,
+    issuer_did: &str,
+    payload: &ModerationDecisionPayload,
+    issued_at_secs: u64,
+) -> String {
     let draft = RecordDraft {
         version: MODERATION_DECISION_VERSION,
         record_type: record::RECORD_MODERATION_DECISION.to_string(),
-        subject: member_did.to_string(),
-        payload: serde_json::to_value(&payload).unwrap(),
+        subject: payload.member_did.clone(),
+        payload: serde_json::to_value(payload).unwrap(),
         expires_at_secs: None,
         supersedes: None,
     };

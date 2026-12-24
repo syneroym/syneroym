@@ -1,6 +1,6 @@
 //! The exchange's own moderation hides, keyed by intent.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -355,9 +355,49 @@ pub(in crate::app) async fn active_hide_for_intent<H: AppHost>(
     let Some(owner) = super::issuer_did(host).await else {
         return Ok(None);
     };
+    Ok(active_hide(&rows, &owner, intent_id, now).cloned())
+}
+
+/// Which of these intents this exchange hides now, with one read for all.
+pub(in crate::app) async fn hidden_intents<H: AppHost>(
+    host: &H,
+    intent_ids: &[String],
+    now: u64,
+) -> BTreeSet<String> {
+    if intent_ids.is_empty() || ensure_coll(host, DECISIONS, &[]).await.is_err() {
+        return BTreeSet::new();
+    }
+    let filter = json!({ "intent_id": { "$in": intent_ids } }).to_string();
+    let rows: Vec<HideDecisionRow> =
+        paging::query_all(host, DECISIONS, Some(filter)).await.unwrap_or_default();
+    if rows.is_empty() {
+        return BTreeSet::new();
+    }
+    let Some(owner) = super::issuer_did(host).await else {
+        return BTreeSet::new();
+    };
+    let mut by_intent: BTreeMap<String, Vec<HideDecisionRow>> = BTreeMap::new();
+    for row in rows {
+        by_intent.entry(row.intent_id.clone()).or_default().push(row);
+    }
+    by_intent
+        .into_iter()
+        .filter(|(intent_id, rows)| active_hide(rows, &owner, intent_id, now).is_some())
+        .map(|(intent_id, _)| intent_id)
+        .collect()
+}
+
+/// The newest hide of one intent that is in force and not lifted, among the
+/// decisions stored for that intent.
+fn active_hide<'a>(
+    rows: &'a [HideDecisionRow],
+    owner: &str,
+    intent_id: &str,
+    now: u64,
+) -> Option<&'a HideDecisionRow> {
     let lifted: BTreeSet<String> = rows
         .iter()
-        .filter_map(|row| verify_decision(&row.envelope, &owner, now).map(|(_, p)| (row, p)))
+        .filter_map(|row| verify_decision(&row.envelope, owner, now).map(|(_, p)| (row, p)))
         .filter(|(_, p)| p.action == ModerationAction::Lift)
         .filter_map(|(row, _)| if row.about.is_empty() { None } else { Some(row.about.clone()) })
         .collect();
@@ -365,7 +405,7 @@ pub(in crate::app) async fn active_hide_for_intent<H: AppHost>(
         .iter()
         .filter(|row| !lifted.contains(&row.record_id))
         .filter(|row| {
-            verify_decision(&row.envelope, &owner, now).is_some_and(|(_, p)| {
+            verify_decision(&row.envelope, owner, now).is_some_and(|(_, p)| {
                 p.action == ModerationAction::Suspend
                     && matches!(p.scope, ModerationScope::Intent { intent_id: ref id } if id == intent_id)
                     && p.until_secs.is_none_or(|u| now < u)
@@ -375,7 +415,7 @@ pub(in crate::app) async fn active_hide_for_intent<H: AppHost>(
     active.sort_by(|a, b| {
         b.issued_at_secs.cmp(&a.issued_at_secs).then(a.record_id.cmp(&b.record_id))
     });
-    Ok(active.first().map(|row| (*row).clone()))
+    active.first().copied()
 }
 
 pub(in crate::app) async fn refuse_if_hidden<H: AppHost>(

@@ -18,7 +18,7 @@ pub mod client_runs;
 pub mod client_sources;
 mod counts;
 pub mod drive;
-mod forward_search;
+pub mod forward_search;
 pub mod held;
 pub mod hide_ops;
 pub mod matching_jobs;

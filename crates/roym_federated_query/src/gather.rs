@@ -1,12 +1,12 @@
 //! Request building, proxy call fan-out, and remote response parsing.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::{
     AppProxy,
     types::proxy::{CallOptions, CallRequest, CallTarget, ProxyError},
 };
 use syneroym_roym_core::{
-    browse::{BROWSE_CALL_CAP_BYTES, BrowseOutput, BrowseQuery, SourceError},
+    browse::{BrowseOutput, BrowseQuery, SourceError},
     envelope::Response,
     exchange, services,
 };
@@ -26,31 +26,40 @@ pub enum SourceOutcome {
 pub fn build_requests(sources: &[Source], query: &BrowseQuery) -> Vec<CallRequest> {
     let mut bound_query = query.clone();
     bound_query.thumbnails = false;
-    let params_str =
-        json!({ "method": "exchange.search", "params": { "query": bound_query } }).to_string();
-    let body = json!([params_str]).to_string();
+    let params = json!({ "method": "exchange.search", "params": { "query": bound_query } });
     sources
         .iter()
-        .map(|s| CallRequest {
-            target: CallTarget::Service(s.address.clone()),
-            interface: services::EXCHANGE.interface.to_string(),
-            method: "invoke".to_string(),
-            params: body.clone(),
-            options: Some(CallOptions {
-                protocol: None,
-                idempotent: true,
-                timeout_ms: Some(exchange::find_budget_ms(0)),
-                routing_key: None,
-                idempotency_key: None,
-            }),
-        })
+        .map(|s| search_request(&s.address, &params, true, exchange::find_budget_ms(0)))
         .collect()
+}
+
+/// One `exchange.search` call to the exchange at `address`.
+pub(crate) fn search_request(
+    address: &str,
+    request: &Value,
+    idempotent: bool,
+    timeout_ms: u32,
+) -> CallRequest {
+    CallRequest {
+        target: CallTarget::Service(address.to_string()),
+        interface: services::EXCHANGE.interface.to_string(),
+        method: "invoke".to_string(),
+        params: json!([request.to_string()]).to_string(),
+        options: Some(CallOptions {
+            protocol: None,
+            idempotent,
+            timeout_ms: Some(timeout_ms),
+            routing_key: None,
+            idempotency_key: None,
+        }),
+    }
 }
 
 pub async fn execute_and_parse<P: AppProxy>(
     proxy: &P,
     sources: &[Source],
     requests: Vec<CallRequest>,
+    reply_cap_bytes: usize,
 ) -> Vec<SourceOutcome> {
     if requests.is_empty() {
         return Vec::new();
@@ -70,7 +79,7 @@ pub async fn execute_and_parse<P: AppProxy>(
     let mut results_iter = call_results.into_iter();
     for source in sources.iter().cloned() {
         let outcome = match results_iter.next() {
-            Some(res) => parse_single_response(source, res),
+            Some(res) => parse_single_response(source, res, reply_cap_bytes),
             None => SourceOutcome::Error {
                 source,
                 error: SourceError::Unreadable { reason: "no result from host".to_string() },
@@ -81,13 +90,17 @@ pub async fn execute_and_parse<P: AppProxy>(
     outcomes
 }
 
-fn parse_single_response(source: Source, res: Result<String, ProxyError>) -> SourceOutcome {
+fn parse_single_response(
+    source: Source,
+    res: Result<String, ProxyError>,
+    reply_cap_bytes: usize,
+) -> SourceOutcome {
     let text = match res {
         Ok(t) => t,
         Err(e) => return SourceOutcome::Error { source, error: map_proxy_error(&e) },
     };
 
-    if text.len() > BROWSE_CALL_CAP_BYTES {
+    if text.len() > reply_cap_bytes {
         return SourceOutcome::Error {
             source,
             error: SourceError::Unreadable { reason: "reply too large".to_string() },

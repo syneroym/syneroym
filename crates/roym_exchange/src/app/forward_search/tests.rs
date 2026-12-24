@@ -2,6 +2,8 @@ use serde_json::{Value, json};
 use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{clock, envelope::Request, store, testing::TestHost};
 
+mod asking;
+
 use super::{delete_old_permits, take_forward_permit};
 use crate::app::{NODE_STATE, WIRE_SLOTS, drive, invoke};
 

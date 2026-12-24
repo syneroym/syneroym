@@ -5,6 +5,7 @@ mod eval;
 mod facets;
 mod in_return;
 mod intent_ids;
+mod merge_parts;
 mod page;
 mod reads;
 mod relevance;

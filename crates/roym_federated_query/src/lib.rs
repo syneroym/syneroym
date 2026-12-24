@@ -2,6 +2,7 @@
 //! Federated query library: fan-out, verification, and result merging across
 //! sources.
 
+mod forward;
 mod gather;
 mod merge;
 mod trust;
@@ -10,12 +11,13 @@ mod verify;
 #[cfg(test)]
 mod tests;
 
+pub use forward::{FriendAnswer, forward};
 pub use gather::{Source, map_proxy_error};
 pub use merge::{HitPrice, HitSource, MergedHit, MergedWantView, RefusedHit};
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppProxy;
 use syneroym_roym_core::{
-    browse::{BrowseOutput, BrowseQuery, SourceError},
+    browse::{BROWSE_CALL_CAP_BYTES, BrowseOutput, BrowseQuery, SourceError},
     exchange::{MAX_SEARCH_RESULTS, MAX_SOURCES},
     taxonomy,
 };
@@ -100,7 +102,7 @@ pub async fn find<P: AppProxy>(
     let taxonomy = taxonomy::base().ok_or(FindError::TaxonomyUnavailable)?;
     let query_check = QueryCheck { query: &bounded, taxonomy };
     let requests = gather::build_requests(remote, &bounded);
-    let outcomes = gather::execute_and_parse(proxy, remote, requests).await;
+    let outcomes = gather::execute_and_parse(proxy, remote, requests, BROWSE_CALL_CAP_BYTES).await;
     Ok(verify::verify_outcomes(local.as_ref(), outcomes, trusted, query_check, now_secs))
 }
 

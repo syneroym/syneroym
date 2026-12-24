@@ -17,16 +17,17 @@ use syneroym_roym_core::{
     browse::{
         self, AreaMatch, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
         EXCHANGE_PAGE_SIZE, EXCHANGE_READ_LIMIT, EXCHANGE_ROW_LIMIT, FacetRow,
-        MAX_SKIPPED_CURRENCY, Matched, PagedResult, RelevanceInput, ResultCheck, ResultThumb, Skip,
-        SkippedCurrency, ThumbSource, Truncated, Verdict, relevance_key,
+        MAX_SKIPPED_CURRENCY, Matched, PageCap, PagedResult, RelevanceInput, ResultCheck,
+        ResultThumb, Skip, SkippedCurrency, ThumbSource, Truncated, Verdict, relevance_key,
     },
     clock,
     envelope::Response,
+    exchange::{FRIEND_PART_BYTES, OWN_PAGE_FORWARD_BYTES},
     intent::{self, MAX_SHOP_ADDRESS_LEN},
     membership::{IntentRef, MembershipPair},
     method::{
         Reply,
-        exchange::{BrowseSourceInput, BrowseSourceOutput, ExchangeSettings, SearchInput},
+        exchange::{BrowseSourceInput, BrowseSourceOutput, ExchangeSettings},
     },
     paging, person, services,
     taxonomy::{self, Taxonomy},
@@ -44,6 +45,25 @@ use super::{
 mod ranked;
 
 type SourceMap = HashMap<String, (String, String, AreaMatch, usize)>;
+
+/// How much one answer holds.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::app) struct PageShape {
+    cap: PageCap,
+    facets: bool,
+}
+
+impl PageShape {
+    /// A whole answer for the person who searches.
+    pub(in crate::app) const FULL: Self = Self { cap: PageCap::ANSWER, facets: true };
+    /// The own page of an exchange that also asks its friends.
+    pub(in crate::app) const BEFORE_FRIENDS: Self =
+        Self { cap: PageCap { bytes: OWN_PAGE_FORWARD_BYTES, keep_first: true }, facets: true };
+    /// The part a friend exchange gives. The exchange that asked reads no
+    /// facets and no currency count, so none are made.
+    pub(in crate::app) const FRIEND_PART: Self =
+        Self { cap: PageCap { bytes: FRIEND_PART_BYTES, keep_first: false }, facets: false };
+}
 type PagedItem = (PagedResult, Vec<MembershipPair>);
 
 pub(in crate::app) struct BrowseContext<'a> {
@@ -54,8 +74,12 @@ pub(in crate::app) struct BrowseContext<'a> {
     pub(in crate::app) now: u64,
 }
 
-pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<BrowseOutput> {
-    let query = input.query;
+/// This exchange's own page for a query.
+pub(in crate::app) async fn browse<H: AppHost>(
+    host: &H,
+    query: BrowseQuery,
+    shape: PageShape,
+) -> Reply<BrowseOutput> {
     query.check().map_err(|error| error.response())?;
     let now = clock::now_secs();
     let Some(taxonomy) = taxonomy::base() else {
@@ -85,19 +109,25 @@ pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
         scan_matches(host, &reads.results, &ctx, &mut cache_rows).await?
     };
 
-    let (facets, facets_truncated) = compute_facets(
-        host,
-        reads.facets.as_ref(),
-        &ctx,
-        &matched,
-        results_truncated,
-        &mut cache_rows,
-    )
-    .await?;
+    let (facets, facets_truncated) = if shape.facets {
+        compute_facets(
+            host,
+            reads.facets.as_ref(),
+            &ctx,
+            &matched,
+            results_truncated,
+            &mut cache_rows,
+        )
+        .await?
+    } else {
+        Default::default()
+    };
 
     let skipped_currency = match &reads.other_currency {
-        Some(filter) => count_other_currency(host, filter, &ctx, &mut cache_rows).await?,
-        None => SkippedCurrency::default(),
+        Some(filter) if shape.facets => {
+            count_other_currency(host, filter, &ctx, &mut cache_rows).await?
+        }
+        _ => SkippedCurrency::default(),
     };
 
     let selection = browse::page(&query, &matched);
@@ -114,7 +144,7 @@ pub(crate) async fn browse<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
         friends: settings.friends.clone(),
         parts: Vec::new(),
     };
-    Ok(browse::fill_exchange_page(output, paged, selection.next_cursor))
+    Ok(browse::fill_exchange_page(output, paged, selection.next_cursor, shape.cap))
 }
 
 async fn compute_facets<H: AppHost>(

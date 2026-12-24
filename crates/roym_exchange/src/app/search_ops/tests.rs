@@ -377,9 +377,12 @@ fn seed_published_rows(host: &TestHost, now: u64, wants: usize, offers: usize) {
 
 #[tokio::test]
 async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
-    use syneroym_roym_core::method::exchange::{ExchangeSettings, SearchInput};
+    use syneroym_roym_core::method::exchange::ExchangeSettings;
 
-    use crate::app::{SETTINGS, SETTINGS_KEY, browse_ops};
+    use crate::app::{
+        SETTINGS, SETTINGS_KEY,
+        browse_ops::{self, PageShape},
+    };
 
     let settings: ExchangeSettings = serde_json::from_value(serde_json::json!({
         "name": "Guild",
@@ -402,10 +405,8 @@ async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
     seed_published_rows(&host, now, 1_500, 20);
     let out = browse_ops::browse(
         &host,
-        SearchInput {
-            query: serde_json::from_value(serde_json::json!({})).unwrap(),
-            ..Default::default()
-        },
+        serde_json::from_value(serde_json::json!({})).unwrap(),
+        PageShape::FULL,
     )
     .await
     .unwrap();
@@ -418,10 +419,8 @@ async fn the_kind_filter_keeps_one_kind_from_filling_the_read_limit() {
     seed_published_rows(&host2, now, 20, 1_500);
     let out = browse_ops::browse(
         &host2,
-        SearchInput {
-            query: serde_json::from_value(serde_json::json!({ "kind": "want" })).unwrap(),
-            ..Default::default()
-        },
+        serde_json::from_value(serde_json::json!({ "kind": "want" })).unwrap(),
+        PageShape::FULL,
     )
     .await
     .unwrap();
@@ -516,9 +515,12 @@ fn refinement_keeps_one_row_with_the_better_score_and_remote_when_asked() {
 
 #[tokio::test]
 async fn relevance_without_text_reports_the_first_two_hundred_cut() {
-    use syneroym_roym_core::method::exchange::{ExchangeSettings, SearchInput};
+    use syneroym_roym_core::method::exchange::ExchangeSettings;
 
-    use crate::app::{SETTINGS, SETTINGS_KEY, browse_ops};
+    use crate::app::{
+        SETTINGS, SETTINGS_KEY,
+        browse_ops::{self, PageShape},
+    };
 
     let settings: ExchangeSettings = serde_json::from_value(serde_json::json!({
         "name": "Guild",
@@ -541,10 +543,8 @@ async fn relevance_without_text_reports_the_first_two_hundred_cut() {
 
     let out = browse_ops::browse(
         &host,
-        SearchInput {
-            query: serde_json::from_value(serde_json::json!({ "sort": "relevance" })).unwrap(),
-            ..Default::default()
-        },
+        serde_json::from_value(serde_json::json!({ "sort": "relevance" })).unwrap(),
+        PageShape::FULL,
     )
     .await
     .unwrap();

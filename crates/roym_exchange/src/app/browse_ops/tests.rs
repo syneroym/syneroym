@@ -8,7 +8,7 @@ use syneroym_roym_core::{
 };
 
 use super::*;
-use crate::app::{SETTINGS, SETTINGS_KEY, WIRE_SLOTS, drive, invoke};
+use crate::app::{SETTINGS, SETTINGS_KEY, WIRE_SLOTS, drive, forward_search, invoke};
 
 #[tokio::test]
 async fn a_search_with_remote_authorities_makes_no_outbound_call() {
@@ -33,7 +33,8 @@ async fn a_search_with_remote_authorities_makes_no_outbound_call() {
     store::ensure_coll(&host, SETTINGS, &[]).await.unwrap();
     store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
     let query = serde_json::from_value(json!({ "category": "gardening" })).unwrap();
-    let _ = browse(&host, SearchInput { query, ..Default::default() }).await.unwrap();
+    let _ =
+        forward_search::search(&host, SearchInput { query, ..Default::default() }).await.unwrap();
     assert!(host.last_call().is_none(), "search made an outbound call: {:?}", host.last_call());
     assert!(host.tracked_calls().is_empty());
 }

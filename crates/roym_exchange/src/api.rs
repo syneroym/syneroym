@@ -29,7 +29,8 @@ use syneroym_roym_core::{
 
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
-    drive, held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
+    drive, forward_search, held, hide_ops, publication_ops, search_ops, shop_browse, shop_call,
+    synorg, trust,
 };
 
 /// The wire-reachable exchange methods. `exchange.search` and
@@ -60,7 +61,7 @@ syneroym_roym_core::service_methods! {
     "exchange.publish": publication_ops::publish [PublishInput => PublishOutput],
     "exchange.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "exchange.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
-    "exchange.search": browse_ops::browse [SearchInput => BrowseOutput],
+    "exchange.search": forward_search::search [SearchInput => BrowseOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "exchange.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],
