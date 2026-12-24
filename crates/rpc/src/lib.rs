@@ -45,7 +45,7 @@ pub use proxy::{
     ProxyQueueInspector, ProxyRequest, QueuedCall, QueuedCallInfo, QueuedState, QueuedStatus,
     QueuedTarget, ReceiverMailbox, SERVICE_NOT_FOUND_RPC_CODE, STREAM_UNAUTHENTICATED_RPC_CODE,
     SagaBegin, SagaInfo, SagaState, SagaStepRequest, ServiceProxy, UNSUPPORTED_PROTOCOL_RPC_CODE,
-    UNSUPPORTED_TARGET_RPC_CODE, wasm_guest_error_code,
+    UNSUPPORTED_TARGET_RPC_CODE, wasm_guest_error_code, wire_rpc_error,
 };
 pub use relationship_proof::{
     RELATIONSHIP_PROOF_TTL_SECS, RelationshipProof, RelationshipProofError,

@@ -28,8 +28,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    SETTINGS, SETTINGS_KEY, counts, ensure_coll, get_json, issuer_did, publication_ops, put_json,
-    status_cache,
+    SETTINGS, SETTINGS_KEY, counts, ensure_coll, friends as friend_rows, get_json, issuer_did,
+    publication_ops, put_json, status_cache,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -153,6 +153,11 @@ pub(crate) async fn set_settings<H: AppHost>(
         &settings.policy,
     )
     .await?;
+    if let Some(old) = &existing
+        && let Err(e) = friend_rows::forget_removed(host, &old.friends, &settings.friends).await
+    {
+        return Err(Response::internal_error(e));
+    }
     if let Err(e) = put_json(host, SETTINGS, SETTINGS_KEY, &settings).await {
         return Err(Response::internal_error(e));
     }

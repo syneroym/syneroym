@@ -19,6 +19,7 @@ pub mod client_sources;
 mod counts;
 pub mod drive;
 pub mod forward_search;
+pub mod friends;
 pub mod held;
 pub mod hide_ops;
 pub mod matching_jobs;
@@ -83,6 +84,11 @@ pub const MATCH_JOBS: &str = "match_jobs";
 pub const NOTIFY_QUEUE: &str = "notify_queue";
 /// A final notification refusal, keyed by receiver address and own intent.
 pub const NOTIFY_STOPS: &str = "notify_stops";
+/// The wants friend exchanges passed on. They are kept apart from the
+/// publications, so no search reads them.
+pub const FORWARDED_WANTS: &str = "forwarded_wants";
+/// One row for each call kept for a friend exchange; node-local.
+pub const FRIEND_SENDS: &str = "friend_sends";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
 

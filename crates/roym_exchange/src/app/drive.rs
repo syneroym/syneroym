@@ -9,7 +9,7 @@ use syneroym_roym_core::{
     wire_slot,
 };
 
-use super::{WIRE_SLOT_STORE, forward_search, status_cache::DRIVE_WORK_MS, synorg};
+use super::{WIRE_SLOT_STORE, forward_search, friends::wants, status_cache::DRIVE_WORK_MS, synorg};
 
 pub(in crate::app) mod allow_list;
 mod feed;
@@ -55,6 +55,9 @@ async fn prune_wire_slot_counters<H: AppHost>(
     }
     if let Err(e) = forward_search::delete_old_permits(host, clock::now_secs()).await {
         warnings.push(format!("forward_permits_prune: {e}"));
+    }
+    if let Err(e) = wants::prune_closed(host, clock::now_secs()).await {
+        warnings.push(format!("forwarded_wants_prune: {e}"));
     }
 }
 

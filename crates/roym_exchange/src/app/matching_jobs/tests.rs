@@ -129,6 +129,7 @@ pub(in crate::app) async fn put_job(
         queued_at_secs: at,
         tries: 0,
         not_before_secs: 0,
+        forwarder: None,
     };
     store::put_json(host, MATCH_JOBS, &payload.intent_id, &job).await.unwrap();
 }
@@ -339,6 +340,7 @@ async fn match_job_cap_drops_the_oldest_and_old_jobs_expire() {
             queued_at_secs: i,
             tries: 0,
             not_before_secs: 0,
+            forwarder: None,
         };
         store::put_json(&host, MATCH_JOBS, &job.intent_id, &job).await.unwrap();
     }
@@ -482,6 +484,7 @@ async fn withdrawal_forgets_job_and_rows_on_both_sides() {
         queued_at_secs: now,
         tries: 0,
         not_before_secs: 0,
+        forwarder: None,
     };
     store::put_json(&host, MATCH_JOBS, "int_1", &job).await.unwrap();
     forget(&host, "int_1").await.unwrap();

@@ -138,3 +138,31 @@ async fn a_burst_of_searches_waits_for_a_slow_friend_in_at_most_two_batches() {
     let most = slow_friend::held_at_once();
     assert!(most <= 2, "{most} batches waited at once");
 }
+
+#[tokio::test]
+async fn a_refused_call_of_a_friend_method_reaches_the_sender_as_a_failure() {
+    let h = harness().await;
+    ensure_synorg(&h).await;
+    let forward = env("exchange.forward-want", json!({ "envelope": "{}" }));
+
+    // A queued call reads an error as `Rejected`. A caller that is no friend,
+    // from the wire or from this node, gets one.
+    for (label, (wasm, native)) in [
+        ("wire", wire_invoke(&h, services::EXCHANGE, &forward).await),
+        ("same node", h.local_invoke(services::EXCHANGE, &forward).await),
+    ] {
+        for reply in [wasm, native] {
+            let message = reply["error"]["message"].as_str().unwrap_or_default();
+            assert_eq!(reply["error"]["code"], -32603, "{label}: {reply}");
+            assert!(message.contains("not-a-friend"), "{label}: {reply}");
+        }
+    }
+
+    // `exchange.publish` is not sent through a queue: its refusal is still an
+    // answer the caller reads.
+    let publish = env("exchange.publish", json!({ "envelope": "{}" }));
+    let (wasm, native) = wire_invoke(&h, services::EXCHANGE, &publish).await;
+    for reply in [wasm, native] {
+        assert_eq!(reply["error"]["code"], -32602, "{reply}");
+    }
+}

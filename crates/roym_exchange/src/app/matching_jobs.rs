@@ -20,7 +20,9 @@ use syneroym_roym_core::{
 use super::{
     MATCH_JOBS, NOTIFY_QUEUE, PUBLICATIONS, counts,
     drive::notify_queue::{self, QueueCaps, QueueRow, QueueState, retry_delay_secs},
-    ensure_coll, get_json, idx,
+    ensure_coll,
+    friends::{self, wants::ForwardedWant},
+    get_json, idx,
     publication_ops::PublicationRow,
     put_json,
     status_cache::{AuthorityView, CacheRowMap},
@@ -60,6 +62,9 @@ pub(in crate::app) struct MatchJob {
     pub tries: u32,
     #[serde(default)]
     pub not_before_secs: u64,
+    /// The friend exchange whose want this is. `None` for a publication here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forwarder: Option<String>,
 }
 
 pub(in crate::app) struct JobContext<'a, 'v, H: AppHost> {
@@ -183,10 +188,12 @@ async fn write_job<H: AppHost>(
     if !exists && paging::count(host, MATCH_JOBS, None).await? >= MATCH_JOBS_CAP {
         let mut rows: Vec<(String, MatchJob)> =
             paging::query_all_with_ids(host, MATCH_JOBS, None).await?;
+        // Friends' jobs have their own bound, one for each want they keep here.
+        rows.retain(|(_, job)| job.forwarder.is_none());
         rows.sort_by(|a, b| {
             a.1.queued_at_secs.cmp(&b.1.queued_at_secs).then_with(|| a.0.cmp(&b.0))
         });
-        let excess = rows.len() + 1 - MATCH_JOBS_CAP;
+        let excess = (rows.len() + 1).saturating_sub(MATCH_JOBS_CAP);
         for (id, _) in rows.into_iter().take(excess) {
             AppDataLayer::delete(host, MATCH_JOBS.to_string(), id)
                 .await
@@ -201,8 +208,55 @@ async fn write_job<H: AppHost>(
         queued_at_secs: now,
         tries: 0,
         not_before_secs: 0,
+        forwarder: None,
     };
     put_json(host, MATCH_JOBS, &version.intent_id, &job).await
+}
+
+/// Intent ids start with `int_`, so this key is never an own job's.
+fn forwarded_job_key(forwarder: &str, intent_id: &str) -> String {
+    format!("fwd|{}", friends::forwarded_key(forwarder, intent_id))
+}
+
+pub(in crate::app) async fn queue_forwarded<H: AppHost>(
+    host: &H,
+    want: &ForwardedWant,
+) -> Result<(), String> {
+    ensure_jobs(host).await?;
+    let job = MatchJob {
+        intent_id: want.intent_id.clone(),
+        record_id: want.record_id.clone(),
+        kind: IntentKind::Want,
+        queued_at_secs: want.received_at_secs,
+        tries: 0,
+        not_before_secs: 0,
+        forwarder: Some(want.forwarder.clone()),
+    };
+    let key = forwarded_job_key(&want.forwarder, &want.intent_id);
+    put_json(host, MATCH_JOBS, &key, &job).await
+}
+
+pub(in crate::app) async fn forget_forwarded<H: AppHost>(
+    host: &H,
+    forwarder: &str,
+    intent_id: &str,
+) -> Result<(), String> {
+    ensure_jobs(host).await?;
+    AppDataLayer::delete(host, MATCH_JOBS.to_string(), forwarded_job_key(forwarder, intent_id))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub(in crate::app) async fn forget_friend<H: AppHost>(
+    host: &H,
+    forwarder: &str,
+) -> Result<(), String> {
+    ensure_jobs(host).await?;
+    let filter = json!({ "forwarder": forwarder }).to_string();
+    AppDataLayer::delete_many(host, MATCH_JOBS.to_string(), filter)
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 pub(in crate::app) async fn forget<H: AppHost>(host: &H, intent_id: &str) -> Result<(), String> {
@@ -290,9 +344,12 @@ impl<H: AppHost> JobRun<'_, '_, H> {
         let filter = json!({ "not_before_secs": { "$lte": self.now } }).to_string();
         let mut jobs: Vec<(String, MatchJob)> =
             paging::query_all_with_ids(self.host, MATCH_JOBS, Some(filter)).await?;
+        // This exchange's own people come before a friend's.
         jobs.sort_by(|a, b| {
-            a.1.tries
-                .cmp(&b.1.tries)
+            a.1.forwarder
+                .is_some()
+                .cmp(&b.1.forwarder.is_some())
+                .then_with(|| a.1.tries.cmp(&b.1.tries))
                 .then_with(|| a.1.queued_at_secs.cmp(&b.1.queued_at_secs))
                 .then_with(|| a.0.cmp(&b.0))
         });
@@ -326,9 +383,10 @@ impl<H: AppHost> JobRun<'_, '_, H> {
                     cache_rows: cache,
                     queue_caps: &mut *self.queue_caps,
                 };
-                let outcome = match job.kind {
-                    IntentKind::Offer => offering::run(&mut ctx, &job).await,
-                    IntentKind::Want => want::run(&mut ctx, &job).await,
+                let outcome = match (&job.forwarder, job.kind) {
+                    (Some(_), _) => Ok(()),
+                    (None, IntentKind::Offer) => offering::run(&mut ctx, &job).await,
+                    (None, IntentKind::Want) => want::run(&mut ctx, &job).await,
                 };
                 cache_rows = ctx.cache_rows;
                 outcome

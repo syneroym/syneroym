@@ -11,8 +11,9 @@ use syneroym_roym_core::{
         exchange::{
             AuthorityStatesOutput, BrowseSourceInput, BrowseSourceOutput, ExchangeInfoOutput,
             ExchangeSettings, HideDecisionsInput, HideInput, PublishInput, PublishOutput,
-            SearchInput, ShopBrowseInput, UnhideInput,
+            SearchInput, ShopBrowseInput, UnhideInput, friends::ForwardWantInput,
         },
+        inbox::OkOutput,
         shop::{ShopAnswer, ShopCallInput},
         trust::{
             TrustAddInput, TrustAddOutput, TrustListOutput, TrustProbeInput, TrustProbeOutput,
@@ -29,8 +30,8 @@ use syneroym_roym_core::{
 
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
-    drive, forward_search, held, hide_ops, publication_ops, search_ops, shop_browse, shop_call,
-    synorg, trust,
+    drive, forward_search, friends::wants, held, hide_ops, publication_ops, search_ops,
+    shop_browse, shop_call, synorg, trust,
 };
 
 /// The wire method whose passed-on calls have their own limit: a search that
@@ -46,7 +47,12 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("exchange.search", WireRule::Open),
     ("exchange.info", WireRule::Open),
     ("exchange.publish", WireRule::VerifiedOnly),
+    ("exchange.forward-want", WireRule::VerifiedOnly),
 ];
+
+/// The wire methods a friend exchange calls through its queue. A refusal must
+/// reach that queue as a failed call, not as a delivered answer.
+pub const QUEUED_WIRE: &[(&str, WireRule)] = &[("exchange.forward-want", WireRule::VerifiedOnly)];
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
     Ok(PingOutput { service: services::EXCHANGE.name.to_string() })
@@ -65,6 +71,7 @@ syneroym_roym_core::service_methods! {
     "exchange.publish": publication_ops::publish [PublishInput => PublishOutput],
     "exchange.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "exchange.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
+    "exchange.forward-want": wants::forward_want [ForwardWantInput => OkOutput],
     "exchange.search": forward_search::search [SearchInput => BrowseOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],

@@ -387,7 +387,7 @@ async fn resolve_published_by<H: AppHost>(caller: Caller, host: &H) -> Result<St
     }
 }
 
-fn verify_refusal(verdict: &IntentVerdict) -> Response {
+pub(in crate::app) fn verify_refusal(verdict: &IntentVerdict) -> Response {
     let response = Response::invalid_params(
         verdict.reason.clone().unwrap_or_else(|| "not verified".to_string()),
     );
@@ -397,7 +397,10 @@ fn verify_refusal(verdict: &IntentVerdict) -> Response {
     }
 }
 
-fn validate_publishable(payload: &intent::IntentPayload, now: u64) -> Result<(), Response> {
+pub(in crate::app) fn validate_publishable(
+    payload: &intent::IntentPayload,
+    now: u64,
+) -> Result<(), Response> {
     match payload.status {
         IntentStatus::Draft => {
             return Err(Response::invalid_params("a draft offering may not be published"));

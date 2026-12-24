@@ -5,10 +5,12 @@ use std::fmt;
 
 use serde_json::Value;
 use syneroym_app_host::AppHost;
-use syneroym_roym_core::dual_build::{extract_request_param, handle_invoke};
+use syneroym_roym_core::dual_build::{extract_request_param, handle_wire_invoke};
 use syneroym_rpc::{
     CallerContext, NativeInvocation, NativeResponse, NativeService, RpcError, RpcResult,
 };
+
+use crate::{api, app};
 
 pub struct NativeExchange<H: AppHost + 'static> {
     service_id: String,
@@ -41,12 +43,12 @@ impl<H: AppHost + 'static> NativeService for NativeExchange<H> {
                 let req_str = extract_request_param(&inv.params).ok_or_else(|| {
                     RpcError::InvalidParams("expected one string param".to_string())
                 })?;
-                match handle_invoke(&host, &req_str, crate::app::invoke).await {
+                match handle_wire_invoke(&host, &req_str, api::QUEUED_WIRE, app::invoke).await {
                     Ok(payload) => Ok(NativeResponse { payload: Value::String(payload) }),
-                    Err(e) => Err(RpcError::InternalError(e)),
+                    Err(e) => Err(syneroym_rpc::wire_rpc_error(e)),
                 }
             }
-            "status" => match crate::app::status(&host).await {
+            "status" => match app::status(&host).await {
                 Ok(payload) => Ok(NativeResponse { payload: Value::String(payload) }),
                 Err(e) => Err(RpcError::InternalError(e)),
             },

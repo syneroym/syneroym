@@ -31,7 +31,11 @@ use syneroym_roym_core::{
 use super::{build_index_rows, index_text, rebuild_search_index, search_index_key};
 use crate::app::search_index_indexes;
 
-fn signed_envelope(payload: &IntentPayload, key: &Identity, issued_at: u64) -> String {
+pub(in crate::app) fn signed_envelope(
+    payload: &IntentPayload,
+    key: &Identity,
+    issued_at: u64,
+) -> String {
     let issuer = substrate::derive_did_key(&key.public_key());
     let draft = RecordDraft {
         version: INTENT_VERSION,
