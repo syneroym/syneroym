@@ -235,9 +235,7 @@ async function matchCard(
   const amount = amountLine(matched);
   if (amount) card.appendChild(amount);
   const exchangeLabel = sourceLabels.get(item.source_exchange) || item.source_exchange;
-  card.appendChild(
-    text("div", t("matches-exchange", { exchange: exchangeLabel }), "match-exchange"),
-  );
+  card.appendChild(text("div", exchangeLine(item, sourceLabels), "match-exchange"));
 
   const actions = document.createElement("div");
   actions.className = "match-actions";
@@ -291,6 +289,18 @@ async function matchCard(
 
   card.appendChild(actions);
   return card;
+}
+
+// A match from a friend exchange is sent by the exchange that was asked, not by
+// the one where the offering is published, so both are named. A notification
+// from this node has no other sender.
+function exchangeLine(item: Notification, sourceLabels: Map<string, string>): string {
+  const name = (did: string) => sourceLabels.get(did) || did;
+  const exchange = name(item.source_exchange);
+  if (item.caller === "internal" || item.caller === item.source_exchange) {
+    return t("matches-exchange", { exchange });
+  }
+  return t("matches-exchange-via", { exchange, sender: name(item.caller) });
 }
 
 async function loadSources(): Promise<Map<string, string>> {

@@ -27,7 +27,60 @@ afterEach(async () => {
   await activate("en");
 });
 
+const WANT_WITH_NOTIFY = {
+  envelope: JSON.stringify({ payload: { inbox_address: "did:key:zInbox" } }),
+};
+
+async function publishRows(handlers: Record<string, (params: unknown) => unknown>) {
+  const calls = stubRpc({
+    "exchange.sources": () => ({
+      sources: [{ did: "did:key:zExchange", label: "Guild Exchange" }],
+    }),
+    ...handlers,
+  });
+  const host = document.createElement("div");
+  host.appendChild(buildWantPublish("int_want"));
+  await vi.waitFor(() =>
+    expect(host.querySelectorAll<HTMLInputElement>(".want-publish-source")).toHaveLength(1),
+  );
+  return { host, calls };
+}
+
 describe("publishing a want", () => {
+  it("names the friend exchanges a want with notify also reaches", async () => {
+    const { host } = await publishRows({
+      "intent.get": () => WANT_WITH_NOTIFY,
+      "exchange.probe-info": () => ({
+        friends: [{ address: "did:key:zFar", label: "Far Exchange" }, { address: "did:key:zB" }],
+      }),
+    });
+    await vi.waitFor(() =>
+      expect(host.querySelector(".want-publish-friends")?.textContent).toBe(
+        "Also passes wants to: Far Exchange, did:key:zB",
+      ),
+    );
+  });
+
+  it("says so when the friends cannot be read, and asks nothing without notify", async () => {
+    const failed = await publishRows({
+      "intent.get": () => WANT_WITH_NOTIFY,
+      "exchange.probe-info": () => {
+        throw new Error("off");
+      },
+    });
+    await vi.waitFor(() =>
+      expect(failed.host.querySelector(".want-publish-friends")?.textContent).toContain(
+        "Could not read",
+      ),
+    );
+    const quiet = await publishRows({
+      "intent.get": () => ({ envelope: JSON.stringify({ payload: {} }) }),
+    });
+    await vi.waitFor(() => expect(quiet.calls.some((c) => c.method === "intent.get")).toBe(true));
+    expect(quiet.calls.some((c) => c.method === "exchange.probe-info")).toBe(false);
+    expect(quiet.host.querySelector(".want-publish-friends")).toBeNull();
+  });
+
   it("shows First matches from a published_only find after a successful publish", async () => {
     const calls = stubRpc({
       "exchange.sources": () => ({

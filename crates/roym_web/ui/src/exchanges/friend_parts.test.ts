@@ -3,7 +3,8 @@ import { activate } from "../i18n/i18n";
 import { renderFriendParts } from "./friend_parts";
 import type { MergedHit, SourceOutcome } from "./search";
 
-const createExchangeBrowse = vi.fn((_options: { source: string }) => ({
+type Browse = (options: { source: string }) => { setText: () => Promise<void> };
+const createExchangeBrowse = vi.fn<Browse>(() => ({
   setText: vi.fn(async () => undefined),
 }));
 vi.mock("../shop/exchange_browse", () => ({
