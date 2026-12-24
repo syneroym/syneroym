@@ -18,6 +18,7 @@ pub mod client_runs;
 pub mod client_sources;
 mod counts;
 pub mod drive;
+mod forward_search;
 pub mod held;
 pub mod hide_ops;
 pub mod matching_jobs;
@@ -42,10 +43,10 @@ use syneroym_app_host::{
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType},
 };
 use syneroym_roym_core::{
-    admit, clock,
+    admit,
     envelope::{Request, Response},
     services, signing, store,
-    wire_slot::{self, SlotStore},
+    wire_slot::SlotStore,
 };
 
 use crate::api;
@@ -213,17 +214,8 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
         Ok(caller) => caller,
         Err(resp) => return resp,
     };
-    let is_wire = api::WIRE_REACHABLE.iter().any(|(name, _)| *name == req.method);
-    if is_wire && let admit::Caller::Verified(did) = &caller {
-        let own_did = admit::service_id(host).await;
-        if did != &own_did {
-            let now = clock::now_secs();
-            if let Err(resp) =
-                wire_slot::take_slot(host, WIRE_SLOT_STORE, did, WIRE_SLOT_LIMIT, now).await
-            {
-                return resp;
-            }
-        }
+    if let Err(resp) = forward_search::wire_limits(host, &req, &caller).await {
+        return resp;
     }
     if let Some(resp) = api::dispatch(host, &req).await {
         return resp;
