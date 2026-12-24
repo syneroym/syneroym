@@ -1205,11 +1205,26 @@ same answer.
 
 | Component | On `2349d83e` | Baseline (S0) | Stop |
 | --- | --- | --- | --- |
-| `exchange` WASM, bytes | 2 544 521 | | 2 799 616 |
-| `inbox` WASM, bytes | 201 398 | | 921 600 |
-| `catalog` WASM, bytes | 1 648 979 | | 1 814 528 |
-| Hub main script, gzip bytes | 102 318 | | 112 640 |
-| Hub Matches chunk, raw / gzip bytes | 8 555 / 3 023 | | 10 240 / 3 584 |
+| `exchange` WASM, bytes | 2 544 521 | 2 545 686 | 2 799 616 |
+| `inbox` WASM, bytes | 201 398 | 821 019 | 921 600 |
+| `catalog` WASM, bytes | 1 648 979 | 1 671 637 | 1 814 528 |
+| Hub main script, gzip bytes | 102 318 | 102 316 | 112 640 |
+| Hub Matches chunk, raw / gzip bytes | 8 555 / 3 023 | 8 555 / 3 022 | 10 240 / 3 584 |
+
+The baseline was built on Linux (a cloud machine with 4 cores), on the branch before any
+F5 code. The `inbox` size is far from the older number. It is still under its stop.
+
+Times of the two measurements on the same machine (release WASM build in both):
+
+| What | Normal test build | Optimized test build |
+| --- | --- | --- |
+| The client's whole check of one full page, 8 sources | 0.33 s | 0.19 s |
+| An exchange's own search: 200 offerings, 8 authorities, T18 | 1.16 to 1.58 s | 0.71 to 0.78 s |
+
+The "test build" is the build of the test program that runs the WASM engine and the
+database. The plan's first numbers came from the normal test build on another machine.
+With that build, the own search is over 1 s here, and T18 sometimes passes its own limit
+of 1.5 s.
 
 The stop of the Matches chunk is new. Under the F4 stop (9 216 / 3 072) only 49 gzip
 bytes were left, and S13 adds the second name to this chunk. The owner accepted a
