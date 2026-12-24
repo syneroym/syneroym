@@ -43,7 +43,7 @@ All four are answered. I raise no new question.
 
 #### P1 — major — A friend on the same node has no DID, and the plan does not say what happens
 
-*Where:* [D-F5-9](slice-f5-implementation-plan.md#L566), [D-F5-12](slice-f5-implementation-plan.md#L697), [D-F5-13](slice-f5-implementation-plan.md#L715). Criteria EM-38 (EM doc) and IM-12 (IM doc). Code: `invoke_local` ([router.rs:239](../../../../crates/router/src/proxy/router.rs#L239)) and `caller` ([host.rs:735](../../../../crates/app_host_native/src/host.rs#L735)).
+*Where:* [D-F5-9](slice-f5-implementation-plan.md#L577), [D-F5-12](slice-f5-implementation-plan.md#L711), [D-F5-13](slice-f5-implementation-plan.md#L729). Criteria EM-38 (EM doc) and IM-12 (IM doc). Code: `invoke_local` ([router.rs:239](../../../../crates/router/src/proxy/router.rs#L239)) and `caller` ([host.rs:735](../../../../crates/app_host_native/src/host.rs#L735)).
 
 *Problem.* A call between two services on one node is a local call. It arrives as `Caller::Internal`, in the WASM build and in the native build. It has no DID. `admit` lets `Internal` pass a `VerifiedOnly` method. D-F5-9 says "check that the caller is on this exchange's friend list". D-F5-13 says `source_exchange` must be the caller. Neither can be done for an `Internal` caller. Two installations of `exchange` on one node can list each other as friends.
 
@@ -57,7 +57,7 @@ All four are answered. I raise no new question.
 
 #### P2 — major — A friend can hide your exchange's own result on the client
 
-*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [S5](slice-f5-implementation-plan.md#L880). Criteria EM-33 and VX-33. Code: `dedupe_source` ([merge.rs:121](../../../../crates/roym_federated_query/src/merge.rs#L121)).
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [S5](slice-f5-implementation-plan.md#L894). Criteria EM-33 and VX-33. Code: `dedupe_source` ([merge.rs:121](../../../../crates/roym_federated_query/src/merge.rs#L121)).
 
 *Problem.* D-F5-3 says that two versions of one intent both stay, and the client chooses the newest. Across exchanges this is true. Inside the answer of one exchange it is not. `dedupe_source` keeps one row for each `intent_id` from one exchange. It keeps the row with the highest *claimed* `issued_at_secs`, before any signature is checked. With forwarding, the answer of one exchange holds the own copy and the friend copy of the same intent. The claimed time of the friend copy is not checked by anyone before this step.
 
@@ -71,7 +71,7 @@ All four are answered. I raise no new question.
 
 #### P3 — major — The exchange's own hides do not cover friend results or friend matches
 
-*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [S4](slice-f5-implementation-plan.md#L840), [D-F5-12](slice-f5-implementation-plan.md#L697). Criterion EM-15 (EM doc). Code: `hide_cut` and `active_hide_for_intent` ([hide_ops.rs:64](../../../../crates/roym_exchange/src/app/hide_ops.rs#L64), [:346](../../../../crates/roym_exchange/src/app/hide_ops.rs#L346)).
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [S4](slice-f5-implementation-plan.md#L854), [D-F5-12](slice-f5-implementation-plan.md#L711). Criterion EM-15 (EM doc). Code: `hide_cut` and `active_hide_for_intent` ([hide_ops.rs:64](../../../../crates/roym_exchange/src/app/hide_ops.rs#L64), [:346](../../../../crates/roym_exchange/src/app/hide_ops.rs#L346)).
 
 *Problem.* The owner of an exchange hides one intent with `exchange.hide`. The EM doc says: a hidden intent is not listed. Today that covers every result the exchange can give. With forwarding, the same intent can come back from a friend. The plan adds friend results to the answer, and friend matches to the notify queue, and it does not check the hide list in either place. The plan checks hides only for the *want* (D-F5-14, T25). `intent_id` contains the issuer, so a hide names exactly one publisher's intent.
 
@@ -85,7 +85,7 @@ All four are answered. I raise no new question.
 
 #### P4 — major — A stranger can choose the higher search limit and still make the exchange forward
 
-*Where:* [D-F5-6](slice-f5-implementation-plan.md#L524), [S4](slice-f5-implementation-plan.md#L840). Criterion EM-37.
+*Where:* [D-F5-6](slice-f5-implementation-plan.md#L535), [S4](slice-f5-implementation-plan.md#L854). Criterion EM-37.
 
 *Problem.* D-F5-6 calls a search "forwarded" when the last entry of `visited` is the caller's own DID. Such a search uses `min:fwd`, 60 a minute (3 600 an hour), and not the 600-an-hour slot. D-F5-6 says this gives a stranger nothing new, because "a forwarded search only reads the own index". That is not true. S4 step 2 decides forwarding from the caller, the cursor, `hops` and the friend list. It does not look at `visited` for the class. A stranger sends `hops: 1` and `visited: [own DID]`. The call counts as forwarded, and it forwards, because the caller itself is only removed from the friend list.
 
@@ -99,7 +99,7 @@ All four are answered. I raise no new question.
 
 #### P5 — major — A call that the host gives up on is not handled, and the plan's "30 days" is wrong
 
-*Where:* [D-F5-10](slice-f5-implementation-plan.md#L586), [section 11](slice-f5-implementation-plan.md#L1297), [S10](slice-f5-implementation-plan.md#L1006). Criteria IM-12 and IM-13. Code: the queue attempt limit ([sandbox.rs:326](../../../../crates/core/src/config/sandbox.rs#L326)), `enqueue_tracked` ([router.rs:665](../../../../crates/router/src/proxy/router.rs#L665)), and the retry of `GivenUp` ([withdrawals.rs:168](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L168)).
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597), [section 11](slice-f5-implementation-plan.md#L1317), [S10](slice-f5-implementation-plan.md#L1026). Criteria IM-12 and IM-13. Code: the queue attempt limit ([sandbox.rs:326](../../../../crates/core/src/config/sandbox.rs#L326)), `enqueue_tracked` ([router.rs:665](../../../../crates/router/src/proxy/router.rs#L665)), and the retry of `GivenUp` ([withdrawals.rs:168](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L168)).
 
 *Problem.* `exchange` has no mailbox. The host stops a queued call to such a node after 54 attempts, about 10 hours. The state is then `GivenUp`. `retry_until_secs` can only end it earlier. D-F5-10 handles only "a refused call". Section 11 says that a friend misses a want only when it is off for more than 30 days or until the want closes. That is not true. Also, a refusal can arrive in two ways: as `Rejected` in a later poll, or as an `Err` from `enqueue_tracked` at once, because the host tries the call right away. The plan names only the first.
 
@@ -113,7 +113,7 @@ All four are answered. I raise no new question.
 
 #### P6 — major — One friend that is off can stop the feed reads and delay matching
 
-*Where:* [D-F5-11](slice-f5-implementation-plan.md#L664), T23. Code: `DRIVE_WORK_MS` 3 000 ([status_cache.rs:31](../../../../crates/roym_exchange/src/app/status_cache.rs#L31)), `has_time_for_call` ([feed.rs:116](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L116)), probe budget 2 s ([proxy.rs:99](../../../../crates/router/src/proxy.rs#L99)).
+*Where:* [D-F5-11](slice-f5-implementation-plan.md#L678), T23. Code: `DRIVE_WORK_MS` 3 000 ([status_cache.rs:31](../../../../crates/roym_exchange/src/app/status_cache.rs#L31)), `has_time_for_call` ([feed.rs:116](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L116)), probe budget 2 s ([proxy.rs:99](../../../../crates/router/src/proxy.rs#L99)).
 
 *Problem.* The new step runs before the feed reads and the match and notify work. A first try to a node that is off can take 2 s. The feed starts a call only when 2 s are left. So after one such try, no feed read can start in that drive. "A row is tried once" is true for one row, not for one friend: 100 rows for an off friend give 100 drives with the same problem. `again` is true while rows wait, so the drives follow each other. D-F5-11 compares the worst case (3 s) with the 5 s of the wake. It does not compare it with the drive's own work budget, which is 3 s.
 
@@ -127,7 +127,7 @@ All four are answered. I raise no new question.
 
 #### P7 — major — One friend can fill `friend_sends`, and then own forwards and withdrawals are lost
 
-*Where:* [D-F5-10](slice-f5-implementation-plan.md#L586), [S11](slice-f5-implementation-plan.md#L1031). Criteria IM-12 and IM-13.
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597), [S11](slice-f5-implementation-plan.md#L1051). Criteria IM-12 and IM-13.
 
 *Problem.* One table holds want rows, withdrawal rows and match rows, with one cap of 5 000. Finished rows stay until the want closes, at most 30 days. S11 writes up to 50 match rows for one forwarded want. So 100 forwarded wants from one friend can fill the whole table. When it is full, "a row is not written". That also drops the exchange's own want rows and withdrawal rows.
 
@@ -141,7 +141,7 @@ All four are answered. I raise no new question.
 
 #### P8 — minor — The client does not limit what another exchange sends
 
-*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [S5](slice-f5-implementation-plan.md#L880), [S13](slice-f5-implementation-plan.md#L1065).
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [S5](slice-f5-implementation-plan.md#L894), [S13](slice-f5-implementation-plan.md#L1085).
 
 *Problem.* The friend check of D-F5-5 runs in the forwarding exchange. The client trusts the forwarding exchange. An exchange can send many `parts`, repeated names in `sources`, long labels, or more than 4 friends. Only the 800 KiB answer limit bounds them. S13 also calls `exchange.probe-info` for each listed exchange and shows the friend names by itself.
 
@@ -155,7 +155,7 @@ All four are answered. I raise no new question.
 
 #### P9 — minor — The `find` answer loses the friend list
 
-*Where:* [S5](slice-f5-implementation-plan.md#L880), [S7](slice-f5-implementation-plan.md#L929). Criterion EM-36.
+*Where:* [S5](slice-f5-implementation-plan.md#L894), [S7](slice-f5-implementation-plan.md#L947). Criterion EM-36.
 
 *Problem.* S5 puts friend, outcome, count and `next_cursor` into `Page` and `SourceReport`. It does not carry the `friends` list (address and label) of the answer. S7 takes the names of "Found at B, through A" from that list. With `hops: 0` or `max_hops: 0` there are no parts at all, so the Hub cannot offer a direct search of a friend. EM-36 says the client can search a friend directly.
 
@@ -167,7 +167,7 @@ All four are answered. I raise no new question.
 
 #### P10 — minor — The limit for one caller equals the capacity of the whole exchange
 
-*Where:* [D-F5-1](slice-f5-implementation-plan.md#L383), [D-F5-7](slice-f5-implementation-plan.md#L544). Criterion EM-37.
+*Where:* [D-F5-1](slice-f5-implementation-plan.md#L383), [D-F5-7](slice-f5-implementation-plan.md#L555). Criterion EM-37.
 
 *Problem.* `FORWARD_PER_CALLER_MINUTE` is 30. The gap is one forwarded search in each 2 s, so the exchange can do 30 a minute in total. One caller can use every step. Then everyone else gets their friends as `rate-limited`.
 
@@ -179,7 +179,7 @@ All four are answered. I raise no new question.
 
 #### P11 — minor — EM-37 has no matching test, and its text still says "each second"
 
-*Where:* [T15](slice-f5-implementation-plan.md#L1117), [S14](slice-f5-implementation-plan.md#L1081). EM doc, row EM-37 and the **Limits** paragraph.
+*Where:* [T15](slice-f5-implementation-plan.md#L1137), [S14](slice-f5-implementation-plan.md#L1101). EM doc, row EM-37 and the **Limits** paragraph.
 
 *Problem.* EM-37 asks: a test sends a burst of verified searches from many keys and checks that the drive still gets a `call-all` slot. No test in section 7.1 does this. T15 only checks the gap. Also the row and the **Limits** paragraph still say "one forwarded search each second" and "waits less than 1 s". D-EM-31 changed it to 2 s. The plan says not to write the decision again, so no step corrects the criterion.
 
@@ -191,7 +191,7 @@ All four are answered. I raise no new question.
 
 #### P12 — minor — Removing a friend does not stop sends to it
 
-*Where:* [D-F5-10](slice-f5-implementation-plan.md#L586), [S11](slice-f5-implementation-plan.md#L1031).
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597), [S11](slice-f5-implementation-plan.md#L1051).
 
 *Problem.* Nothing checks the friend list at send time. Waiting want rows are still sent to a removed friend. A friend that removed the home exchange still keeps its stored wants and sends new matches to it, because S11 checks only the want and the offering. Both exchanges are public, so the harm is small. But the owner asked to stop.
 
@@ -203,7 +203,7 @@ All four are answered. I raise no new question.
 
 #### P13 — minor — Removing the "notify me" tick does not stop the friends
 
-*Where:* [section 2.1, Q2](slice-f5-implementation-plan.md#L151), [D-F5-12](slice-f5-implementation-plan.md#L697).
+*Where:* [section 2.1, Q2](slice-f5-implementation-plan.md#L151), [D-F5-12](slice-f5-implementation-plan.md#L711).
 
 *Problem.* A new version of a want without an `inbox_address` is not forwarded (Q2 (a)). The friend keeps the old version and keeps matching it until the close time. D-F5-12 does not list a check that the current want still has an `inbox_address`.
 
@@ -215,7 +215,7 @@ All four are answered. I raise no new question.
 
 #### P14 — minor — Forwarded want jobs share the job cap and the two jobs per drive
 
-*Where:* [S9](slice-f5-implementation-plan.md#L969). Code: `MATCH_JOBS_CAP` 5 000 and `MAX_JOBS_PER_DRIVE` 2 ([matching_jobs.rs:34](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L34)).
+*Where:* [S9](slice-f5-implementation-plan.md#L989). Code: `MATCH_JOBS_CAP` 5 000 and `MAX_JOBS_PER_DRIVE` 2 ([matching_jobs.rs:34](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L34)).
 
 *Problem.* Forwarded jobs go into the same queue, first in first out, with a cap that removes the oldest. Four friends can send 1 000 wants each. Own jobs then wait behind them, or the oldest are removed.
 
@@ -227,7 +227,7 @@ All four are answered. I raise no new question.
 
 #### P15 — minor — A friend part: what a too-large result does is not defined
 
-*Where:* [D-F5-5](slice-f5-implementation-plan.md#L501). Code: `fill_exchange_page` ([page.rs:91](../../../../crates/roym_core/src/browse/page.rs#L91)).
+*Where:* [D-F5-5](slice-f5-implementation-plan.md#L512). Code: `fill_exchange_page` ([page.rs:91](../../../../crates/roym_core/src/browse/page.rs#L91)).
 
 *Problem.* "A result that alone is over the cap is left out." Today the loop stops at the first result that does not fit, and sets the cursor to the last one sent. With `keep_first: false` and a large first result, the natural change stops at index 0 with no cursor. Then the friend's whole part is empty and has no next page. A result can be large because its membership evidence counts against the cap. Also, the friend's answer holds `facets`, `truncated` and `skipped_currency`. The forwarder does not send them on, but they use the 96 KiB and the friend's time.
 
@@ -239,7 +239,7 @@ All four are answered. I raise no new question.
 
 #### P16 — minor — A parity test cannot prove that the friend's DID equals the call target
 
-*Where:* [S0](slice-f5-implementation-plan.md#L770), step 4. Code: the parity proxies set the caller by hand (`test_proxies.rs`).
+*Where:* [S0](slice-f5-implementation-plan.md#L784), step 4. Code: the parity proxies set the caller by hand (`test_proxies.rs`).
 
 *Problem.* S0.4 says S9's first parity test proves that the friend sees the same DID as the routing id it calls. The parity harness writes that DID itself, so the test only proves what the harness wrote.
 
@@ -282,7 +282,7 @@ The new stop for the Hub Matches chunk is in section 7.4. The four owner answers
 
 #### P17 — major — Calls to a friend that is off collect in the host's queue
 
-*Where:* [D-F5-10](slice-f5-implementation-plan.md#L586), [D-F5-11](slice-f5-implementation-plan.md#L664), [T23](slice-f5-implementation-plan.md#L1125). Code: the queue loop ([outbox_forwarding.rs:72](../../../../crates/router/src/proxy/outbox_forwarding.rs#L72), [:109](../../../../crates/router/src/proxy/outbox_forwarding.rs#L109)), 16 calls in a turn ([proxy_outbox.rs:69](../../../../crates/router/src/proxy_outbox.rs#L69)), the longest wait of 900 s ([sandbox.rs:329](../../../../crates/core/src/config/sandbox.rs#L329)), the limit of 10 000 ([types.rs:92](../../../../crates/async_queue/src/queue/types.rs#L92), [proxy_outbox.rs:307](../../../../crates/router/src/proxy_outbox.rs#L307)).
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597), [D-F5-11](slice-f5-implementation-plan.md#L678), [T23](slice-f5-implementation-plan.md#L1145). Code: the queue loop ([outbox_forwarding.rs:72](../../../../crates/router/src/proxy/outbox_forwarding.rs#L72), [:109](../../../../crates/router/src/proxy/outbox_forwarding.rs#L109)), 16 calls in a turn ([proxy_outbox.rs:69](../../../../crates/router/src/proxy_outbox.rs#L69)), the longest wait of 900 s ([sandbox.rs:329](../../../../crates/core/src/config/sandbox.rs#L329)), the limit of 10 000 ([types.rs:92](../../../../crates/async_queue/src/queue/types.rs#L92), [proxy_outbox.rs:307](../../../../crates/router/src/proxy_outbox.rs#L307)).
 
 *Problem.* D-F5-11 says that a friend that is off costs at most one slow try in 10 minutes. This is true for the drive only. Each such try leaves one call in the host's queue. The host then tries that call again, at least every 15 minutes, until the want closes (at most 30 days). So the waiting calls add up: 144 a day for one friend, up to about 2 000 (1 000 want rows and 1 000 match rows). One loop sends the queued calls of **all services on the node**. It takes up to 16 calls of one service in a turn, and sends them one after another. A try to a node that does not answer can take more than 5 s ([router.rs:618](../../../../crates/router/src/proxy/router.rs#L618)). One service can have at most 10 000 waiting calls. `exchange` uses the same queue for its notifications (up to 5 000) and its withdrawals.
 
@@ -296,7 +296,7 @@ The new stop for the Hub Matches chunk is in section 7.4. The four owner answers
 
 #### P18 — minor — No step removes old `friend_sends` rows
 
-*Where:* [D-F5-10](slice-f5-implementation-plan.md#L586), [S10](slice-f5-implementation-plan.md#L1006), [T23](slice-f5-implementation-plan.md#L1125).
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597), [S10](slice-f5-implementation-plan.md#L1026), [T23](slice-f5-implementation-plan.md#L1145).
 
 *Problem.* Each row has `keep_until_secs`, and "the row stays until the want closes". No step says who removes it after that. S9 removes old `forwarded_wants` rows only. T23 does not test it.
 
@@ -310,7 +310,7 @@ The new stop for the Hub Matches chunk is in section 7.4. The four owner answers
 
 #### P19 — minor — The call key after a new version, and the state `Deposited`
 
-*Where:* [D-F5-10](slice-f5-implementation-plan.md#L586). Code: the receiver's memory of calls ([dedup.rs:248](../../../../crates/async_queue/src/dedup.rs#L248)), `withdrawal_key` ([withdrawals.rs:242](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L242)), `Deposited` ([withdrawals.rs:163](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L163)).
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597). Code: the receiver's memory of calls ([dedup.rs:248](../../../../crates/async_queue/src/dedup.rs#L248)), `withdrawal_key` ([withdrawals.rs:242](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L242)), `Deposited` ([withdrawals.rs:163](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs#L163)).
 
 *Problem.* (1) The receiver remembers its answer by sender and key only. It does not compare the content. D-F5-10 says that a failed try gets a new key. It does not say how a key is built, or that a new version gets a new key. The row key `want|<friend>|<intent_id>` is the same for every version. (2) The plan does not say what a new version does to `state` and `tries`. (3) The table has no line for the status `Deposited`. The Roym `exchange` has no mailbox, but the code must still choose what to do.
 
@@ -324,7 +324,7 @@ The new stop for the Hub Matches chunk is in section 7.4. The four owner answers
 
 #### P20 — minor — Bad copies from friends use the shared check budget
 
-*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [T11](slice-f5-implementation-plan.md#L1113). Code: at most 70 checks ([verify.rs:28](../../../../crates/roym_federated_query/src/verify.rs#L28)), the loop ends there ([verify.rs:69](../../../../crates/roym_federated_query/src/verify.rs#L69)), the order of copies ([merge.rs:203](../../../../crates/roym_federated_query/src/merge.rs#L203)).
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [T11](slice-f5-implementation-plan.md#L1133). Code: at most 70 checks ([verify.rs:28](../../../../crates/roym_federated_query/src/verify.rs#L28)), the loop ends there ([verify.rs:69](../../../../crates/roym_federated_query/src/verify.rs#L69)), the order of copies ([merge.rs:203](../../../../crates/roym_federated_query/src/merge.rs#L203)).
 
 *Problem.* One `find` checks at most 70 envelopes. The copies of one intent are checked in the order of their **claimed** time, newest first. So a friend's bad copy with a false, newer time is checked before the good copy. Each bad copy uses one of the 70 checks. A friend can learn the own results, because search is open. A source that the person added could already do this. With forwarding, a node that the person never chose can do it too.
 
@@ -338,7 +338,7 @@ The new stop for the Hub Matches chunk is in section 7.4. The four owner answers
 
 #### P21 — minor — A refused friend copy: whose name and whose count
 
-*Where:* [S5](slice-f5-implementation-plan.md#L880), [T10](slice-f5-implementation-plan.md#L1112). Code: `verify_outcomes` ([verify.rs:74](../../../../crates/roym_federated_query/src/verify.rs#L74)).
+*Where:* [S5](slice-f5-implementation-plan.md#L894), [T10](slice-f5-implementation-plan.md#L1132). Code: `verify_outcomes` ([verify.rs:74](../../../../crates/roym_federated_query/src/verify.rs#L74)).
 
 *Problem.* Today a refused copy is listed under the exchange that answered, and counted in its `refused` number. The plan says that a result belongs to its origin. It does not say what a refused copy shows.
 
@@ -368,7 +368,7 @@ The new stop for the Hub Matches chunk is in section 7.4. The four owner answers
 
 Plan reviewed: [slice-f5-implementation-plan.md](slice-f5-implementation-plan.md) after `bdf97416` (1 313 lines). The code facts are checked against the code of `main`. I checked each round 2 fix, and then I looked for new problems in the text that changed.
 
-**Summary:** 0 blockers, 0 major, 3 minor (P23 to P25). All 6 round 2 fixes hold. No item stops the implementation. Each new item is a small change to the plan.
+**Summary:** 0 blockers, 0 major, 3 minor (P23 to P25). All 3 fixed in `8701cc78` by Claude Opus 5.6 (Claude Code), 2026-12-24, with an *Answer* at each finding. No later round has checked these fixes yet. All 6 round 2 fixes hold. No item stops the implementation. Each new item is a small change to the plan.
 
 ### The round 2 fixes, one by one
 
@@ -387,7 +387,7 @@ The owner questions did not change. All four are answered and confirmed, and my 
 
 #### P23 — minor — A friend can make a second copy of an offering that also passes the check
 
-*Where:* [D-F5-3](slice-f5-implementation-plan.md#L458), "The check budget", [S5](slice-f5-implementation-plan.md#L899), [T11](slice-f5-implementation-plan.md#L1113). Code: the signature and the record id are computed from the parsed envelope ([envelope.rs:189](../../../../crates/signed_record/src/envelope.rs#L189), [:198](../../../../crates/signed_record/src/envelope.rs#L198)), and unknown fields are not refused. The order of copies ([merge.rs:203](../../../../crates/roym_federated_query/src/merge.rs#L203)). `try_group` checks a copy with another envelope text ([verify.rs:235](../../../../crates/roym_federated_query/src/verify.rs#L235)).
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), "The check budget", [S5](slice-f5-implementation-plan.md#L894), [T11](slice-f5-implementation-plan.md#L1133). Code: the signature and the record id are computed from the parsed envelope ([envelope.rs:189](../../../../crates/signed_record/src/envelope.rs#L189), [:198](../../../../crates/signed_record/src/envelope.rs#L198)), and unknown fields are not refused. The order of copies ([merge.rs:203](../../../../crates/roym_federated_query/src/merge.rs#L203)). `try_group` checks a copy with another envelope text ([verify.rs:235](../../../../crates/roym_federated_query/src/verify.rs#L235)).
 
 *Problem.* A friend can take a real envelope and add one space, or one unknown field. The copy still passes, with the same record id and time. I ran this with a temporary test in `syneroym-signed-record`, which passed and which I then removed. The forwarding exchange keeps the copy as a separate result, because the text differs. The new limits count only failed checks, so they do not see it.
 
@@ -397,11 +397,13 @@ S5 has the rule that stops this: "an own copy goes before a copy through a frien
 
 *Fix.* In S5, write the try order as sort keys: the newest claimed time, then a copy that is not through a friend, then merge order. Add to T11: four friends, with addresses that sort first, send own results with one added field. All 50 own results show, and each keeps the own envelope.
 
-*Status:* Open
+*Answer:* D-F5-3 has the try order as three sort keys: newest claimed time, then a copy that is not through a friend, then merge order. S5 says that this replaces the sort in `build_order`. S5 also gives `sources` its own order, made after the check: a source that is not through a friend goes first. With one order for both, a friend with a real newer version would become `sources[0]`, against point 2.2-10. Test T11 has the four friends with one added field, and the friend with a newer version.
+
+*Status:* Fixed (8701cc78)
 
 #### P24 — minor — The Hub does not show a friend part that is `truncated`
 
-*Where:* [D-F5-3](slice-f5-implementation-plan.md#L473), [S7](slice-f5-implementation-plan.md#L941), [T28](slice-f5-implementation-plan.md#L1130). Code: how one source line is shown today ([exchanges.ts:491](../../../../crates/roym_web/ui/src/screens/exchanges.ts#L491)).
+*Where:* [D-F5-3](slice-f5-implementation-plan.md#L429), [S7](slice-f5-implementation-plan.md#L947), [T28](slice-f5-implementation-plan.md#L1150). Code: how one source line is shown today ([exchanges.ts:491](../../../../crates/roym_web/ui/src/screens/exchanges.ts#L491)).
 
 *Problem.* D-F5-3 says that a part with a skipped copy is `truncated`, "so the Hub offers **Search this friend**". But S7 gives the line and the button only for a friend "that did not answer `ok`". A truncated part did answer `ok`. Also, the third rule of the check budget skips a friend's older version. That is normal, because a friend can be behind. It is not a reason to mark the part.
 
@@ -409,11 +411,13 @@ S5 has the rule that stops this: "an own copy goes before a copy through a frien
 
 *Fix.* In S7 and T28, show the line and the button also for a part that is `truncated`, with words that say there is more, not that the friend failed. In D-F5-3, only the two limits (5 and 20) mark a part.
 
-*Status:* Open
+*Answer:* D-F5-3: only the two limits (5 and 20) mark a part as `truncated`. S7: the line and the button are also there for a `truncated` part, with words that say there is more, and `roymctl` prints the same. Tests T11 and T28.
+
+*Status:* Fixed (8701cc78)
 
 #### P25 — minor — A resend after a stopped drive can leave a withdrawn want at a friend
 
-*Where:* [D-F5-10](slice-f5-implementation-plan.md#L652), the row "no status" and the text below the table.
+*Where:* [D-F5-10](slice-f5-implementation-plan.md#L597), the row "no status" and the text below the table.
 
 *Problem.* The step stores the open-call row first, and then the row as `sent`. A drive can stop between the two writes. The row is then still `waiting`, and maybe without `sent_before`. The table says to send again with the same key. It does not say that the resend marks the row. The text below says that a result changes the row only when it is `sent`.
 
@@ -421,4 +425,6 @@ S5 has the rule that stops this: "an own copy goes before a copy through a frien
 
 *Fix.* For "no status", send again only when the row is `sent`. For any other row, delete only the open-call row. The row then goes out in the normal way. Add this case to T23.
 
-*Status:* Open
+*Answer:* D-F5-10: "no status" now has two lines in the table. The call is sent again only when the row is `sent` with this key. For any other row, only the open-call row is deleted. The text also says that `sent` and `sent_before` are stored in one write, before the call. Test T23.
+
+*Status:* Fixed (8701cc78)
