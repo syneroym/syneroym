@@ -4,6 +4,7 @@ import { t } from "../i18n/i18n";
 import { call } from "../rpc";
 import { categoryPicker } from "../taxonomy/category_picker";
 import { buildAuthoritiesPanel } from "./synorg_authorities";
+import { buildFriendsPanel } from "./synorg_friends";
 
 export interface AuthorityRef {
   address: string;
@@ -31,6 +32,8 @@ export interface ExchangeSettings extends AuthoritySettings {
   policy: { mode: "open" | "members"; authorities: AuthorityRef[] };
   status_cache_secs: number;
   friends: FriendRef[];
+  /// Steps a search may take to friend exchanges. 0 passes nothing on.
+  max_hops: number;
 }
 
 export interface MembershipInfo extends AuthoritySettings {
@@ -54,6 +57,7 @@ export interface ExchangeState {
   /// The listed authorities of other nodes, kept as they are on every save.
   remote_authorities: AuthorityRef[];
   friends: FriendRef[];
+  max_hops: number;
   publication_limits: { window_secs: number; max_per_window: number };
   status_cache_secs: number;
 }
@@ -153,6 +157,7 @@ export function buildExchangePanel(
   mode.className = "exchange-policy-mode";
   const existing = current?.policy.authorities ?? [];
   const authorities = buildAuthoritiesPanel({ current, info, onChanged });
+  const friendsPanel = buildFriendsPanel(current);
 
   const saveBtn = text(
     "button",
@@ -175,7 +180,8 @@ export function buildExchangePanel(
       own_authority: authorities.ownChecked(),
       authorities: existing,
       remote_authorities: authorities.remote(),
-      friends: current?.friends ?? [],
+      friends: friendsPanel.friends(),
+      max_hops: friendsPanel.maxHops(),
       publication_limits: current?.publication_limits ?? limits ?? DEFAULT_LIMITS,
       status_cache_secs: current?.status_cache_secs ?? 900,
     };
@@ -211,6 +217,7 @@ export function buildExchangePanel(
         policy: { mode: state.mode, authorities: policyAuthorities },
         status_cache_secs: state.status_cache_secs,
         friends: state.friends,
+        max_hops: state.max_hops,
       });
       saveStatus.textContent = t("common-saved");
     } catch (err) {
@@ -231,6 +238,7 @@ export function buildExchangePanel(
     field(t("synorg-label-retention"), retentionDays),
     field(t("synorg-policy-mode-label"), mode),
     authorities.root,
+    friendsPanel.root,
     saveBtn,
     saveStatus,
   );

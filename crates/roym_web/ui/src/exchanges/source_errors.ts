@@ -7,6 +7,8 @@ export function sourceErrorWords(kind: string, message?: string): string {
     return t("exchanges-source-error-busy");
   }
   switch (kind) {
+    case "rate-limited":
+      return t("exchanges-source-error-busy");
     case "not-started":
       return t("exchanges-source-error-not-started");
     case "timed-out":

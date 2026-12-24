@@ -75,6 +75,7 @@ export function settingsWithAuthorities(
     policy: { mode: current.policy.mode, authorities },
     status_cache_secs: current.status_cache_secs,
     friends: current.friends,
+    max_hops: current.max_hops,
   };
 }
 

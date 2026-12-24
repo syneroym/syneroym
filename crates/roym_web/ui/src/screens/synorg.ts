@@ -195,6 +195,7 @@ export async function renderSynOrg(container: HTMLElement) {
         },
         status_cache_secs: state.status_cache_secs,
         friends: state.friends,
+        max_hops: state.max_hops,
       });
       await renderSynOrg(container);
       const line = container.querySelector(".setup-both-status");

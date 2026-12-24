@@ -1,4 +1,4 @@
-import { runEnvelope, type MergedHit } from "./search";
+import { runEnvelope, type FriendRef, type MergedHit } from "./search";
 import { errText, text } from "../dom";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import {
@@ -33,6 +33,21 @@ const REVOCATION_LABELS = new Map<string, string>([
 /// names the exchange the way the person knows it.
 export const sourceLabels = new Map<string, string>();
 
+/// The labels an exchange gave for its friend exchanges.
+const friendLabels = new Map<string, string>();
+
+export function rememberFriends(outcomes: Array<{ friends?: FriendRef[] }>): void {
+  for (const friend of outcomes.flatMap((outcome) => outcome.friends ?? [])) {
+    if (friend.label) friendLabels.set(friend.address, friend.label);
+  }
+}
+
+/// The person's own label for an exchange, else the label a friend list gave
+/// it, else its address.
+export function exchangeName(address: string): string {
+  return sourceLabels.get(address) || friendLabels.get(address) || address;
+}
+
 function issuerDidOf(label: MembershipLabel | null | undefined): string | undefined {
   if (!label) return undefined;
   return label.kind === "verdict" ? label.issuer_did : undefined;
@@ -43,7 +58,7 @@ function issuerDidOf(label: MembershipLabel | null | undefined): string | undefi
 /// again. The re-check judges the listing owner's membership alone, so its
 /// answer goes on a separate line and never replaces the listing's own label.
 export function membershipLine(source: MergedHit["sources"][number], hit: MergedHit): HTMLElement {
-  const label = sourceLabels.get(source.source) || source.source;
+  const label = exchangeName(source.source);
   const line = document.createElement("div");
   line.className = "evidence-membership-row";
   const words = text("div", labelWords(source.membership, label), "evidence-membership");
@@ -208,6 +223,14 @@ export function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   );
   for (const source of hit.sources) evidence.appendChild(membershipLine(source, hit));
   card.appendChild(evidence);
+  for (const source of hit.sources) {
+    if (!source.via) continue;
+    const words = t("exchanges-found-through", {
+      friend: exchangeName(source.source),
+      asked: exchangeName(source.via),
+    });
+    card.appendChild(text("div", words, "hit-through-friend"));
+  }
 
   const from = hit.sources.map((s) => s.source).join(", ");
   card.appendChild(text("div", t("exchanges-seen-at", { from }), "hit-sources"));

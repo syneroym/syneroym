@@ -16,7 +16,13 @@ import {
 } from "./trusted_authorities";
 import { buildSearchKindSwitch } from "../exchanges/kind_switch";
 import { buildFindQuery } from "../exchanges/query_builder";
-import { membershipLine, renderHitCard, sourceLabels } from "../exchanges/hit_card";
+import {
+  membershipLine,
+  rememberFriends,
+  renderHitCard,
+  sourceLabels,
+} from "../exchanges/hit_card";
+import { renderFriendParts } from "../exchanges/friend_parts";
 import { buildSortMenu } from "../exchanges/sort_menu";
 import { loadPersonalSignals, rank } from "../exchanges/personal_rank";
 import { sourceErrorWords } from "../exchanges/source_errors";
@@ -250,6 +256,11 @@ function buildSearch(
     max: 1,
   });
   const help = text("p", t("exchanges-search-help"), "search-help");
+  const friendsToo = document.createElement("input");
+  friendsToo.type = "checkbox";
+  friendsToo.checked = true;
+  friendsToo.className = "search-friends-too";
+  const friendsChoice = field(t("exchanges-friends-too"), friendsToo);
   const goBtn = text("button", t("exchanges-search-button"), "button run-search") as HTMLButtonElement;
   const progress = text("p", "", "search-progress");
   const results = document.createElement("div");
@@ -302,6 +313,7 @@ function buildSearch(
     results.hidden = browsing;
     refusedHost.hidden = browsing;
     errorsHost.hidden = browsing;
+    friendsChoice.hidden = browsing;
   };
 
   mode.onchange = () => {
@@ -333,7 +345,7 @@ function buildSearch(
     const query = buildFindQuery({ kind: kindSwitch.kind(), text: textInput.value.trim() || undefined, categories: catPicker.codes(), sort: sortMenu.sort() });
 
     try {
-      const res = await findListings(query);
+      const res = await findListings(query, friendsToo.checked);
       if (res.outcomes.length > 0 && res.outcomes.every((o) => o.kind === "not-started")) {
         progress.textContent = t("exchanges-search-not-started", {
           button: t("exchanges-search-button"),
@@ -347,8 +359,13 @@ function buildSearch(
       results.replaceChildren();
       refusedHost.replaceChildren();
       errorsHost.replaceChildren();
+      rememberFriends(res.outcomes);
       for (const outcome of res.outcomes) {
         renderSourceOutcome(errorsHost, outcome);
+        renderFriendParts(errorsHost, outcome, res, () => ({
+          kind: kindSwitch.kind(),
+          text: textInput.value.trim() || undefined,
+        }));
       }
       const hits = sortMenu.sort() === "for-you" ? rank(res.hits, await signalsPromise, currentLanguage()) : res.hits;
       renderHits(results, hits, res.hitsTruncated, res.runId);
@@ -367,7 +384,7 @@ function buildSearch(
   };
 
   wrap.append(sortMenu.element, textInput, ...searchTranslateControls(textInput));
-  wrap.append(catPicker.root, help, goBtn, progress, results, refusedHost, errorsHost);
+  wrap.append(catPicker.root, help, friendsChoice, goBtn, progress, results, refusedHost, errorsHost);
   wrap.append(browseHost);
   return wrap;
 }

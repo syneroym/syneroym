@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RpcError } from "../rpc";
 import { stubRpc } from "../testing/stub-rpc";
-import { buildAuthoritiesPanel } from "./synorg_authorities";
+import { buildAuthoritiesPanel, settingsWithAuthorities } from "./synorg_authorities";
 import type { ExchangeSettings, MembershipInfo } from "./synorg_exchange";
 
 afterEach(() => {
@@ -24,6 +24,7 @@ function settings(authorities = [OWN, REMOTE]): ExchangeSettings {
     policy: { mode: "members", authorities },
     status_cache_secs: 900,
     friends: [],
+    max_hops: 1,
   };
 }
 
@@ -185,5 +186,18 @@ describe("the authorities panel", () => {
     const panel = buildAuthoritiesPanel({ current: settings(), info: INFO, onChanged: async () => {} });
     expect(panel.remote()).toEqual([REMOTE]);
     expect(panel.ownChecked()).toBe(true);
+  });
+});
+
+describe("settingsWithAuthorities", () => {
+  it("keeps the friend list and the friends choice", () => {
+    const current = {
+      ...settings(),
+      friends: [{ address: "did:key:zFriend", label: "F" }],
+      max_hops: 0,
+    };
+    const input = settingsWithAuthorities(current, [OWN]);
+    expect(input.friends).toEqual(current.friends);
+    expect(input.max_hops).toBe(0);
   });
 });

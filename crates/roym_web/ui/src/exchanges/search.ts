@@ -35,6 +35,9 @@ export interface MergedHit {
     record_id: string;
     received_at_secs: number;
     membership?: MembershipLabel | null;
+    /// The exchange that passed the search on. Set when `source` is one of
+    /// its friend exchanges.
+    via?: string | null;
   }>;
   versions_differ: boolean;
   /// Whether "Agree as listed" can succeed for this offering without a
@@ -88,6 +91,20 @@ export type SourceOutcomeKind =
   | "refused"
   | "unreadable";
 
+/// A friend exchange of an exchange that was asked.
+export interface FriendRef {
+  address: string;
+  label: string;
+}
+
+/// What one friend exchange gave to the exchange that passed the search on.
+export interface PartReport {
+  source: string;
+  outcome: string;
+  /// The friend said it had more matches than it returned.
+  truncated: boolean;
+}
+
 export interface SourceOutcome {
   source: string;
   kind: SourceOutcomeKind;
@@ -97,6 +114,8 @@ export interface SourceOutcome {
   /// return -- its own statement, distinct from the merged page cap.
   truncated: boolean;
   message?: string;
+  friends: FriendRef[];
+  parts: PartReport[];
 }
 
 export interface FindResult {
@@ -116,6 +135,8 @@ interface FindReply {
     refused: number;
     truncated?: boolean;
     error?: { kind: string; code?: number; message?: string; reason?: string } | null;
+    friends?: FriendRef[];
+    parts?: PartReport[];
   }>;
   hits: MergedHit[];
   hits_truncated: boolean;
@@ -125,10 +146,12 @@ interface FindReply {
 
 export async function findListings(
   query: Record<string, unknown>,
+  askFriends = true,
 ): Promise<FindResult> {
   let reply: FindReply;
   try {
-    reply = await call<FindReply>("exchange.find", { query });
+    const params = askFriends ? { query } : { query, hops: 0 };
+    reply = await call<FindReply>("exchange.find", params);
   } catch (err) {
     if (err instanceof RpcError && err.code === 503) {
       throw new HubError(t("exchanges-search-not-started", { button: t("exchanges-search-button") }));
@@ -155,6 +178,8 @@ export async function findListings(
       refused: o.refused ?? 0,
       truncated: o.truncated ?? false,
       message,
+      friends: o.friends ?? [],
+      parts: o.parts ?? [],
     };
   });
 
