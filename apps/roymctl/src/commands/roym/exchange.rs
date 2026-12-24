@@ -8,6 +8,7 @@ use std::{
 use anyhow::{Context, Result};
 use clap::Subcommand;
 use serde_json::{Value, json};
+use syneroym_roym_core::exchange::MAX_HOPS;
 
 use super::{
     find::{self, FindArgs},
@@ -80,6 +81,9 @@ pub enum ExchangeCommands {
         /// `CUR[:MIN][:MAX]` in major units, e.g. `INR:10:250`.
         #[arg(long, value_name = "CUR[:MIN][:MAX]")]
         price: Option<String>,
+        /// Steps a search may take to friend exchanges: 0 asks no friend.
+        #[arg(long, value_name = "0|1", value_parser = clap::value_parser!(u8).range(0..=1))]
+        hops: Option<u8>,
         /// Run a find for one of this installation's own wants, by intent id.
         #[arg(long, value_name = "INTENT_ID", conflicts_with_all = [
             "text", "category", "near", "kind", "size", "sort", "in_return",
@@ -135,6 +139,17 @@ pub enum ExchangeCommands {
         /// node's own authority, when it has one, stays first.
         #[arg(long = "authority", value_parser = parse_authority)]
         authorities: Vec<RemoteAuthority>,
+        /// A friend exchange that searches are passed on to, as
+        /// `<address>[=<label>]`. Repeat it for more than one. The list
+        /// given replaces the stored one.
+        #[arg(long = "friend", value_name = "ADDRESS[=LABEL]", value_parser = parse_friend)]
+        friends: Vec<Friend>,
+        /// Keep no friend exchanges.
+        #[arg(long, conflicts_with = "friends")]
+        no_friends: bool,
+        /// Steps a search may take to friend exchanges: 0 passes nothing on.
+        #[arg(long, value_name = "0|1", value_parser = clap::value_parser!(u8).range(0..=1))]
+        max_hops: Option<u8>,
         #[arg(long, default_value = DEFAULT_GATEWAY_URL)]
         gateway_url: String,
         #[arg(long)]
@@ -222,6 +237,44 @@ fn parse_authority(raw: &str) -> Result<RemoteAuthority, String> {
         }
         _ => Err(format!("`{raw}` must look like <address>=<issuer_did>")),
     }
+}
+
+/// A friend exchange, as given to `serve --friend`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Friend {
+    pub address: String,
+    pub label: String,
+}
+
+/// Reads `<address>[=<label>]`. The address must be present.
+fn parse_friend(raw: &str) -> Result<Friend, String> {
+    let (address, label) = raw.split_once('=').unwrap_or((raw, ""));
+    if address.trim().is_empty() {
+        return Err(format!("`{raw}` must look like <address>[=<label>]"));
+    }
+    Ok(Friend { address: address.trim().to_owned(), label: label.trim().to_owned() })
+}
+
+/// The `friends` and `max_hops` that `serve` sends. What the command line
+/// does not name stays as `stored`, the settings read before, has it.
+pub(super) fn friend_settings(
+    stored: &Value,
+    friends: &[Friend],
+    no_friends: bool,
+    max_hops: Option<u8>,
+) -> (Value, Value) {
+    let friends = if no_friends {
+        json!([])
+    } else if friends.is_empty() {
+        stored.get("friends").cloned().unwrap_or_else(|| json!([]))
+    } else {
+        friends.iter().map(|f| json!({ "address": f.address, "label": f.label })).collect()
+    };
+    let max_hops = match max_hops {
+        Some(hops) => json!(hops),
+        None => stored.get("max_hops").cloned().unwrap_or_else(|| json!(MAX_HOPS)),
+    };
+    (friends, max_hops)
 }
 
 /// The identity/gateway parameters shared by every subcommand call within
@@ -343,6 +396,7 @@ async fn handle_exchange_find(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Re
         include_unpriced,
         include_remote,
         price,
+        hops,
         for_want,
         published_only,
         gateway_url,
@@ -367,6 +421,7 @@ async fn handle_exchange_find(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Re
         filters,
         for_want: for_want.as_deref(),
         published_only: *published_only,
+        hops: *hops,
     };
     find::find(args, gateway_url, host.as_deref(), ctx).await?;
     Ok(())
@@ -383,6 +438,9 @@ async fn serve_exchange(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Result<(
         retention_days,
         open,
         authorities,
+        friends,
+        no_friends,
+        max_hops,
         gateway_url,
         host,
     } = command
@@ -393,6 +451,18 @@ async fn serve_exchange(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Result<(
         .with_context(|| format!("reading {}", rules_file.display()))?;
     let policy =
         exchange_policy(ctx, gateway_url, host.as_deref(), *open, name, authorities).await?;
+    let stored = session::rpc_call(
+        gateway_url,
+        host.as_deref(),
+        ctx.run_as,
+        ctx.ucan_path,
+        ctx.dir,
+        "exchange.settings",
+        json!({}),
+    )
+    .await
+    .context("reading the stored exchange settings")?;
+    let (friends, max_hops) = friend_settings(&stored, friends, *no_friends, *max_hops);
     let params = json!({
         "name": name,
         "rules": rules,
@@ -404,6 +474,8 @@ async fn serve_exchange(command: &ExchangeCommands, ctx: RpcCtx<'_>) -> Result<(
         "publication_limits": { "window_secs": 24 * 3600, "max_per_window": 20 },
         "policy": policy,
         "status_cache_secs": 900,
+        "friends": friends,
+        "max_hops": max_hops,
     });
     call_and_print(ctx, gateway_url, host.as_deref(), "exchange.set-settings", params).await
 }

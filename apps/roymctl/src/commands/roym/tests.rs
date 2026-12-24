@@ -4,6 +4,7 @@ use clap::Parser;
 use serde_json::json;
 
 mod authorities;
+mod friends;
 mod wants;
 
 use super::{exchange, *};
