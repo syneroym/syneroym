@@ -7,7 +7,7 @@ use syneroym_roym_core::{
     admit, browse,
     browse::{BrowseOutput, BrowseQuery, FriendResults},
     clock,
-    envelope::{Request, Response},
+    envelope::Response,
     exchange::{
         self, BASE_MS, FORWARD_GAP_SECS, FORWARD_PER_CALLER_MINUTE, FORWARDED_PER_MINUTE, HOP_MS,
         MAX_PART_RESULTS, MIN_FORWARD_MS,
@@ -29,7 +29,6 @@ use super::{
     browse_ops::{self, PageShape},
     ensure_coll, hide_ops, synorg,
 };
-use crate::api;
 
 #[cfg(test)]
 mod tests;
@@ -197,24 +196,23 @@ async fn take_caller_forward<H: AppHost>(host: &H, caller: &admit::Caller, now: 
     wire_slot::bump(host, WIRE_SLOT_STORE, &key, now, limit, Window::Minute).await.is_ok()
 }
 
-/// Counts a verified call from another node before the method runs. A search
-/// that a friend exchange passed on is counted by the minute, apart from the
-/// hourly limit of every other call, so a busy friend is not cut off after a
-/// few hundred searches.
+/// Counts a verified call from another node before a wire method runs.
+/// `search_params` is set for a search. A search that a friend exchange passed
+/// on is counted by the minute, apart from the hourly limit of every other
+/// call, so a busy friend is not cut off after a few hundred searches.
 pub(in crate::app) async fn wire_limits<H: AppHost>(
     host: &H,
-    req: &Request,
+    search_params: Option<&Value>,
     caller: &admit::Caller,
 ) -> Result<(), Response> {
-    let is_wire = api::WIRE_REACHABLE.iter().any(|(name, _)| *name == req.method);
     let admit::Caller::Verified(did) = caller else {
         return Ok(());
     };
-    if !is_wire || *did == admit::service_id(host).await {
+    if *did == admit::service_id(host).await {
         return Ok(());
     }
     let now = clock::now_secs();
-    if !is_forwarded_search(req, did) {
+    if !search_params.is_some_and(|params| is_forwarded_search(params, did)) {
         return wire_slot::take_slot(host, WIRE_SLOT_STORE, did, WIRE_SLOT_LIMIT, now).await;
     }
     let salt = wire_slot::salt(host, WIRE_SLOT_STORE).await?;
@@ -225,12 +223,9 @@ pub(in crate::app) async fn wire_limits<H: AppHost>(
 /// A search another exchange passed on: its last stop is the caller, and it
 /// may take no further step. A field with a wrong shape makes the call an
 /// ordinary one, and the method refuses it.
-fn is_forwarded_search(req: &Request, caller_did: &str) -> bool {
-    if req.method != "exchange.search" {
-        return false;
-    }
-    let last_stop = req.params["visited"].as_array().and_then(|visited| visited.last());
-    let steps_left = match &req.params["hops"] {
+fn is_forwarded_search(params: &Value, caller_did: &str) -> bool {
+    let last_stop = params["visited"].as_array().and_then(|visited| visited.last());
+    let steps_left = match &params["hops"] {
         Value::Null => Some(0),
         hops => hops.as_u64(),
     };

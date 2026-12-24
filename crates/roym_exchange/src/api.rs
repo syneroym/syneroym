@@ -33,6 +33,10 @@ use crate::app::{
     synorg, trust,
 };
 
+/// The wire method whose passed-on calls have their own limit: a search that
+/// a friend exchange sends on is counted by the minute, not by the hour.
+pub const COUNTED_APART: &str = "exchange.search";
+
 /// The wire-reachable exchange methods. `exchange.search` and
 /// `exchange.info` admit a stranger with no identity at all -- reading
 /// something this installation publishes on purpose costs nothing to leave
