@@ -6,7 +6,8 @@ do not have the planning conversation. This plan is meant to stand alone.*
 
 **Status: plan written 2026-12-24 by Claude Opus 5.6 (Claude Code). The owner
 answered all four questions (Q1 to Q4) on 2026-12-24, each as recommended. The
-plan is not reviewed yet. The implementer is DeepSeek v4.1 Flash.**
+findings P1 to P16 of [plan review round 1](slice-f5-review.md) are worked into
+this text. The implementer is DeepSeek v4.1 Flash.**
 
 **Base.** The code links were checked on `2349d83e` (`main`, with F4 merged as
 [PR #455](https://github.com/syneroym/syneroym/pull/455)). The branch is
@@ -24,7 +25,7 @@ all on this base.
 five. No other change doc is needed. Who owns what:
 
 - The **EM doc** owns the friend settings, the search path, the limits, the
-  answer sizes, the wire methods and EM-19, EM-33 to EM-38 and EM-42.
+  answer sizes, the wire methods and EM-15, EM-19, EM-33 to EM-38 and EM-42.
 - The **VX doc** owns the federation rules, VX-33 to VX-36.
 - The **IM doc** owns the matching rules, IM-12 and IM-13.
 - The **intents doc** and the **agreements doc** are `done`. F5 changes no
@@ -264,6 +265,16 @@ Into the **EM doc**, "Deviations", under "Written while building M08F F5":
 - Forwarded wants are in `forwarded_wants`, and waiting friend calls are in
   `friend_sends`. There is no `standing_wants` collection (D-F5-8, D-F5-10).
 - A forwarding exchange checks a friend's match before it uses it (D-F5-12).
+- One verified caller may start 10 forwarded searches a minute, not 30 (D-F5-1).
+- The exchange's own hides also remove friends' results and friends' matches
+  (D-F5-3, D-F5-12).
+- Two exchanges on one node cannot forward wants to each other. Forwarded searches
+  between them work (D-F5-9).
+- A want version without an `inbox_address` goes to the friends that already have
+  the want, and stops the matching there (D-F5-10).
+
+S14 also corrects the rows and paragraphs of the EM doc that still name the first
+values: EM-37, "Limits", "First values" and "Security notes".
 
 Into the **IM doc**, "Deviations":
 
@@ -276,7 +287,7 @@ Into the **VX doc**: nothing expected.
 
 ### 3.1 Criteria, per change doc
 
-**Exchange and membership doc** (EM doc:142, 159-166).
+**Exchange and membership doc** (EM doc:136, 142, 159-166).
 
 | Id | What F5 builds | Step | Tests (section 7.1) |
 | --- | --- | --- | --- |
@@ -285,8 +296,9 @@ Into the **VX doc**: nothing expected.
 | EM-34 | `hops: 0` or none: own index only; `max_hops`; `budget_ms` is lowered; a bad `visited` gives `-32602` | S2, S4 | T2, T3, T5 |
 | EM-35 | a slow friend is left out and named; the exchange answers before its caller's time ends | S4 | T8, T32 |
 | EM-36 | friends in `exchange.info` and in every search answer; an anonymous caller gets the list and no forwarding; the client can browse a friend | S2, S4, S7 | T5, T9, T28 |
-| EM-37 | 60 a minute for one forwarding exchange, 30 a minute for one caller, one start in each time step for the whole exchange | S3, S4 | T12, T13, T15 |
-| EM-38 | `exchange.forward-want` and `exchange.forwarded-match` only from a friend; a withdrawn version removes the want | S9 to S11 | T16 to T23 |
+| EM-37 | 60 a minute for one forwarding exchange, 10 a minute for one caller, one start in each time step for the whole exchange; the drive still gets a `call-all` slot during a burst | S3, S4, S6 | T12, T13, T15, T35 |
+| EM-38 | `exchange.forward-want` and `exchange.forwarded-match` only from a friend; a withdrawn version removes the want | S9 to S12 | T16 to T23, T36 |
+| EM-15 | the exchange's own hide also covers what its friends send | S4, S12 | T6, T22, T25 |
 | EM-42 | the friend half of the default policy: the want goes once to each friend | S10 | T18, T24 |
 
 **Value exchange doc** (VX doc:197-200).
@@ -303,7 +315,7 @@ Into the **VX doc**: nothing expected.
 | Id | What F5 builds | Step | Tests |
 | --- | --- | --- | --- |
 | IM-12 | a want goes once to each friend, is kept until its close time, and is never sent on; matches come back and the wanter is notified | S9 to S12 | T16 to T22, T33 |
-| IM-13 | the friend half: a withdrawn version or the close time ends matching at the friend | S9 to S11 | T19, T20, T33 |
+| IM-13 | the friend half: a withdrawn version or the close time ends matching at the friend | S9 to S11 | T19, T20, T23, T33 |
 
 F5 also closes the milestone (S14).
 
@@ -330,16 +342,19 @@ The product is not released. There is no migration. A stored settings row withou
 | B6 | `exchange.info` gains `friends` | everyone |
 | B7 | New wire methods `exchange.forward-want` and `exchange.forwarded-match`, `VerifiedOnly`. Refusals of these two reach the sender as refusals. All other `exchange` answers keep their form | friend exchanges |
 | B8 | `exchange.find` takes `hops` (0 or 1, default 1), also for `exchange.find-for-want`. The default changes what every client does: a search now also reaches friends of the person's exchanges | the person, friends |
-| B9 | Each `find` outcome gains `parts`. Each `HitSource` may gain `via` | the Hub, `roymctl` |
+| B9 | Each `find` outcome gains `parts` and `friends`. Each `HitSource` may gain `via`. An answer that breaks the limits of D-F5-3 is `unreadable` | the Hub, `roymctl` |
 | B10 | `sources[0]` of a hit is the first exchange in merge order. Until now it was the lowest address. This can change `home_exchange` and `found_at` for a hit found at two exchanges | deals |
 | B11 | The wait for one source with `hops: 1` rises from 1.7 s to 2.4 s (Q1) | the person |
 | B12 | A search updates only exchanges that are on the person's list (point 2.2-4) | the person |
 | B13 | `exchange.set-settings` takes `max_hops`, and refuses a duplicate friend, its own address and a label over 64 bytes (`data.code`: `duplicate-friend`, `own-address`, `friend-label`) | the owner |
-| B14 | A published want with an `inbox_address` is sent to each friend, and a withdrawn version too | friends, the wanter |
+| B14 | A published want with an `inbox_address` is sent to each friend. A withdrawn version, and a version without an `inbox_address`, go to the friends that already have the want | friends, the wanter |
 | B15 | `exchange.info.matching` gains `forwards_cut` and `forwards_refused` | everyone |
-| B16 | `exchange.drive` gets one more step, and may use up to 2 s for one call to a friend that is off | the node |
+| B16 | `exchange.drive` gets one more step, at its end. One call to a friend that is off can take 2 s, at most once in 10 minutes for each friend | the node |
 | B17 | The match card and the hit card name both exchanges when they differ | the person |
 | B18 | `roymctl roym exchange serve` keeps the stored friends when no `--friend` is given | the operator |
+| B19 | An intent that the owner hid with `exchange.hide` is also removed from friends' results and friends' matches | the person, the owner |
+| B20 | `exchange.set-settings` deletes the stored wants of a friend that was removed | the owner, the old friend |
+| B21 | The two match jobs of one drive go to own intents first, then to forwarded wants | the node |
 
 **Not changed:** every signed record; `shop.browse`; `exchange.browse-source`,
 which sends no `hops` and so reads one exchange's own index
@@ -378,10 +393,17 @@ The numbers in this section follow the owner's answers: Q1 (b), Q2 (a), Q3 (a).
 | `MAX_PART_RESULTS` | 10 |
 | `FORWARD_GAP_SECS` | 2 |
 | `FORWARDED_PER_MINUTE` | 60, for one forwarding exchange |
-| `FORWARD_PER_CALLER_MINUTE` | 30, for one caller |
+| `FORWARD_PER_CALLER_MINUTE` | 10, for one caller |
 | `OWN_PAGE_FORWARD_BYTES` | 352 KiB |
 | `FRIEND_PART_BYTES` | 96 KiB |
 | `MAX_FORWARDED_WANTS` | 1 000, for one forwarding exchange |
+| `MAX_WAITING_MATCHES` | 1 000, for one friend |
+| `MAX_FINISHED_MATCHES` | 5 000, for one friend |
+| `FRIEND_HOLD_SECS` | 600 |
+
+The first value for one caller was 30 a minute. With one start in each 2 seconds the
+whole exchange can start only 30 a minute, so one caller could take every step. With
+10, at least three busy callers fit.
 
 `FIND_SOURCE_TIMEOUT_MS` goes. A function `find_budget_ms(hops)` answers
 `BASE_MS + hops × HOP_MS`.
@@ -403,13 +425,45 @@ in an answer also have `skip_serializing_if`.
   ([exchange.rs:212](../../../../crates/roym_core/src/method/exchange.rs#L212)). The label lets the
   Hub show a name instead of a DID.
 
-**D-F5-3. `sources` on a result.** `BrowseResult` gains `sources: Vec<String>`, the
-exchanges that hold this same version, in merge order. An empty list means "the
-exchange that answered". When the own page and a friend have the same record id,
-the own copy stays and the friend's address is added. When a friend has another
-version of the same intent, both stay, and the client chooses the newest, as it
-does today across sources. The names are the forwarding exchange's claim. The
-client accepts a name only when it is the answering exchange or one of its `parts`.
+**D-F5-3. `sources` on a result, and which copies stay.** `BrowseResult` gains
+`sources: Vec<String>`, the exchanges that hold this same version, in merge order. An
+empty list means "the exchange that answered". The forwarding exchange writes the
+names itself, from the address it called. It never takes a name from a friend's
+answer.
+
+*In the forwarding exchange.*
+
+- Two copies become one only when `intent_id`, `record_id`, `issued_at_secs`,
+  `variant_ids` **and** `envelope` are all equal. The first copy in merge order stays, and
+  the other exchange's address is added. The record id alone is not enough: nobody has
+  checked it yet. A friend could send a bad envelope, or a false time, under the record id
+  of a good offering, and the good copy from the next friend would be lost.
+- Any other copy of the same intent stays as its own result.
+- The owner's hide list applies to the merged answer. A friend's result whose
+  `intent_id` has an active hide here is left out (EM-15). An `intent_id` contains its
+  issuer, so a hide names one person's intent. A friend that changes the id gains
+  nothing, because the client compares it with the signed payload. A suspension by an
+  authority and the publishing policy stay the friend's own business.
+
+*In the client.* A result belongs to its **origin**: the first name in `sources`, or
+the answering exchange when the list is empty. `dedupe_source`
+([merge.rs:121](../../../../crates/roym_federated_query/src/merge.rs#L121)) keeps only
+the newest *claimed* version of one intent, before any signature is checked. Today it
+runs once for each answer. It now runs once for each origin inside an answer. So a
+friend's copy with a false, newer time cannot push out the exchange's own copy. Both
+reach `try_group`, which takes the first one that verifies. One answer still gives at
+most 5 copies of one intent.
+
+*Limits the client checks.* The answer is `unreadable` as a whole when it has:
+
+- more than 4 `parts`, a repeated part, a part that is not a `did:key`, or a part that
+  is the answering exchange;
+- more than 5 names on one result, a repeated name, or a name that is neither the
+  answering exchange nor one of its `parts`.
+
+Of the `friends` list, the client keeps the first 4 entries with a valid address, and
+cuts a label to 64 bytes. The same function cleans the list of `exchange.info`. One bad
+exchange then costs only its own answer, never the whole `find`.
 
 **D-F5-4. Evidence stays with its exchange.** Each part carries its own
 `memberships`. The labeler keeps evidence apart by source, so that one exchange
@@ -427,22 +481,39 @@ keeps two sets.
   of its share holds `friends`, `parts` and the `sources` names.
 - **The friend cuts its own part.** It answers a forwarded search within 96 KiB, so
   its cursor names the last result it really sent. If the forwarding exchange cut
-  the part, the cursor would skip results. The friend passes `keep_first: false`: a
-  result that alone is over the cap is left out.
+  the part, the cursor would skip results.
+- With `keep_first: false`, a result that does not fit even on an empty page is
+  skipped, and the loop goes on with the next one. Its membership evidence counts as
+  part of its size. The cursor moves past a skipped result, so the next page does not
+  meet it again. Today the loop stops at the first result that does not fit. That would
+  give an empty part with no cursor when the first result is too large. A result that
+  only does not fit in the space that is left ends the page, as today.
+- A forwarded search reads no facets and counts no other currency. `facets` and
+  `skipped_currency` are empty. The forwarding exchange does not use them, and they
+  would cost the friend's time and part of the 96 KiB.
 - The forwarding exchange asks for `page.size` of at most 10 and
   `thumbnails: false`. It refuses a part over 96 KiB plus the frame, or with more
   than 10 results, as `unreadable`.
 
-**D-F5-6. What counts as a forwarded search, and the counters.** A call is a
-forwarded search when `visited` is not empty and its last entry is the verified
-caller's own DID. It is counted under `min:fwd:<slot>`, 60 a minute, in place of
-the hour slot. Any other verified search keeps the 600-an-hour slot, whatever its
-`visited` says. A stranger can add its own DID to get the higher limit. That gives
-it nothing new: a search with no identity is not counted at all today, and a
-forwarded search only reads the own index. The caller limit for forwarding uses
-`min:out:<slot>`, or `min:out:internal` for a same-node caller.
-`wire_slot::Window` gains `Minute`, and the counter prune learns the prefix
-`count:min:`.
+**D-F5-6. What counts as a forwarded search, and the counters.** Two different
+questions:
+
+- **How to answer.** A search with a `visited` that is not empty, and with `hops` 0 or
+  absent, gets the small answer of D-F5-5. No identity is needed for that: anyone may
+  ask for less.
+- **How to count.** A call is a *forwarded search* when all three are true: the caller
+  is verified; the last entry of `visited` is the caller's own DID; and `hops` is 0 or
+  absent. It is counted under `min:fwd:<slot>`, 60 a minute, in place of the hour slot.
+  Any other verified search keeps the 600-an-hour slot.
+
+A real forwarding exchange always sends `hops: 0`, because `MAX_HOPS` is 1. So a call
+that uses the higher limit can never start a forward here. A stranger can still add its
+own DID to get the higher limit. That gives it nothing new: it reads only the own index,
+and a search with no identity is not counted at all today.
+
+The caller limit for forwarding uses `min:out:<slot>`, or `min:out:internal` for a
+same-node caller. `wire_slot::Window` gains `Minute`, and the counter prune learns the
+prefix `count:min:`.
 
 **D-F5-7. The exchange-wide gap.** Just before the batch, the exchange creates the
 row `forward-start:<now / FORWARD_GAP_SECS>` in `node_state` with `create`. If the
@@ -458,8 +529,10 @@ gap is between the batches that hold a slot.
 `record_id`, `issued_at_secs`, `issuer`, `status`, `closes_at_secs`, `categories`
 in the `|a|b|` form of the search index, the want's query and `received_at_secs`.
 It holds no envelope, because a friend never sends the want on. A withdrawn version
-keeps a small row with `status: withdrawn` until the close time. Queued calls can
-arrive in the wrong order, and that row stops an old version from coming back.
+keeps a small row with `status: withdrawn` until the close time. A version without an
+`inbox_address` keeps one with `status: paused`. Queued calls can arrive in the wrong
+order, and that row stops an old version from coming back. A later version with an
+`inbox_address` makes the row active again.
 `marks::check_not_stale` ([marks.rs:46](../../../../crates/roym_exchange/src/app/publication_ops/marks.rs#L46))
 gets a small input type, so both stores use one rule. The search reads only
 `search_index`, so a forwarded want can never appear in a search.
@@ -472,38 +545,111 @@ Both builds of `exchange` change from `handle_invoke` to `handle_wire_invoke`, w
 a table `QUEUED_WIRE` that holds only these two methods. They are not in the
 `web` router.
 
-**D-F5-10. One queue for calls to friends, `friend_sends`.** A row has a kind
-(`want` or `match`), the friend, the intent ids, the record id, `state`, `tries`,
-`not_before_secs` and `retry_until_secs`. A row for a withdrawn want also holds the
-signed envelope, because the publication is deleted at that moment
-([publication_ops.rs:442](../../../../crates/roym_exchange/src/app/publication_ops.rs#L442)). Other
-rows read the envelope from `publications` when they are sent, after a listed check.
+*Two exchanges on one node.* A call between two services of one node arrives as
+`Caller::Internal`, in both builds, with no DID
+([router.rs:239](../../../../crates/router/src/proxy/router.rs#L239),
+[host.rs:735](../../../../crates/app_host_native/src/host.rs#L735)). `admit` lets it pass a
+`VerifiedOnly` method. The receiver then cannot know which exchange calls, and any local
+service could send the same call. So both methods refuse `Internal` with `not-a-friend`.
+Forwarded wants and matches between two exchanges on one node are **not supported**.
+`set_settings` cannot refuse such a friend, because a guest cannot see where an address
+runs. The sender sees the refusal at once, and `forwards_refused` rises. The developer
+guide, the EM doc and a backlog row say so. A forwarded *search* between them works: it
+needs no identity, and a same-node call is not counted.
 
-- It uses `queued::enqueue` ([queued.rs:14](../../../../crates/roym_exchange/src/app/drive/queued.rs#L14))
-  with `deposit_first: false`. `exchange` has no mailbox.
-- `retry_until_secs` is the want's close time, at most 30 days.
-- A refused call is tried again after 24 hours, at most 5 times. The usual reason is
-  that the other owner has not added this exchange yet.
-- At most 5 000 rows. Over that a row is not written and `forwards_cut` rises.
-- A finished row stays until the want closes, at most 30 days. It stops a second
-  send of the same version and is the proof that this friend got this want.
+**D-F5-10. One collection for calls to friends, `friend_sends`.** It has two kinds of
+row. Both hold the friend, the ids, `state` (`waiting`, `sent`, `done`, `stopped`),
+`tries`, `not_before_secs`, the key of the host's queued call and `keep_until_secs`.
 
-**D-F5-11. The place in the drive.** The step runs after the withdrawals and before
-the feed reads ([drive.rs:64](../../../../crates/roym_exchange/src/app/drive.rs#L64)). A first try to
-a node that is off can take 2 s
-([proxy.rs:99](../../../../crates/router/src/proxy.rs#L99)). So the step starts at most 2 sends,
-and none later than 1 s after the drive began. The worst end is 3 s, inside the 5 s
-of the wake. A row is tried once and then belongs to the host's queue, so the step
-always gets shorter, and `again` cannot run for ever. An error becomes a warning and
-a wait on that row, never a stop.
+*A want row* has the key `want|<friend>|<intent_id>`. There is one for each friend and
+want, whatever the version. It holds the record id to send, what to send (`active`,
+`paused` or `withdrawn`) and `sent_before`, which is set before the first send.
+
+- A new version changes the same row. So a withdrawal never needs a new row, and no cap
+  can drop it. An older call that is still in the host's queue does no harm, because the
+  friend refuses an old version (D-F5-8).
+- A `withdrawn` or `paused` version goes only to a friend whose row has `sent_before`. If
+  the want was never sent, the row is deleted.
+- A `withdrawn` row also holds the signed envelope, because the publication is deleted at
+  that moment ([publication_ops.rs:442](../../../../crates/roym_exchange/src/app/publication_ops.rs#L442)).
+  Other rows read the envelope from `publications` when they are sent. An `active` row
+  first needs a listed check.
+- The row stays until the want closes. It is the proof that this friend got this want.
+
+*A match row* has the key `match|<friend>|<want record id>|<offering record id>`. It
+holds no envelope. A finished one stays until the want closes and stops a second send.
+
+*Before a send* the friend must still be on this exchange's list. If not: a match row is
+deleted, and a want row is set to `done`. A `withdrawn` row is sent all the same, because
+the old friend still holds the want.
+
+*Caps*, each for one friend, so that one friend cannot use the room of another:
+
+| Rows | Cap | Over the cap |
+| --- | --- | --- |
+| want rows | 1 000. The friend takes no more | a row for a **new** want is not written, `forwards_cut` rises |
+| waiting and sent match rows | 1 000 | the match is not written, `forwards_cut` rises |
+| finished match rows | 5 000 | the oldest is deleted. The match may be sent again, and the other side's queue id then drops it |
+
+*Sending* uses `queued::enqueue`
+([queued.rs:14](../../../../crates/roym_exchange/src/app/drive/queued.rs#L14)) with
+`deposit_first: false`, because `exchange` has no mailbox. `retry_until_secs` is the want's
+close time, at most 30 days from now. With that field the host does not stop after its 54
+attempts. It goes on, at most 15 minutes apart, until that time
+([outbox_forwarding.rs:252-268](../../../../crates/router/src/proxy/outbox_forwarding.rs#L252)). The
+row is stored as `sent` with its key before the call. Then:
+
+| What the host says | Where it shows | What the step does |
+| --- | --- | --- |
+| `Delivered` | a status read | the row is `done` |
+| `Pending` | a status read | wait. Right after the send it also starts the hold of D-F5-11 |
+| a refusal | an `Err` from `enqueue_tracked` when the friend answers at once; `Rejected` in a later status read | a failed try |
+| `GivenUp` | a status read | `stopped` when the want is closed; else a failed try |
+| no status | a status read | send again with the **same** key; it counts as a try. The drive was stopped between the two writes, or the host deleted the status 14 days after the call ended |
+
+A failed try gets a **new** key, because the receiver keeps its answer under the old one.
+It waits 24 hours. After 5 tries the row is `stopped` and `forwards_refused` rises. The
+usual reason is that the other owner has not added this exchange yet. A refusal
+`rate-limited` is not a failed try: the host itself tries it again
+([dual_build.rs:45](../../../../crates/roym_core/src/dual_build.rs#L45)).
+
+**D-F5-11. The place in the drive, and a friend that is off.** The first try to a node
+that is off can take 2 s ([proxy.rs:99](../../../../crates/router/src/proxy.rs#L99)). The drive
+has 3 s of work time, and the feed starts a read only when 2 s are left
+([feed.rs:116](../../../../crates/roym_exchange/src/app/status_cache/feed.rs#L116)). So a slow
+send before the feed would always stop the feed.
+
+- **The step is the last one of the drive**, after the feed, the match jobs and the
+  notifications. It starts a send only when at least 500 ms of the 3 s are left. The worst
+  end is 2.5 s + 2 s = 4.5 s, inside the 5 s of the wake.
+- **At most 2 sends in one drive.** Friends take turns. For one friend, `withdrawn` and
+  `paused` rows go first, then `active` rows, then matches; the oldest first.
+- **The hold is for the friend, not for the row.** When the status right after a send is
+  not `Delivered`, the step writes the row `friend-hold:<address>` in `node_state`, with
+  `hold_until_secs` 10 minutes ahead (not `at_secs`, see D-F5-7). Until then nothing new
+  is sent to that friend. So a friend that is off costs at most one slow try in 10 minutes,
+  however many rows wait. The host's own queue keeps the call that was already sent.
+- **`again` is true only when a due row waits for a friend with no hold.** So an off friend
+  does not make the drives follow each other.
+- When other work fills every drive, the step waits. Notifications and status reads for
+  this exchange's own people are more urgent than a friend's copy.
+- An error becomes a warning and a wait on that row, never a stop.
 
 **D-F5-12. A friend's match is checked before it is used.** The forwarding exchange
 verifies one envelope and requires: this friend was sent this want; the want is
 still listed here; the matched record is an active offering of another person; and
 `matching::pair` ([matching.rs:50](../../../../crates/roym_core/src/matching.rs#L50)) says it matches
 the **current** want. So a friend cannot use the wanter's exchange to send unrelated
-offerings, and an edited want gets no old match. At most 50 matches for one want
-version from one friend. The queue row then holds the envelope
+offerings, and an edited want gets no old match. Two more refusals:
+
+- The current want has no `inbox_address` (`want-unknown`). The person removed the
+  **notify me** tick, and the friend may not know it yet.
+- The matched intent has an active hide on this exchange (`not-a-match`, EM-15).
+  `recheck_row` checks the hide again when it sends, because the owner can hide the
+  offering while the row waits.
+
+"This friend was sent this want" means a want row with `sent_before` (D-F5-10). At most 50
+matches for one want version from one friend. The queue row then holds the envelope
 (`matched_envelope: Option<String>`), and the send check skips the two reads of the
 offering when it is there.
 
@@ -534,13 +680,14 @@ depends on its answer. The Hub has a **Check** button that calls
 because `max_hops` counts hops of a search. The Hub text says so.
 
 **What waits.** More than one hop; sending existing wants to a new friend; telling a
-friend about a hide; other want-reach policies.
+friend about a hide; hiding an intent that only a friend holds; forwarded wants between
+two exchanges on one node; other want-reach policies.
 
 **Where the new code goes** (all under `crates/`):
 
 | New file | Holds |
 | --- | --- |
-| `roym_core/src/method/exchange/friends.rs` | `SearchPart`, `PartOutcome`, the two inputs, the friend checks |
+| `roym_core/src/method/exchange/friends.rs` | `SearchPart`, `PartOutcome`, the two inputs, the friend checks, the limits of D-F5-3 for an answer |
 | `roym_core/src/browse/merge_parts.rs` | the pure merge of an own page and friend parts |
 | `roym_federated_query/src/forward.rs` | the batch to friends and the size and parse checks |
 | `roym_exchange/src/app/forward_search.rs` | budget, `visited`, permits, `wire_limits` |
@@ -572,9 +719,13 @@ with a full `mise run verify`. Commit after each step.
    ([exchange_find.rs:465](../../../../crates/roym_web/tests/dual_build_parity/exchange_find.rs#L465))
    and T18 ([exchange_status_remote_load.rs](../../../../crates/roym_web/tests/dual_build_parity/exchange_status_remote_load.rs)).
    **Stop and ask the owner** if the own search takes more than 1 s.
-4. Check that the call target of a friend and the caller DID that the friend sees are
-   the same `did:key`. F4's inbox allow-list depends on the same fact. D-F5-6, D-F5-9
-   and the friend check depend on it. S9's first parity test proves it.
+4. Read once, in the router, that the call target of a friend and the caller DID that
+   the friend sees are the same `did:key`. D-F5-6, D-F5-9 and the friend check depend on
+   it. F4's two-node test
+   ([roym_match_notify_e2e.rs](../../../../crates/substrate/tests/roym_match_notify_e2e.rs))
+   already shows the same fact for the inbox allow-list. T32 and T33 prove it for F5,
+   with two nodes and the real router. A parity test cannot prove it, because the parity
+   proxies write the caller DID themselves.
 
 ### Stage 1: forwarded search (S1 to S6)
 
@@ -617,8 +768,9 @@ with a full `mise run verify`. Commit after each step.
 
 - New `forward_search.rs` with `wire_limits(host, request, caller)`. `invoke` calls it
   in place of the block at [app.rs:216-227](../../../../crates/roym_exchange/src/app.rs#L216). It
-  reads `params.visited` only when the method is `exchange.search`. Bad JSON there is
-  not an error here: the call counts as an ordinary one, and the method refuses it.
+  reads `params.visited` and `params.hops` only when the method is `exchange.search`, and
+  counts by the three conditions of D-F5-6. Bad JSON there is not an error here: the call
+  counts as an ordinary one, and the method refuses it.
 - `take_forward_permit(host, now)` creates the row of D-F5-7. An id that already
   exists answers "busy". Any other store error also answers "busy" and does not fail
   the search.
@@ -630,7 +782,12 @@ with a full `mise run verify`. Commit after each step.
 
 - `fill_exchange_page` takes the `PageCap` of D-F5-5.
 - `merge_parts` is a pure function: own page and parts in, one result list out. Own
-  results first, then one from each friend in turn, in the order of the friend list.
+  results first, then one from each friend in turn, in the order of the friend list. It
+  joins copies by the rule of D-F5-3.
+- `hide_ops` gains `hidden_intents(host, ids, now)`: one read of `decisions` with `$in`,
+  then the same check as `active_hide_for_intent`
+  ([hide_ops.rs:346](../../../../crates/roym_exchange/src/app/hide_ops.rs#L346)), which then
+  uses it too.
 - `roym_federated_query::forward`: one `call_all` with one request for each friend.
   It reuses `execute_and_parse` and `parse_single_response`
   ([gather.rs:51](../../../../crates/roym_federated_query/src/gather.rs#L51)). `idempotent: false`,
@@ -644,7 +801,7 @@ with a full `mise run verify`. Commit after each step.
      cursor, `min(hops, max_hops) ≥ 1`, and a friend is left that is not in
      `visited`, not this exchange and not the caller.
   3. Lower `budget_ms` to at most `find_budget_ms(max_hops)`. Absent means `BASE_MS`.
-  4. Take the caller's minute counter (30). When it is used up, do not forward:
+  4. Take the caller's minute counter (10). When it is used up, do not forward:
      every friend is `rate-limited`.
   5. Read the own page, with the 352 KiB cap if it may forward.
   6. `left = budget − time used − HOP_MS`. Under `MIN_FORWARD_MS`: every friend is
@@ -653,9 +810,11 @@ with a full `mise run verify`. Commit after each step.
   8. Make the batch, with `timeout_ms = left`. Each friend gets the same query with
      `page.size ≤ 10` and `thumbnails: false`, `hops − 1`, `budget_ms = left`, and
      `visited` plus this exchange.
-  9. Merge and answer.
+  9. Leave out friends' results that this exchange hides, in one read for all of them (at
+     most 40 ids). Merge and answer. The kept `HOP_MS` covers this.
 - A friend that is in `visited` is left out without a word. It is not a fault.
-- A forwarded search with `hops: 0` runs steps 1 and 5 only, with the 96 KiB cap.
+- A search with `visited` and `hops: 0` runs steps 1 and 5 only, with the 96 KiB cap, no
+  facets and no currency count (D-F5-5).
 - `exchange.find` still sends no `hops`, so nothing changes yet for a user.
 - Tests: T3 to T8.
 
@@ -664,11 +823,18 @@ with a full `mise run verify`. Commit after each step.
 - `find` takes `hops`. The request path carries `hops` and `budget_ms`, and the call
   timeout is `find_budget_ms(hops)`.
 - `Page` ([lib.rs:59](../../../../crates/roym_federated_query/src/lib.rs#L59)) and `SourceReport`
-  ([lib.rs:49](../../../../crates/roym_federated_query/src/lib.rs#L49)) carry the parts: friend,
-  outcome, count, `next_cursor`.
+  ([lib.rs:49](../../../../crates/roym_federated_query/src/lib.rs#L49)) carry the parts (friend,
+  outcome, count, `next_cursor`) and the `friends` list of the answer (address and label).
+  `find` gives both to its caller, also when there is no part at all.
+- `parse_single_response` checks the limits of D-F5-3 before anything else reads the
+  answer. The names on one result are checked against a set, not against a list. A bad
+  answer is `unreadable`, and the other exchanges' results stay.
+- `probe_info` ([client_sources.rs:86](../../../../crates/roym_exchange/src/app/client_sources.rs#L86))
+  cleans the friend list with the same function.
 - One result makes one `HitSource` for each name in `sources`. `via` holds the
-  exchange that answered, when it is not the same one. A name that is not the
-  answering exchange or one of its parts makes the whole answer `unreadable`.
+  exchange that answered, when it is not the same one.
+- `dedupe_source` runs once for each origin of an answer (D-F5-3). The answer still gives
+  one ordered list to `build_order`, so own results stay before friends' results.
 - `build_order` ([merge.rs:150](../../../../crates/roym_federated_query/src/merge.rs#L150)) keeps each
   exchange's own order. In a group, the first source is the first in merge order,
   and an own copy goes before a copy through a friend (point 2.2-10).
@@ -690,9 +856,12 @@ with a full `mise run verify`. Commit after each step.
   `Verified(did_for_service(…))` of the other one.
 - The ceiling test and its ignored measurement get 8 sources with 4 full parts each,
   with evidence. The answer of each source is at the 768 KiB cap.
+- The burst test T35 is in this file. The WASM engine of the harness has the real
+  `call-all` limit ([capabilities_call_all.rs:177](../../../../crates/sandbox_wasm/src/host_capabilities/capabilities_call_all.rs#L177)).
+  If the harness cannot run calls at the same time, write T35 as a substrate test.
 - Write the numbers in section 7.4. **Stop and ask the owner** if the check takes more
   than 1 150 ms, half of `DISPATCH_HEADROOM_MS`, or if the own search page passes 1 s.
-- Tests: T14, T26. Then `mise run verify`.
+- Tests: T14, T26, T35. Then `mise run verify`.
 
 ### Stage 2: the search in the Hub and in `roymctl` (S7)
 
@@ -709,7 +878,10 @@ with a full `mise run verify`. Commit after each step.
 - The hit card says "Found at B, through A" when `via` is set. The names come from the
   source labels and from the `friends` list. An unknown exchange shows its DID.
 - `friend_parts.ts`: under each exchange, one line for each friend that did not answer
-  `ok`, and a **Search this friend** button. The button uses `createExchangeBrowse`
+  `ok`, and a **Search this friend** button. The friends come from the `friends` list of the
+  `find` answer. So the button is also there when no part exists: with
+  **Also search friend exchanges** not ticked, or with `max_hops` 0. The button uses
+  `createExchangeBrowse`
   ([exchange_browse.ts](../../../../crates/roym_web/ui/src/shop/exchange_browse.ts)) with the friend's
   address. It does not add the friend to the person's list.
 - When all friends are fine but own results already fill the page, one line says that
@@ -748,18 +920,27 @@ with a full `mise run verify`. Commit after each step.
   settings exist; the caller is a friend; the envelope verifies; it is a want; the
   version is not older than the stored one. Then:
   - a withdrawn version sets `status: withdrawn` on the row and removes its jobs and
-    its waiting matches;
+    its waiting matches. A version without an `inbox_address` does the same with
+    `status: paused`;
   - an active version must be open (`want-closed`). A new want needs room: at most
     1 000 rows for this forwarder (`too-many-wants`);
   - it writes the row, one match job, and an `exchange.job` event.
 - A repeat of the same version answers `ok` and does nothing.
 - `MatchJob` ([matching_jobs.rs:54](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L54))
   gains `forwarder: Option<String>`. Its key includes the forwarder.
+- **Own jobs come first.** `JobRun::run` sorts own jobs before jobs with a `forwarder`,
+  then as today. `MATCH_JOBS_CAP` counts and deletes own jobs only. Forwarded jobs need no
+  cap: there is one for each stored want, so at most 1 000 for each friend.
+- Both methods refuse `Caller::Internal` first, with `not-a-friend` (D-F5-9).
+- `set_settings` ([synorg.rs:111](../../../../crates/roym_exchange/src/app/synorg.rs#L111))
+  compares the old and the new friend list. For each removed friend it deletes that
+  friend's `forwarded_wants`, their jobs and the match rows for it, before it stores the
+  settings. A repeat is harmless, so a failure in between is repaired by saving again.
 - The drive prunes rows past their close time, at most 100 for each run, with the time
   limits that `prune_wire_slot_counters` uses.
 - The method registration goes in `api.rs`, `WIRE_REACHABLE`
   ([api.rs:40](../../../../crates/roym_exchange/src/api.rs#L40)) and the method contract tests.
-- Tests: T16, T17, T19, T20.
+- Tests: T16, T17, T19, T20, T36, T37.
 
 **S10. Send a want to the friends.** (`roym_exchange`)
 
@@ -768,15 +949,20 @@ with a full `mise run verify`. Commit after each step.
   its name in the EM and IM Test cells and in the traceability matrix. Correct the
   doc comment.
 - The want job ([want.rs:37](../../../../crates/roym_exchange/src/app/matching_jobs/want.rs#L37))
-  writes one `friend_sends` row for each friend, before it reads offerings. The row's
-  key is `want|<friend>|<record_id>`, so a job that runs again writes nothing new.
+  writes or changes one `friend_sends` want row for each friend, before it reads
+  offerings. A row that already names this record id stays as it is, so a job that runs
+  again sends nothing new. For a version without an `inbox_address`, the job only changes
+  rows that have `sent_before`, to `paused` (D-F5-10). It does that before the listed
+  check, so the friends also stop when the want is not listed here at that moment.
 - `withdraw_publication`
-  ([publication_ops.rs:423](../../../../crates/roym_exchange/src/app/publication_ops.rs#L423)) writes a
-  row with the withdrawn envelope for each friend that was sent this want, also a
-  friend that is no longer on the list. Waiting rows of older versions are deleted.
+  ([publication_ops.rs:423](../../../../crates/roym_exchange/src/app/publication_ops.rs#L423)) writes the
+  withdrawn envelope into the want row of each friend that was sent this want, also a
+  friend that is no longer on the list. A want row that was never sent is deleted.
 - `drive/friend_sends.rs` sends and polls (D-F5-10, D-F5-11), with the pattern of
-  [withdrawals.rs](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs). At most 100 rows are
-  examined in one drive. The next drive goes on after the last one.
+  [withdrawals.rs](../../../../crates/roym_exchange/src/app/drive/withdrawals.rs) for the states, but
+  as the last step of `drive_until`, with the hold for each friend and the friend check
+  before each send. At most 100 rows are examined in one drive. The next drive goes on
+  after the last one. The three caps are read once for each job, as `QueueCaps` does.
 - `MatchingCounts` gains the two counters of B15.
 - Tests: T18, T23, T24.
 
@@ -790,22 +976,24 @@ with a full `mise run verify`. Commit after each step.
 - The offering job ([offering.rs:36](../../../../crates/roym_exchange/src/app/matching_jobs/offering.rs#L36))
   also reads `forwarded_wants`, with the same first filter, at most 500 more. It
   writes `match` rows for them.
-- Before a `match` row is sent: the forwarded want is still active and open, and the
-  offering is still listed. If not, the row is deleted.
+- Before a `match` row is sent: the forwarder is still a friend, the forwarded want is
+  still active and open, and the offering is still listed. If not, the row is deleted.
 - Tests: T21.
 
 **S12. Take a friend's match.** (`roym_exchange`)
 
 - `friends/matches.rs`, `exchange.forwarded-match { want_id, matched, source_exchange }`,
   with the checks of D-F5-12 and D-F5-13 in this order: friend; `source_exchange` is
-  the caller; the want was sent to this friend; the want is listed; the count for this
-  friend; then the signature and `pair`.
+  the caller; the want was sent to this friend; the want is listed and has an
+  `inbox_address`; the count for this friend; then the signature, the hide check on the
+  verified `intent_id`, and `pair`.
 - It writes one `notify_queue` row through `enqueue_with_state`
   ([notify_queue.rs:244](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L244)). The
   receiver is the wanter. All F4 limits apply: 20 a day, stops, oversize and the cap.
   The queue id holds the want, the offering and its version. So an offering that is on
   both exchanges notifies the wanter once.
-- `QueueRow` gains `matched_envelope`. `recheck_row` and `send_one` use it.
+- `QueueRow` gains `matched_envelope`. `recheck_row` and `send_one` use it. For such a row
+  `recheck_row` checks `active_hide_for_intent` for the matched intent (D-F5-12).
 - An `exchange.job` event wakes the drive.
 - Tests: T22, T25, scenarios **343** (want forwarded, matched, notified) and **344**
   (each refusal of both methods), WASM against native. Then `mise run verify`.
@@ -828,8 +1016,18 @@ with a full `mise run verify`. Commit after each step.
   Alice publishes a want; Bob lists a second item; Alice sees the match.
 - Tests: T29, T32 to T34.
 
-**S14. Close-out.** Section 8, section 9 and section 10. Then the slice and milestone
-steps of [prompt-templates.md](../../prompt-templates.md).
+**S14. Close-out.** Section 8, section 9 and section 10. In the EM doc, change in place what
+the decisions made untrue, as the earlier slices did:
+
+- EM-37 and "Limits" (EM doc:532): one forwarded search in each **2 seconds**; at most 10 a
+  minute for one verified caller; a forwarded call waits less than 1.75 s; so at most
+  **2** `call-all` slots are in use by forwarding.
+- "First values" (EM doc:555-592): `BASE_MS` 1 700, one start in each 2 seconds, 10 a
+  minute for one caller, own page 352 KiB.
+- "Security notes" (EM doc:610): "each second" becomes "each 2 seconds".
+- EM-15 and EM-38: the friend half of a hide, and no forwarded wants inside one node.
+
+Then the slice and milestone steps of [prompt-templates.md](../../prompt-templates.md).
 
 ## 7. Tests and checks
 
@@ -845,26 +1043,26 @@ same answer.
 | T3 | a large `budget_ms` is lowered; absent is `BASE_MS`; under 200 ms left makes no call and names each friend `timed-out` | unit |
 | T4 | one batch, all friends, `hops − 1`, this exchange in `visited`, size 10, no thumbnails, `idempotent: false`, the right timeout | unit, on the recorded proxy calls |
 | T5 | no call for: anonymous, `hops` 0 or absent, a cursor, `max_hops` 0, a friend in `visited`; the friend list is there in each case | unit |
-| T6 | own results first, friends in turn; the same version once with both names; two versions both stay | unit, `merge_parts` |
-| T7 | full own page + 4 full parts + report ≤ 768 KiB; a friend's cursor names the last result it sent; a part that is too large is `unreadable` | unit |
+| T6 | own results first, friends in turn; the same record id with the same envelope once, with both names; the same record id with another envelope, or with another claimed time, stays twice; two versions both stay; a friend's result for an intent that this exchange hides is left out, and comes back after the hide is lifted | unit, `merge_parts` and `forward_search` |
+| T7 | full own page + 4 full parts + report ≤ 768 KiB; a friend's cursor names the last result it sent; one too large result between two small ones, and one at the start, are skipped and the rest is sent; a part has no facets; a part that is too large is `unreadable` | unit |
 | T8 | one slow, one refusing and one off friend are named; the others' results are there; the answer comes in time | unit and parity |
-| T9 | `browse-source` with a friend's address works and adds no source row | unit |
-| T10 | the client reads parts; a false name in `sources` is refused; `sources[0]` is the own exchange; evidence of one friend never labels another's result | unit, library |
-| T11 | 8 sources with 4 full parts: at most 70 envelope checks | unit, library |
+| T9 | `browse-source` with a friend's address works and adds no source row; `find` gives the `friends` list also with `hops: 0` and with `max_hops` 0 | unit |
+| T10 | the client reads parts; `sources[0]` is the own exchange; evidence of one friend never labels another's result; a friend's copy with a newer claimed time and a bad envelope is refused, and the own copy still shows; each limit of D-F5-3 makes that answer `unreadable` and keeps the other exchanges' results; a friend list with 1 000 entries keeps 4 | unit, library |
+| T11 | 8 sources with 4 full parts: at most 70 envelope checks, also when every friend sends a bad newer copy of the own results | unit, library |
 | T12 | the minute window counts and resets; the prune deletes old minute rows and keeps the current one | unit, `wire_slot` |
-| T13 | the 61st forwarded search in a minute is refused; it does not use the hour slot; a false last `visited` entry uses the hour slot; own-node calls count for forwarding only | unit |
+| T13 | the 61st forwarded search in a minute is refused; it does not use the hour slot; a false last `visited` entry uses the hour slot; `visited` with the caller's own DID and `hops: 1` uses the hour slot; the 11th search of one caller in a minute does not forward; own-node calls count for forwarding only | unit |
 | T14 | the worst `find` fits the time (measured, not in CI) | parity, ignored test |
 | T15 | two searches in one time step: the second has its own results and `rate-limited` friends; after 2 s it forwards; the retention marker row stays | unit |
 | T16 | each refusal of `forward-want`; the 1 001st want | unit |
 | T17 | on both builds a refusal of the two new methods reaches the sender's queue as `Rejected`; a refusal of `exchange.publish` is still a normal answer | parity |
-| T18 | one row for each friend; none without `inbox_address`; a second run of the job adds none | unit |
-| T19 | a withdrawn version removes jobs and waiting matches; an older version that comes later is refused; the withdrawal goes to a removed friend too | unit |
+| T18 | one want row for each friend; none without `inbox_address`; a second run of the job adds none; a version without the **notify me** tick goes as `paused` only to friends that have the want | unit |
+| T19 | a withdrawn or paused version removes jobs and waiting matches; an older version that comes later is refused; a later version with the tick makes the want active again; the withdrawal goes to a removed friend too; a want that was never sent is not withdrawn there | unit |
 | T20 | after the close time: no match, row pruned | unit |
 | T21 | a match now, and a match from a later offering; `open_to` is respected; the offerer is not told; the want is in no search and goes to no other friend | unit |
-| T22 | each check of `forwarded-match`, one test each; an edited want gets no old match | unit |
-| T23 | a refused call waits 24 h and stops after 5; a friend that is off does not stop the drive or the other friend; at most 100 rows examined and none starved; the 5 000 cap | unit |
+| T22 | each check of `forwarded-match`, one test each, with the hidden offering and the want without an `inbox_address`; an edited want gets no old match | unit |
+| T23 | every line of the table in D-F5-10: an `Err` at once, `Rejected`, `GivenUp` before and after the close time, no status; a failed try waits 24 h with a new key and stops after 5; an off friend with 200 rows gets one try in 10 minutes, and the feed read, a notification and the other friend's rows still go in the same drive; at most 100 rows examined and none starved; each cap of D-F5-10, and a withdrawal is written when every cap is full; an active want or match row for a removed friend is not sent | unit |
 | T24 | the default reach policy, now with friends | unit, `reach/tests.rs` |
-| T25 | a friend's match is sent with its own envelope; it is dropped when the want is hidden; the same offering on both exchanges notifies once | unit |
+| T25 | a friend's match is sent with its own envelope; it is dropped when the want is hidden, and when the offering is hidden while the row waits; the same offering on both exchanges notifies once | unit |
 | T26 | scenarios 342, 343 and 344 | parity |
 | T27 | method contract and golden files for the new and changed methods; `shop_browse.json` is the same | `method_contract` |
 | T28 | friends editor; every settings writer keeps both fields; friend lines; **Search this friend**; Hindi | Vitest |
@@ -874,6 +1072,9 @@ same answer.
 | T32 | two nodes: a search finds a friend's offering; with the friend off, own results come and the friend is named; an anonymous search does not forward | substrate e2e |
 | T33 | two nodes: a forwarded want, a match, a notification; after the want is closed, no new one | substrate e2e |
 | T34 | the demo story 95 | `mise run demo` |
+| T35 | 20 verified callers with different keys search at once, for 5 s, and each friend holds its call until the time ends: at most 2 batches wait at the same time, and an `exchange.drive` in the middle still reads its remote authority | parity harness, WASM engine with the real `call-all` limit |
+| T36 | a call of each new method from the same node (`Internal`) is refused with `not-a-friend` and stores nothing, on both builds | parity |
+| T37 | saving settings without a friend deletes its stored wants, their jobs and its match rows, and keeps those of the other friends; 1 000 forwarded jobs do not delay an own job and delete none | unit |
 
 `TestHost` ignores `$regex` in a filter. So a test of the category filter over
 `forwarded_wants` must be a parity test (scenario 343).
@@ -892,10 +1093,10 @@ same answer.
 | Earlier finding | Here |
 | --- | --- |
 | Guest time limits (F1a P1, F1b P4) | S0 and S6 measure; stop values; D-F5-11 |
-| Writes with no limit for any verified caller (F1a P3, F2 P5) | friend check first, 1 000 wants, 50 matches, 5 000 rows |
+| Writes with no limit for any verified caller (F1a P3, F2 P5) | friend check first, 1 000 wants, 50 matches, a cap for each friend and kind of row |
 | Remote answers with no size limit (F1b P2) | parts checked for size, count and names |
 | `call-all` slots (F0 P6, F1b P1) | D-F5-7 |
-| A dead peer is called every second (F1b R3, F2 R13, F4 R1, R2, R19) | one try, then the host's queue; waits; warnings |
+| A dead peer is called every second (F1b R3, F2 R13, F4 R1, R2, R19) | one try, then the host's queue; a 10 minute hold for that friend; the step is last in the drive |
 | A queued frame must be a JSON array (F2 R1) | `queued::enqueue` only |
 | A test for "offline" before the box is ticked (F2 R2) | T32 stops a real node |
 | Row limits and starvation (F2 P4, P20, P22) | T23 |
@@ -970,6 +1171,12 @@ All in [deferred-backlog.md](../../deferred-backlog.md).
   (D-F5-17).
 - Friends' results come after all own results, so a full own page hides them on the
   merged page.
+- Two exchanges on one node cannot forward wants to each other, because a same-node call
+  carries no DID (D-F5-9).
+- An owner cannot hide an intent that only a friend holds: `exchange.hide` needs a
+  publication on this exchange
+  ([hide_ops.rs:189](../../../../crates/roym_exchange/src/app/hide_ops.rs#L189)). The owner can
+  only remove the friend.
 
 At the end, search the backlog for "M08F". No open row may still name it as its
 target.
@@ -983,7 +1190,7 @@ Living docs do not name slices or change docs.
 | [system-architecture.md](../../../system-architecture.md) | :930, :940 and :1165 (three verified `exchange` methods, now five); :1382, :3094 and :3096 (no exchange forwards a search; the 1.7 s wait); add the friend path, the limits and the two collections |
 | [system-requirements-spec.md](../../../system-requirements-spec.md) | :386 and :711 (wire lists); `[P2P-DSC]` at :1312; `[DIR-SYN]`, :1521 and :1539 |
 | [roym-integrated-experience-spec.md](../../../roym-integrated-experience-spec.md) | the table at :246; Search |
-| [developer-guide.md](../../../developer-guide.md) | :1985 to :1997 (`exchange.search` input, the upgrade note); :2132; :2914 to :2926; the `serve` and `find` options |
+| [developer-guide.md](../../../developer-guide.md) | :1985 to :1997 (`exchange.search` input, the upgrade note); :2132; :2914 to :2926; the `serve` and `find` options; forwarded wants do not work between two exchanges on one node |
 | [TERMINOLOGY.md](../../../TERMINOLOGY.md) | add "Friend exchange"; correct "Exchange" (:190, :197) |
 | [demo.md](../../../demo/demo.md) | story 95 |
 | [traceability-matrix.md](../../traceability-matrix.md) | the F5 rows of section 3.1, and the test name in EM-42 |
@@ -991,8 +1198,9 @@ Living docs do not name slices or change docs.
 
 **Change docs:**
 
-- **EM doc:** fill the Test cells of EM-33 to EM-38 and the F5 parts of EM-19 and
-  EM-42; decisions; deviations; tick F0 and F5. Then `status: done`, with
+- **EM doc:** fill the Test cells of EM-33 to EM-38 and the F5 parts of EM-15, EM-19 and
+  EM-42; correct the texts named in S14; decisions; deviations; tick F0 and F5. Then
+  `status: done`, with
   `living-docs-touched` and story 95 in `demo:`.
 - **IM doc:** fill IM-12 and the friend half of IM-13; correct the notes at :188, :203
   and :211; tick the two open tasks. Then `status: done`.
@@ -1013,6 +1221,7 @@ audit has passed.
       both names (T32, T34).
 - [ ] With the friend off, the own results come in time and the friend is named (T32).
 - [ ] A forwarded want brings one notification, and none after it is closed (T33).
+- [ ] A burst of searches leaves a `call-all` slot for the drive (T35).
 - [ ] The times of S6 are in section 7.4 and under their stops.
 - [ ] Both builds give the same answers (T26).
 - [ ] No component is over its stop, or the owner agreed to a new one.
@@ -1029,7 +1238,10 @@ audit has passed.
 - It does not add a common score. Own results stay first.
 - It does not add facets or a next page to the merged results.
 - It does not tell an offerer on a friend exchange about a forwarded want.
-- It does not add a mailbox to `exchange`. A friend that is off for more than 30 days,
-  or until the want closes, does not get the want.
+- It does not add a mailbox to `exchange`. A friend that is off until the want closes
+  does not get the want. A friend that comes back earlier gets it: the host tries again at
+  least every 15 minutes, for at most 30 days, and the exchange then starts a new try
+  (D-F5-10).
+- It does not forward wants between two exchanges on one node (D-F5-9).
 - It does not send old wants to a new friend (Q3).
 - It does not change the host, a WIT file or the app manifest.
