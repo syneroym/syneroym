@@ -447,3 +447,222 @@ Plan reviewed: [slice-f5-implementation-plan.md](slice-f5-implementation-plan.md
 
 - [S5](slice-f5-implementation-plan.md#L917) says that the two orders differ only when a friend has a newer version. They also differ when two of the person's own exchanges hold different versions. The rule itself is complete. The Hub uses the first source for a label, for `home_exchange` and for `found_at`, and it loads the envelope by record id ([want_hit.ts:91](../../../../crates/roym_web/ui/src/exchanges/want_hit.ts#L91)). So nothing breaks.
 - A friend with more than 10 matches and no skipped copy gets no line, unless own results fill the page. The person sees 10 of them. `find` has no next page for any exchange today, and the backlog already records that ("A find across exchanges has no facets, no sort across sources and no next page"). So this is not an item. If the owner wants a "more results" line, the part's `next_cursor` is enough to draw it.
+
+## Code review round 1 — Claude Opus 5.6 (Claude Code), 2026-12-25
+
+Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `4bc07104` (PR [#458](https://github.com/syneroym/syneroym/pull/458)). Diff reviewed: `git diff origin/main...HEAD` (144 files, base `2349d83e`). This is the first code review round. The review request names DeepSeek v4.1 Flash as the author of the code. The commits and the status row name Claude Sonnet 5.6 (Claude Code). This round did not change that column.
+
+**CI proof on `4bc07104`: the full suite passes.** `Test 1/6` to `Test 6/6`, `Playwright E2E`, `Lints, licenses & checks` and `Check CLA Agreement` pass. `Benchmarks` and `Code Coverage` are skipped.
+
+**Local proofs run in this round.** No full suite and no `mise run verify` was run.
+
+- `cargo nextest run -p syneroym-roym-exchange -p syneroym-roym-core -p syneroym-roym-federated-query`: 1,247 passed.
+- `cargo xtask check-change-docs`, `check-file-lengths`, `check-lint-suppressions` and `check-module-layout` pass.
+- Temporary unit tests for R1, and a temporary parity test for R2 on a release WASM build of this sha. All were removed.
+- The other counts in `status.md` (2,157 Rust tests, 1,168 Hub tests, the e2e and demo runs) were not repeated here.
+
+**Summary:** 0 blockers, 2 major, 12 minor (R1 to R14). 14 open.
+
+### What was checked and found correct
+
+- **Who may call.** `exchange.forward-want` and `exchange.forwarded-match` refuse a same-node caller and any caller that is not a listed friend. The refusals reach the sender as errors on both builds. An anonymous search, a search with a cursor, and a search with `hops` 0 are never passed on. A friend that the search already visited, the caller, and the exchange itself are left out.
+- **Search limits (D-F5-3 to D-F5-8).** The page limits (352 KiB and 96 KiB), the lowered `budget_ms`, the one start in each 2 seconds, the minute counters and `max_hops` match the plan. The merge rule needs all five fields to be equal. The forwarding exchange writes `sources` from the address it called, not from the answer.
+- **The client (D-F5-15).** It limits the parts and the names in an answer. It checks at most 5 failed copies for one friend, 20 in all, and 70 envelopes. Evidence from one friend never labels a result of another friend.
+- **Sending (D-F5-10, D-F5-11).** A friend has one open call. The row is stored as `sent` before the call. A withdrawal goes before other rows, and also to a friend that was removed. Own jobs run before friends' jobs. R3 to R5 are the exceptions.
+- **A friend's match (D-F5-12, D-F5-13).** The envelope, the kind, the issuer, the match rule and the members-only rule are checked again before the row is queued, and at send time. R1 is the exception.
+- **Moved code.** The split of `notify_queue` and the move of the hit card change no behaviour. `wire_rpc_error` is one shared helper.
+- **Hub and `roymctl`.** Each writer of the settings keeps `friends` and `max_hops`. All new strings are in English and Hindi.
+- **Docs.** The wire changes are in the plan or in `## Deviations` of the correct change doc. D-EM-31, D-EM-32 and the IM-12 rows agree with the owner's four answers. The backlog rows of plan section 8 exist, and no open row still targets M08F. The two exceeded limits are recorded with the owner's agreement.
+
+### Findings
+
+#### R1 — major — With a `members` policy, the owner's hide does not work for friends
+
+*Where:* [status_cache.rs:257-292](../../../../crates/roym_exchange/src/app/status_cache.rs#L257), called at [friend_sends.rs:384-404](../../../../crates/roym_exchange/src/app/drive/friend_sends.rs#L384), [friends/matches.rs:79-115](../../../../crates/roym_exchange/src/app/friends/matches.rs#L79) and [recheck.rs:67-90](../../../../crates/roym_exchange/src/app/drive/notify_queue/recheck.rs#L67)
+
+*Problem.* A hide sets the listed window of the index row to `(0, 0)`. `listed` tests that window only when the policy mode is `open`. In `members` mode it looks only at the membership rows, and a hide does not change those. The doc comment says why this was safe: the host filter "has already removed rows outside their listed window". The new callers read rows with `rows_for_intent`, which has no such filter. All hide tests of this slice use an `open` policy.
+
+*Failure case (proven with temporary unit tests).* The owner hides an intent of a member in good standing.
+
+| After the hide | `open` policy | `members` policy |
+| --- | --- | --- |
+| A hidden want that waits for two friends | 0 calls | sent to both friends |
+| A friend sends a match for a hidden want | `want-unknown` | accepted, and the person is notified |
+| A hidden offering that waits as a match for a friend | dropped | sent to the friend |
+
+This breaks D-F5-14, D-F5-12 and EM-15. `members` is the default mode in the Hub, so this is the usual case. The same guard is used by the send-time recheck and the match jobs ([want.rs:107](../../../../crates/roym_exchange/src/app/matching_jobs/want.rs#L107), [offering.rs:133](../../../../crates/roym_exchange/src/app/matching_jobs/offering.rs#L133)). Those came with F4, so own notifications probably have the same fault. That part was read, not tested.
+
+*Fix.* In `listed`, return `false` first when `now` is outside the window, for both modes. Then do the membership check. Correct the doc comment. Run each hide test of `friends/tests/matches.rs` in both modes, and add the two send cases of the table. Add one own-match case.
+
+*Status:* Open
+
+#### R2 — major — Friends' signed offerings stay in the notification queue, and the whole queue is read into guest memory
+
+*Where:* [notify_queue.rs:75-78](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L75), [notify_queue.rs:298](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L298), [caps.rs:30-47](../../../../crates/roym_exchange/src/app/drive/notify_queue/caps.rs#L30), called at [friends/matches.rs:211](../../../../crates/roym_exchange/src/app/friends/matches.rs#L211) and [work_queues.rs:46](../../../../crates/roym_exchange/src/app/drive/work_queues.rs#L46)
+
+*Problem.* A row for a friend's match holds the signed offering, up to about 48 KB. The row keeps it after the notification is sent, for up to 30 days. `QueueCaps::load` reads and decodes every row only to count them. The queue may hold 5,000 pending and 50,000 finished rows. This load now also runs on each `exchange.forwarded-match` call. Before this slice the rows were small. A guest has 256 MB by default.
+
+*Failure case (measured on the release WASM guest; the host was a debug build, so the times on a real node are shorter).* All rows are finished.
+
+| Finished rows | Envelope in each | One `forwarded-match` call | One drive with no new job |
+| --- | --- | --- | --- |
+| 25,000 | none (as before F5) | 0.6 s | 0.6 s |
+| 3,500 | 45 KB | 2.6 s | 4.1 s |
+| 6,000 | 45 KB | fails: `Wasm execution exceeded memory limit` | 6.7 s, no work done |
+
+A friend may send 50 matches for one want. So four friends fill 6,000 rows with 30 wants, and one friend with 120 wants. The size comes from sellers on the friend's exchange, whom this owner does not choose. It needs large offerings: with 4 KB in each, 25,000 rows still fit in memory. A drive with a due job runs the same load, so it should fail in the same way (read, not tested). Then **all** notifications of the exchange stop, not only those from friends, until the rows expire.
+
+*Fix.* Remove `matched_envelope` when the row leaves `queued`. Count with `paging::count` and a state filter; do not load rows. Read due and sent rows in bounded pages. Add a parity test with many large finished rows. Consider a limit on the pending envelope bytes for one friend.
+
+*Status:* Open
+
+#### R3 — minor — An error on one row stops the send step again and again
+
+*Where:* [friend_sends.rs:180-183](../../../../crates/roym_exchange/src/app/drive/friend_sends.rs#L180)
+
+*Problem.* When `send` returns an error, the code writes a warning and leaves the loop. It does not set a wait on the row. D-F5-11 says: "An error becomes a warning and a wait on that row, never a stop."
+
+*Failure case.* The stored publication of one want cannot be read. Its row stays the first due row. Each drive stops at it and answers `again: true`, so the drives follow each other. No other friend gets anything.
+
+*Fix.* Set `not_before_secs` on the row, store it, and go on with the next friend. Test: one bad row and one good row for another friend; the good row is sent and `again` is false.
+
+*Status:* Open
+
+#### R4 — minor — A repeated send is outside the limits of the drive
+
+*Where:* [friend_sends.rs:447-497](../../../../crates/roym_exchange/src/app/drive/friend_sends.rs#L447), called from the loop at [line 155](../../../../crates/roym_exchange/src/app/drive/friend_sends.rs#L155)
+
+*Problem.* When the host has no status for an open call, `read_call` sends the row again. This does not check the 500 ms floor. It does not count as one of the 2 sends of a drive.
+
+*Failure case.* The host lost the statuses of four open calls, and the four friends are off. Each try can take 2 s. The step takes 8 s, and the wake stops the drive at 5 s. The worst case of 4.5 s in D-F5-11 is then not true.
+
+*Fix.* Check the floor before a repeat, and count it as a send. Leave the other open calls for the next drive.
+
+*Status:* Open
+
+#### R5 — minor — "The oldest first" is true only inside the first 25 rows by id
+
+*Where:* [friend_sends.rs:219-256](../../../../crates/roym_exchange/src/app/drive/friend_sends.rs#L219), [friend_sends.rs:127-133](../../../../crates/roym_exchange/src/app/drive/friend_sends.rs#L127), comment at [line 42](../../../../crates/roym_exchange/src/app/drive/friend_sends.rs#L42)
+
+*Problem.* `due_row` reads the first `100 / friends` rows, ordered by id, and takes the oldest of them. The id is not a time. `delete_old_rows` also takes rows by id. The comment on `MAX_ROWS_EXAMINED` says it is the most rows that one drive reads. But each pass of the loop reads up to three groups of rows for each friend again.
+
+*Failure case.* A friend has a steady flow of more than 25 waiting matches. A row with a high id is not read while rows with lower ids arrive. T23 asks for "none starved".
+
+*Fix.* Order the read by `queued_at_secs` with an index. Correct the comment. Test: 60 rows where the oldest has the highest id; it goes first.
+
+*Status:* Open
+
+#### R6 — minor — A new offering is checked only against the first 500 friends' wants, and nothing says so
+
+*Where:* [forwarded.rs:31](../../../../crates/roym_exchange/src/app/matching_jobs/forwarded.rs#L31), [forwarded.rs:142-169](../../../../crates/roym_exchange/src/app/matching_jobs/forwarded.rs#L142), [forwarded.rs:74](../../../../crates/roym_exchange/src/app/matching_jobs/forwarded.rs#L74)
+
+*Problem.* Four friends may store 4,000 wants here. `wants_for_offering` reads one page of 500 rows by id and ignores the cursor. No counter shows the cut. The stop at 50 matches for one want is also not counted. Own wants have a counter for this (`wants_cut`).
+
+*Failure case.* 700 friends' wants are in one category. The same 200 wants are never matched with a new offering. The owner sees nothing in `exchange.info.matching`.
+
+*Fix.* Add to `wants_cut` when the page has a cursor, and count the stop at 50. Start each friend's share at its own page, so one friend cannot fill all 500. If the limit stays, add a backlog row.
+
+*Status:* Open
+
+#### R7 — minor — A failed read of the hides shows hidden results
+
+*Where:* [hide_ops.rs:366-392](../../../../crates/roym_exchange/src/app/hide_ops.rs#L366), used at [forward_search.rs:159](../../../../crates/roym_exchange/src/app/forward_search.rs#L159); [hide_ops.rs:125-130](../../../../crates/roym_exchange/src/app/hide_ops.rs#L125)
+
+*Problem.* `hidden_intents` answers an empty set when the store fails or the owner's DID cannot be read. The search then shows everything the friends sent. No warning is written.
+
+*Failure case.* The database is locked for a short time during a search. An offering that the owner hid shows from a friend.
+
+*Fix.* Return a `Result`. On an error, leave out the friends' results of this answer and set an outcome on each part. Do the same for a match in `active_hide_for_intent`: answer an error, so the friend tries again.
+
+*Status:* Open
+
+#### R8 — minor — A friend's want can lose its match job
+
+*Where:* [friends/wants.rs:164-176](../../../../crates/roym_exchange/src/app/friends/wants.rs#L164), [forwarded.rs:88-100](../../../../crates/roym_exchange/src/app/matching_jobs/forwarded.rs#L88)
+
+*Problem.* `store` writes the job first and the want row second. A drive can run between the two writes. It finds no want for the job and ends the job.
+
+*Failure case.* The row is then stored with no job. A repeat of the same version does nothing. So the want is not matched with the offerings that are already listed. This was found by reading; it was not reproduced.
+
+*Fix.* Write both in one batch. Then no order is wrong.
+
+*Status:* Open
+
+#### R9 — minor — The caller's minute counter is taken after the page is built
+
+*Where:* [forward_search.rs:59-70](../../../../crates/roym_exchange/src/app/forward_search.rs#L59)
+
+*Problem.* Plan S4 has the counter as step 4 and the own page as step 5. The code reads the 352 KiB page first. This difference is not in `## Deviations`.
+
+*Failure case.* A caller uses up its 10 forwarded searches in one minute. The next answer has no friends, and it also has the smaller own page. The plan gives that caller the full page of 768 KiB.
+
+*Fix.* Take the counter and the permit first, then choose the page limit. Or record the difference and the reason in the EM change doc.
+
+*Status:* Open
+
+#### R10 — minor — Some tests claim more than they check
+
+*Where:* [exchange_forward_wants.rs:73-79, 162 and 175](../../../../crates/roym_web/tests/dual_build_parity/exchange_forward_wants.rs#L73), `friend_sends/tests.rs`
+
+*Problem.*
+
+1. `both_refuse` gets an empty code for the two bad envelopes. `contains("")` is always true, so these two checks also pass for an answer with no error. Today the answers are real errors (`malformed record`); this was checked.
+2. The name of scenario 344 says "every refusal". It does not have `no-exchange`, `want-closed`, `too-many-wants` or `too-many-matches`. Three of them have a unit test. No test has `want-closed` for `exchange.forward-want`.
+3. T23 says that the feed read and a notification still go in a drive with a friend that is off. The tests call `friend_sends::run` alone, so this is not proven.
+
+*Fix.* Assert that `error` is an object, and give the real message. Add the missing refusals, or change the name. Add one test that runs `exchange.drive` with a friend that is off, a due feed read and a due notification.
+
+*Status:* Open
+
+#### R11 — minor — Two living docs promise a check that does not exist
+
+*Where:* [system-architecture.md:1382](../../../system-architecture.md#L1382), [system-requirements-spec.md:392](../../../system-requirements-spec.md#L392)
+
+*Problem.* The architecture says that, for a search, the exchange "checks every friend's envelope before it uses it". The requirements say it MUST "check every friend result before it uses it". For a search, the forwarding exchange checks the size and the limits, and applies its hides. It checks no signature. The person's own node does that. Only a friend's **match** is verified by the exchange.
+
+*Failure case.* A developer reads this and removes the check in the client, or trusts `exchange.search` results that nobody verified.
+
+*Fix.* Say that the exchange limits and merges the friends' answers and leaves out what it hides, and that the person's node verifies each envelope.
+
+*Status:* Open
+
+#### R12 — minor — The Hub shows poor names for a friend exchange
+
+*Where:* [matches/screen.ts:297-304](../../../../crates/roym_web/ui/src/matches/screen.ts#L297), [hit_card.ts:37-49](../../../../crates/roym_web/ui/src/exchanges/hit_card.ts#L37)
+
+*Problem.* The match card takes names only from the person's own source list. A friend of the exchange is usually not in that list, so the card shows a raw `did:key:…`. The hit card uses the label that a remote exchange gave to its friend, without the address. One map holds these labels for all sources, and the last answer wins.
+
+*Failure case.* (1) A person reads "Found at did:key:z6Mk…, sent by Near Exchange". (2) A remote exchange gives its friend the name of another, well-known exchange. The person sees that name and cannot see the difference. `roymctl` shows the label and the address.
+
+*Fix.* Show a label from a remote exchange together with a short address, and keep it for each answering exchange. On the match card, show the short address, or the label from `exchange.info` of the sender with that address.
+
+*Status:* Open
+
+#### R13 — minor — Small cleanups
+
+*Where:* [roym_core/src/exchange.rs:71-75](../../../../crates/roym_core/src/exchange.rs#L71), [forward_search.rs:136-137](../../../../crates/roym_exchange/src/app/forward_search.rs#L136), [hi.ftl](../../../../crates/roym_web/ui/src/i18n/hi.ftl)
+
+*Problem.*
+
+1. `MAX_FORWARDED_WANTS`, `MAX_WAITING_MATCHES` and `MAX_FINISHED_MATCHES` are not used. `roym_exchange` has its own copies with other names (`friends/wants.rs:30`, `friends/sends.rs:20` and `:22`). A change of one does not change the other.
+2. A search that names 8 visited exchanges is accepted. The exchange adds itself, so it sends 9, and every friend refuses the call.
+3. Four new Hindi strings use "ज़रूरत" for a want. The other strings on these screens use "चाहत".
+
+*Fix.* Keep one set of constants and use it. Do not forward when `visited` is full. Use "चाहत".
+
+*Status:* Open
+
+#### R14 — minor — Records that do not agree with the branch
+
+*Where:* the F5 row of [status.md](status.md), [plan section 10](slice-f5-implementation-plan.md#L1334), [value exchange change doc](../../changes/roym-value-exchange/change.md), commit `4bc07104`
+
+*Problem.*
+
+1. `4bc07104` updates many dependencies in `Cargo.lock` (560 lines). It is not part of the slice, and the PR text does not name it. It is the last commit, so the test counts and the WASM size in `status.md` are from before it. A local build at this sha gives an `exchange` component of 2,793,871 bytes. That is under the stop of 2,799,616. The recorded size is 2,816,120. The tools here are not the same as the author's, so measure it again.
+2. The status row does not say that `mise run verify` was not run, or that one timing test was left out. The PR text says both.
+3. All boxes of the exit criteria are empty.
+4. The `demo:` list of the value exchange doc does not have story 95, but its VX-33 row names it.
+
+*Fix.* Move the dependency update to its own PR, or name it in this one. Measure the size again and correct the records if it is under the stop. Run `mise run verify` with no `--skip`, tick the criteria that hold, and add the story.
+
+*Status:* Open
