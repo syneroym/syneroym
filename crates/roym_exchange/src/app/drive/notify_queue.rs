@@ -419,7 +419,6 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             ]
         })
         .to_string();
-        let start_ms = clock::now_ms().max(0) as u64;
         let mut due: Vec<(u64, String)> = Vec::new();
         let mut pages =
             paging::Pages::new(self.host, NOTIFY_QUEUE, Some(filter)).with_page_size(SEND_PAGE);
@@ -434,13 +433,17 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             }
         }
         due.sort();
+        let start_ms = clock::now_ms().max(0) as u64;
         let mut sends = 0usize;
+        let mut attempted = false;
         for (_, key) in due {
             if sends >= MAX_SENDS_PER_DRIVE {
                 break;
             }
             let now_ms = clock::now_ms().max(0) as u64;
-            if now_ms >= deadline_ms || now_ms.saturating_sub(start_ms) >= NOTIFY_WINDOW_MS {
+            if now_ms >= deadline_ms
+                || (attempted && now_ms.saturating_sub(start_ms) >= NOTIFY_WINDOW_MS)
+            {
                 break;
             }
             let stored =
@@ -459,6 +462,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
                     continue;
                 }
             };
+            attempted = true;
             match self.send_one(&mut row).await {
                 Ok(SendOutcome::Attempted | SendOutcome::Failed) => sends += 1,
                 Ok(SendOutcome::DailyLimited | SendOutcome::Dropped) => {}
