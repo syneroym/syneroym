@@ -441,6 +441,29 @@ async fn a_forwarded_want_job_stops_at_fifty_matches_and_counts_the_cut() {
 }
 
 #[tokio::test]
+async fn a_forwarded_job_waits_for_its_want_row() {
+    let host = host_with_friends().await;
+    let settings = synorg::load_settings(&host).await.unwrap().unwrap();
+    let now = clock::now_secs();
+    ensure_jobs(&host).await.unwrap();
+    let job = MatchJob {
+        intent_id: "int_missing_want".to_string(),
+        record_id: "rec_missing_want".to_string(),
+        kind: IntentKind::Want,
+        queued_at_secs: now,
+        tries: 0,
+        not_before_secs: 0,
+        forwarder: Some(FRIEND_B.to_string()),
+    };
+    store::put_json(&host, MATCH_JOBS, "fwd|missing-want", &job).await.unwrap();
+    run_one(&host, &settings, now).await;
+    let held: MatchJob =
+        store::get_json(&host, MATCH_JOBS, "fwd|missing-want").await.unwrap().unwrap();
+    assert_eq!(held.tries, 1);
+    assert!(held.not_before_secs >= now + 60);
+}
+
+#[tokio::test]
 async fn match_job_cap_drops_the_oldest_and_old_jobs_expire() {
     let host = TestHost::default();
     let settings = open_settings();

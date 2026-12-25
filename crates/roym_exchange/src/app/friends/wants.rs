@@ -167,8 +167,9 @@ async fn store<H: AppHost>(host: &H, key: &str, row: ForwardedWant) -> Result<()
         sends::delete_matches(host, &row.forwarder, Some(&row.intent_id)).await?;
         return put_json(host, FORWARDED_WANTS, key, &row).await;
     }
-    // The job is written first: a repeat of a stored version does nothing, so
-    // the row must not be there without its job.
+    // The two rows are in different collections, so they cannot share one
+    // batch. The job is written first; a drive that sees it before the row
+    // leaves it to retry until the row arrives.
     matching_jobs::queue_forwarded(host, &row).await?;
     put_json(host, FORWARDED_WANTS, key, &row).await?;
     let _ = host.record_event("exchange.job".to_string(), row.intent_id, Some(row.record_id)).await;

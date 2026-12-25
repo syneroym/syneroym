@@ -37,13 +37,21 @@ pub(super) struct OfferedVersion<'a> {
     pub record_id: &'a str,
 }
 
+enum StoredWant {
+    Open(ForwardedWant),
+    Closed,
+    Missing,
+}
+
 /// A job for one friend's want: match it against every listed offering.
 pub(super) async fn run<H: AppHost>(
     ctx: &mut JobContext<'_, '_, H>,
     job: &MatchJob,
 ) -> Result<(), String> {
-    let Some(want) = open_want(ctx, job).await? else {
-        return Ok(());
+    let want = match open_want(ctx, job).await? {
+        StoredWant::Open(want) => want,
+        StoredWant::Closed => return Ok(()),
+        StoredWant::Missing => return Err("forwarded want is not stored yet".to_string()),
     };
     let reads = browse::reads(&want.query, ctx.taxonomy);
     let browse_ctx = BrowseContext {
@@ -93,15 +101,18 @@ pub(super) async fn run<H: AppHost>(
 async fn open_want<H: AppHost>(
     ctx: &JobContext<'_, '_, H>,
     job: &MatchJob,
-) -> Result<Option<ForwardedWant>, String> {
+) -> Result<StoredWant, String> {
     let Some(forwarder) = job.forwarder.as_deref() else {
-        return Ok(None);
+        return Ok(StoredWant::Closed);
     };
     let key = forwarded_key(forwarder, &job.intent_id);
-    let want: Option<ForwardedWant> = get_json(ctx.host, FORWARDED_WANTS, &key).await?;
-    Ok(want.filter(|w| {
-        w.record_id == job.record_id && w.status == WantStatus::Active && w.closes_at_secs > ctx.now
-    }))
+    let Some(want) = get_json::<H, ForwardedWant>(ctx.host, FORWARDED_WANTS, &key).await? else {
+        return Ok(StoredWant::Missing);
+    };
+    let open = want.record_id == job.record_id
+        && want.status == WantStatus::Active
+        && want.closes_at_secs > ctx.now;
+    Ok(if open { StoredWant::Open(want) } else { StoredWant::Closed })
 }
 
 async fn matches_offering<H: AppHost>(
