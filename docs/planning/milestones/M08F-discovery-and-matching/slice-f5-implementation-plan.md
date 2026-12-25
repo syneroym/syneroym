@@ -1213,6 +1213,7 @@ same answer.
 
 The baseline was built on Linux (a cloud machine with 4 cores), on the branch before any
 F5 code. The `inbox` size is far from the older number. It is still under its stop.
+Use a clean Linux x86-64 build with Rust 1.101.0 as the reference for the WASM stops.
 
 Times of the two measurements on the same machine (release WASM build in both):
 
