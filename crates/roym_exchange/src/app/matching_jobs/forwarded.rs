@@ -109,9 +109,10 @@ async fn open_want<H: AppHost>(
     let Some(want) = get_json::<H, ForwardedWant>(ctx.host, FORWARDED_WANTS, &key).await? else {
         return Ok(StoredWant::Missing);
     };
-    let open = want.record_id == job.record_id
-        && want.status == WantStatus::Active
-        && want.closes_at_secs > ctx.now;
+    if want.record_id != job.record_id {
+        return Ok(StoredWant::Missing);
+    }
+    let open = want.status == WantStatus::Active && want.closes_at_secs > ctx.now;
     Ok(if open { StoredWant::Open(Box::new(want)) } else { StoredWant::Closed })
 }
 

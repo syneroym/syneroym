@@ -125,6 +125,60 @@ async fn a_forwarded_want_job_stops_at_fifty_matches_and_counts_the_cut() {
 }
 
 #[tokio::test]
+async fn a_new_version_job_waits_for_the_new_want_row() {
+    let host = host_with_friends().await;
+    let settings = synorg::load_settings(&host).await.unwrap().unwrap();
+    let now = clock::now_secs();
+    let sample = want("v2-want", &["carpentry"], Some("did:key:zInbox"), now + 3_600);
+    let query = matching::query_for_want(&sample);
+    let intent_id = "int_fwd_v2".to_string();
+    let key = forwarded_key(FRIEND_B, &intent_id);
+    let v1 = ForwardedWant {
+        forwarder: FRIEND_B.to_string(),
+        intent_id: intent_id.clone(),
+        record_id: "rec_v1".to_string(),
+        issued_at_secs: now - 10,
+        issuer: "did:key:zFwdV2".to_string(),
+        status: WantStatus::Active,
+        closes_at_secs: now + 3_600,
+        categories: "|carpentry|".to_string(),
+        query: query.clone(),
+        received_at_secs: now - 10,
+    };
+    store::put_json(&host, FORWARDED_WANTS, &key, &v1).await.unwrap();
+    ensure_jobs(&host).await.unwrap();
+    let job = MatchJob {
+        intent_id: intent_id.clone(),
+        record_id: "rec_v2".to_string(),
+        kind: IntentKind::Want,
+        queued_at_secs: now,
+        tries: 0,
+        not_before_secs: 0,
+        forwarder: Some(FRIEND_B.to_string()),
+    };
+    let job_key = format!("fwd|{key}");
+    store::put_json(&host, MATCH_JOBS, &job_key, &job).await.unwrap();
+    let offer = offering("v2-offer", &["carpentry"], None);
+    seed_intent(&host, &offer, "rec_v2_offer", "did:key:zSeller", now, |_| {}).await;
+    run_one(&host, &settings, now).await;
+    let held: MatchJob =
+        store::get_json(&host, MATCH_JOBS, &job_key).await.unwrap().expect("job retries");
+    assert_eq!(held.tries, 1);
+    let v2 = ForwardedWant {
+        record_id: "rec_v2".to_string(),
+        issued_at_secs: now,
+        query,
+        received_at_secs: now,
+        ..v1
+    };
+    store::put_json(&host, FORWARDED_WANTS, &key, &v2).await.unwrap();
+    run_one(&host, &settings, held.not_before_secs).await;
+    assert!(store::get_json::<_, MatchJob>(&host, MATCH_JOBS, &job_key).await.unwrap().is_none());
+    let rows: Vec<Value> = paging::query_all(&host, FRIEND_SENDS, None).await.unwrap();
+    assert_eq!(rows.len(), 1);
+}
+
+#[tokio::test]
 async fn a_forwarded_job_waits_for_its_want_row() {
     let host = host_with_friends().await;
     let settings = synorg::load_settings(&host).await.unwrap().unwrap();
