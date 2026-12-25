@@ -8,7 +8,10 @@ use syneroym_roym_core::{
     membership::{ModerationAction, ModerationDecisionPayload, ModerationScope},
     method::{
         catalog::IntentKeyInput,
-        exchange::{PublishInput, friends::ForwardedMatchInput},
+        exchange::{
+            AuthorityRef, PolicyMode, PublishInput, PublishingPolicy,
+            friends::{ForwardWantInput, ForwardedMatchInput},
+        },
     },
     paging, store,
     testing::{TestHost, register_inbox_address},
@@ -18,19 +21,20 @@ use super::{
     FRIEND_B, FRIEND_C, INBOX, host_with_friends, owner, signed_envelope, want, work_jobs,
 };
 use crate::app::{
-    DECISIONS, NOTIFY_QUEUE,
+    DECISIONS, FRIEND_SENDS, NOTIFY_QUEUE, SETTINGS, SETTINGS_KEY, STATUS_CACHE,
     drive::{
         friend_sends,
         notify_queue::{self, QueueRow},
     },
     friends::{
         matches::{self, MAX_MATCHES_PER_WANT},
-        sends::{self, SendItem, want_row_id},
+        sends::{self, FriendSend, SendItem, want_row_id},
+        wants::forward_want,
     },
     hide_ops::{HideDecisionRow, rewrite_intent},
     matching_jobs::tests::offering,
     publication_ops,
-    status_cache::tests::signed_decision,
+    status_cache::{CacheRow, cache_key, tests::signed_decision},
     synorg,
 };
 
@@ -205,23 +209,99 @@ async fn an_offering_that_does_not_fit_is_refused() {
 
 #[tokio::test]
 async fn an_offering_hidden_here_is_refused_and_dropped_while_it_waits() {
-    let (host, want_id) = host_that_sent_a_want().await;
-    let (envelope, offering_id) = offer("chair", |_| {});
-    told(&host, &want_id, &envelope).await.unwrap();
-    hide_here(&host, &offering_id).await;
-    assert!(send_queued(&host).await.is_empty());
-    assert!(queued(&host).await.is_empty());
-    assert_eq!(told(&host, &want_id, &envelope).await.unwrap_err(), "not-a-match");
+    for members in [false, true] {
+        let (host, want_id) = host_that_sent_a_want().await;
+        let (envelope, offering_id) = offer("chair", |_| {});
+        told(&host, &want_id, &envelope).await.unwrap();
+        if members {
+            as_members(&host, &[&owner().1, &offer_issuer()]).await;
+        }
+        hide_here(&host, &offering_id).await;
+        assert!(send_queued(&host).await.is_empty(), "members={members}");
+        assert!(queued(&host).await.is_empty(), "members={members}");
+        assert_eq!(
+            told(&host, &want_id, &envelope).await.unwrap_err(),
+            "not-a-match",
+            "members={members}"
+        );
+    }
 }
 
 #[tokio::test]
 async fn a_hidden_want_drops_the_waiting_match() {
-    let (host, want_id) = host_that_sent_a_want().await;
-    let (envelope, _) = offer("chair", |_| {});
-    told(&host, &want_id, &envelope).await.unwrap();
-    hide_here(&host, &want_id).await;
-    assert!(send_queued(&host).await.is_empty());
-    assert!(queued(&host).await.is_empty());
+    for members in [false, true] {
+        let (host, want_id) = host_that_sent_a_want().await;
+        let (envelope, _) = offer("chair", |_| {});
+        told(&host, &want_id, &envelope).await.unwrap();
+        if members {
+            as_members(&host, &[&owner().1, &offer_issuer()]).await;
+        }
+        hide_here(&host, &want_id).await;
+        assert!(send_queued(&host).await.is_empty(), "members={members}");
+        assert!(queued(&host).await.is_empty(), "members={members}");
+    }
+}
+
+#[tokio::test]
+async fn a_hidden_want_is_not_sent_to_any_friend() {
+    for members in [false, true] {
+        let host = host_with_friends().await;
+        register_inbox_address(&host, "did:key:zNodeInbox");
+        let (envelope, want_id) = want("doors", 3, |_| {});
+        host.set_caller_origin(CallerOrigin::Internal);
+        publication_ops::publish(
+            &host,
+            PublishInput { envelope, storefront: None, thumbnail: None },
+        )
+        .await
+        .unwrap();
+        work_jobs(&host).await;
+        if members {
+            as_members(&host, &[&owner().1]).await;
+        }
+        hide_here(&host, &want_id).await;
+        let settings = synorg::load_settings(&host).await.unwrap().unwrap();
+        let deadline = clock::now_ms() as u64 + 3_000;
+        let mut warnings = Vec::new();
+        friend_sends::run(&host, &settings, deadline, &mut warnings).await.unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(host.tracked_calls().is_empty(), "members={members}");
+    }
+}
+
+#[tokio::test]
+async fn a_hidden_offering_is_not_sent_as_a_friends_match() {
+    for members in [false, true] {
+        let host = host_with_friends().await;
+        register_inbox_address(&host, "did:key:zNodeInbox");
+        let (offering_envelope, offering_id) = offer("chair", |_| {});
+        host.set_caller_origin(CallerOrigin::Internal);
+        publication_ops::publish(
+            &host,
+            PublishInput { envelope: offering_envelope, storefront: None, thumbnail: None },
+        )
+        .await
+        .unwrap();
+        work_jobs(&host).await;
+        host.set_caller_origin(CallerOrigin::Verified(FRIEND_B.to_string()));
+        let (want_envelope, _) = want("doors", 2, |_| {});
+        forward_want(&host, ForwardWantInput { envelope: want_envelope }).await.unwrap();
+        work_jobs(&host).await;
+        let rows: Vec<FriendSend> = paging::query_all(&host, FRIEND_SENDS, None).await.unwrap();
+        assert!(rows.iter().any(|row| matches!(row.item, SendItem::Match { .. })));
+        if members {
+            as_members(&host, &[&owner().1, &offer_issuer()]).await;
+        }
+        hide_here(&host, &offering_id).await;
+        let settings = synorg::load_settings(&host).await.unwrap().unwrap();
+        let deadline = clock::now_ms() as u64 + 3_000;
+        let mut warnings = Vec::new();
+        friend_sends::run(&host, &settings, deadline, &mut warnings).await.unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(host.tracked_calls().is_empty(), "members={members}");
+        let rows: Vec<FriendSend> = paging::query_all(&host, FRIEND_SENDS, None).await.unwrap();
+        assert!(rows.iter().all(|row| !matches!(row.item, SendItem::Match { .. })), "{rows:?}");
+    }
 }
 
 #[tokio::test]
@@ -236,6 +316,40 @@ async fn a_friend_has_a_limit_of_matches_for_one_want() {
     assert_eq!(told(&host, &want_id, &one_more).await.unwrap_err(), "too-many-matches");
     told(&host, &want_id, &first).await.unwrap();
     assert_eq!(queued(&host).await.len(), MAX_MATCHES_PER_WANT);
+}
+
+fn offer_issuer() -> String {
+    substrate::derive_did_key(&Identity::from_bytes(&[8; 32]).public_key())
+}
+
+async fn as_members(host: &TestHost, issuers: &[&str]) {
+    let mut settings = synorg::load_settings(host).await.unwrap().unwrap();
+    let authority = "did:key:zAuthority";
+    settings.policy = PublishingPolicy {
+        mode: PolicyMode::Members,
+        authorities: vec![AuthorityRef {
+            address: authority.to_string(),
+            issuer_did: authority.to_string(),
+            label: String::new(),
+        }],
+    };
+    store::put_json(host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    let now = clock::now_secs();
+    store::ensure_coll(host, STATUS_CACHE, &[]).await.unwrap();
+    for issuer in issuers {
+        let row = CacheRow {
+            issuer_did: authority.to_string(),
+            member_did: (*issuer).to_string(),
+            evidence: Default::default(),
+            authority_updated_at_secs: now,
+            read_at_secs: now,
+            listed_windows_synced: true,
+            valid_from_secs: 0,
+            valid_until_secs: now + 3_600,
+            intent_suspensions: Vec::new(),
+        };
+        store::put_json(host, STATUS_CACHE, &cache_key(authority, issuer), &row).await.unwrap();
+    }
 }
 
 async fn hide_here(host: &TestHost, intent_id: &str) {
