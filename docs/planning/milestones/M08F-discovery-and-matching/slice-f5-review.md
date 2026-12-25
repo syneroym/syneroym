@@ -854,3 +854,38 @@ The author measured 2,736,473 bytes with the same Rust version. The cause of the
 - The first three small notes of round 2 were not changed: the loop in `forwarded.rs` after 50 matches, the open call whose publication cannot be read, and commits with only a subject line (two of the seven here). None of them must be fixed for this slice.
 - The full address is in a `title`, which a phone does not show. A person on a phone sees only the last 8 characters.
 - `mise run verify` and `mise run demo` still have to run before the PR is ready.
+
+## Code review round 4 — Claude Opus 5.6 (Claude Code), 2026-12-25
+
+Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `aef5e7d4` (PR [#458](https://github.com/syneroym/syneroym/pull/458)). This round reads the commits `d36d17b8` to `aef5e7d4` (9 files) and checks R20 to R22.
+
+**CI proof.** CI is green on `aef5e7d4`: `Test 1/6` to `Test 6/6`, `Playwright E2E`, `Lints, licenses & checks`, `CI Pipeline` and `Check CLA Agreement` all pass. `Benchmarks` and `Code Coverage` are skipped. The two tests that failed on `6a0ff15f` did not fail this time. So the upload time limit was missed in one CI run only, which fits a slow machine.
+
+**Local proofs run in this round.** No full suite and no `mise run verify` was run.
+
+- The `roym-exchange`, `roym-core` and `roym-federated-query` crate tests: 1,265 passed.
+- The `exchange_forward` parity tests on a new release WASM build of this sha: 6 passed, none skipped.
+- The publish-wait test of R22, unchanged and with an added wait of 65 s: both passed.
+- `cargo xtask check-change-docs`, `check-file-lengths`, `check-lint-suppressions` and `check-module-layout` pass.
+- Temporary tests for R20 and R22. All were removed.
+
+**Summary:** all 3 fixes hold. New findings: 0 blockers, 0 major, 0 minor. **0 open.**
+
+### Round 3 items checked
+
+- **R20 — confirmed fixed.** The 1.5 s window starts after the listing, and one row is always tried while the drive has time left. The part about a separate collection for the envelope is in the backlog, as the item allowed. Measured with full queues on the release WASM and the slow debug host, as the rows that one drive tried, over three drives:
+
+  | Due rows | At `df6a1b59` | At this sha |
+  | --- | --- | --- |
+  | 5,000 of 20 KB | 29 to 67 (0 in round 3) | 98 to 204 |
+  | 2,000 of 45 KB | 77 to 126 | 135 to 192 |
+
+- **R21 — confirmed fixed.** The change doc, the status row and the PR text give the size, the sha and the operating system, and name Linux x86-64 as the reference. The larger number in the records, 2,816,120 bytes, is also correct: the owner accepted that size for the first build (`b2b04975`). A build of this sha here gives 2,813,462 bytes, which is within it.
+- **R22 — confirmed fixed.** The `exchange` of this test wakes once after the deploy, and then not for a day and not on events. With a wait of 65 s after the two stops, the old test failed and the new one passes. The check of 1.5 s is still there.
+
+### Small notes, not counted
+
+- No test covers the new start of the send window. If a later change moves it back, all tests still pass.
+- When the notification queue is full of large rows on a slow node, the last step of the drive (sends to friends) gets no time until the queue is smaller. In the test, 1,000 waiting friend rows stayed at 1,000 over three drives. The two builds before this one do the same, so it is not new. Add this effect to the new backlog row, because the separate envelope collection should solve it too.
+- `load_roym_manifest` does nothing, without an error, when the manifest has no `exchange` service or no `wake` block. Then the race of R22 can come back unseen. An `expect` is safer.
+- `mise run verify` and `mise run demo` still have to run before the PR is ready.
