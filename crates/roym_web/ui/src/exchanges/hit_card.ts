@@ -76,6 +76,7 @@ export function membershipLine(source: MergedHit["sources"][number], hit: Merged
   const line = document.createElement("div");
   line.className = "evidence-membership-row";
   const words = text("div", labelWords(source.membership, label), "evidence-membership");
+  words.title = source.via ? `${source.source} ${source.via}` : source.source;
   const fresh = text("div", "", "evidence-membership-fresh");
   const status = text("div", "", "membership-check-status");
   const issuerDid = issuerDidOf(source.membership);
@@ -243,7 +244,9 @@ export function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
       friend: exchangeName(source.source, source.via),
       asked: exchangeName(source.via),
     });
-    card.appendChild(text("div", words, "hit-through-friend"));
+    const line = text("div", words, "hit-through-friend");
+    line.title = `${source.source} ${source.via}`;
+    card.appendChild(line);
   }
 
   const from = hit.sources.map((s) => s.source).join(", ");

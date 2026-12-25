@@ -27,8 +27,16 @@ describe("shortAddress", () => {
     expect(shortAddress("")).toBe("");
     expect(shortAddress("short-address")).toBe("short-address");
     expect(shortAddress("did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK")).toBe(
-      "did:key:z6Mk…",
+      "did:key:z…EGta2doK",
     );
+  });
+
+  it("gives two real addresses two different texts", () => {
+    const one = "did:key:h7wy1f7qpqh89eo5km8ugxk4rptd9m4h5mnqo6zt1mb59ooj4t9hx4sy";
+    const two = "did:key:h7wy36tabek9ik75co38yrxwzh5zry8r1tpih7t7sqzbc74brtckeaea";
+    expect(shortAddress(one)).toBe("did:key:h…4t9hx4sy");
+    expect(shortAddress(two)).toBe("did:key:h…rtckeaea");
+    expect(shortAddress(one)).not.toBe(shortAddress(two));
   });
 });
 
@@ -66,7 +74,7 @@ describe("membershipEventWords", () => {
 
     const addEv = { action: "add", subject: unknownSubject, epoch: 2 };
     expect(membershipEventWords(addEv, nameOf, unknownOwner)).toBe(
-      "did:key:zUnk… added did:key:zUnk…",
+      "did:key:z…dress123 added did:key:z…dress456",
     );
   });
 });

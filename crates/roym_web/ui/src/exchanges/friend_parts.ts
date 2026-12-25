@@ -60,6 +60,7 @@ function friendRow(
   const row = document.createElement("div");
   row.className = "friend-part-line";
   row.dataset.friend = friend.address;
+  row.title = friend.address;
   const label = words || exchangeName(friend.address, askedBy);
   const button = text("button", t("exchanges-search-friend"), "button search-friend") as HTMLButtonElement;
   const view = document.createElement("div");

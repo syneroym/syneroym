@@ -99,14 +99,14 @@ describe("friend lines", () => {
   it("shows a remote label with a short address and keeps it per answering exchange", () => {
     const askedA = "did:key:zAskedA";
     const askedB = "did:key:zAskedB";
-    const friend = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    const friend = "did:key:h7wy1f7qpqh89eo5km8ugxk4rptd9m4h5mnqo6zt1mb59ooj4t9hx4sy";
     rememberFriends([
       { source: askedA, friends: [{ address: friend, label: "Well Known" }] },
       { source: askedB, friends: [{ address: friend, label: "Other Name" }] },
     ]);
-    expect(exchangeName(friend, askedA)).toBe("Well Known (did:key:z6Mk…)");
-    expect(exchangeName(friend, askedB)).toBe("Other Name (did:key:z6Mk…)");
-    expect(exchangeName(friend)).toBe("did:key:z6Mk…");
+    expect(exchangeName(friend, askedA)).toBe("Well Known (did:key:h…4t9hx4sy)");
+    expect(exchangeName(friend, askedB)).toBe("Other Name (did:key:h…4t9hx4sy)");
+    expect(exchangeName(friend)).toBe("did:key:h…4t9hx4sy");
   });
 
   it("speaks Hindi", async () => {

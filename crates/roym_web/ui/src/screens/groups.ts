@@ -700,6 +700,7 @@ export async function renderGroups(container: HTMLElement) {
 
     for (const m of sortedMembers) {
       const li = document.createElement("li");
+      li.title = m.address;
       const mLabel = memberLabel(m);
       li.appendChild(text("span", mLabel, "member-name"));
       if (m.is_owner) {

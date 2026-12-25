@@ -34,7 +34,7 @@ afterEach(async () => {
 describe("a search hit's actions", () => {
   it("names a friend through its exchange label with a short address", () => {
     const asked = "did:key:zAsked";
-    const friend = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    const friend = "did:key:h7wy1f7qpqh89eo5km8ugxk4rptd9m4h5mnqo6zt1mb59ooj4t9hx4sy";
     rememberFriends([{ source: asked, friends: [{ address: friend, label: "Far Guild" }] }]);
     const hit: MergedHit = {
       ...HIT,
@@ -49,9 +49,11 @@ describe("a search hit's actions", () => {
       ],
     };
     const card = renderHitCard(hit, "run-friend");
-    expect(card.querySelector(".hit-through-friend")?.textContent).toBe(
-      "Found at Far Guild (did:key:z6Mk…), through did:key:zAsked",
+    const line = card.querySelector(".hit-through-friend");
+    expect(line?.textContent).toBe(
+      "Found at Far Guild (did:key:h…4t9hx4sy), through did:key:zAsked",
     );
+    expect(line?.getAttribute("title")).toContain(friend);
   });
 
   it("a hit shows its price and product unit", async () => {

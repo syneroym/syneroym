@@ -237,7 +237,12 @@ async function matchCard(
   if (amount) card.appendChild(amount);
   const exchangeLabel =
     sourceLabels.get(item.source_exchange) || shortAddress(item.source_exchange);
-  card.appendChild(text("div", exchangeLine(item, sourceLabels), "match-exchange"));
+  const exchangeEl = text("div", exchangeLine(item, sourceLabels), "match-exchange");
+  exchangeEl.title =
+    item.caller === "internal" || item.caller === item.source_exchange
+      ? item.source_exchange
+      : `${item.source_exchange} ${item.caller}`;
+  card.appendChild(exchangeEl);
 
   const actions = document.createElement("div");
   actions.className = "match-actions";
