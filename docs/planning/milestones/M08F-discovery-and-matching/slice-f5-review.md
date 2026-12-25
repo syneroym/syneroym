@@ -770,3 +770,70 @@ Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `d46124dc` (PR [#4
 - When the host has lost the status of an open call and the publication of that row cannot be read, `send_again` gives an error in each drive, and this friend gets nothing more. The wait of R3 covers only waiting rows. This is very rare.
 - The fix commits have only a subject line. `AGENTS.md` asks for a body that says what and why.
 - The box for `mise run verify` and `mise run demo` is still open, and that is correct. Both must run before the PR is ready.
+
+## Code review round 3 — Claude Opus 5.6 (Claude Code), 2026-12-25
+
+Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `df6a1b59` (PR [#458](https://github.com/syneroym/syneroym/pull/458)). This round reads the fix commits `2ef08e00` to `df6a1b59` (21 files) and checks R15 to R19.
+
+**CI proof.** The run on `1a196c37` is green in full. It has the code of `d46124dc`, so it proves the fixes of round 1. On `df6a1b59`, `Lints, licenses & checks` and `Check CLA Agreement` pass, but `Test 1/6` to `Test 6/6` and `Playwright E2E` were still running when this was written. So this round does not confirm the full suite for the fixes of round 2. The run on the commit of this review has the same code and gives that proof.
+
+**Local proofs run in this round.** No full suite and no `mise run verify` was run.
+
+- The `roym-exchange`, `roym-core` and `roym-federated-query` crate tests: 1,265 passed. The Hub tests: 1,172 passed. Both counts agree with `status.md`.
+- The `exchange_forward` parity tests on a new release WASM build of this sha: 6 passed, none skipped.
+- `cargo xtask check-change-docs`, `check-file-lengths`, `check-lint-suppressions` and `check-module-layout` pass.
+- Temporary parity tests for R18 and R20, and clean builds of `exchange` for R21. All were removed.
+
+**Summary:** 4 of the 5 fixes hold, and R19 holds in part (R21). New findings: 0 blockers, 0 major, 2 minor (R20, R21). 2 open.
+
+### Round 2 items checked
+
+- **R15 — confirmed fixed.** The short address keeps the last 8 characters, and the full address is in the `title`. The tests use real addresses and check that two addresses give two texts. The group screens get the same fix.
+- **R16 — confirmed fixed.** The ids and times of all due rows are sorted together, and a row is loaded just before its send. A row at its day limit does not block the next one. A row that cannot be decoded gives a warning. R20 is about the cost of the new read.
+- **R17 — confirmed fixed.** A job for another version than the stored one tries again. The new test does the steps in the order of the failure case.
+- **R18 — confirmed fixed.** The waiting rows of a friend are read once in a drive. The measurement of round 2 again (1,000 match rows whose want is gone, release WASM, debug host): a drive now takes 0.45 s and deletes 100 rows. Before, it took 2.6 s and deleted fewer than 50. The unused index is gone.
+- **R19 — fixed in part.** The box in the plan is correct now, and the record says that the time was not measured again. The size is not correct (R21).
+
+### Findings
+
+#### R20 — minor — Listing the due notifications uses the time for sending them
+
+*Where:* [notify_queue.rs:422-444](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L422)
+
+*Problem.* `send_due` has a window of 1.5 s. The clock starts before the listing. The listing now reads every due row with its envelope, up to 5,000 rows, and the envelopes are not needed for it. When the listing takes 1.5 s, the loop stops before the first row. The next drive does the same work again and also sends nothing. `again` stays true, so the drives follow each other. New rows only make it slower. The rows leave the queue unsent when their retry time ends, after at most 7 days.
+
+*Failure case (measured on the release WASM guest; the rows were only tried, not delivered).* The table shows the rows that one drive tried, as a range over three drives.
+
+| Due rows | Host | Before the fix of R16 | At this sha |
+| --- | --- | --- | --- |
+| 5,000 of 4 KB | optimized | 718 to 783 | 376 to 528 |
+| 5,000 of 20 KB | optimized | 550 to 625 | 318 to 386 |
+| 1,000 of 150 KB | optimized | 147 to 200 | 55 to 86 |
+| 5,000 of 20 KB | debug (slower) | 371 to 423 | **0** |
+| 5,000 of 60 KB | optimized | 0 | 0 |
+
+So a fast node with normal envelopes is safe. A slow node with a full queue can stop sending. The last row was already so before the fix, and there the feed also gets no time (`rounds: 0`).
+
+*Fix.* Start the 1.5 s window after the listing, and always try at least one row when the drive has time left. Better: keep the envelope in its own collection, under the same key. Then the listing, `has_work` and the counts read only small rows, and the last row of the table is also solved. If the second part is not done now, add it to the backlog.
+
+*Status:* Open
+
+#### R21 — minor — The `exchange` component is over its size stop on a clean Linux build
+
+*Where:* [EM change doc](../../changes/roym-exchange-membership/change.md#L1026), the F5 row of [status.md](status.md), the section "Over the plan's limits" of the PR text
+
+*Problem.* The records say 2,798,410 bytes, "the larger clean-build measurement", 1,206 bytes under the stop. That number is from round 2, at `d46124dc`. The fixes of this round added code. A clean build of this sha here, in an empty target directory (`cargo component build --release --target wasm32-wasip2 -p syneroym-roym-exchange`, Rust 1.101.0, Linux x86-64), gives **2,813,438 bytes**. That is 13,822 bytes over the stop of 2,799,616.
+
+The author measured 2,736,473 bytes with the same Rust version. The cause of the difference was not found. It is not a constant offset of this machine: a clean build of `main` here gives 2,527,748 bytes, which is less than the 2,545,686 in the plan.
+
+*Failure case.* The plan says "Stop and ask the owner" when a component passes its stop. The owner reads that the component is under it, and does not get the question. CI also builds on Linux.
+
+*Fix.* Correct the number and the sha in the three places, and write the operating system next to each size. Then ask the owner to accept the size or to set a new stop. Use one reference build for this limit, for example the Linux build of CI.
+
+*Status:* Open
+
+### Small notes, not counted
+
+- The first three small notes of round 2 were not changed: the loop in `forwarded.rs` after 50 matches, the open call whose publication cannot be read, and commits with only a subject line (two of the seven here). None of them must be fixed for this slice.
+- The full address is in a `title`, which a phone does not show. A person on a phone sees only the last 8 characters.
+- `mise run verify` and `mise run demo` still have to run before the PR is ready.
