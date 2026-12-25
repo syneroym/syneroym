@@ -5,6 +5,7 @@ use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     clock,
+    exchange::MAX_FORWARDED_WANTS,
     intent::{self, IntentKind, IntentPayload, IntentStatus, OpenTo, RelationshipTerms},
     method::exchange::{
         AuthorityRef, ExchangeSettings, FriendRef, PublishInput, friends::ForwardWantInput,
@@ -15,7 +16,7 @@ use syneroym_roym_core::{
 
 use super::{
     forwarded_key, sends,
-    wants::{self, ForwardedWant, MAX_WANTS_PER_FRIEND, WantStatus, forward_want},
+    wants::{self, ForwardedWant, WantStatus, forward_want},
 };
 use crate::app::{
     FORWARDED_WANTS, FRIEND_SENDS, MATCH_JOBS, NOTIFY_QUEUE, PUBLICATIONS, SEARCH_INDEX, SETTINGS,
@@ -164,7 +165,7 @@ async fn a_new_want_is_refused_when_the_friend_keeps_too_many() {
     let (envelope, first) = want("doors", 2, |_| {});
     send(&host, &envelope).await.unwrap();
     let mut filler = row(&host, FRIEND_B, &first).await.unwrap();
-    for i in 1..MAX_WANTS_PER_FRIEND {
+    for i in 1..MAX_FORWARDED_WANTS {
         filler.intent_id = format!("int_filler_{i}");
         store::put_json(
             &host,

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::IndexType};
 use syneroym_roym_core::{
+    exchange::{MAX_FINISHED_MATCHES, MAX_WAITING_MATCHES},
     image::sha256_hex,
     method::exchange::{FriendRef, MatchingCounts},
     paging,
@@ -16,10 +17,6 @@ use crate::app::{FRIEND_SENDS, ensure_coll, get_json, idx, put_json};
 
 /// The most want rows one friend may have.
 pub(in crate::app) const MAX_WANT_ROWS_PER_FRIEND: usize = 1_000;
-/// The most match rows of one friend that may be waiting or sent.
-pub(in crate::app) const MAX_OPEN_MATCHES_PER_FRIEND: usize = 1_000;
-/// The most finished match rows of one friend that are remembered.
-pub(in crate::app) const MAX_FINISHED_MATCHES_PER_FRIEND: usize = 5_000;
 const RETRY_WAIT_SECS: u64 = 86_400;
 const MAX_TRIES: u32 = 5;
 
@@ -312,7 +309,7 @@ impl MatchQueue {
                 paging::count(host, FRIEND_SENDS, Some(filter)).await?
             }
         };
-        if open >= MAX_OPEN_MATCHES_PER_FRIEND {
+        if open >= MAX_WAITING_MATCHES {
             self.open.insert(found.friend.to_string(), open);
             counts.forwards_cut = counts.forwards_cut.saturating_add(1);
             return Ok(false);
@@ -336,13 +333,13 @@ fn matches_in(friend: &str, states: &[&str]) -> String {
 async fn forget_oldest_finished<H: AppHost>(host: &H, friend: &str) -> Result<(), String> {
     let filter = matches_in(friend, &["done", "stopped"]);
     let held = paging::count(host, FRIEND_SENDS, Some(filter.clone())).await?;
-    if held < MAX_FINISHED_MATCHES_PER_FRIEND {
+    if held < MAX_FINISHED_MATCHES {
         return Ok(());
     }
     let mut rows: Vec<(String, FriendSend)> =
         paging::query_all_with_ids(host, FRIEND_SENDS, Some(filter)).await?;
     rows.sort_by_key(|(id, row)| (row.queued_at_secs, id.clone()));
-    for (id, _) in rows.into_iter().take(held + 1 - MAX_FINISHED_MATCHES_PER_FRIEND) {
+    for (id, _) in rows.into_iter().take(held + 1 - MAX_FINISHED_MATCHES) {
         remove(host, &id).await?;
     }
     Ok(())

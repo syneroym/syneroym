@@ -10,7 +10,7 @@ use syneroym_roym_core::{
     envelope::Response,
     exchange::{
         self, BASE_MS, FORWARD_GAP_SECS, FORWARD_PER_CALLER_MINUTE, FORWARDED_PER_MINUTE, HOP_MS,
-        MAX_PART_RESULTS, MIN_FORWARD_MS,
+        MAX_PART_RESULTS, MAX_VISITED, MIN_FORWARD_MS,
     },
     method::{
         Reply,
@@ -56,6 +56,19 @@ pub(crate) async fn search<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
     let Some(asking) = asking(host, &input).await? else {
         return browse_ops::browse(host, input.query, PageShape::FULL).await;
     };
+    let now = clock::now_secs();
+    if !take_caller_forward(host, &asking.caller, now).await {
+        let own = browse_ops::browse(host, input.query, PageShape::FULL).await?;
+        let answers = asking
+            .friends
+            .iter()
+            .map(|address| FriendAnswer {
+                address: address.clone(),
+                answer: Err(PartOutcome::RateLimited),
+            })
+            .collect();
+        return Ok(add_friends(host, own, &asking.own_address, answers).await);
+    }
     let own = browse_ops::browse(host, input.query.clone(), PageShape::BEFORE_FRIENDS).await?;
     let answers = ask_friends(host, &asking, input, started_ms).await;
     Ok(add_friends(host, own, &asking.own_address, answers).await)
@@ -65,7 +78,7 @@ pub(crate) async fn search<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
 /// already passed, or that sent it, is left out without a word.
 async fn asking<H: AppHost>(host: &H, input: &SearchInput) -> Result<Option<Asking>, Response> {
     let hops = input.hops.unwrap_or(0);
-    if hops == 0 || input.query.page.cursor.is_some() {
+    if hops == 0 || input.query.page.cursor.is_some() || input.visited.len() >= MAX_VISITED {
         return Ok(None);
     }
     let caller = admit::caller(host).await;
@@ -111,15 +124,12 @@ async fn ask_friends<H: AppHost>(
             .map(|address| FriendAnswer { address: address.clone(), answer: Err(outcome) })
             .collect()
     };
-    let now = clock::now_secs();
-    if !take_caller_forward(host, &asking.caller, now).await {
-        return none(PartOutcome::RateLimited);
-    }
     let used_ms = u32::try_from(clock::now_ms().saturating_sub(started_ms)).unwrap_or(0);
     let left_ms = asking.budget_ms.saturating_sub(used_ms).saturating_sub(HOP_MS);
     if left_ms < MIN_FORWARD_MS {
         return none(PartOutcome::TimedOut);
     }
+    let now = clock::now_secs();
     if !take_forward_permit(host, now).await {
         return none(PartOutcome::RateLimited);
     }

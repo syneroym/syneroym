@@ -12,7 +12,7 @@ use syneroym_roym_core::{
     browse::BrowseQuery,
     clock,
     envelope::Response,
-    exchange::category_tokens,
+    exchange::{MAX_FORWARDED_WANTS, category_tokens},
     intent::{self, IntentKind, IntentPayload, IntentStatus},
     matching,
     method::{Reply, exchange::friends::ForwardWantInput, inbox::OkOutput},
@@ -26,8 +26,6 @@ use crate::app::{
     put_json,
 };
 
-/// The most wants one friend may keep here.
-pub(in crate::app) const MAX_WANTS_PER_FRIEND: usize = 1_000;
 const MAX_PRUNED_PER_DRIVE: u32 = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,7 +130,7 @@ async fn check_room<H: AppHost>(host: &H, forwarder: &str) -> Result<(), Respons
     let held = paging::count(host, FORWARDED_WANTS, Some(filter))
         .await
         .map_err(Response::internal_error)?;
-    if held >= MAX_WANTS_PER_FRIEND {
+    if held >= MAX_FORWARDED_WANTS {
         return Err(refusal("too-many-wants"));
     }
     Ok(())

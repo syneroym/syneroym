@@ -11,7 +11,7 @@ use syneroym_roym_core::{
         MAX_ANSWER_BYTES,
     },
     clock,
-    exchange::{FORWARD_PER_CALLER_MINUTE, FRIEND_PART_BYTES, OWN_PAGE_FORWARD_BYTES},
+    exchange::{FORWARD_PER_CALLER_MINUTE, FRIEND_PART_BYTES, MAX_VISITED, OWN_PAGE_FORWARD_BYTES},
     membership::{ModerationAction, ModerationDecisionPayload, ModerationScope},
     method::exchange::{ExchangeSettings, SearchInput, friends::PartOutcome},
     store,
@@ -338,6 +338,17 @@ async fn a_failed_hide_read_leaves_out_friends_results_and_marks_their_parts() {
 }
 
 #[tokio::test]
+async fn a_full_visited_list_does_not_forward() {
+    let host = person(&[BOB]).await;
+    answers(&host, BOB, vec![hit("int_far", "{}")]);
+    let visited: Vec<String> = (0..MAX_VISITED).map(|i| format!("did:key:zVisited{i}")).collect();
+    let output = search(&host, json!({ "visited": visited })).await;
+    assert!(batches(&host).is_empty());
+    assert!(output.parts.is_empty());
+    assert_eq!(output.friends.len(), 1);
+}
+
+#[tokio::test]
 async fn a_second_search_in_one_time_step_has_its_own_results_and_no_friend() {
     let host = person(&[BOB]).await;
     own_offering(&host, "int_own", "{}", clock::now_secs());
@@ -370,6 +381,25 @@ async fn one_caller_asks_friends_at_most_ten_times_a_minute() {
         let hourly = host.stored_rows(WIRE_SLOTS);
         assert!(!hourly.iter().any(|(id, _)| id.starts_with("count:slot:")), "{hourly:?}");
     }
+}
+
+#[tokio::test]
+async fn a_caller_over_its_forward_limit_gets_its_full_own_page() {
+    let host = person(&[BOB]).await;
+    answers(&host, BOB, Vec::new());
+    let now = clock::now_secs();
+    for n in 0..9 {
+        own_offering(&host, &format!("int_own_{n}"), &"x".repeat(40 * 1024), now - n);
+    }
+    for _ in 0..FORWARD_PER_CALLER_MINUTE {
+        let output = search(&host, json!({})).await;
+        assert!(output.next_cursor.is_some(), "the own page is cut while forwarding");
+        forward_search::delete_old_permits(&host, u64::MAX).await.unwrap();
+    }
+    let over = search(&host, json!({})).await;
+    assert_eq!(ids(&over).len(), 9);
+    assert_eq!(over.next_cursor, None);
+    assert_eq!(parts(&over), vec![(BOB, PartOutcome::RateLimited)]);
 }
 
 #[tokio::test]
