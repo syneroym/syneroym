@@ -1,9 +1,29 @@
 //! Shared setup for the split exchange and membership services in substrate
 //! integration tests.
 
+use std::{fs, path::Path};
+
 use serde_json::{Value, json};
+use syneroym_app_orchestration::models::SynAppManifest;
 
 use super::roym::RoymNode;
+
+pub(crate) fn load_roym_manifest(root: &Path, exchange_wake_secs: Option<u32>) -> SynAppManifest {
+    let manifest_toml = fs::read_to_string(root.join("crates/roym_core/app/roym.toml")).unwrap();
+    let mut manifest: SynAppManifest = toml::from_str(&manifest_toml).unwrap();
+    if let Some(secs) = exchange_wake_secs
+        && let Some(svc) = manifest
+            .services
+            .iter_mut()
+            .find(|(name, _)| name.as_str() == "exchange")
+            .map(|(_, svc)| svc)
+        && let Some(wake) = svc.config.wake.as_mut()
+    {
+        wake.every_secs = secs;
+        wake.on_events.clear();
+    }
+    manifest
+}
 
 /// Writes a membership authority's own settings, or updates them.
 pub async fn serve_membership(

@@ -54,6 +54,26 @@ async fn boot(label: &'static str, dir: &Path, registry: Option<String>) -> Node
     .await
 }
 
+/// Boots a node whose exchange wake runs only at its first tick, so a test
+/// that checks the publish wait has no drive between the stop and the publish.
+async fn boot_with_slow_exchange_wake(
+    label: &'static str,
+    dir: &Path,
+    registry: Option<String>,
+) -> Node {
+    let mut node = Node::boot(
+        label,
+        dir.to_path_buf(),
+        registry,
+        Identity::generate().unwrap(),
+        fast_conversation_role(3600),
+    )
+    .await
+    .with_exchange_wake_secs(86_400);
+    node.full_bring_up().await;
+    node
+}
+
 /// A running authority: its membership settings and the policy that names it.
 async fn serve_authority(node: &Node, name: &str) -> Value {
     serve_membership(node, name, "Be honest.", &[CATEGORY], "help@example.org", "Write first.")
@@ -308,7 +328,7 @@ async fn a_publish_waiting_on_two_stopped_authorities_ends_under_the_guest_limit
     }
     let dirs =
         [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
-    let b = boot("node-exchange", dirs[0].path(), None).await;
+    let b = boot_with_slow_exchange_wake("node-exchange", dirs[0].path(), None).await;
     let mut first = boot("node-first", dirs[1].path(), Some(b.registry_url.clone())).await;
     let mut second = boot("node-second", dirs[2].path(), Some(b.registry_url.clone())).await;
     let first_policy = serve_authority(&first, "First Guild").await;
