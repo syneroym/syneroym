@@ -10,7 +10,7 @@ use super::{
     exchange_matching::{offering_payload, publish_intent, signed_intent, want_payload},
     fixtures::*,
     fixtures_filters::ensure_filter_exchange,
-    fixtures_status::service_row_count,
+    fixtures_status::{seed_service_rows, service_row_count},
     helpers::*,
 };
 
@@ -73,8 +73,13 @@ async fn both_accept(h: &Harness, caller_did: &str, method: &str, params: Value)
 async fn both_refuse(h: &Harness, caller_did: &str, method: &str, params: Value, code: &str) {
     let (w, n) = from_friend(h, caller_did, method, params).await;
     for reply in [&w, &n] {
+        assert!(reply["error"].is_object(), "{method} should answer an error object: {reply}");
         let message = reply["error"]["message"].as_str().unwrap_or_default();
-        assert!(message.contains(code), "{method} should refuse with {code}: {reply}");
+        let data_code = reply["error"]["data"]["code"].as_str().unwrap_or_default();
+        assert!(
+            !code.is_empty() && (message.contains(code) || data_code == code),
+            "{method} should refuse with {code}: {reply}"
+        );
     }
 }
 
@@ -144,7 +149,7 @@ async fn scenario_343_a_want_goes_to_a_friend_and_its_match_comes_back_parity() 
 }
 
 #[tokio::test]
-async fn scenario_344_every_refusal_of_the_two_friend_methods_parity() {
+async fn scenario_344_refusals_of_the_two_friend_methods_parity() {
     let h = harness().await;
     ensure_filter_exchange(&h).await;
     let now = wall_now();
@@ -159,7 +164,13 @@ async fn scenario_344_every_refusal_of_the_two_friend_methods_parity() {
     let envelope = json!({ "envelope": offer });
     both_refuse(&h, "did:key:hStranger", forward, envelope.clone(), "not-a-friend").await;
     both_refuse(&h, FIRST_FRIEND, forward, envelope, "not-a-want").await;
-    both_refuse(&h, FIRST_FRIEND, forward, json!({ "envelope": "{}" }), "").await;
+    both_refuse(&h, FIRST_FRIEND, forward, json!({ "envelope": "{}" }), "malformed record").await;
+    let (peer, peer_address) = (peer_identity(), peer_did());
+    let mut closed =
+        want_payload("closed-want", "plumbing", Some("did:key:hBuyerInbox"), now - 2_000);
+    closed["want"]["closes_at_secs"] = json!(now - 1_000);
+    let closed = signed_intent(&peer, &peer_address, closed, now - 2_000);
+    both_refuse(&h, FIRST_FRIEND, forward, json!({ "envelope": closed }), "want-closed").await;
 
     let method = "exchange.forwarded-match";
     let ask = |want: &str, matched: &str, source: &str| json!({ "want_id": want, "matched": matched, "source_exchange": source });
@@ -172,7 +183,7 @@ async fn scenario_344_every_refusal_of_the_two_friend_methods_parity() {
     let wrong = ask(&want_id, &signed_offer("door-offer", "carpentry", now), FIRST_FRIEND);
     both_refuse(&h, FIRST_FRIEND, method, wrong, "not-a-match").await;
     let unsigned = ask(&want_id, "{}", FIRST_FRIEND);
-    both_refuse(&h, FIRST_FRIEND, method, unsigned, "").await;
+    both_refuse(&h, FIRST_FRIEND, method, unsigned, "malformed record").await;
 
     // A call from this node is no friend's, and nothing is stored.
     for (method, params) in
@@ -187,5 +198,56 @@ async fn scenario_344_every_refusal_of_the_two_friend_methods_parity() {
     for wasm in [true, false] {
         assert_eq!(service_row_count(&h, wasm, "exchange", "notify_queue").await, 0);
         assert_eq!(service_row_count(&h, wasm, "exchange", "forwarded_wants").await, 0);
+    }
+}
+
+#[tokio::test]
+async fn scenario_345_many_large_finished_notifications_parity() {
+    let h = harness().await;
+    ensure_filter_exchange(&h).await;
+    let now = wall_now();
+    let own = owner_identity();
+    let own_did = owner_did();
+    set_friends(&h, &[FIRST_FRIEND]).await;
+    let want = want_payload("large-queue-want", "plumbing", Some("did:key:hBuyerInbox"), now);
+    let want_id = publish_intent(&h, &signed_intent(&own, &own_did, want, now)).await;
+    drive_exchange(&h).await;
+
+    let big = "x".repeat(64_000);
+    let mut rows = Vec::with_capacity(4_200);
+    for i in 0..4_200 {
+        let id = format!("finished_{i:04}");
+        let row = json!({
+            "key": id,
+            "role": "wanter",
+            "own_intent_id": "int_other",
+            "own_record_id": "rec_other",
+            "own_issuer": "did:key:zOtherOwner",
+            "match_intent_id": "int_other_offer",
+            "matched_record_id": "rec_other_offer",
+            "inbox_address": "did:key:hBuyerInbox",
+            "source_exchange": FIRST_FRIEND,
+            "matched_envelope": big,
+            "retry_until_secs": now + 3_600,
+            "keep_until_secs": now + 3_600,
+            "state": "done",
+            "stopped": false,
+            "tries": 1,
+            "queued_at_secs": now,
+            "not_before_secs": 0,
+            "last_polled_secs": 0,
+        });
+        rows.push((id, serde_json::to_vec(&row).unwrap()));
+    }
+    for wasm in [true, false] {
+        seed_service_rows(&h, wasm, "exchange", "notify_queue", &rows).await;
+    }
+    let matched = signed_offer("large-offer", "plumbing", now);
+    let params = json!({ "want_id": want_id, "matched": matched, "source_exchange": FIRST_FRIEND });
+    let (w, n) = from_friend(&h, FIRST_FRIEND, "exchange.forwarded-match", params).await;
+    assert!(w["result"].is_object(), "forwarded-match wasm: {w}");
+    assert_eq!(stripped(&w), stripped(&n));
+    for wasm in [true, false] {
+        assert_eq!(service_row_count(&h, wasm, "exchange", "notify_queue").await, 4_201);
     }
 }

@@ -18,7 +18,7 @@ use syneroym_roym_core::{
     exchange::FAILED_AUTHORITY_RETRY_SECS,
     membership::MembershipEvidence,
     method::{
-        exchange::ExchangeSettings,
+        exchange::{ExchangeSettings, FriendRef},
         inbox::NotifyRole,
         membership::{MemberStatusRow, MembershipChangesNext, MembershipChangesOutput},
     },
@@ -386,6 +386,89 @@ async fn future_and_sent_rows_do_not_reserve_feed_time() {
     assert_eq!(effective, deadline);
     assert!(warnings.is_empty());
     assert!(!notify_queue::has_work(&host, now).await.unwrap());
+}
+
+#[tokio::test]
+async fn an_off_friend_does_not_stop_the_feed_or_a_notification_in_one_drive() {
+    use crate::app::{
+        friends::sends::{self as friend_store, FriendSend, SendItem, SendState, SendWhat},
+        matching_jobs::tests::{offering, seed_intent, want},
+    };
+
+    let friend = "did:key:zOffFriend";
+    let mut settings = settings_for(&[("zAddr", "zIssuer")]);
+    settings.friends = vec![FriendRef { address: friend.to_string(), label: String::new() }];
+    let host = host_with(&settings).await;
+    let now = clock::now_secs();
+    answering(&host, "zAddr", "zIssuer", Vec::new());
+    host.on_call("inbox", "inbox.address", |_| {
+        Ok(json!({ "address": "did:key:zLocalInbox" }).to_string())
+    });
+    let offer = offering("off-friend-offer", &["carpentry"], None);
+    seed_intent(&host, &offer, "rec_off_friend_o", "did:key:zSeller", now, |_| {}).await;
+    let wanted =
+        want("off-friend-want", &["carpentry"], Some("did:key:zRemoteInbox"), now + 36_000);
+    seed_intent(&host, &wanted, "rec_off_friend_w", "did:key:zWanter", now, |_| {}).await;
+    for issuer in ["did:key:zSeller", "did:key:zWanter"] {
+        let row = CacheRow {
+            issuer_did: "zIssuer".to_string(),
+            member_did: issuer.to_string(),
+            evidence: MembershipEvidence::default(),
+            authority_updated_at_secs: now,
+            read_at_secs: now,
+            listed_windows_synced: true,
+            valid_from_secs: now.saturating_sub(10),
+            valid_until_secs: now + 3_600,
+            intent_suspensions: Vec::new(),
+        };
+        put_json(&host, STATUS_CACHE, &cache_key("zIssuer", issuer), &row).await.unwrap();
+    }
+    let request = notify_queue::QueueRequest {
+        role: NotifyRole::Wanter,
+        own_intent_id: &wanted.intent_id,
+        own_record_id: "rec_off_friend_w",
+        own_issuer: "did:key:zWanter",
+        inbox_address: "did:key:zRemoteInbox",
+        match_intent_id: &offer.intent_id,
+        matched_record_id: "rec_off_friend_o",
+        matched_envelope: "{\"record\":\"rec_off_friend_o\"}",
+        keep_envelope: false,
+        want_closes_at_secs: now + 36_000,
+        source_exchange: "did:key:zExchange",
+    };
+    let mut tallies = counts::load(&host).await.unwrap();
+    notify_queue::enqueue(&host, &request, &mut tallies, now).await.unwrap();
+    counts::save(&host, &tallies).await.unwrap();
+    friend_store::ensure_sends(&host).await.unwrap();
+    let friend_row = FriendSend {
+        friend: friend.to_string(),
+        intent_id: "int_off_friend".to_string(),
+        record_id: "rec_off_friend".to_string(),
+        item: SendItem::Want {
+            what: SendWhat::Withdrawn,
+            sent_before: true,
+            envelope: Some("withdrawn".to_string()),
+        },
+        state: SendState::Waiting,
+        tries: 0,
+        not_before_secs: 0,
+        queued_at_secs: now,
+        keep_until_secs: now + 3_600,
+    };
+    friend_store::store(&host, &friend_row).await.unwrap();
+
+    let out = drive_until(&host, deadline()).await.unwrap();
+    assert!(out.warnings.is_empty(), "{out:?}");
+    assert!(load_state(&host, "zIssuer").await.unwrap().unwrap().last_ok_secs.is_some());
+    let tracked = host.tracked_calls();
+    assert!(
+        tracked.iter().any(
+            |call| matches!(&call.target, CallTarget::Service(s) if s == "did:key:zRemoteInbox")
+        )
+    );
+    assert!(
+        tracked.iter().any(|call| matches!(&call.target, CallTarget::Service(s) if s == friend))
+    );
 }
 
 #[tokio::test]
