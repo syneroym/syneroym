@@ -775,7 +775,10 @@ Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `d46124dc` (PR [#4
 
 Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `df6a1b59` (PR [#458](https://github.com/syneroym/syneroym/pull/458)). This round reads the fix commits `2ef08e00` to `df6a1b59` (21 files) and checks R15 to R19.
 
-**CI proof.** The run on `1a196c37` is green in full. It has the code of `d46124dc`, so it proves the fixes of round 1. On `df6a1b59`, `Lints, licenses & checks` and `Check CLA Agreement` pass, but `Test 1/6` to `Test 6/6` and `Playwright E2E` were still running when this was written. So this round does not confirm the full suite for the fixes of round 2. The run on the commit of this review has the same code and gives that proof.
+**CI proof.** The run on `1a196c37` is green in full. It has the code of `d46124dc`, so it proves the fixes of round 1. On `df6a1b59`, `Lints, licenses & checks` and `Check CLA Agreement` pass, but `Test 1/6` to `Test 6/6` and `Playwright E2E` were still running when this was written. The run on `6a0ff15f`, the first commit of this review, has the same code. It is **red**: `Test 2/6` and `Test 4/6` fail, with one test each. All other jobs pass. Neither failure comes from the fixes of round 2:
+
+- `a_publish_waiting_on_two_stopped_authorities_ends_under_the_guest_limit`: a race in the test (R22).
+- `test_chunked_upload_decline_and_round_trip_meets_performance_budget`: the upload took 471 to 490 ms in three tries, and the limit is 450 ms. No commit of this round touches this path. It passed on `1a196c37`. The likely cause is a slow CI machine, but this was not proven.
 
 **Local proofs run in this round.** No full suite and no `mise run verify` was run.
 
@@ -784,7 +787,7 @@ Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `df6a1b59` (PR [#4
 - `cargo xtask check-change-docs`, `check-file-lengths`, `check-lint-suppressions` and `check-module-layout` pass.
 - Temporary parity tests for R18 and R20, and clean builds of `exchange` for R21. All were removed.
 
-**Summary:** 4 of the 5 fixes hold, and R19 holds in part (R21). New findings: 0 blockers, 0 major, 2 minor (R20, R21). 2 open.
+**Summary:** 4 of the 5 fixes hold, and R19 holds in part (R21). New findings: 0 blockers, 0 major, 3 minor (R20 to R22). 3 open.
 
 ### Round 2 items checked
 
@@ -829,6 +832,20 @@ The author measured 2,736,473 bytes with the same Rust version. The cause of the
 *Failure case.* The plan says "Stop and ask the owner" when a component passes its stop. The owner reads that the component is under it, and does not get the question. CI also builds on Linux.
 
 *Fix.* Correct the number and the sha in the three places, and write the operating system next to each size. Then ask the owner to accept the size or to set a new stop. Use one reference build for this limit, for example the Linux build of CI.
+
+*Owner decision (2026-12-25):* the size of 2,813,438 bytes is accepted. No new stop was set. The records still have to be corrected.
+
+*Status:* Open
+
+#### R22 — minor — A publish test fails when the machine is slow
+
+*Where:* [roym_membership_remote_e2e.rs:323-334](../../../../crates/substrate/tests/roym_membership_remote_e2e.rs#L323). The test is older than this slice, and the slice does not change it.
+
+*Problem.* The test stops two authorities and expects that a publish waits at least 1.5 s for them. But `exchange.drive` wakes every 60 s. When it runs after the stop and before the publish, it stores the failure of each authority. Then the publish does not call them and answers at once, which is correct. The comment in the test says "before any drive can read them", but nothing makes sure of this.
+
+*Failure case.* In CI on `6a0ff15f` the test failed in all three tries, with a publish of 76 to 79 ms. Those tries took 83 to 84 s, and the passing CI runs before took 57 and 66 s. Proof here: the test passes unchanged, and with a wait of 65 s after the two stops it fails with the same message (82 ms).
+
+*Fix.* Do not depend on the time of the setup. For example, switch the wake of `exchange` off in this test, or give it a long interval. Do not remove the check of 1.5 s, and do not add more retries.
 
 *Status:* Open
 
