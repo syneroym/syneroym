@@ -666,3 +666,107 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 *Fix.* Move the dependency update to its own PR, or name it in this one. Measure the size again and correct the records if it is under the stop. Run `mise run verify` with no `--skip`, tick the criteria that hold, and add the story.
 
 *Status:* Fixed (aa9fc4eb) — proof: size measured 2 740 146 bytes under 2 799 616; dependency update 4bc07104 named in PR body; exit criteria ticked except full verify/demo, not run in this fix round (status row records it).
+
+## Code review round 2 — Claude Opus 5.6 (Claude Code), 2026-12-25
+
+Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `d46124dc` (PR [#458](https://github.com/syneroym/syneroym/pull/458)). This round reads the fix commits `0d2e8a57` to `d46124dc` (36 files) and checks R1 to R14.
+
+**CI proof on `d46124dc`: not finished.** `Lints, licenses & checks` and `Check CLA Agreement` pass. `Test 1/6` to `Test 6/6` and `Playwright E2E` were still running when this was written, so this round does not confirm that the full suite passes. `Benchmarks` and `Code Coverage` are skipped.
+
+**Local proofs run in this round.** No full suite and no `mise run verify` was run.
+
+- The `roym-exchange`, `roym-core` and `roym-federated-query` crate tests: 1,261 passed. The Hub tests: 1,171 passed. Both counts agree with `status.md`.
+- The `exchange_forward` parity tests on a new release WASM build of this sha: 6 passed, none skipped.
+- `cargo xtask check-change-docs`, `check-file-lengths`, `check-lint-suppressions` and `check-module-layout` pass.
+- Temporary tests for R15, R16, R17 and R18. All were removed.
+
+**Summary:** Both major items are fixed. 12 of the 14 fixes hold. R8 holds in part (R17), and R12 holds in part (R15). New findings: 0 blockers, 0 major, 5 minor (R15 to R19). 5 open.
+
+### Round 1 items checked
+
+- **R1 — confirmed fixed.** `listed` tests the window first, in both policy modes. So the send-time recheck and the match jobs are also correct now. The hide tests run in both modes, and there are new tests for a hidden want and a hidden offering that wait for a friend.
+- **R2 — confirmed fixed.** The envelope leaves the row when the row leaves `queued`. The counts use filters, and the reads use pages. Scenario 345 has 4,200 finished rows of 64 KB, and the call passes on WASM. R16 is a new problem with the paged read.
+- **R3 — confirmed fixed.** The row waits one hour, and the other friend still gets its row.
+- **R4 — confirmed fixed.** A repeat checks the floor, counts as one of the 2 sends, and takes the friend's turn.
+- **R5 — confirmed fixed.** The oldest row goes first. R18 is about the cost of the new read.
+- **R6 — confirmed fixed.** Each friend has an equal share of the 500 rows. Both cuts are counted, and the backlog has a row for the rest.
+- **R7 — confirmed fixed.** A failed read of the hides leaves out the friends' results and marks their parts `unreadable`. A friend's match gets an error, so the friend tries again.
+- **R8 — fixed in part.** The first version of a want is safe now: its job waits for the row. A newer version is not safe (R17).
+- **R9 — confirmed fixed.** The caller's counter comes before the page. A caller over the limit gets its full own page.
+- **R10 — confirmed fixed.** The checks need an error object and a real message. `want-closed` is tested on both builds. One test runs the whole drive with a friend that is off.
+- **R11 — confirmed fixed.** Both docs say that the person's node verifies each envelope.
+- **R12 — fixed in part.** Labels are kept for each answering exchange. The short address does not help (R15).
+- **R13 — confirmed fixed.**
+- **R14 — confirmed fixed**, with two corrections in R19.
+
+### Findings
+
+#### R15 — minor — The short address is the same for every exchange
+
+*Where:* [groups/words.ts:22-26](../../../../crates/roym_web/ui/src/groups/words.ts#L22), used at [hit_card.ts:57-63](../../../../crates/roym_web/ui/src/exchanges/hit_card.ts#L57) and [matches/screen.ts:239 and 300](../../../../crates/roym_web/ui/src/matches/screen.ts#L239)
+
+*Problem.* `shortAddress` keeps the first 12 characters. Every address here starts with `did:key:h` and then the encoded key type, so these 12 characters are always `did:key:h7wy`. This was checked with four different keys: all four gave `did:key:h7wy…`. The new Hub test shows the same fault: two different exchanges give "Found at did:key:z6Mk…, sent by did:key:z6Mk…".
+
+*Failure case.* (1) A match comes from a friend exchange that is not in the person's list. The card says "Found at did:key:h7wy…". Before the fix it showed the full address, so this is now worse. (2) A remote exchange gives its friend the name of a well-known exchange. The address next to it is the same as the address of the real one, so the false name still cannot be seen.
+
+*Fix.* Show characters that differ, for example the last 8: `did:key:h…pxmh9y4k`. Put the full address in the `title` of the element. Change the helper itself, because the group screens have the same fault. Test: two real addresses give two different texts.
+
+*Status:* Open
+
+#### R16 — minor — Notifications are no longer sent oldest first
+
+*Where:* [notify_queue.rs:417-432](../../../../crates/roym_exchange/src/app/drive/notify_queue.rs#L417)
+
+*Problem.* `send_due` now reads pages of 50 rows in the order of the row id, and sorts only inside one page. The id is a hash. The F4 plan asks for the oldest `(queued_at_secs, key)` first, and the code did that before this fix. No deviation records the change. This is the same fault as R5, in the other queue. The new loop also skips a row that cannot be decoded, with no warning.
+
+*Failure case (proven with a temporary unit test).* 60 rows are due, and the oldest one has the highest id. 20 new rows arrive before each next drive. After 6 drives and 120 sends, the oldest row is still `queued`. In real use the drives follow each other, so the queue empties if new rows come slower than that. Then the order is wrong, but nothing is lost.
+
+*Fix.* Read all pages and keep only the oldest rows, as `poll_sent` does now with `keep_oldest`. Keep the id and the time only, and load the full row (with its envelope) just before the send. Rows that the day limit stops must not block the rows behind them. Add a warning for a row that cannot be decoded.
+
+*Status:* Open
+
+#### R17 — minor — A new version of a friend's want can still lose its match job
+
+*Where:* [forwarded.rs:101-116](../../../../crates/roym_exchange/src/app/matching_jobs/forwarded.rs#L101), [friends/wants.rs:161-175](../../../../crates/roym_exchange/src/app/friends/wants.rs#L161)
+
+*Problem.* The fix of R8 handles a want row that is missing. When a friend sends a new version, the old row is still there. The job has the new record id, and the row has the old one. `open_want` answers `Closed`, and the job is deleted.
+
+*Failure case (proven with a temporary unit test that does the steps in this order).* Version 1 is stored and worked. The job of version 2 is written. A drive runs. Then the row of version 2 is stored. No job is left. A repeat of version 2 does nothing, so the new version is not matched with the offerings that are already listed.
+
+*Fix.* When the record id of the row is not the record id of the job, answer `Missing`, so that the job tries again. A job for a really old version cannot exist, because a new version overwrites the job under the same key. Add the test for a new version.
+
+*Status:* Open
+
+#### R18 — minor — The friend send step reads every waiting row again for each row it handles
+
+*Where:* [friend_sends.rs:253-275](../../../../crates/roym_exchange/src/app/drive/friend_sends.rs#L253), index at [sends.rs:143](../../../../crates/roym_exchange/src/app/friends/sends.rs#L143)
+
+*Problem.* To find the oldest row, `due_row` loads and decodes all waiting rows of the friend. The loop calls it for each row, up to 100 times in a drive. A withdrawal row also holds its signed envelope. The new index on `queued_at_secs` is not used by any filter or order.
+
+*Failure case (measured on the release WASM guest with a debug host, so a real node is faster).* 1,000 match rows wait for one friend, and their want is gone, so each row is only deleted. One drive needs 2.6 s and deletes 36 to 49 rows. `again` stays true, so more than 20 such drives follow each other. A drive with no waiting rows needs 0.1 s.
+
+*Fix.* Read the waiting rows of a friend once in a drive. Keep the ids and the times, sorted, and load one row when its turn comes. Remove the index if nothing uses it.
+
+*Status:* Open
+
+#### R19 — minor — Two records are not correct
+
+*Where:* [plan section 10](slice-f5-implementation-plan.md#L1343), [EM change doc](../../changes/roym-exchange-membership/change.md), the F5 row of [status.md](status.md)
+
+*Problem.*
+
+1. The box "The times of S6 are in section 7.4 and under their stops" is ticked. The offering job takes 2.0 s, and its stop is 1 s. The owner accepted this, but the box does not say so. The fixes also changed the reads of this job, and the time was not measured again.
+2. The records give 2,740,146 bytes for the `exchange` component, so it looks 59 KB under its stop. A build at this sha here (`cargo component build --release`, Rust 1.101.0) gives 2,798,410 bytes. That is only 1,206 bytes under the stop of 2,799,616. At `4bc07104` the same tools gave 2,793,871.
+
+*Failure case.* The next change to `exchange` goes over the stop, and the author believes that there is space.
+
+*Fix.* Add "or the owner accepted it (offering job time)" to the box. Measure the size on a clean build and write the Rust version next to it. Use the larger number if both are correct.
+
+*Status:* Open
+
+### Small notes, not counted
+
+- In `forwarded.rs`, after 50 matches the job still checks each remaining offering, only to count the cut once. A `break` after the count does the same with less work.
+- When the host has lost the status of an open call and the publication of that row cannot be read, `send_again` gives an error in each drive, and this friend gets nothing more. The wait of R3 covers only waiting rows. This is very rare.
+- The fix commits have only a subject line. `AGENTS.md` asks for a body that says what and why.
+- The box for `mise run verify` and `mise run demo` is still open, and that is correct. Both must run before the PR is ready.
