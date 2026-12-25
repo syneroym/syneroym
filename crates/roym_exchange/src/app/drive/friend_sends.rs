@@ -39,7 +39,7 @@ use super::{
 mod tests;
 
 const MAX_SENDS_PER_DRIVE: usize = 2;
-/// The most waiting rows of all friends that one drive reads.
+/// The most waiting rows one drive handles before it stops looking.
 const MAX_ROWS_EXAMINED: u32 = 100;
 const MAX_OLD_ROWS_PER_DRIVE: u32 = 100;
 /// A send starts only with this much of the drive's time left.
@@ -47,6 +47,8 @@ const SEND_FLOOR_MS: u64 = 500;
 const RETRY_UNTIL_SECS: u64 = 30 * 86_400;
 /// The wait of a row whose want cannot be sent now.
 const NOT_LISTED_WAIT_SECS: u64 = 3_600;
+/// The wait of a row whose send raised an error.
+const ERROR_WAIT_SECS: u64 = 3_600;
 const CALL_ROW: &str = "friend-call";
 const TURN_KEY: &str = "friend-turn";
 
@@ -152,25 +154,26 @@ async fn first_rows<H: AppHost>(
 
 impl<H: AppHost> Run<'_, '_, H> {
     async fn run(mut self, deadline_ms: u64) -> Result<bool, String> {
+        let mut sent = 0;
         for call in self.open_calls().await? {
-            if let Err(e) = self.read_call(&call).await {
-                self.warnings.push(format!("friend call {}: {e}", call.row_id));
+            match self.read_call(&call, deadline_ms, &mut sent).await {
+                Ok(true) => self.pass_turn(&call.friend).await?,
+                Ok(false) => {}
+                Err(e) => self.warnings.push(format!("friend call {}: {e}", call.row_id)),
             }
         }
         let mut friends = self.friends_in_turn().await?;
-        let mut sent = 0;
         let mut examined = 0;
         while sent < MAX_SENDS_PER_DRIVE && examined < MAX_ROWS_EXAMINED {
-            let now_ms = clock::now_ms().max(0) as u64;
-            if deadline_ms.saturating_sub(now_ms) < SEND_FLOOR_MS {
+            if !self.can_start_send(deadline_ms) {
                 break;
             }
-            let Some(row) = self.next_row(&friends).await? else {
+            let Some(mut row) = self.next_row(&friends).await? else {
                 break;
             };
             let friend = row.friend.clone();
             examined += 1;
-            match self.send(row).await {
+            match self.send(&mut row).await {
                 Ok(true) => {
                     sent += 1;
                     self.pass_turn(&friend).await?;
@@ -179,16 +182,32 @@ impl<H: AppHost> Run<'_, '_, H> {
                 Ok(false) => {}
                 Err(e) => {
                     self.warnings.push(format!("friend send to {friend}: {e}"));
-                    break;
+                    row.not_before_secs = self.now.saturating_add(ERROR_WAIT_SECS);
+                    if let Err(store_err) = sends::store(self.host, &row).await {
+                        self.warnings.push(format!("friend send to {friend}: {store_err}"));
+                    }
                 }
             }
         }
         Ok(self.next_row(&friends).await?.is_some())
     }
 
+    fn can_start_send(&self, deadline_ms: u64) -> bool {
+        deadline_ms.saturating_sub(clock::now_ms().max(0) as u64) >= SEND_FLOOR_MS
+    }
+
     async fn open_calls(&self) -> Result<Vec<OpenCall>, String> {
         let filter = json!({ "row_kind": CALL_ROW }).to_string();
-        paging::query_all(self.host, NODE_STATE, Some(filter)).await
+        let mut calls: Vec<OpenCall> =
+            paging::query_all(self.host, NODE_STATE, Some(filter)).await?;
+        let last: Option<Value> = get_json(self.host, NODE_STATE, TURN_KEY).await?;
+        if let Some(last) = last.as_ref().and_then(|v| v.get("friend")).and_then(Value::as_str)
+            && let Some(at) = calls.iter().position(|call| call.friend == last)
+        {
+            let next = (at + 1) % calls.len();
+            calls.rotate_left(next);
+        }
+        Ok(calls)
     }
 
     /// The listed friends, and those that have left the list but still have a
@@ -217,13 +236,12 @@ impl<H: AppHost> Run<'_, '_, H> {
 
     /// The next due row of the first friend that has no open call.
     async fn next_row(&self, friends: &[String]) -> Result<Option<FriendSend>, String> {
-        let share = MAX_ROWS_EXAMINED / u32::try_from(friends.len().max(1)).unwrap_or(1);
         for friend in friends {
             let open: Option<OpenCall> = get_json(self.host, NODE_STATE, &call_id(friend)).await?;
             if open.is_some() {
                 continue;
             }
-            if let Some(row) = self.due_row(friend, share.max(1)).await? {
+            if let Some(row) = self.due_row(friend).await? {
                 return Ok(Some(row));
             }
         }
@@ -232,7 +250,7 @@ impl<H: AppHost> Run<'_, '_, H> {
 
     /// Ends go before new wants, and wants before matches. Within each, the
     /// oldest goes first.
-    async fn due_row(&self, friend: &str, limit: u32) -> Result<Option<FriendSend>, String> {
+    async fn due_row(&self, friend: &str) -> Result<Option<FriendSend>, String> {
         let classes = [
             json!({ "what": { "$in": ["withdrawn", "paused"] } }),
             json!({ "kind": "want" }),
@@ -244,8 +262,10 @@ impl<H: AppHost> Run<'_, '_, H> {
                 { "friend": friend },
                 { "not_before_secs": { "$lte": self.now } },
                 class,
-            ] });
-            let rows = first_rows(self.host, filter, limit).await?;
+            ] })
+            .to_string();
+            let rows: Vec<(String, FriendSend)> =
+                paging::query_all_with_ids(self.host, FRIEND_SENDS, Some(filter)).await?;
             if let Some((_, row)) =
                 rows.into_iter().min_by_key(|(id, row)| (row.queued_at_secs, id.clone()))
             {
@@ -256,16 +276,16 @@ impl<H: AppHost> Run<'_, '_, H> {
     }
 
     /// Makes the call for one waiting row. `false` when no call was made.
-    async fn send(&mut self, mut row: FriendSend) -> Result<bool, String> {
-        let frame = match self.outgoing(&row).await? {
+    async fn send(&mut self, row: &mut FriendSend) -> Result<bool, String> {
+        let frame = match self.outgoing(row).await? {
             Outgoing::Frame(frame) => frame,
             Outgoing::Wait => {
                 row.not_before_secs = self.now.saturating_add(NOT_LISTED_WAIT_SECS);
-                sends::store(self.host, &row).await?;
+                sends::store(self.host, row).await?;
                 return Ok(false);
             }
             Outgoing::Drop => {
-                self.drop_row(&mut row).await?;
+                self.drop_row(row).await?;
                 return Ok(false);
             }
         };
@@ -282,12 +302,12 @@ impl<H: AppHost> Run<'_, '_, H> {
         if let SendItem::Want { sent_before, .. } = &mut row.item {
             *sent_before = true;
         }
-        sends::store(self.host, &row).await?;
-        match self.enqueue(&row, &call.key, frame).await {
+        sends::store(self.host, row).await?;
+        match self.enqueue(row, &call.key, frame).await {
             Ok(()) => self.end_if_delivered(&call).await?,
             Err(e) => {
                 self.warnings.push(format!("friend send to {}: {e}", row.friend));
-                self.end_failed(&call, row).await?;
+                self.end_failed(&call, row.clone()).await?;
             }
         }
         Ok(true)
@@ -444,20 +464,44 @@ impl<H: AppHost> Run<'_, '_, H> {
         Ok(())
     }
 
-    async fn read_call(&mut self, call: &OpenCall) -> Result<(), String> {
+    async fn read_call(
+        &mut self,
+        call: &OpenCall,
+        deadline_ms: u64,
+        sent: &mut usize,
+    ) -> Result<bool, String> {
         let status = self.status_of(&call.key).await?;
         if matches!(status, Some(QueuedState::Pending | QueuedState::Deposited)) {
-            return Ok(());
+            return Ok(false);
         }
         let Some(row) = self.row_of(call).await? else {
-            return self.close_call(call).await;
+            self.close_call(call).await?;
+            return Ok(false);
         };
         match status {
-            Some(QueuedState::Delivered) => self.end_done(call, row).await,
-            Some(QueuedState::Rejected { .. }) => self.end_failed(call, row).await,
-            Some(QueuedState::GivenUp) => self.given_up(call, row).await,
-            None => self.send_again(call, row).await,
-            Some(QueuedState::Pending | QueuedState::Deposited) => Ok(()),
+            Some(QueuedState::Delivered) => {
+                self.end_done(call, row).await?;
+                Ok(false)
+            }
+            Some(QueuedState::Rejected { .. }) => {
+                self.end_failed(call, row).await?;
+                Ok(false)
+            }
+            Some(QueuedState::GivenUp) => {
+                self.given_up(call, row).await?;
+                Ok(false)
+            }
+            None => {
+                if *sent >= MAX_SENDS_PER_DRIVE || !self.can_start_send(deadline_ms) {
+                    return Ok(false);
+                }
+                let again = self.send_again(call, row).await?;
+                if again {
+                    *sent += 1;
+                }
+                Ok(again)
+            }
+            Some(QueuedState::Pending | QueuedState::Deposited) => Ok(false),
         }
     }
 
@@ -473,25 +517,31 @@ impl<H: AppHost> Run<'_, '_, H> {
     /// The host has no status for a row marked `sent`: the drive stopped before
     /// the call, or the status was deleted. A friend that took the call already
     /// does nothing with a repeat.
-    async fn send_again(&mut self, call: &OpenCall, mut row: FriendSend) -> Result<(), String> {
+    async fn send_again(&mut self, call: &OpenCall, mut row: FriendSend) -> Result<bool, String> {
         let frame = match self.outgoing(&row).await? {
             Outgoing::Frame(frame) => frame,
             Outgoing::Wait => {
                 row.state = SendState::Waiting;
                 row.not_before_secs = self.now.saturating_add(NOT_LISTED_WAIT_SECS);
                 sends::store(self.host, &row).await?;
-                return self.close_call(call).await;
+                self.close_call(call).await?;
+                return Ok(false);
             }
             Outgoing::Drop => {
                 self.drop_row(&mut row).await?;
-                return self.close_call(call).await;
+                self.close_call(call).await?;
+                return Ok(false);
             }
         };
         match self.enqueue(&row, &call.key, frame).await {
-            Ok(()) => self.end_if_delivered(call).await,
+            Ok(()) => {
+                self.end_if_delivered(call).await?;
+                Ok(true)
+            }
             Err(e) => {
                 self.warnings.push(format!("friend send to {}: {e}", row.friend));
-                self.end_failed(call, row).await
+                self.end_failed(call, row).await?;
+                Ok(true)
             }
         }
     }

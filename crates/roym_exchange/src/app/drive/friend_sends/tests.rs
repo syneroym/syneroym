@@ -11,15 +11,15 @@ use syneroym_roym_core::{
     intent::{IntentPayload, IntentStatus},
     method::{
         catalog::IntentKeyInput,
-        exchange::{ExchangeSettings, PublishInput},
+        exchange::{ExchangeSettings, FriendRef, PublishInput},
     },
     paging, store,
     testing::{RecordedTrackedCall, TestHost},
 };
 
-use super::{OpenCall, call_id, run};
+use super::{OpenCall, Run, call_id, run};
 use crate::app::{
-    FRIEND_SENDS, NODE_STATE, SETTINGS, SETTINGS_KEY, counts,
+    FRIEND_SENDS, NODE_STATE, PUBLICATIONS, SETTINGS, SETTINGS_KEY, counts,
     friends::{
         sends::{
             self, FriendSend, MAX_WANT_ROWS_PER_FRIEND, OpenWant, SendItem, SendState, SendWhat,
@@ -29,6 +29,7 @@ use crate::app::{
     },
     matching_jobs,
     publication_ops::{publish, unpublish},
+    status_cache::{self, CacheRowMap},
     synorg,
 };
 
@@ -298,6 +299,125 @@ async fn a_done_or_stopped_row_is_sent_again_for_a_new_version() {
         assert_eq!((again.state, again.tries), (SendState::Waiting, 0));
         assert_ne!(again.call_key(), old_key);
     }
+}
+
+#[tokio::test]
+async fn an_error_on_one_row_waits_on_it_and_the_other_friend_still_gets_its_row() {
+    let (host, bad_id) = exchange_with_want("doors").await;
+    let (good_env, good_id) = want("plumbing", 3, |_| {});
+    put_out(&host, good_env).await;
+    let rows: Vec<(String, FriendSend)> =
+        paging::query_all_with_ids(&host, FRIEND_SENDS, None).await.unwrap();
+    for (id, stored) in rows {
+        let keep = (stored.friend == FRIEND_B && stored.intent_id == bad_id)
+            || (stored.friend == FRIEND_C && stored.intent_id == good_id);
+        if !keep {
+            sends::remove(&host, &id).await.unwrap();
+        }
+    }
+    let bad = row(&host, FRIEND_B, &bad_id).await;
+    host.fail_read(PUBLICATIONS, &bad.record_id);
+    let again = drive(&host).await;
+    assert!(!again, "the failed row waits and is not due again");
+    let after = row(&host, FRIEND_B, &bad_id).await;
+    assert!(after.not_before_secs > clock::now_secs());
+    assert!(calls_to(&host, FRIEND_B).is_empty());
+    assert_eq!(calls_to(&host, FRIEND_C).len(), 1);
+}
+
+#[tokio::test]
+async fn a_repeat_send_obeys_the_floor_and_the_two_send_limit_and_turns() {
+    let host = host_with_friends().await;
+    let mut settings = settings(&host).await;
+    let friends = [FRIEND_B, FRIEND_C, "did:key:zFriendD", "did:key:zFriendE"];
+    settings.friends = friends
+        .iter()
+        .map(|address| FriendRef { address: (*address).to_string(), label: String::new() })
+        .collect();
+    store::put_json(&host, SETTINGS, SETTINGS_KEY, &settings).await.unwrap();
+    store::ensure_coll(&host, NODE_STATE, &[]).await.unwrap();
+    let now = clock::now_secs();
+    for (i, friend) in friends.iter().enumerate() {
+        let row = FriendSend {
+            friend: (*friend).to_string(),
+            intent_id: format!("int_repeat_{i}"),
+            record_id: format!("rec_repeat_{i}"),
+            item: SendItem::Want {
+                what: SendWhat::Withdrawn,
+                sent_before: true,
+                envelope: Some("withdrawn".to_string()),
+            },
+            state: SendState::Sent,
+            tries: 0,
+            not_before_secs: 0,
+            queued_at_secs: now,
+            keep_until_secs: now + 3_600,
+        };
+        sends::store(&host, &row).await.unwrap();
+        let call = OpenCall {
+            row_kind: "friend-call".to_string(),
+            friend: (*friend).to_string(),
+            key: row.call_key(),
+            row_id: row.id(),
+        };
+        store::put_json(&host, NODE_STATE, &call_id(friend), &call).await.unwrap();
+    }
+
+    let short = clock::now_ms().max(0) as u64 + 100;
+    let mut warnings = Vec::new();
+    run(&host, &settings, short, &mut warnings).await.unwrap();
+    assert!(host.tracked_calls().is_empty(), "the floor stops a repeat");
+
+    let again = drive(&host).await;
+    assert!(!again);
+    assert_eq!(host.tracked_calls().len(), 2, "a repeat counts as a send");
+    drive(&host).await;
+    assert_eq!(host.tracked_calls().len(), 4, "the next drive sends the others");
+}
+
+#[tokio::test]
+async fn the_oldest_row_goes_first_even_when_it_has_the_highest_id() {
+    let host = host_with_friends().await;
+    sends::ensure_sends(&host).await.unwrap();
+    let now = clock::now_secs();
+    for i in 0..60u64 {
+        let offering_record_id =
+            if i == 0 { "zzzz-oldest".to_string() } else { format!("a{i:03}") };
+        let row = FriendSend {
+            friend: FRIEND_B.to_string(),
+            intent_id: format!("int_offer_{i}"),
+            record_id: "rec_want".to_string(),
+            item: SendItem::Match {
+                offering_intent_id: format!("int_offer_{i}"),
+                offering_record_id: offering_record_id.clone(),
+            },
+            state: SendState::Waiting,
+            tries: 0,
+            not_before_secs: 0,
+            queued_at_secs: if i == 0 { now - 1_000 } else { now - 100 + i },
+            keep_until_secs: now + 3_600,
+        };
+        assert!(row.id().ends_with(&offering_record_id));
+        sends::store(&host, &row).await.unwrap();
+    }
+    let settings = settings(&host).await;
+    let views = status_cache::load_views(&host, &settings, now).await.unwrap();
+    let mut tallies = counts::load(&host).await.unwrap();
+    let mut warnings = Vec::new();
+    let held = Run {
+        host: &host,
+        settings: &settings,
+        views: &views,
+        now,
+        counts: &mut tallies,
+        cache_rows: CacheRowMap::new(),
+        warnings: &mut warnings,
+    };
+    let found = held.due_row(FRIEND_B).await.unwrap().unwrap();
+    assert!(matches!(
+        found.item,
+        SendItem::Match { ref offering_intent_id, .. } if offering_intent_id == "int_offer_0"
+    ));
 }
 
 #[tokio::test]
