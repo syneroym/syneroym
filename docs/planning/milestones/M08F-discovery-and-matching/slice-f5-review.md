@@ -819,7 +819,7 @@ So a fast node with normal envelopes is safe. A slow node with a full queue can 
 
 *Fix.* Start the 1.5 s window after the listing, and always try at least one row when the drive has time left. Better: keep the envelope in its own collection, under the same key. Then the listing, `has_work` and the counts read only small rows, and the last row of the table is also solved. If the second part is not done now, add it to the backlog.
 
-*Status:* Fixed (94af2411) — the 1.5 s send window starts after the due-row listing and at least one row is tried while the drive has deadline left; the separate envelope collection is deferred to the backlog.
+*Status:* Fixed (d36d17b8) — the 1.5 s send window starts after the due-row listing and at least one row is tried while the drive has deadline left; the separate envelope collection is deferred to the backlog.
 
 #### R21 — minor — The `exchange` component is over its size stop on a clean Linux build
 
@@ -835,7 +835,7 @@ The author measured 2,736,473 bytes with the same Rust version. The cause of the
 
 *Owner decision (2026-12-25):* the size of 2,813,438 bytes is accepted. No new stop was set. The records still have to be corrected.
 
-*Status:* Fixed (72303db6) — records and PR text now give the clean Linux x86-64 Rust 1.101.0 size 2 813 438 bytes at `df6a1b59` (13 822 bytes over the stop, and accepted by the owner on 2026-12-25) and the macOS aarch64 Rust 1.101.0 size 2 812 504 bytes at `94af2411`, with Linux x86-64 as the reference build.
+*Status:* Fixed (04476979) — records and PR text now give the clean Linux x86-64 Rust 1.101.0 size 2 813 438 bytes at `df6a1b59` (13 822 bytes over the stop, and accepted by the owner on 2026-12-25) and the macOS aarch64 Rust 1.101.0 size 2 812 504 bytes at `d36d17b8`, with Linux x86-64 as the reference build.
 
 #### R22 — minor — A publish test fails when the machine is slow
 
@@ -847,7 +847,7 @@ The author measured 2,736,473 bytes with the same Rust version. The cause of the
 
 *Fix.* Do not depend on the time of the setup. For example, switch the wake of `exchange` off in this test, or give it a long interval. Do not remove the check of 1.5 s, and do not add more retries.
 
-*Status:* Open
+*Status:* Fixed (8a04b60b) — the exchange in this test uses a one-day wake interval with no event triggers, so no drive runs between the two stops and the publish; the test passed in 54.5 s.
 
 ### Small notes, not counted
 
