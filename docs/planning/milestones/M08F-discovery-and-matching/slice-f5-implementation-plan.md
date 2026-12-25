@@ -1334,19 +1334,29 @@ audit has passed.
 
 ## 10. Exit criteria
 
-- [x] The owner's answers are in the EM doc and the IM doc.
-- [x] Every criterion of section 3.1 has a Test cell that names a test which proves it.
+- [x] The owner's answers are in the EM doc and the IM doc. *Proof:* D-EM-31 and D-EM-32 (EM doc), and the two IM-12 rows under "Added for F5" (IM doc).
+- [x] Every criterion of section 3.1 has a Test cell that names a test which proves it. *Proof:* at the close, every test and file name in the Test cells of the three docs was looked up in the code.
 - [x] A search on one node finds an offering on a friend's node, and the person sees
-      both names (T32, T34).
+      both names (T32, T34). *Proof:* `a_search_reaches_a_friend_and_still_answers_when_it_is_off`
+      and demo story 95.
 - [x] With the friend off, the own results come in time and the friend is named (T32).
+      *Proof:* the second half of the same two-node test.
 - [x] A forwarded want brings one notification, and none after it is closed (T33).
+      *Proof:* `a_want_passed_to_a_friend_is_matched_and_a_closed_one_is_not`.
 - [x] A burst of searches leaves a `call-all` slot for the drive (T35).
+      *Proof:* `a_burst_of_searches_waits_for_a_slow_friend_in_at_most_two_batches`.
 - [x] The times of S6 are in section 7.4 and under their stops, or the owner accepted
-      it (offering job time).
-- [x] Both builds give the same answers (T26).
-- [x] No component is over its stop, or the owner agreed to a new one.
-- [x] Backlog, living docs and change docs are as in sections 8 and 9.
-- [ ] `mise run verify` passes with no `--skip`, and `mise run demo` passes.
+      it (offering job time). *Proof:* section 7.4. The offering job drive takes 2.0 s,
+      over its 1 s stop; the owner accepted it on 2026-12-25.
+- [x] Both builds give the same answers (T26). *Proof:* parity scenarios 342 to 345.
+- [x] No component is over its stop, or the owner agreed to a new one. *Proof:* `exchange`
+      is 2 813 438 bytes, over its stop of 2 799 616; the owner accepted up to 2 816 120
+      bytes on 2026-12-25. The others are under their stops.
+- [x] Backlog, living docs and change docs are as in sections 8 and 9. *Proof:* checked
+      again at the close; the close commit corrects what was still wrong.
+- [x] `mise run verify` passes with no `--skip`, and `mise run demo` passes. *Proof:*
+      all 17 gates passed on 2026-12-26. The `e2e` gate runs the demo suite too: 25
+      passed, story 95 included.
 
 ## 11. What F5 does not do
 

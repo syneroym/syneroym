@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
+    area::Area,
     browse::{BrowseOutput, BrowseQuery, BrowseResult, SourceError},
     membership::{MembershipLabel, MembershipPair},
     method::exchange::{
@@ -252,7 +253,7 @@ fn two_versions() -> (Offer, Offer) {
     let key = Identity::generate().unwrap();
     let issuer = substrate::derive_did_key(&key.public_key());
     let version = |title: &str, at: u64| {
-        let area = syneroym_roym_core::area::Area::Circle { lat_e6: 0, lon_e6: 0, radius_m: 1_000 };
+        let area = Area::Circle { lat_e6: 0, lon_e6: 0, radius_m: 1_000 };
         let (intent_id, record_id, envelope) = sign_offering_with_version(
             &key,
             &issuer,

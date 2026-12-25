@@ -4,7 +4,10 @@ use syneroym_roym_core::{
     wire_slot::{self, Window},
 };
 
-use super::{QueueRow, QueueState, ensure_queue, register_local_inbox, run_queue, sent_row};
+use super::{
+    super::NOTIFY_STORE, QueueRow, QueueState, ensure_queue, register_local_inbox, run_queue,
+    sent_row,
+};
 use crate::app::{
     NOTIFY_QUEUE,
     matching_jobs::tests::{open_settings, seed_intent, want},
@@ -67,9 +70,7 @@ async fn a_day_limited_row_does_not_block_the_row_behind_it() {
     ensure_queue(&host).await.unwrap();
     let day_key = "day:notify:did:key:zInboxA|did:key:zOwner";
     for _ in 0..20 {
-        wire_slot::bump(&host, super::super::NOTIFY_STORE, day_key, now, 20, Window::Day)
-            .await
-            .unwrap();
+        wire_slot::bump(&host, NOTIFY_STORE, day_key, now, 20, Window::Day).await.unwrap();
     }
     let limited = queued_row(
         "zzz-day-limited",

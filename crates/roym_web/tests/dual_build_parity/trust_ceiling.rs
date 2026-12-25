@@ -1,6 +1,6 @@
 //! Canned ceiling and limited-result source pages for the find fan-out tests.
 
-use std::sync::OnceLock;
+use std::{array, sync::OnceLock};
 
 use serde_json::{Value, json};
 use syneroym_identity::{
@@ -269,7 +269,7 @@ const OWN_PAGE_BYTES: usize = 352 * 1024;
 const FRIEND_PART_BYTES: usize = 96 * 1024;
 
 fn build_all_ceiling_responses() -> [String; 8] {
-    core::array::from_fn(ceiling_response)
+    array::from_fn(ceiling_response)
 }
 
 fn ceiling_friend_did(idx: usize, friend: usize) -> String {
