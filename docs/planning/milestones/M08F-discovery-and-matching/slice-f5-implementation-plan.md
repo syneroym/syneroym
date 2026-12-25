@@ -1340,7 +1340,8 @@ audit has passed.
 - [x] With the friend off, the own results come in time and the friend is named (T32).
 - [x] A forwarded want brings one notification, and none after it is closed (T33).
 - [x] A burst of searches leaves a `call-all` slot for the drive (T35).
-- [x] The times of S6 are in section 7.4 and under their stops.
+- [x] The times of S6 are in section 7.4 and under their stops, or the owner accepted
+      it (offering job time).
 - [x] Both builds give the same answers (T26).
 - [x] No component is over its stop, or the owner agreed to a new one.
 - [x] Backlog, living docs and change docs are as in sections 8 and 9.
