@@ -1,5 +1,7 @@
 //! Notification queue caps and pruning.
 
+use std::collections::BinaryHeap;
+
 use serde_json::{Value, json};
 use syneroym_app_host::{
     AppDataLayer, AppHost,
@@ -8,14 +10,31 @@ use syneroym_app_host::{
 use syneroym_roym_core::{method::exchange::MatchingCounts, paging};
 
 use super::{
-    DAY_SECS, NOTIFY_QUEUE, NOTIFY_STOPS, QueueRow, QueueState, STOP_SECS, ensure_queue,
-    ensure_stops,
+    DAY_SECS, NOTIFY_QUEUE, NOTIFY_STOPS, QueueRow, STOP_SECS, ensure_queue, ensure_stops,
 };
 
 /// Rows deleted per prune query in one drive.
 const PRUNE_BATCH: u32 = 200;
+/// Rows read per page while evicting finished rows.
+const EVICT_PAGE: u32 = 200;
 /// Oldest finished rows evicted together when their cap is reached.
 const EVICT_BATCH: usize = 100;
+
+fn pending_filter() -> String {
+    json!({ "$or": [
+        { "state": "queued" },
+        { "$and": [{ "state": "sent" }, { "stopped": { "$ne": true } }] },
+    ] })
+    .to_string()
+}
+
+fn finished_filter() -> String {
+    json!({ "$or": [
+        { "state": "done" },
+        { "$and": [{ "state": "sent" }, { "stopped": true }] },
+    ] })
+    .to_string()
+}
 
 /// Pending and finished row counts read once per job or drive.
 #[derive(Debug, Clone, Copy)]
@@ -32,17 +51,8 @@ impl QueueCaps {
         pending_cap: usize,
         finished_cap: usize,
     ) -> Result<Self, String> {
-        let rows: Vec<QueueRow> = paging::query_all(host, NOTIFY_QUEUE, None).await?;
-        let mut pending = 0usize;
-        let mut finished = 0usize;
-        for row in rows {
-            let is_stopped = row.state == QueueState::Sent && row.stopped;
-            if row.state == QueueState::Done || is_stopped {
-                finished += 1;
-            } else {
-                pending += 1;
-            }
-        }
+        let pending = paging::count(host, NOTIFY_QUEUE, Some(pending_filter())).await?;
+        let finished = paging::count(host, NOTIFY_QUEUE, Some(finished_filter())).await?;
         Ok(Self { pending_cap, finished_cap, pending, finished })
     }
 
@@ -84,25 +94,29 @@ impl QueueCaps {
     }
 }
 
-fn is_finished_row(row: &QueueRow) -> bool {
-    row.state == QueueState::Done || (row.state == QueueState::Sent && row.stopped)
-}
-
 async fn evict_finished<H: AppHost>(
     host: &H,
     excess: usize,
     counts: &mut MatchingCounts,
 ) -> Result<(), String> {
-    let mut finished: Vec<(String, QueueRow)> =
-        paging::query_all_with_ids(host, NOTIFY_QUEUE, None).await?;
-    finished.retain(|(_, row)| is_finished_row(row));
-    finished.sort_by(|a, b| {
-        a.1.keep_until_secs
-            .cmp(&b.1.keep_until_secs)
-            .then_with(|| a.1.queued_at_secs.cmp(&b.1.queued_at_secs))
-            .then_with(|| a.0.cmp(&b.0))
-    });
-    for (id, _) in finished.into_iter().take(excess) {
+    if excess == 0 {
+        return Ok(());
+    }
+    let mut oldest: BinaryHeap<(u64, u64, String)> = BinaryHeap::with_capacity(excess + 1);
+    let mut pages =
+        paging::Pages::new(host, NOTIFY_QUEUE, Some(finished_filter())).with_page_size(EVICT_PAGE);
+    while let Some(rows) = pages.next_page().await? {
+        for record in rows {
+            let Ok(row) = serde_json::from_slice::<QueueRow>(&record.payload) else {
+                continue;
+            };
+            oldest.push((row.keep_until_secs, row.queued_at_secs, record.id));
+            if oldest.len() > excess {
+                oldest.pop();
+            }
+        }
+    }
+    for (_, _, id) in oldest.into_sorted_vec() {
         AppDataLayer::delete(host, NOTIFY_QUEUE.to_string(), id)
             .await
             .map_err(|e| e.to_string())?;

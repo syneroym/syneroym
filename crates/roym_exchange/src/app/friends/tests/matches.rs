@@ -122,6 +122,9 @@ async fn a_friends_match_is_queued_once_and_sent_with_its_own_envelope() {
     let sent = send_queued(&host).await;
     assert_eq!(sent.len(), 1);
     assert!(sent[0].contains(&offering_id) && sent[0].contains(FRIEND_B), "{}", sent[0]);
+    let finished = queued(&host).await;
+    assert_eq!(finished.len(), 1);
+    assert!(finished[0].matched_envelope.is_none(), "the envelope leaves queued rows");
 }
 
 #[tokio::test]

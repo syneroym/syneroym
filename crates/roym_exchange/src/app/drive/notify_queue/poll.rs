@@ -12,6 +12,29 @@ use super::{
     MAX_POLLS_PER_DRIVE, QueueRow, QueueState, delete_row, write_stop,
 };
 
+/// Rows read per page while choosing which sent rows to poll.
+const POLL_PAGE: u32 = 100;
+
+fn poll_order(row: &QueueRow) -> (u64, &str) {
+    (row.last_polled_secs, row.key.as_str())
+}
+
+fn keep_oldest(candidates: &mut Vec<QueueRow>, row: QueueRow) {
+    if candidates.len() < MAX_POLLS_PER_DRIVE {
+        candidates.push(row);
+        return;
+    }
+    let mut worst = 0;
+    for i in 1..candidates.len() {
+        if poll_order(&candidates[i]) > poll_order(&candidates[worst]) {
+            worst = i;
+        }
+    }
+    if poll_order(&row) < poll_order(&candidates[worst]) {
+        candidates[worst] = row;
+    }
+}
+
 pub(super) async fn poll_sent<H: AppHost>(
     host: &H,
     now: u64,
@@ -26,11 +49,17 @@ pub(super) async fn poll_sent<H: AppHost>(
         ]
     })
     .to_string();
-    let mut rows: Vec<QueueRow> = paging::query_all(host, NOTIFY_QUEUE, Some(filter)).await?;
-    rows.sort_by(|a, b| {
-        a.last_polled_secs.cmp(&b.last_polled_secs).then_with(|| a.key.cmp(&b.key))
-    });
-    for mut row in rows.into_iter().take(MAX_POLLS_PER_DRIVE) {
+    let mut candidates: Vec<QueueRow> = Vec::with_capacity(MAX_POLLS_PER_DRIVE);
+    let mut pages = paging::Pages::new(host, NOTIFY_QUEUE, Some(filter)).with_page_size(POLL_PAGE);
+    while let Some(records) = pages.next_page().await? {
+        for record in records {
+            if let Ok(row) = serde_json::from_slice::<QueueRow>(&record.payload) {
+                keep_oldest(&mut candidates, row);
+            }
+        }
+    }
+    candidates.sort_by(|a, b| poll_order(a).cmp(&poll_order(b)));
+    for mut row in candidates {
         if clock::now_ms().max(0) as u64 >= deadline_ms {
             break;
         }
@@ -61,6 +90,7 @@ async fn poll_one<H: AppHost>(
 ) -> Result<(), String> {
     let Some(status) = status else {
         row.state = QueueState::Done;
+        row.matched_envelope = None;
         row.last_polled_secs = now;
         put_json(host, NOTIFY_QUEUE, &row.key, row).await?;
         return Ok(());
@@ -68,6 +98,7 @@ async fn poll_one<H: AppHost>(
     match status.state {
         QueuedState::Delivered => {
             row.state = QueueState::Done;
+            row.matched_envelope = None;
             row.last_polled_secs = now;
             put_json(host, NOTIFY_QUEUE, &row.key, row).await?;
         }
@@ -75,6 +106,7 @@ async fn poll_one<H: AppHost>(
             write_stop(host, &row.inbox_address, &row.own_intent_id, &row.own_record_id, now)
                 .await?;
             row.stopped = true;
+            row.matched_envelope = None;
             row.last_polled_secs = now;
             put_json(host, NOTIFY_QUEUE, &row.key, row).await?;
             counts.notifications_stopped = counts.notifications_stopped.saturating_add(1);

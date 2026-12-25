@@ -46,6 +46,8 @@ use recheck::recheck_row;
 pub(in crate::app) const PENDING_CAP: usize = 5_000;
 pub(in crate::app) const FINISHED_CAP: usize = 50_000;
 pub(in crate::app) const MAX_SENDS_PER_DRIVE: usize = 20;
+/// Rows read per page while sending due notifications.
+const SEND_PAGE: u32 = 50;
 pub(in crate::app) const NOTIFY_WINDOW_MS: u64 = 1_500;
 pub(in crate::app) const MAX_POLLS_PER_DRIVE: usize = 50;
 pub(in crate::app) const RETRY_MAX_SECS: u64 = 7 * 86_400;
@@ -412,30 +414,41 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             ]
         })
         .to_string();
-        let mut rows: Vec<QueueRow> =
-            paging::query_all(self.host, NOTIFY_QUEUE, Some(filter)).await?;
-        rows.sort_by(|a, b| {
-            a.queued_at_secs.cmp(&b.queued_at_secs).then_with(|| a.key.cmp(&b.key))
-        });
         let start_ms = clock::now_ms().max(0) as u64;
         let mut sends = 0usize;
-        for mut row in rows {
-            if sends >= MAX_SENDS_PER_DRIVE {
+        let mut pages =
+            paging::Pages::new(self.host, NOTIFY_QUEUE, Some(filter)).with_page_size(SEND_PAGE);
+        'pages: while sends < MAX_SENDS_PER_DRIVE {
+            let Some(records) = pages.next_page().await? else {
                 break;
-            }
-            let now_ms = clock::now_ms().max(0) as u64;
-            if now_ms >= deadline_ms || now_ms.saturating_sub(start_ms) >= NOTIFY_WINDOW_MS {
-                break;
-            }
-            match self.send_one(&mut row).await {
-                Ok(SendOutcome::Attempted | SendOutcome::Failed) => sends += 1,
-                Ok(SendOutcome::DailyLimited | SendOutcome::Dropped) => {}
-                Err(e) => {
-                    self.warnings.push(format!("notify {}: {e}", row.key));
-                    row.tries = row.tries.saturating_add(1);
-                    row.not_before_secs = self.now.saturating_add(retry_delay_secs(row.tries));
-                    if let Err(put_err) = put_json(self.host, NOTIFY_QUEUE, &row.key, &row).await {
-                        self.warnings.push(format!("notify {}: {put_err}", row.key));
+            };
+            let mut rows: Vec<QueueRow> = records
+                .into_iter()
+                .filter_map(|r| serde_json::from_slice(&r.payload).ok())
+                .collect();
+            rows.sort_by(|a, b| {
+                a.queued_at_secs.cmp(&b.queued_at_secs).then_with(|| a.key.cmp(&b.key))
+            });
+            for mut row in rows {
+                if sends >= MAX_SENDS_PER_DRIVE {
+                    break 'pages;
+                }
+                let now_ms = clock::now_ms().max(0) as u64;
+                if now_ms >= deadline_ms || now_ms.saturating_sub(start_ms) >= NOTIFY_WINDOW_MS {
+                    break 'pages;
+                }
+                match self.send_one(&mut row).await {
+                    Ok(SendOutcome::Attempted | SendOutcome::Failed) => sends += 1,
+                    Ok(SendOutcome::DailyLimited | SendOutcome::Dropped) => {}
+                    Err(e) => {
+                        self.warnings.push(format!("notify {}: {e}", row.key));
+                        row.tries = row.tries.saturating_add(1);
+                        row.not_before_secs = self.now.saturating_add(retry_delay_secs(row.tries));
+                        if let Err(put_err) =
+                            put_json(self.host, NOTIFY_QUEUE, &row.key, &row).await
+                        {
+                            self.warnings.push(format!("notify {}: {put_err}", row.key));
+                        }
                     }
                 }
             }
@@ -530,6 +543,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
         {
             Ok(_) => {
                 row.state = QueueState::Done;
+                row.matched_envelope = None;
                 row.stopped = false;
                 row.tries = row.tries.saturating_add(1);
                 put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
@@ -553,6 +567,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
                 )
                 .await?;
                 row.state = QueueState::Sent;
+                row.matched_envelope = None;
                 row.stopped = true;
                 row.tries = row.tries.saturating_add(1);
                 put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
@@ -586,6 +601,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             return self.fail_row(row, day_key, format!("inbox.notify enqueue: {e}")).await;
         }
         row.state = QueueState::Sent;
+        row.matched_envelope = None;
         row.stopped = false;
         row.tries = row.tries.saturating_add(1);
         put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
