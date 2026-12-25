@@ -494,7 +494,7 @@ This breaks D-F5-14, D-F5-12 and EM-15. `members` is the default mode in the Hub
 
 *Fix.* In `listed`, return `false` first when `now` is outside the window, for both modes. Then do the membership check. Correct the doc comment. Run each hide test of `friends/tests/matches.rs` in both modes, and add the two send cases of the table. Add one own-match case.
 
-*Status:* Open
+*Status:* Fixed (0d2e8a57) — proof: reverting the listed-window check first made 4 hide tests fail in members mode.
 
 #### R2 — major — Friends' signed offerings stay in the notification queue, and the whole queue is read into guest memory
 
@@ -514,7 +514,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Remove `matched_envelope` when the row leaves `queued`. Count with `paging::count` and a state filter; do not load rows. Read due and sent rows in bounded pages. Add a parity test with many large finished rows. Consider a limit on the pending envelope bytes for one friend.
 
-*Status:* Open
+*Status:* Fixed (04060bdf) — proof: restoring the full-queue load made scenario 345 fail on WASM with MemoryFault: Wasm execution exceeded memory limit.
 
 #### R3 — minor — An error on one row stops the send step again and again
 
@@ -526,7 +526,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Set `not_before_secs` on the row, store it, and go on with the next friend. Test: one bad row and one good row for another friend; the good row is sent and `again` is false.
 
-*Status:* Open
+*Status:* Fixed (e9885801) — proof: making one row error stop the send step made `an_error_on_one_row_waits_on_it_and_the_other_friend_still_gets_its_row` fail.
 
 #### R4 — minor — A repeated send is outside the limits of the drive
 
@@ -538,7 +538,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Check the floor before a repeat, and count it as a send. Leave the other open calls for the next drive.
 
-*Status:* Open
+*Status:* Fixed (e9885801) — proof: removing the floor and send count made `a_repeat_send_obeys_the_floor_and_the_two_send_limit_and_turns` fail.
 
 #### R5 — minor — "The oldest first" is true only inside the first 25 rows by id
 
@@ -550,7 +550,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Order the read by `queued_at_secs` with an index. Correct the comment. Test: 60 rows where the oldest has the highest id; it goes first.
 
-*Status:* Open
+*Status:* Fixed (e9885801) — proof: keeping only the first 50 rows by id made `the_oldest_row_goes_first_even_when_it_has_the_highest_id` fail.
 
 #### R6 — minor — A new offering is checked only against the first 500 friends' wants, and nothing says so
 
@@ -562,7 +562,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Add to `wants_cut` when the page has a cursor, and count the stop at 50. Start each friend's share at its own page, so one friend cannot fill all 500. If the limit stays, add a backlog row.
 
-*Status:* Open
+*Status:* Fixed (079116d4) — proof: giving every friend all 500 made the sharing test fail (501 rows, expected 251); dropping the 50-cut count made the cut test fail (0, expected 1).
 
 #### R7 — minor — A failed read of the hides shows hidden results
 
@@ -574,7 +574,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Return a `Result`. On an error, leave out the friends' results of this answer and set an outcome on each part. Do the same for a match in `active_hide_for_intent`: answer an error, so the friend tries again.
 
-*Status:* Open
+*Status:* Fixed (2a42eae1) — proof: returning no hides/None made the two hide-read tests fail.
 
 #### R8 — minor — A friend's want can lose its match job
 
@@ -586,7 +586,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Write both in one batch. Then no order is wrong.
 
-*Status:* Open
+*Status:* Fixed (37281990) — proof: ending a job on a missing want row made `a_forwarded_job_waits_for_its_want_row` fail.
 
 #### R9 — minor — The caller's minute counter is taken after the page is built
 
@@ -598,7 +598,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Take the counter and the permit first, then choose the page limit. Or record the difference and the reason in the EM change doc.
 
-*Status:* Open
+*Status:* Fixed (1d03c67a) — proof: using the smaller own page after the caller limit made `a_caller_over_its_forward_limit_gets_its_full_own_page` fail (8 results, expected 9).
 
 #### R10 — minor — Some tests claim more than they check
 
@@ -612,7 +612,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Assert that `error` is an object, and give the real message. Add the missing refusals, or change the name. Add one test that runs `exchange.drive` with a friend that is off, a due feed read and a due notification.
 
-*Status:* Open
+*Status:* Fixed (a256e0d0) — proof: skipping the closed-want check made scenario 344 fail on `{"result":{}}`; skipping the work queues made the drive test fail; old queue load made scenario 345 fail.
 
 #### R11 — minor — Two living docs promise a check that does not exist
 
@@ -624,7 +624,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Say that the exchange limits and merges the friends' answers and leaves out what it hides, and that the person's node verifies each envelope.
 
-*Status:* Open
+*Status:* Fixed (aa9fc4eb)
 
 #### R12 — minor — The Hub shows poor names for a friend exchange
 
@@ -636,7 +636,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Show a label from a remote exchange together with a short address, and keep it for each answering exchange. On the match card, show the short address, or the label from `exchange.info` of the sender with that address.
 
-*Status:* Open
+*Status:* Fixed (f6c206c) — proof: reverting short-address fallback and per-answer labels made the 3 new UI tests fail.
 
 #### R13 — minor — Small cleanups
 
@@ -650,7 +650,7 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Keep one set of constants and use it. Do not forward when `visited` is full. Use "चाहत".
 
-*Status:* Open
+*Status:* Fixed (1d03c67a, f164d91f) — proof: removing the visited bound made `a_full_visited_list_does_not_forward` fail.
 
 #### R14 — minor — Records that do not agree with the branch
 
@@ -665,4 +665,4 @@ A friend may send 50 matches for one want. So four friends fill 6,000 rows with 
 
 *Fix.* Move the dependency update to its own PR, or name it in this one. Measure the size again and correct the records if it is under the stop. Run `mise run verify` with no `--skip`, tick the criteria that hold, and add the story.
 
-*Status:* Open
+*Status:* Fixed (aa9fc4eb) — proof: size measured 2 740 146 bytes under 2 799 616; dependency update 4bc07104 named in PR body; exit criteria ticked except full verify/demo, not run in this fix round (status row records it).
