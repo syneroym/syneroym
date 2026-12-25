@@ -308,6 +308,28 @@ async fn a_hidden_offering_is_not_sent_as_a_friends_match() {
 }
 
 #[tokio::test]
+async fn an_unreadable_hide_answers_an_error_for_a_friends_match() {
+    let (host, want_id) = host_that_sent_a_want().await;
+    let (envelope, offering_id) = offer("chair", |_| {});
+    let hide = HideDecisionRow {
+        record_id: "rec_hide".to_string(),
+        member_did: "did:key:zMember".to_string(),
+        intent_id: offering_id,
+        about: String::new(),
+        rule: "conduct".to_string(),
+        reason: "test".to_string(),
+        until_secs: None,
+        issued_at_secs: clock::now_secs(),
+        envelope: "{}".to_string(),
+    };
+    store::ensure_coll(&host, DECISIONS, &[]).await.unwrap();
+    store::put_json(&host, DECISIONS, &hide.record_id, &hide).await.unwrap();
+    let err = told(&host, &want_id, &envelope).await.unwrap_err();
+    assert!(err.contains("owner"), "{err}");
+    assert!(queued(&host).await.is_empty());
+}
+
+#[tokio::test]
 async fn a_friend_has_a_limit_of_matches_for_one_want() {
     let (host, want_id) = host_that_sent_a_want().await;
     let (first, _) = offer("chair-0", |_| {});

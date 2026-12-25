@@ -315,6 +315,29 @@ async fn what_this_exchange_hides_is_left_out_of_a_friends_results_until_the_hid
 }
 
 #[tokio::test]
+async fn a_failed_hide_read_leaves_out_friends_results_and_marks_their_parts() {
+    let host = person(&[BOB]).await;
+    own_offering(&host, "int_own", "{}", clock::now_secs());
+    answers(&host, BOB, vec![hit("int_far", "{}")]);
+    let hide = HideDecisionRow {
+        record_id: "rec_hide".to_string(),
+        member_did: "did:key:zMember".to_string(),
+        intent_id: "int_far".to_string(),
+        about: String::new(),
+        rule: "conduct".to_string(),
+        reason: "test".to_string(),
+        until_secs: None,
+        issued_at_secs: clock::now_secs(),
+        envelope: "{}".to_string(),
+    };
+    store::ensure_coll(&host, DECISIONS, &[]).await.unwrap();
+    store::put_json(&host, DECISIONS, &hide.record_id, &hide).await.unwrap();
+    let output = search(&host, json!({})).await;
+    assert_eq!(ids(&output), vec!["int_own"]);
+    assert_eq!(parts(&output), vec![(BOB, PartOutcome::Unreadable)]);
+}
+
+#[tokio::test]
 async fn a_second_search_in_one_time_step_has_its_own_results_and_no_friend() {
     let host = person(&[BOB]).await;
     own_offering(&host, "int_own", "{}", clock::now_secs());

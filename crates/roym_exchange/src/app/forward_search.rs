@@ -167,12 +167,15 @@ async fn add_friends<H: AppHost>(
             parts: Vec::new(),
         };
         match answer {
-            Ok(mut output) => {
-                output.results.retain(|result| !hidden.contains(&result.intent_id));
-                part.next_cursor = output.next_cursor;
-                part.memberships = output.memberships;
-                friends.push(FriendResults { address, results: output.results });
-            }
+            Ok(mut output) => match &hidden {
+                Ok(hidden) => {
+                    output.results.retain(|result| !hidden.contains(&result.intent_id));
+                    part.next_cursor = output.next_cursor;
+                    part.memberships = output.memberships;
+                    friends.push(FriendResults { address, results: output.results });
+                }
+                Err(_) => part.outcome = PartOutcome::Unreadable,
+            },
             Err(outcome) => part.outcome = outcome,
         }
         own.parts.push(part);

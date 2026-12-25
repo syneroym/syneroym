@@ -122,13 +122,6 @@ async fn load_intent_decisions<H: AppHost>(
     paging::query_all(host, DECISIONS, Some(filter)).await
 }
 
-async fn load_intent_decisions_best_effort<H: AppHost>(
-    host: &H,
-    intent_id: &str,
-) -> Vec<HideDecisionRow> {
-    load_intent_decisions(host, intent_id).await.unwrap_or_default()
-}
-
 pub(in crate::app) async fn cut<H: AppHost>(
     host: &H,
     intent_id: &str,
@@ -352,12 +345,12 @@ pub(in crate::app) async fn active_hide_for_intent<H: AppHost>(
     intent_id: &str,
     now: u64,
 ) -> Result<Option<HideDecisionRow>, String> {
-    let rows = load_intent_decisions_best_effort(host, intent_id).await;
+    let rows = load_intent_decisions(host, intent_id).await?;
     if rows.is_empty() {
         return Ok(None);
     }
     let Some(owner) = super::issuer_did(host).await else {
-        return Ok(None);
+        return Err("this installation has no recorded owner".to_string());
     };
     Ok(active_hide(&rows, &owner, intent_id, now).cloned())
 }
@@ -367,28 +360,28 @@ pub(in crate::app) async fn hidden_intents<H: AppHost>(
     host: &H,
     intent_ids: &[String],
     now: u64,
-) -> BTreeSet<String> {
-    if intent_ids.is_empty() || ensure_coll(host, DECISIONS, &[]).await.is_err() {
-        return BTreeSet::new();
+) -> Result<BTreeSet<String>, String> {
+    if intent_ids.is_empty() {
+        return Ok(BTreeSet::new());
     }
+    ensure_coll(host, DECISIONS, &[]).await?;
     let filter = json!({ "intent_id": { "$in": intent_ids } }).to_string();
-    let rows: Vec<HideDecisionRow> =
-        paging::query_all(host, DECISIONS, Some(filter)).await.unwrap_or_default();
+    let rows: Vec<HideDecisionRow> = paging::query_all(host, DECISIONS, Some(filter)).await?;
     if rows.is_empty() {
-        return BTreeSet::new();
+        return Ok(BTreeSet::new());
     }
     let Some(owner) = super::issuer_did(host).await else {
-        return BTreeSet::new();
+        return Err("this installation has no recorded owner".to_string());
     };
     let mut by_intent: BTreeMap<String, Vec<HideDecisionRow>> = BTreeMap::new();
     for row in rows {
         by_intent.entry(row.intent_id.clone()).or_default().push(row);
     }
-    by_intent
+    Ok(by_intent
         .into_iter()
         .filter(|(intent_id, rows)| active_hide(rows, &owner, intent_id, now).is_some())
         .map(|(intent_id, _)| intent_id)
-        .collect()
+        .collect())
 }
 
 /// The newest hide of one intent that is in force and not lifted, among the
