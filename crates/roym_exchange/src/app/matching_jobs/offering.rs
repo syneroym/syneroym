@@ -82,7 +82,11 @@ async fn offer_to_friends<H: AppHost>(
     codes: &[String],
 ) -> Result<(), String> {
     let mut queue = MatchQueue::default();
-    for want in forwarded::wants_for_offering(ctx, codes).await? {
+    let (forwarded_wants, truncated) = forwarded::wants_for_offering(ctx, codes).await?;
+    if truncated {
+        ctx.counts.wants_cut = ctx.counts.wants_cut.saturating_add(1);
+    }
+    for want in forwarded_wants {
         if want.issuer == offering.issuer
             || !browse::evaluate(
                 &want.query,

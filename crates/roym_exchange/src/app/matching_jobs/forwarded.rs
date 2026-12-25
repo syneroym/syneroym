@@ -69,12 +69,17 @@ pub(super) async fn run<H: AppHost>(
     }
     let mut queue = MatchQueue::default();
     let mut queued = 0;
+    let mut cut_counted = false;
     let mut seen = BTreeSet::new();
     for (row, _area_match) in listed {
-        if queued >= MAX_MATCHES_PER_WANT_JOB {
-            break;
-        }
         if !seen.insert(row.intent_id.clone()) || !matches_offering(ctx, &want, &row).await? {
+            continue;
+        }
+        if queued >= MAX_MATCHES_PER_WANT_JOB {
+            if !cut_counted {
+                ctx.counts.notifications_cut = ctx.counts.notifications_cut.saturating_add(1);
+                cut_counted = true;
+            }
             continue;
         }
         let offered = OfferedVersion { intent_id: &row.intent_id, record_id: &row.record_id };
@@ -138,32 +143,41 @@ async fn queue_match<H: AppHost>(
     queue.add(ctx.host, found, ctx.now, ctx.counts).await
 }
 
-/// The friends' wants that may match a new offering, by its categories.
+/// The friends' wants that may match a new offering, by its categories. Each
+/// friend gets a share of the total bound, so one friend cannot take it all.
+/// Returns the wants and whether any friend had more than its share.
 pub(super) async fn wants_for_offering<H: AppHost>(
     ctx: &JobContext<'_, '_, H>,
     codes: &[String],
-) -> Result<Vec<ForwardedWant>, String> {
+) -> Result<(Vec<ForwardedWant>, bool), String> {
     wants::ensure_wants(ctx.host).await?;
     let categories: Vec<_> = codes
         .iter()
         .map(|code| json!({ "categories": { "$regex": format!("|{code}|") } }))
         .collect();
-    let filter = json!({ "$and": [
-        { "status": "active" },
-        { "closes_at_secs": { "$gt": ctx.now } },
-        { "$or": categories },
-    ] })
-    .to_string();
-    let opts = QueryOptions {
-        filter: Some(filter),
-        limit: Some(MAX_FORWARDED_WANTS_PER_OFFERING),
-        cursor: None,
-    };
-    let page = AppDataLayer::query(ctx.host, FORWARDED_WANTS.to_string(), opts)
-        .await
-        .map_err(|e| e.to_string())?;
-    page.records
-        .iter()
-        .map(|record| serde_json::from_slice(&record.payload).map_err(|e| e.to_string()))
-        .collect()
+    let total = MAX_FORWARDED_WANTS_PER_OFFERING as usize;
+    let count = ctx.settings.friends.len().max(1);
+    let base = total / count;
+    let extra = total % count;
+    let mut wants = Vec::new();
+    let mut truncated = false;
+    for (index, friend) in ctx.settings.friends.iter().enumerate() {
+        let share = u32::try_from(base + usize::from(index < extra)).unwrap_or(1);
+        let filter = json!({ "$and": [
+            { "forwarder": friend.address },
+            { "status": "active" },
+            { "closes_at_secs": { "$gt": ctx.now } },
+            { "$or": categories },
+        ] })
+        .to_string();
+        let opts = QueryOptions { filter: Some(filter), limit: Some(share), cursor: None };
+        let page = AppDataLayer::query(ctx.host, FORWARDED_WANTS.to_string(), opts)
+            .await
+            .map_err(|e| e.to_string())?;
+        truncated |= page.next_cursor.is_some();
+        for record in &page.records {
+            wants.push(serde_json::from_slice(&record.payload).map_err(|e| e.to_string())?);
+        }
+    }
+    Ok((wants, truncated))
 }
