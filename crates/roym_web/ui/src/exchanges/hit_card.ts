@@ -21,6 +21,7 @@ import { renderAsListedTap } from "../screens/as_listed_tap";
 import { openTab } from "../navigation";
 import { formatMinor } from "../money";
 import { modelWords } from "../shop/price";
+import { shortAddress } from "../groups/words";
 
 /// The word for a revocation status. A status this table does not know is
 /// shown as it came.
@@ -33,19 +34,32 @@ const REVOCATION_LABELS = new Map<string, string>([
 /// names the exchange the way the person knows it.
 export const sourceLabels = new Map<string, string>();
 
-/// The labels an exchange gave for its friend exchanges.
-const friendLabels = new Map<string, string>();
+/// The labels each answering exchange gave for its friend exchanges, kept per
+/// answering exchange so one exchange cannot rename another's friend.
+const friendLabels = new Map<string, Map<string, string>>();
 
-export function rememberFriends(outcomes: Array<{ friends?: FriendRef[] }>): void {
-  for (const friend of outcomes.flatMap((outcome) => outcome.friends ?? [])) {
-    if (friend.label) friendLabels.set(friend.address, friend.label);
+export function rememberFriends(outcomes: Array<{ source: string; friends?: FriendRef[] }>): void {
+  for (const outcome of outcomes) {
+    for (const friend of outcome.friends ?? []) {
+      if (!friend.label) continue;
+      let labels = friendLabels.get(outcome.source);
+      if (labels === undefined) {
+        labels = new Map<string, string>();
+        friendLabels.set(outcome.source, labels);
+      }
+      labels.set(friend.address, friend.label);
+    }
   }
 }
 
-/// The person's own label for an exchange, else the label a friend list gave
-/// it, else its address.
-export function exchangeName(address: string): string {
-  return sourceLabels.get(address) || friendLabels.get(address) || address;
+/// The person's own label for an exchange, else the label its answering
+/// exchange gave together with a short address, else the short address.
+export function exchangeName(address: string, via?: string | null): string {
+  const own = sourceLabels.get(address);
+  if (own) return own;
+  const label = via ? friendLabels.get(via)?.get(address) : undefined;
+  if (label) return `${label} (${shortAddress(address)})`;
+  return shortAddress(address);
 }
 
 function issuerDidOf(label: MembershipLabel | null | undefined): string | undefined {
@@ -58,7 +72,7 @@ function issuerDidOf(label: MembershipLabel | null | undefined): string | undefi
 /// again. The re-check judges the listing owner's membership alone, so its
 /// answer goes on a separate line and never replaces the listing's own label.
 export function membershipLine(source: MergedHit["sources"][number], hit: MergedHit): HTMLElement {
-  const label = exchangeName(source.source);
+  const label = exchangeName(source.source, source.via);
   const line = document.createElement("div");
   line.className = "evidence-membership-row";
   const words = text("div", labelWords(source.membership, label), "evidence-membership");
@@ -226,7 +240,7 @@ export function renderHitCard(hit: MergedHit, runId: string): HTMLElement {
   for (const source of hit.sources) {
     if (!source.via) continue;
     const words = t("exchanges-found-through", {
-      friend: exchangeName(source.source),
+      friend: exchangeName(source.source, source.via),
       asked: exchangeName(source.via),
     });
     card.appendChild(text("div", words, "hit-through-friend"));

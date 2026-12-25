@@ -23,7 +23,7 @@ export function renderFriendParts(
   if (outcome.friends.length === 0) return;
   const lines = outcome.friends.flatMap((friend) => {
     const words = friendWords(outcome, friend);
-    return words ? [friendRow(friend, words, search)] : [];
+    return words ? [friendRow(outcome.source, friend, words, search)] : [];
   });
   if (lines.length === 0) {
     const anyShown = result.hits.some((hit) =>
@@ -31,7 +31,7 @@ export function renderFriendParts(
     );
     if (anyShown || !result.hitsTruncated) return;
     lines.push(text("p", t("exchanges-friends-after-own"), "friends-after-own"));
-    lines.push(...outcome.friends.map((friend) => friendRow(friend, "", search)));
+    lines.push(...outcome.friends.map((friend) => friendRow(outcome.source, friend, "", search)));
   }
   const block = document.createElement("div");
   block.className = "friend-parts";
@@ -42,7 +42,7 @@ export function renderFriendParts(
 
 /// The words for one friend's line, or nothing when its results are all here.
 function friendWords(outcome: SourceOutcome, friend: FriendRef): string | null {
-  const name = exchangeName(friend.address);
+  const name = exchangeName(friend.address, outcome.source);
   const part = outcome.parts.find((candidate) => candidate.source === friend.address);
   if (!part) return t("exchanges-friend-line-not-asked", { friend: name });
   if (part.outcome !== "ok") {
@@ -51,11 +51,16 @@ function friendWords(outcome: SourceOutcome, friend: FriendRef): string | null {
   return part.truncated ? t("exchanges-friend-line-more", { friend: name }) : null;
 }
 
-function friendRow(friend: FriendRef, words: string, search: FriendSearch): HTMLElement {
+function friendRow(
+  askedBy: string,
+  friend: FriendRef,
+  words: string,
+  search: FriendSearch,
+): HTMLElement {
   const row = document.createElement("div");
   row.className = "friend-part-line";
   row.dataset.friend = friend.address;
-  const label = words || exchangeName(friend.address);
+  const label = words || exchangeName(friend.address, askedBy);
   const button = text("button", t("exchanges-search-friend"), "button search-friend") as HTMLButtonElement;
   const view = document.createElement("div");
   view.className = "friend-browse";

@@ -9,7 +9,7 @@ import { rememberFriends, renderHitCard } from "../exchanges/hit_card";
 
 interface FindForWantReply {
   run_id: string;
-  outcomes?: Array<{ truncated?: boolean; friends?: FriendRef[] }>;
+  outcomes?: Array<{ source: string; truncated?: boolean; friends?: FriendRef[] }>;
   hits?: MergedHit[];
   hits_truncated?: boolean;
   refused?: RefusedHit[];

@@ -13,6 +13,7 @@ import { appendWantBid, appendWantDetails } from "../exchanges/want_hit";
 import type { MergedHit } from "../exchanges/search";
 import { offeringPrice, readPayload, type Payload } from "../shop/payload";
 import { priceWords } from "../shop/price";
+import { shortAddress } from "../groups/words";
 
 interface NotifyKey {
   want_id: string;
@@ -234,7 +235,8 @@ async function matchCard(
   card.appendChild(titleLine(matched, matchedTitle, "match-matched-title"));
   const amount = amountLine(matched);
   if (amount) card.appendChild(amount);
-  const exchangeLabel = sourceLabels.get(item.source_exchange) || item.source_exchange;
+  const exchangeLabel =
+    sourceLabels.get(item.source_exchange) || shortAddress(item.source_exchange);
   card.appendChild(text("div", exchangeLine(item, sourceLabels), "match-exchange"));
 
   const actions = document.createElement("div");
@@ -295,7 +297,7 @@ async function matchCard(
 // the one where the offering is published, so both are named. A notification
 // from this node has no other sender.
 function exchangeLine(item: Notification, sourceLabels: Map<string, string>): string {
-  const name = (did: string) => sourceLabels.get(did) || did;
+  const name = (did: string) => sourceLabels.get(did) || shortAddress(did);
   const exchange = name(item.source_exchange);
   if (item.caller === "internal" || item.caller === item.source_exchange) {
     return t("matches-exchange", { exchange });

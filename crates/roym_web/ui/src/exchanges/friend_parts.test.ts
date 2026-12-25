@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { activate } from "../i18n/i18n";
 import { renderFriendParts } from "./friend_parts";
+import { exchangeName, rememberFriends } from "./hit_card";
 import type { MergedHit, SourceOutcome } from "./search";
 
 type Browse = (options: { source: string }) => { setText: () => Promise<void> };
@@ -93,6 +94,19 @@ describe("friend lines", () => {
     expect(createExchangeBrowse.mock.calls[0]).toEqual([
       expect.objectContaining({ source: BOB.address }),
     ]);
+  });
+
+  it("shows a remote label with a short address and keeps it per answering exchange", () => {
+    const askedA = "did:key:zAskedA";
+    const askedB = "did:key:zAskedB";
+    const friend = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    rememberFriends([
+      { source: askedA, friends: [{ address: friend, label: "Well Known" }] },
+      { source: askedB, friends: [{ address: friend, label: "Other Name" }] },
+    ]);
+    expect(exchangeName(friend, askedA)).toBe("Well Known (did:key:z6Mk…)");
+    expect(exchangeName(friend, askedB)).toBe("Other Name (did:key:z6Mk…)");
+    expect(exchangeName(friend)).toBe("did:key:z6Mk…");
   });
 
   it("speaks Hindi", async () => {

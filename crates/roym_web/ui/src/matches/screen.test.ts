@@ -339,6 +339,27 @@ describe("the Matches screen", () => {
     expect(line).toBe("Found at did:key:zFar, sent by Near Exchange");
   });
 
+  it("abbreviates unknown exchanges and senders on a match card", async () => {
+    const far = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    const near = "did:key:z6MkhNearXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    stubRpc({
+      "inbox.list": () => ({
+        items: [notification({ source_exchange: far, caller: near })],
+        unseen: 1,
+      }),
+      "exchange.sources": () => ({ sources: [] }),
+      "inbox.mutes": () => ({ mutes: [] }),
+      "intent.get": () => new Error("storage down"),
+    });
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".match-exchange")).not.toBeNull());
+    const line = host.querySelector(".match-exchange")?.textContent;
+    expect(line).toBe("Found at did:key:z6Mk…, sent by did:key:z6Mk…");
+    expect(line).not.toContain(far);
+    expect(line).not.toContain(near);
+  });
+
   it("reads later pages when the first page is hidden and shows more on request", async () => {
     const hidden = notification({
       id: "hidden",
