@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use serde_json::Value;
 use syneroym_app_host::types::{
@@ -404,13 +404,14 @@ async fn the_oldest_row_goes_first_even_when_it_has_the_highest_id() {
     let views = status_cache::load_views(&host, &settings, now).await.unwrap();
     let mut tallies = counts::load(&host).await.unwrap();
     let mut warnings = Vec::new();
-    let held = Run {
+    let mut held = Run {
         host: &host,
         settings: &settings,
         views: &views,
         now,
         counts: &mut tallies,
         cache_rows: CacheRowMap::new(),
+        due: HashMap::new(),
         warnings: &mut warnings,
     };
     let found = held.due_row(FRIEND_B).await.unwrap().unwrap();
@@ -418,6 +419,46 @@ async fn the_oldest_row_goes_first_even_when_it_has_the_highest_id() {
         found.item,
         SendItem::Match { ref offering_intent_id, .. } if offering_intent_id == "int_offer_0"
     ));
+}
+
+#[tokio::test]
+async fn a_drive_lists_each_friends_waiting_rows_once() {
+    let host = host_with_friends().await;
+    sends::ensure_sends(&host).await.unwrap();
+    let now = clock::now_secs();
+    for i in 0..60u64 {
+        let row = FriendSend {
+            friend: FRIEND_B.to_string(),
+            intent_id: format!("int_gone_{i}"),
+            record_id: format!("rec_gone_{i}"),
+            item: SendItem::Match {
+                offering_intent_id: format!("int_offer_{i}"),
+                offering_record_id: format!("rec_offer_{i}"),
+            },
+            state: SendState::Waiting,
+            tries: 0,
+            not_before_secs: 0,
+            queued_at_secs: now.saturating_sub(i),
+            keep_until_secs: now + 3_600,
+        };
+        sends::store(&host, &row).await.unwrap();
+    }
+    let before = host.queries().len();
+    let again = drive(&host).await;
+    assert!(!again);
+    let rows: Vec<FriendSend> = paging::query_all(&host, FRIEND_SENDS, None).await.unwrap();
+    assert!(rows.is_empty(), "all match rows for a missing want were dropped");
+    let waiting_reads = host.queries()[before..]
+        .iter()
+        .filter(|(collection, opts)| {
+            collection == FRIEND_SENDS
+                && opts.filter.as_deref().is_some_and(|filter| {
+                    filter.contains("\"state\":\"waiting\"")
+                        && filter.contains("\"friend\":\"did:key:zFriendB\"")
+                })
+        })
+        .count();
+    assert!(waiting_reads <= 1, "{waiting_reads} reads of waiting rows");
 }
 
 #[tokio::test]

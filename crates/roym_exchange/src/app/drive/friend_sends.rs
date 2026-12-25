@@ -4,6 +4,8 @@
 //! A friend that is off must not fill the node's queue of calls, which all
 //! services share, so nothing more goes to a friend until its call ends.
 
+use std::collections::{HashMap, VecDeque};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use syneroym_app_host::{
@@ -42,6 +44,8 @@ const MAX_SENDS_PER_DRIVE: usize = 2;
 /// The most waiting rows one drive handles before it stops looking.
 const MAX_ROWS_EXAMINED: u32 = 100;
 const MAX_OLD_ROWS_PER_DRIVE: u32 = 100;
+/// Rows read per page while listing one friend's waiting rows.
+const DUE_PAGE: u32 = 200;
 /// A send starts only with this much of the drive's time left.
 const SEND_FLOOR_MS: u64 = 500;
 const RETRY_UNTIL_SECS: u64 = 30 * 86_400;
@@ -88,6 +92,27 @@ fn call_id(friend: &str) -> String {
     format!("{CALL_ROW}:{friend}")
 }
 
+#[derive(Deserialize)]
+struct DueMeta {
+    queued_at_secs: u64,
+    kind: String,
+    #[serde(default)]
+    what: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct DueCandidate {
+    class: u8,
+    queued_at_secs: u64,
+    id: String,
+}
+
+impl DueCandidate {
+    fn order(&self) -> (u8, u64, &str) {
+        (self.class, self.queued_at_secs, self.id.as_str())
+    }
+}
+
 struct Run<'a, 'v, H: AppHost> {
     host: &'a H,
     settings: &'a ExchangeSettings,
@@ -95,6 +120,7 @@ struct Run<'a, 'v, H: AppHost> {
     now: u64,
     counts: &'a mut MatchingCounts,
     cache_rows: CacheRowMap,
+    due: HashMap<String, VecDeque<DueCandidate>>,
     warnings: &'a mut Vec<String>,
 }
 
@@ -118,6 +144,7 @@ pub(in crate::app) async fn run<H: AppHost>(
         now,
         counts: &mut counts,
         cache_rows: CacheRowMap::new(),
+        due: HashMap::new(),
         warnings,
     }
     .run(deadline_ms)
@@ -235,7 +262,7 @@ impl<H: AppHost> Run<'_, '_, H> {
     }
 
     /// The next due row of the first friend that has no open call.
-    async fn next_row(&self, friends: &[String]) -> Result<Option<FriendSend>, String> {
+    async fn next_row(&mut self, friends: &[String]) -> Result<Option<FriendSend>, String> {
         for friend in friends {
             let open: Option<OpenCall> = get_json(self.host, NODE_STATE, &call_id(friend)).await?;
             if open.is_some() {
@@ -250,29 +277,62 @@ impl<H: AppHost> Run<'_, '_, H> {
 
     /// Ends go before new wants, and wants before matches. Within each, the
     /// oldest goes first.
-    async fn due_row(&self, friend: &str) -> Result<Option<FriendSend>, String> {
-        let classes = [
-            json!({ "what": { "$in": ["withdrawn", "paused"] } }),
-            json!({ "kind": "want" }),
-            json!({ "kind": "match" }),
-        ];
-        for class in classes {
-            let filter = json!({ "$and": [
-                { "state": "waiting" },
-                { "friend": friend },
-                { "not_before_secs": { "$lte": self.now } },
-                class,
-            ] })
-            .to_string();
-            let rows: Vec<(String, FriendSend)> =
-                paging::query_all_with_ids(self.host, FRIEND_SENDS, Some(filter)).await?;
-            if let Some((_, row)) =
-                rows.into_iter().min_by_key(|(id, row)| (row.queued_at_secs, id.clone()))
-            {
-                return Ok(Some(row));
+    async fn due_row(&mut self, friend: &str) -> Result<Option<FriendSend>, String> {
+        if !self.due.contains_key(friend) {
+            let candidates = self.load_due(friend).await?;
+            self.due.insert(friend.to_string(), candidates);
+        }
+        loop {
+            let Some(candidate) = self.due.get_mut(friend).and_then(|queue| queue.pop_front())
+            else {
+                return Ok(None);
+            };
+            let Some(row) = sends::load(self.host, &candidate.id).await? else {
+                continue;
+            };
+            if row.state != SendState::Waiting || row.not_before_secs > self.now {
+                continue;
+            }
+            return Ok(Some(row));
+        }
+    }
+
+    async fn load_due(&mut self, friend: &str) -> Result<VecDeque<DueCandidate>, String> {
+        let filter = json!({ "$and": [
+            { "state": "waiting" },
+            { "friend": friend },
+            { "not_before_secs": { "$lte": self.now } },
+        ] })
+        .to_string();
+        let mut candidates = Vec::new();
+        let mut warnings = Vec::new();
+        let mut pages =
+            paging::Pages::new(self.host, FRIEND_SENDS, Some(filter)).with_page_size(DUE_PAGE);
+        while let Some(records) = pages.next_page().await? {
+            for record in records {
+                match serde_json::from_slice::<DueMeta>(&record.payload) {
+                    Ok(meta) => {
+                        let class = match meta.kind.as_str() {
+                            "want" => match meta.what.as_deref() {
+                                Some("withdrawn" | "paused") => 0,
+                                _ => 1,
+                            },
+                            _ => 2,
+                        };
+                        candidates.push(DueCandidate {
+                            class,
+                            queued_at_secs: meta.queued_at_secs,
+                            id: record.id,
+                        });
+                    }
+                    Err(e) => warnings
+                        .push(format!("friend send {}: could not decode row: {e}", record.id)),
+                }
             }
         }
-        Ok(None)
+        self.warnings.extend(warnings);
+        candidates.sort_by(|a, b| a.order().cmp(&b.order()));
+        Ok(candidates.into())
     }
 
     /// Makes the call for one waiting row. `false` when no call was made.

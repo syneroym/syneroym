@@ -140,7 +140,6 @@ pub(in crate::app) async fn ensure_sends<H: AppHost>(host: &H) -> Result<(), Str
             idx("kind", IndexType::String),
             idx("state", IndexType::String),
             idx("intent_id", IndexType::String),
-            idx("queued_at_secs", IndexType::Numeric),
             idx("not_before_secs", IndexType::Numeric),
             idx("keep_until_secs", IndexType::Numeric),
         ],
