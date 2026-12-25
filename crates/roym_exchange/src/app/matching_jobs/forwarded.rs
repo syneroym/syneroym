@@ -38,7 +38,7 @@ pub(super) struct OfferedVersion<'a> {
 }
 
 enum StoredWant {
-    Open(ForwardedWant),
+    Open(Box<ForwardedWant>),
     Closed,
     Missing,
 }
@@ -49,7 +49,7 @@ pub(super) async fn run<H: AppHost>(
     job: &MatchJob,
 ) -> Result<(), String> {
     let want = match open_want(ctx, job).await? {
-        StoredWant::Open(want) => want,
+        StoredWant::Open(want) => *want,
         StoredWant::Closed => return Ok(()),
         StoredWant::Missing => return Err("forwarded want is not stored yet".to_string()),
     };
@@ -112,7 +112,7 @@ async fn open_want<H: AppHost>(
     let open = want.record_id == job.record_id
         && want.status == WantStatus::Active
         && want.closes_at_secs > ctx.now;
-    Ok(if open { StoredWant::Open(want) } else { StoredWant::Closed })
+    Ok(if open { StoredWant::Open(Box::new(want)) } else { StoredWant::Closed })
 }
 
 async fn matches_offering<H: AppHost>(
