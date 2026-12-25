@@ -711,7 +711,7 @@ Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `d46124dc` (PR [#4
 
 *Fix.* Show characters that differ, for example the last 8: `did:key:h…pxmh9y4k`. Put the full address in the `title` of the element. Change the helper itself, because the group screens have the same fault. Test: two real addresses give two different texts.
 
-*Status:* Open
+*Status:* Fixed (2ef08e00) — proof: restoring the old 12-char prefix made 6 UI assertions fail; two real addresses now give different texts, and the full address is in the element title.
 
 #### R16 — minor — Notifications are no longer sent oldest first
 
@@ -723,7 +723,7 @@ Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `d46124dc` (PR [#4
 
 *Fix.* Read all pages and keep only the oldest rows, as `poll_sent` does now with `keep_oldest`. Keep the id and the time only, and load the full row (with its envelope) just before the send. Rows that the day limit stops must not block the rows behind them. Add a warning for a row that cannot be decoded.
 
-*Status:* Open
+*Status:* Fixed (d8cbcab1) — proof: removing the metadata sort made the oldest-send test fail (a001 vs zzz-oldest); breaking on a day-limited row made the day-limit test fail ([] vs ["a-good"]).
 
 #### R17 — minor — A new version of a friend's want can still lose its match job
 
@@ -735,7 +735,7 @@ Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `d46124dc` (PR [#4
 
 *Fix.* When the record id of the row is not the record id of the job, answer `Missing`, so that the job tries again. A job for a really old version cannot exist, because a new version overwrites the job under the same key. Add the test for a new version.
 
-*Status:* Open
+*Status:* Fixed (f96a8a24) — proof: removing the record-id mismatch retry made the new-version test fail because the job was deleted.
 
 #### R18 — minor — The friend send step reads every waiting row again for each row it handles
 
@@ -747,7 +747,7 @@ Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `d46124dc` (PR [#4
 
 *Fix.* Read the waiting rows of a friend once in a drive. Keep the ids and the times, sorted, and load one row when its turn comes. Remove the index if nothing uses it.
 
-*Status:* Open
+*Status:* Fixed (3395721f) — proof: reloading waiting rows on each lookup made the new test count 62 waiting-row reads instead of at most 1.
 
 #### R19 — minor — Two records are not correct
 
@@ -762,7 +762,7 @@ Branch reviewed: `feat/m08f-f5-friend-exchanges-close-out` at `d46124dc` (PR [#4
 
 *Fix.* Add "or the owner accepted it (offering job time)" to the box. Measure the size on a clean build and write the Rust version next to it. Use the larger number if both are correct.
 
-*Status:* Open
+*Status:* Fixed (7ae5f203) — proof: clean build measured 2 736 473 bytes with Rust 1.101.0 and 2 754 802 bytes with Rust 1.99.0 here; the records use the larger 2 798 410 bytes with Rust 1.101.0 and note the accepted offering job time.
 
 ### Small notes, not counted
 
