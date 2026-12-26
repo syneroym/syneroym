@@ -1165,7 +1165,7 @@ record of this question and RP-45, and no finding here.
 
 #### Blockers
 
-- [ ] **P51 — blocker. The automatic final proof sends every finished deal to
+- [x] **P51 — blocker. The automatic final proof sends every finished deal to
   the home exchange.**
   *Where:* change.md:253 (the record), 387; ADR-0032 decision 1; "What a
   participant can do after this change" (change.md:64).
@@ -1185,7 +1185,7 @@ record of this question and RP-45, and no finding here.
   shown to the person in clear words before it acts. With "no", the window
   runs to the cap. After the checks, the exchange stores only the times and
   the agreement key, not the presentation. Say it in the user section.
-  *Status:* Open. 733fbd5e fixed a part of it; see the round 4 note below. The
+  *Status:* Fixed (5cfecb6b). The request carries `agreement_key`, a hash of the agreement id and the asker's DID; the exchange keeps that value for both parties of each stored agreement; the first ask has a random delay of up to one day. ADR-0032 decision 1 and the user section name the asks. Question 10 has a correction note for the owner. The
   author's note was: Nothing goes to the exchange unless a party acts. The one
   exception: a final proof is sent by itself when the exchange already holds
   the other party's write. This is recorded in ADR-0032 decision 1, RP-46 and
@@ -1342,7 +1342,7 @@ other open items are G2 work.
 
 #### Major
 
-- [ ] **P59 — major. The first writer now has up to a year, not 14 days.**
+- [x] **P59 — major. The first writer now has up to a year, not 14 days.**
   *Where:* RP-17, RP-46; "Writing window of party X" (change.md:419); D-RP-6
   (change.md:641).
   *Problem:* A window ends early only by the party's own final proof. A node
@@ -1361,11 +1361,11 @@ other open items are G2 work.
   other party, it refuses a write whose final snapshot was signed more than 14
   days before. A changed writer can sign a new snapshot, so state that. I
   recommend (b).
-  *Status:* Open
+  *Status:* Fixed (5cfecb6b). Option (b) is written in RP-17 and the windows: with no write from the other party, an opinion whose final snapshot was signed more than 14 days earlier is refused; the Hub offers the first write for 14 days. The weak point is a known limit. Put to the owner as open question 11 (recommendation (b)).
 
 #### Minor
 
-- [ ] **P60 — minor. Two sentences give two ask schedules.**
+- [x] **P60 — minor. Two sentences give two ask schedules.**
   *Where:* change.md:391, 407, 424.
   *Problem:* Line 391 and question 10 say: once a day for 14 days, then once a
   week. Line 407 adds "once a day while its own window is open". A window with
@@ -1376,4 +1376,4 @@ other open items are G2 work.
   finished deal. Another sends one each week.
   *Fix:* Keep one schedule. Write "at most 7 days after the write, or after
   the deal is final, whichever is later".
-  *Status:* Open
+  *Status:* Fixed (5cfecb6b). One schedule in Automatic final proof; the longest delay says "at most 7 days after the write, or after the deal is final, whichever is later".
