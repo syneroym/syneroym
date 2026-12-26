@@ -82,8 +82,7 @@ A developer can see it work:
 
 ### 2.1 Questions
 
-None of them blocks the plan review. Q2 changes a rule of the RP doc, so please answer it before
-stage 3 starts. The plan is written for the recommended answers.
+All three are answered. The owner accepted each recommendation on 2026-12-26.
 
 **Q1. How much does the holder see now, and how much waits for G1c?**
 RP-45 says the Hub shows the RP-44 notice. RP-44 is a G1c criterion, and its words are about
@@ -96,6 +95,8 @@ publishing opinions, which nobody can do yet.
 Recommendation: **(a)**. RP-45 can then be tested as a whole in this slice, and the line is true on
 the day it ships. The cost is one line of text that G1c edits.
 
+**Decided 2026-12-26, owner:** (a).
+
 **Q2. May a publisher say "not received" when its own signed confirmation is in the same record?**
 RP-12 forbids this only in case (b) (`fulfilled`, `acknowledged`, `issued`). As written, cases (a),
 (c) and (d) accept it. Example: the snapshot is old and says `claimed`, the record holds the
@@ -106,7 +107,9 @@ publisher's own "received" half, and the record also says "not received".
 
 Recommendation: **(a)**. One signature cannot say both. The rule becomes shorter: "never against
 your own confirmation". A person who confirmed by mistake can still write an opinion. This needs a
-one-line change to RP-12, and G1a makes it.
+one-line change to RP-12.
+
+**Decided 2026-12-26, owner:** (a). The RP-12 row and its deviation are already changed in the RP doc.
 
 **Q3. The issuer's node cannot read its own catalog when it signs a quote. What happens?**
 The category comes from the intent in the catalog. Terms are permanent once both sides sign.
@@ -118,6 +121,8 @@ Recommendation: **(a)**. The Hub does not show the warnings of `quote.set`, so w
 know that this deal has no category for ever. The failure is rare, because the catalog is on the
 same node. An intent that does not exist in the catalog is not a failure: the deal has no category,
 as RP-3 says.
+
+**Decided 2026-12-26, owner:** (a).
 
 ### 2.2 Points found while reading
 
@@ -150,7 +155,7 @@ Write each one in the change doc that owns the rule, and only there.
 
 | Doc | Deviation |
 | --- | --- |
-| RP | RP-12: "not received" is refused in every case when the record holds the publisher's own confirmation (only with Q2 (a)). Edit the RP-12 row and the text too. |
+| RP | RP-12: "not received" is refused in every case when the record holds the publisher's own confirmation (Q2). Already written with the owner's answer. |
 | RP | The proof checks look for a quote first, then for both halves, so that one record gets one code from every caller (D-G1a-7). |
 | RP | A payment request signed by the publisher is not a confirmation (D-G1a-9). |
 | RP | A plain enquiry quote's category is not compared (point 2.2-2). |
@@ -290,10 +295,16 @@ code everywhere.
 **D-G1a-8. A snapshot that lists a commitment twice is refused by the verifier**, not by the proof
 checks. The view keeps one state for each commitment, so a second state would be lost without a sign.
 
-**D-G1a-9. What counts as "the publisher received it".** One of these is in the record: a receiver's
-half of that commitment (a `fulfilment-receipt` or a `payment-acknowledgement`) signed by the
-publisher; or an EEP version whose cause names this agreement and this commitment. An EEP version is
-always signed by its issuer. A `payment-request` does not count.
+**D-G1a-9. What counts as proof that the publisher received it.** There are two kinds:
+
+- *The publisher's own signature*: a receiver's half of that commitment (a `fulfilment-receipt` or a
+  `payment-acknowledgement`) signed by the publisher, or an EEP version that the publisher signed as
+  the issuer. This refuses "not received" in every state (Q2).
+- *An EEP version signed by the other party*, the issuer. This refuses it only for `fulfilled`,
+  `acknowledged` and `issued`, as RP-12 (b) says.
+
+An EEP version counts only when its cause names this agreement and this commitment. A
+`payment-request` never counts.
 
 **D-G1a-10. Who may sign a failure is one rule in `roym_core`.** The rule is in
 [hooks.rs](../../../../crates/roym_transaction/src/app/hooks.rs#L47-L86) today. It moves to
@@ -697,19 +708,19 @@ pub fn check_not_received(
 ```
 
 Refuse when the publisher is not a party, when the commitment is unknown, when the publisher gives
-the commitment itself, or when the record shows that the publisher received it (D-G1a-9, Q2 (a)).
-Then the state decides:
+the commitment itself, or when the record holds the publisher's own signature that it received it
+(D-G1a-9). Then the state decides:
 
 | State in the snapshot | Accepted when |
 | --- | --- |
 | `claimed`, `ended-unconfirmed` | always |
-| `fulfilled`, `acknowledged`, `issued`, `cancelled`, `failed` | the publisher is not the writer |
+| `fulfilled`, `acknowledged`, `issued` | the publisher is not the writer, and there is no EEP version of the commitment signed by the other party |
+| `cancelled`, `failed` | the publisher is not the writer |
 | `promised`, `payment-requested`, or no snapshot | the record holds the subject's giver half of the commitment, or `received_at_secs > formed_at + TRACK_WINDOW_SECS` |
 | `closed`, `reinstated` | never |
 
 Write the `match` over `Option<CommitmentState>` with no `_` arm, so a new state must be decided
-here. If the owner chooses Q2 (b), the confirmation check moves into the row of `fulfilled`,
-`acknowledged` and `issued` only.
+here.
 
 To tell a confirmation from a payment request, find the record type in `view.records` by record id.
 
@@ -795,7 +806,7 @@ Put new unit tests in new files. `presentation/tests.rs` has 754 lines, `tests/e
 | T14 | `deal.present` with `failures` and `steps` returns the stored records and verifies; the default returns neither; a `show` path to step data is refused; 65 records give `record-count` | new `app/tests/present_later.rs` | RP-6 |
 | T15 | `check_proof`: one case for each code, and the order when a record has two faults | `reputation/tests/proof.rs` | W1 |
 | T16 | Windows, with the boundary second of each end: no final proof, one, both; both opinions, one, none; a deal first seen years later has no open window; a later `final_at` never moves `reveal_at` or `resolution_end` into the past | `reputation/tests/windows.rs` | W2 |
-| T17 | `check_not_received`: a table of every state and no snapshot × publisher is the writer or not × with and without the giver's half × 30 days and 30 days plus 1 second; the Q2 rule in each state; a payment request does not block | `reputation/tests/not_received.rs` | RP-12 |
+| T17 | `check_not_received`: a table of every state and no snapshot × publisher is the writer or not × with and without the giver's half × 30 days and 30 days plus 1 second; the publisher's own confirmation in each state; an EEP version signed by the other party blocks only `fulfilled`, `acknowledged` and `issued`; a payment request does not block | `reputation/tests/not_received.rs` | RP-12 |
 | T18 | Unit: for an `eep-return` deal with a claimed, unconfirmed delivery, `check_not_received` accepts and `eep::resolve` still gives `Close`. Service: the same deal through `transaction` closes the EEP. First look for an existing test in `eep_return/tests.rs` that shows this. If there is one, name it in the RP-14 row. | `not_received.rs`, `eep_return/tests.rs` | RP-14 |
 | T19 | `fault_of`: `reservation-lost` gives the giver; `eep-claimed` on an `eep-return` gives the EEP's issuer; a failed state with no record gives `None` | `reputation/tests/proof.rs` | RP-32 |
 | T20 | Parity: `deal.present` with a failure and a step, then `deal.verify-presentation`, give the same answer in both builds | `dual_build_parity/disclosure.rs` | both builds |
