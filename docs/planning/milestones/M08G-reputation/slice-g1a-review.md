@@ -89,3 +89,45 @@ Add these cases to the table of D-G1a-5 and to T9. The row is already read, so t
 *Answer:* S8, B15 and T10. `checks` and `price_check` go only on the card whose `record_id` is the pointer's.
 
 *Status:* Fixed (bd518391)
+
+## Plan review round 2 — Claude Sonnet 5.6 (Claude Code), 2026-12-26
+
+Plan reviewed: the plan at `bd518391`, with the answers of `1e807a48`. This round checks the three fixes against the code. Then it reviews the changed parts of the plan and what they touch. I ran no build or test.
+
+**Summary:** 0 blockers, 0 major, 2 minor (P4, P5). P1, P2 and P3 are fixed.
+
+### The three fixes
+
+- **P1: fixed.** The new checks close the gap. `pair_state` = `Complete` is right, and my `agreed_at_secs` was wrong: [filing the quote author's half alone sets it](../../../../crates/roym_transaction/src/app/sync.rs#L625). `issue_facts_for` answers `None` for a commitment that is not `eep-issue`, and gives the giver's DID.
+  - *One claim in the answer is not right.* `obligation.deliver` also takes a version 1 with an `issued` cause, when it answers a holdings request ([`accept_holdings_delivery`](../../../../crates/roym_obligation/src/app/receive.rs#L332)). The Hub has a panel that sends this request. So the failure case of P1 can happen. The new checks cover it, so the plan needs no change.
+  - The open case is a little wider than the plan says. A deal that was cancelled before the EEP was given also holds an `eep-issue` commitment with no EEP. I do not raise it: it needs changed software and such a deal between the same two people.
+- **P2: fixed.** Both additions are right. `EnquiryPayload::validate` does not check the id. `intent.get` answers `null` for an id it does not have, so a wrong id does not stop the quote. The size line only shows text and does not stop sending. The Hub's quote form sends no slot, so B14 reaches only API callers. The new id does not let a hand-made Hub quote be accepted automatically: the Hub sends `tax_minor: 0` on a payment, and the built terms have none.
+- **P3: fixed.** A quote card carries the verified record id, the same one as the pointer.
+
+Owner questions: no change. I agree with all three answers.
+
+### New findings
+
+#### P4 — minor — T23 publishes in a way that records no address
+
+*Where:* section 7.1, the text "For T23" after the table. Code: [client_sources.rs](../../../../crates/roym_exchange/src/app/client_sources.rs#L320) (`record_publish`), [home.rs](../../../../crates/roym_transaction/src/app/quote_ops/home.rs#L30) (`home_exchange_for`).
+
+*Problem.* The plan says to call `exchange.publish` on the issuer's node. Only `exchange.publish-to-source` writes a `published_to` row. `home_exchange_for` answers an address only when such a row exists.
+
+*Failure case.* The developer follows the text. The issuing deal gets no `home_exchange`. The demand quote then has none, and the holder's thread says `none`, not `same`, so T23 fails. This sentence was already there in round 1, and I missed it.
+
+*Fix.* Say: add the issuer's own exchange as a source, and publish with `exchange.publish-to-source`. The helper [`publish_offering_to`](../../../../crates/substrate/tests/common/roym_match.rs#L75) does both and returns the intent id. `found_at` is the issuer's exchange DID (`node.dids["exchange"]`).
+
+*Status:* Open
+
+#### P5 — minor — Section 9 leaves out the new `quote.set` behaviour
+
+*Where:* section 9, the developer guide row. Doc: [developer-guide.md](../../../developer-guide.md#L2968).
+
+*Problem.* B13 and B14 change what `quote.set` does for API callers. The developer guide says how a quote that answers an enquiry gets `home_exchange`. The row of section 9 names only the demand case.
+
+*Failure case.* An API caller sends a slot of another offering in reply to an enquiry and gets `slot-not-in-offering`. The guide does not say that the node takes the intent id from the enquiry, so the caller cannot see why.
+
+*Fix.* Add to the row: `quote.set` takes `intent_id` from the enquiry when the input has none (only an offering of the own catalog). So a slot of another offering needs `terms.intent_id`.
+
+*Status:* Open
