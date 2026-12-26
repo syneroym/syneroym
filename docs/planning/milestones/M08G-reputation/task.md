@@ -1,50 +1,213 @@
 # M08G: Reputation
 
-*Reader: developers and the project owner, when they plan this sub-milestone.*
+*Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: outline (2026-10-26).** This is a first outline. The full plan is written when M08F is near its end. Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: planned. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0 is merged. No other slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
-A participant can judge another party before a deal, from evidence (signed facts) and opinions (signed views), shown side by side and never merged into one number. Both parties to a deal can write an opinion. Opinions of one deal are sealed, revealed to each other, given a resolution window, then published at the deal's home exchange. Feedback can point at one extension step.
+A participant can judge another party before a deal. They use two kinds of information:
 
-**Demo:** TBD at planning. The three-source view in the Hub is visible, but the plan for the first stories does not cover it yet.
+- **Evidence:** signed facts about a past deal. It shows what was done, not done or not confirmed. It does not show amounts or payment details. EEP records are the exception: they show face values.
+- **Opinions:** signed views of one party about the other. Both parties can write one.
+
+The Hub shows evidence and opinions side by side and never merges them into one number.
+
+An opinion stays **sealed** (nobody else can read it) until both parties have written, or the writing window ends. Then each party sees both, and has 7 days to talk. An author can raise a rating in this time, but cannot lower it. Then the deal's **home exchange** publishes the opinions. The home exchange is the exchange where the deal's offering or want was found. The deal records it. A deal with no home exchange publishes no evidence and no opinions.
+
+The reader sees three **sources** in three columns: records that the other party shows, answers from the reader's own contacts, and records published at an exchange.
+
+A **slice** is one part of this sub-milestone, built and merged on its own. **EEP**, **exchange** and **authority** are defined in the change docs below and in [TERMINOLOGY.md](../../../TERMINOLOGY.md).
+
+**Demo:** decided when G1c is planned. It is a new story in `crates/substrate/tests/e2e/demo/` for publishing an outcome and for the three-source view. G1c starts it. Later slices extend it.
 
 ## Change docs
 
-- [roym-value-exchange](../../changes/roym-value-exchange/change.md): reputation, evidence and opinions (`VX-37` to `VX-44`, `VX-51` to `VX-53`).
-- [roym-extensions](../../changes/roym-extensions/change.md): feedback on a step (`EX-9`).
-- **To write first:** an ADR for the disclosure rule (outcomes need no consent; amounts do), then the reputation module change doc.
+Read them first. Each slice below names the change docs it builds part of.
 
-## Slices (first cut)
-
-| Slice | Content | Needs |
+| Change doc | Status | Built here |
 | --- | --- | --- |
-| G0 | Disclosure ADR. Reputation module change doc. Done (2026-12-26): [ADR-0032](../../../decisions/0032-disclosure-of-deal-evidence.md) is accepted, and the [reputation change doc](../../changes/roym-reputation/change.md) is written and reviewed, with every owner question decided and 0 open review items ([review](../../changes/roym-reputation/review.md)). | — |
-| G1a | Record checks in `roym_core`: the deal `category`, presentations with failures and steps, the proof of formation, the "not received" rule, the size rule. | G0, M08C disclosure |
-| G1b | Evidence records on the exchange: publish with an agreement, credential labels, responses, withdrawals, exchange receipts, the send queue, limits and retention. | G1a, M08F exchange |
-| G1c | The Hub: publish the outcome, responses, withdrawals, labels on records, the notice before Accept. | G1b |
-| G2 | Opinions from both parties: sealed writing, reveal, resolution window, publish at the home exchange (sent directly, no relay). | G1b |
-| G3 | Contact queries over Conversation, one level. | G1a, G2, and the `counterparties` code fix |
-| G4 | The three-source view in the Hub. Forwarded reads to friend exchanges. Close-out. | G1 to G3 |
+| [roym-reputation](../../changes/roym-reputation/change.md) | draft, reviewed, 0 open items ([review](../../changes/roym-reputation/review.md)). Every owner question is decided. | `RP-1` to `RP-46`. This is the module doc for M08G. |
+| [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-37` to `VX-44`, `VX-51`, the opinion part of `VX-52`, `VX-53`; the reader's view for `VX-12` and `VX-55` |
+| [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | No new `AG-*` criterion. M08G extends its presentations and terms (open questions 6, 11, 14 and 15). |
+| [roym-obligations](../../changes/roym-obligations/change.md) | done (M08E) | No new `OB-*` criterion. M08G shows EEP evidence: the `OB-23` and `OB-49` "no answer" levels and the `OB-27` total on a standing card. |
+| [roym-exchange-membership](../../changes/roym-exchange-membership/change.md) | done (M08F) | No new `EM-*` criterion. M08G uses the home exchange, membership status and the forwarding rules. |
+| [roym-extensions](../../changes/roym-extensions/change.md) | done (M08C) | `EX-9`: an opinion can point at one step record |
+| [roym-multilingual](../../changes/roym-multilingual/change.md) | done (M08B) | `ML-26`: the opinion translation hook point |
 
-## Open before planning
+[ADR-0032](../../../decisions/0032-disclosure-of-deal-evidence.md) (accepted) says what a party may show about a deal without the other party's consent.
 
-- How far source 1 (records the participant shows) goes in v1 (Value Exchange, open question).
-- How an asker hides which party it asks its contacts about.
-- The evidence size cap, measured on a real record.
+Where the reputation change doc differs from the overview, its `## Deviations` section says so. The main differences:
 
-**From M08E:**
+- v1 has no consent step to show hidden fields.
+- Evidence and opinions are separate records.
+- Each party sends its opinion to the home exchange directly. No other exchange passes it on.
+- "Not received" is a field of the evidence record. It does not reopen an EEP (obligations option C is rejected).
 
-- A failure counts against the signer of its `commitment-failure`, so a `failed` `eep-return` with reason `eep-claimed` counts against the issuer, not the holder ([roym-obligations](../../changes/roym-obligations/change.md#close-out)).
-- How a reader weighs the `"no answer"` demand evidence levels ([roym-obligations](../../changes/roym-obligations/change.md#no-answer), OB-23 and OB-49; [M08E task.md](../M08E-eeps/task.md) §5).
-- A standing card for the issuer's stated outstanding EEP total ([roym-obligations](../../changes/roym-obligations/change.md#per-issuer-limit-and-the-stated-total), OB-27; [M08E task.md](../M08E-eeps/task.md) §5).
-- Option C for contesting an unconfirmed redemption delivery claim (`VX-17`), decided together with the agreements doc's open question 15 ([roym-obligations](../../changes/roym-obligations/change.md#open-questions), open question 3).
+## 1. Shared parts
 
-**From M08F:**
+| # | Shared part | Used by | Built in |
+| --- | --- | --- | --- |
+| W1 | **Proof checks** in `roym_core`: pure functions for the proof of formation (both receipt halves), the writer's complete snapshot, the `not_received` rule and "no quote". | G1b, G2, G3 | G1a |
+| W2 | **Window times** as a pure function: the opinion writing window and the resolution window, from stored receive times. | G2 | G1a |
+| W3 | **Store at the home exchange:** records, exchange receipts, limits, retention, removal markers, credential labels. | G1c, G2, G4 | G1b |
+| W4 | **Send queue** in the client half of `exchange`, with retries. | G2 | G1b |
+| W5 | **Counterparty list** of a node: the other party of each formed agreement. | G3, and the standing card in G4 | The fix in section 4, then `formed_only` in G3 |
+| W6 | **Forwarding code for more than one method.** Today it knows only `exchange.search`. | Forwarded reads | G4 |
 
-- Reads of evidence and opinions passed on one hop to friend exchanges (`VX-51`). M08F passes on only searches and wants. The hop count, the time budget and the limits for one friend exist in `roym_core::exchange`.
-- Both opinions of a deal are paired at its `home_exchange` (`VX-52`). M08F records the field on the quote. A quote may have none, and then no opinion is published (`VX-53`).
-- A bid that names another home exchange shows a notice today and is not refused. Decide whether paired opinions need a stronger rule ([deferred-backlog.md](../../deferred-backlog.md), section 11).
-- The opinion hook point for translation (`ML-26`, [roym-multilingual](../../changes/roym-multilingual/change.md)).
-- The `exchange` WASM is 2 813 438 bytes, over its F5 limit, accepted by the owner. Set a new limit before evidence and opinions add code to `exchange`.
+**Component size limits.** Each slice that changes a `roym_*` crate reports the size of every Roym component for `wasm32-wasip2`, before and after, from one build folder. Each slice plan states its size stops.
+
+- `exchange` is 2 813 438 bytes. The accepted limit is 2 816 120 bytes. G1b and G2 will pass it. The G1b plan estimates the growth of both slices, and the owner sets one new limit (reputation doc, open question 6).
+- The Hub main script stop is 112 640 bytes (`gzip -9`). The last value in M08F was 103 952.
+
+**Parity runs need a fresh WASM build.** Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
+
+## 2. Facts checked in the code
+
+Checked on `main` at `cc28e5b0`. The reputation doc checked its own facts at `1cb8ffe2`. Only documents changed after that commit, so those facts still hold. The ones that matter for the slices:
+
+- There is no reputation code yet: no evidence or opinion records, and no wire methods for them.
+- `deal.present` and `deal.verify-presentation` exist in `transaction`. No Hub screen calls them. `deal.present` adds any hidden field that the caller names.
+- `transaction` does not depend on `profile` (`crates/roym_core/app/roym.toml`). G3 adds this edge.
+- **Bug:** `transaction.counterparties` returns the owner's own DID for deals where the owner was the customer (`crates/roym_transaction/src/app/counterparties.rs`). It reads the `counterparty_did` field. It should use `owner_role_and_counterparty`. The "For you" ranking of M08F already uses this method (`crates/roym_web/ui/src/exchanges/personal_rank.ts`).
+- `transaction.counterparties` also counts deals that never formed. It has no `formed_only` input.
+- `MAX_HOPS` is 1 (`crates/roym_core/src/exchange.rs`). Forwarded searches take one shared permit (`take_forward_permit`, `crates/roym_exchange/src/app/forward_search.rs`).
+
+## 3. Slices
+
+Every slice is one PR that passes `mise run verify`, unless its text says two PRs. Sizes are S, M and L, as in M08A to M08E. They are first estimates, and each slice plan checks them.
+
+### G0: Disclosure ADR and reputation change doc (docs only, M)
+
+- ADR-0032 and the reputation module change doc.
+- Demo: none (docs only).
+
+Change docs: roym-reputation, roym-value-exchange.
+
+**G0 result (2026-12-26):** done in [PR #460](https://github.com/syneroym/syneroym/pull/460), merged as `cc28e5b0`. ADR-0032 is accepted. Every owner question of the change doc is decided, and its review closed with 0 open items after 6 rounds.
+
+### G1a: Record checks in `roym_core` (M)
+
+- The visible `category` of a deal. One function computes it, and every path that builds terms calls it: enquiry quote, bid, demand quote, as-listed quote.
+- A demand quote carries the home exchange of the deal that issued the EEP.
+- Presentations can carry `commitment-failure` and `step` records.
+- The proof checks (W1), the "not received" rule, the rule for who a failure counts against, the window times (W2), and a size test with 16 commitments.
+- Criteria: `RP-3`; `RP-6` (presentation part); `RP-12`, `RP-14`, `RP-32`, `RP-45`.
+- Needs: G0.
+- Demo: the plan decides. `RP-45` adds a notice on the holder's screen.
+
+Change docs: roym-reputation, roym-agreements, roym-obligations.
+
+### G1b: Evidence at the home exchange (L)
+
+- The `evidence`, `response`, `withdrawal` and `exchange-receipt` records.
+- The five wire methods and their checks. The exchange takes a record only when one party has, or had, a publication there.
+- The limits, retention, `exchange.remove-signer` and removal markers (W3).
+- Credential labels on records.
+- The local methods, the client read methods with their check limit, and the send queue with its reply call (W4).
+- The plan first estimates the `exchange` size growth of G1b and G2, and asks the owner for one new limit.
+- The plan decides if this is two PRs (server half, then client half).
+- Criteria: `RP-1`, `RP-4`, `RP-5`; `RP-6` (EEP records part); `RP-7` (service part); `RP-8` to `RP-11`, `RP-40` to `RP-42`.
+- Needs: G1a.
+- Demo: none expected. G1c shows it.
+
+Change docs: roym-reputation, roym-value-exchange, roym-exchange-membership, roym-obligations.
+
+### G1c: Evidence in the Hub (M)
+
+- The "Publish the outcome" form, with "I did not receive this" checkboxes.
+- Responses and withdrawals, and labels on records.
+- The notice before Accept about the home exchange. It names the exchange where opinions will be paired and who runs it.
+- Forward actions to a third person send no hidden fields and no quote.
+- The plan decides the demo story.
+- Criteria: `RP-2`, `RP-7` (Hub part), `RP-13`, `RP-44`.
+- Needs: G1b.
+
+Change docs: roym-reputation, roym-value-exchange, roym-exchange-membership.
+
+### G2: Opinions (L)
+
+- The `opinion`, `final-proof` and `opinion-state-request` records.
+- `exchange.write-opinion`, `.report-final` and `.opinion-state`, the automatic final proof, the windows and the state table.
+- The Hub screens to write, reveal and revise, and the opinion translation hook point.
+- An opinion can point at one step record.
+- Criteria: `RP-15` to `RP-22`, `RP-35`, `RP-37` to `RP-39`, `RP-43`, `RP-46`. The task line for G2 in the change doc does not list `RP-46`. It belongs here, with `report-final`.
+- Needs: G1b.
+- Demo: extend the G1c story.
+
+Change docs: roym-reputation, roym-value-exchange, roym-extensions, roym-multilingual.
+
+### G3: Contact questions (M)
+
+- A person asks their contacts about a party, one level, over Conversation. The question names the party only by a salted hash.
+- The question and answer cards, the `transaction` to `profile` edge, `counterparties { formed_only }`, the limits and the `answer_contacts` setting.
+- The "Ask my contacts" button is part of the view that G4 builds. The G3 plan decides where the Hub asks and shows answers until then.
+- Criteria: `RP-23` to `RP-25`, `RP-36`.
+- Needs: G1a, G2, and the counterparty fix merged.
+
+Change docs: roym-reputation, roym-value-exchange.
+
+### G4: Three-source view, forwarded reads and close-out (L, two PRs)
+
+Part 1:
+
+- The standing card.
+- A person sends their own records and standing card in chat, from the deal list. A reader can check what they receive.
+- The three-source view and the reader's labels (closed group, fake identities, weak signals).
+
+Part 2:
+
+- Forwarded reads of evidence and opinions to friend exchanges. Each friend's part gives its own totals (W6).
+- Close-out: every `RP-*` row names its test, the demo story, the living docs, the traceability matrix, AGENTS.md and the rewrite of the reputation design note.
+
+Criteria: `RP-26` to `RP-31`, `RP-33`, `RP-34`. Needs: G1a to G3.
+
+Change docs: roym-reputation, roym-value-exchange, roym-obligations, roym-agreements, roym-exchange-membership.
+
+## 4. Order and parallel work
+
+```text
+G0 ─▶ G1a ─▶ G1b ─▶ G1c ─▶ G2 ─▶ G3 ─▶ G4
+                        counterparty fix ─▶ G3
+```
+
+- Slices run one at a time, in this order. G1c and G2 both change `transaction`, `exchange` and the Hub.
+- **The counterparty fix** is a small code change of its own, not a slice. It fixes the bug in section 2. It can merge at any time before G3. The reputation doc asks for it.
+- M08H (EEP transfer) comes after this sub-milestone, because a stranger must be able to judge an issuer.
+
+## 5. Questions for the owner
+
+None of them blocks the G1a plan.
+
+1. **Who makes the counterparty fix, and when?** Recommendation: its own small PR now. The bug also affects the "For you" ranking today, not only G3.
+2. **The backlog row on failure and cancel times** targets M08G. It waits for a screen that compares failure times. The reputation design compares none. Recommendation: G4's close-out moves the row to TBD.
+
+## 6. Deferred-backlog rows for M08G
+
+| Row | What M08G does |
+| --- | --- |
+| The wanter's node does not refuse a bid that names another home exchange; it shows a notice | G1c. The owner decided to keep the notice, with no stronger rule. The notice names the exchange and its owner (`RP-44`). |
+| Translation hook point for opinions | G2. |
+| No Hub screen shows a deal to a third party | G4 part 1. |
+| `docs/reputation-design-note.md` still says provider and consumer | G4 close-out rewrites the note. |
+| Times of failure and cancel events can differ between the two nodes | Not planned. See question 2 in section 5. |
+| More demo stories | The G1c plan decides the story. |
+
+## 7. Not in this plan
+
+Each of these has a backlog row or is a stated non-goal of the reputation doc:
+
+- A grant to show hidden fields.
+- Proof that a participant shows its whole history.
+- Inverse-frequency weighting of counterparties, sampling, and context-scoped reviewer keys.
+- SynOrg advisories from evidence bundles.
+- Contact questions beyond one level.
+- The issuer's price history around redemptions.
+- Mailbox receipts and deposit proofs in evidence.
+- Publishing evidence without a deal, for an EEP holder that got the EEP by a split (M08H).
+- Checking key revocations at the exchange.
+- Rules for the content of opinions.
+- Reinstating an EEP because of a disputed delivery.
+- EEP transfer (M08H).
+
+Never: one merged score.
