@@ -17,6 +17,7 @@ use crate::{
 mod not_received;
 mod proof;
 mod size;
+mod windows;
 
 const AUTHOR: &str = "did:key:zAuthor";
 const COUNTERPARTY: &str = "did:key:zCounterparty";

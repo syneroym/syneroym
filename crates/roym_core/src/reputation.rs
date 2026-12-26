@@ -5,6 +5,7 @@
 
 pub mod not_received;
 pub mod proof;
+pub mod windows;
 
 #[cfg(test)]
 mod tests;
