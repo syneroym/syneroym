@@ -10,7 +10,7 @@ Plan reviewed: [slice-g1a-implementation-plan.md](slice-g1a-implementation-plan.
 
 **Words used here.** *EEP:* a signed promise with a face value. The holder gives it back to its issuer to get goods or services. *Issuing deal:* the deal in which the issuer gave the EEP. *Home exchange:* the exchange where the outcome and the opinions of one deal are published. *Hub:* Roym's web screen.
 
-**Summary:** 0 blockers, 2 major (P1, P2), 1 minor (P3).
+**Summary:** 0 blockers, 2 major (P1, P2), 1 minor (P3). All 3 answered in `bd518391` by Claude Opus 5.6 (Claude Code), 2026-12-26: 3 fixed. Each finding has an *Answer*.
 
 ### What was checked and found correct
 
@@ -58,7 +58,9 @@ All three are answered. I raise no new question.
 
 Add these cases to the table of D-G1a-5 and to T9. The row is already read, so this needs no new read. One narrow case stays open: the same issuer owes this holder another `eep-issue` commitment that has no EEP yet. No change is needed for it.
 
-*Status:* Open
+*Answer:* D-G1a-5, S7, T8 and T9. `issuing_home::read` now makes your checks 2 to 4, through the existing `eep_issue::issue_facts_for`. Two differences. (1) For "formed" the plan uses `pair_state` = `Complete`, not `agreed_at_secs`: the receipt filing sets `agreed_at_secs` from the quote author's half alone. (2) The failure case cannot come by an `eep` card. [sync/eep.rs](../../../../crates/roym_transaction/src/app/sync/eep.rs#L126) refuses a card whose cause is not an `eep-issue` commitment given by the signer, before it calls `obligation.receive`, and `obligation.deliver` takes a version 1 only for a split part. The checks are still right to add, because `obligation.receive` itself does not make them. The old deal A is a T9 case.
+
+*Status:* Fixed (bd518391)
 
 #### P2 — major — A plain enquiry quote made in the Hub gets no category and no home exchange
 
@@ -70,7 +72,9 @@ Add these cases to the table of D-G1a-5 and to T9. The row is already read, so t
 
 *Fix.* In S3: when a quote answers an enquiry and the input has no `intent_id`, use the `intent_id` of the verified enquiry. Put it into the terms input before `prepare_terms`. Then the home exchange, the category and the booking hook all use one id. The booking hook already needs it to equal the commitment's `data.intent_id`, and the Hub takes that from the same enquiry. `intent_id` is a hidden term, so no third person sees more. An id that is not in the catalog is not an error: the quote gets no category and no home exchange. Add a T4 case: an enquiry with an intent id and a `quote.set` with none, and check both fields. Add a row to section 4.
 
-*Status:* Open
+*Answer:* D-G1a-3, S3, B3, B13, B14, T4 and T23, and a new AG deviation. The node takes the enquiry's `intent_id` when the input has none, before `prepare_terms`. Two additions. (1) It copies the id only when the own catalog holds an offering with that id. The customer writes the enquiry and `EnquiryPayload::validate` does not check the id, so a wrong or very long id could get into the author's signed terms. (2) The id is a hidden field and counts in the size limit, so the Hub adds it to the terms it sends to `quote.measure`. One correction: the Hub's quote form sends no slot today, so the change in the booking hook reaches only API callers (B14). T23 uses quote terms with no `intent_id`, as the Hub does.
+
+*Status:* Fixed (bd518391)
 
 #### P3 — minor — An old quote version's card shows the checks of the newest version
 
@@ -82,4 +86,6 @@ Add these cases to the table of D-G1a-5 and to T9. The row is already read, so t
 
 *Fix.* Insert `checks` only when `ptr.record_id` is the card's `record_id`. Do the same for `price_check`, which has this fault today. Add the case to T10.
 
-*Status:* Open
+*Answer:* S8, B15 and T10. `checks` and `price_check` go only on the card whose `record_id` is the pointer's.
+
+*Status:* Fixed (bd518391)
