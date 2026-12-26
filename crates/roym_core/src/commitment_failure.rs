@@ -15,8 +15,11 @@ use syneroym_signed_record::VerifyOptions;
 use thiserror::Error;
 
 use crate::{
+    deal::{CommitmentKind, ExtensionRef},
+    extension::{self, Manifest},
     intent,
     record::{self, RECORD_COMMITMENT_FAILURE},
+    transaction::DealRole,
     verdict::RecordVerdict,
 };
 
@@ -55,6 +58,43 @@ impl FailureReason {
             Self::EepClaimed => "eep-claimed",
         }
     }
+}
+
+/// The party whose node takes, confirms and releases the hold of a
+/// commitment: the giver for an extension with a reserve hook, the receiver
+/// (the issuer) for an `eep-return`, and nobody for every other commitment.
+#[must_use]
+pub fn hold_owner(
+    kind: CommitmentKind,
+    giver: DealRole,
+    extension: Option<&ExtensionRef>,
+) -> Option<DealRole> {
+    if kind == CommitmentKind::EepReturn {
+        Some(giver.other())
+    } else if extension
+        .and_then(|e| extension::registry().workflow(e))
+        .is_some_and(Manifest::has_reserve_hook)
+    {
+        Some(giver)
+    } else {
+        None
+    }
+}
+
+/// Who may sign a commitment failure for a commitment, and with what reason.
+#[must_use]
+pub fn failure_rule(
+    kind: CommitmentKind,
+    giver: DealRole,
+    extension: Option<&ExtensionRef>,
+) -> Option<(DealRole, FailureReason)> {
+    let signer = hold_owner(kind, giver, extension)?;
+    let reason = if kind == CommitmentKind::EepReturn {
+        FailureReason::EepClaimed
+    } else {
+        FailureReason::ReservationLost
+    };
+    Some((signer, reason))
 }
 
 /// The signed payload of a `commitment-failure` record.
