@@ -24,7 +24,7 @@ Related documents:
 
 - [Roym agreements](../roym-agreements/change.md): deal records, selective disclosure, presentations, the progress snapshot and `formed_as`. This document answers its open questions 11 (with ADR-0032) and 15.
 - [Roym obligations](../roym-obligations/change.md): EEPs, the "no answer" levels, the stated outstanding total. This document keeps option A of its open question 3 and adds "not received" as evidence only.
-- [Roym exchange and membership](../roym-exchange-membership/change.md): the exchange, membership labels, the home exchange and friend exchanges. Friend exchanges (M08F slice F5) are not built yet. This document uses that document's design for them and does not design them again.
+- [Roym exchange and membership](../roym-exchange-membership/change.md): the exchange, membership labels, the home exchange and friend exchanges. M08F slice F5 built friend exchanges and forwarded search. This document uses them as built and does not design them again.
 - [Roym extensions](../roym-extensions/change.md): `EX-9`, an opinion that points at one step.
 - [reputation-design-note.md](../../../reputation-design-note.md): background ideas (sampling, context keys, graph reputation). Most of them are not in v1. See [Scope and non-goals](#scope-and-non-goals).
 - [TERMINOLOGY.md](../../../TERMINOLOGY.md): DID, routing id, sibling call, on-behalf proof.
@@ -52,7 +52,7 @@ Terms from the overview (participant, commitment, EEP, issuer, holder, home exch
 
 M08C made deals signed and showable. M08E added EEPs. M08F added the exchange and the home exchange. But a person who meets a stranger still has no way to judge that stranger:
 
-1. **Nothing can be published.** The exchange stores offerings and wants only ([api.rs:40](../../../../crates/roym_exchange/src/api.rs#L40)). It has no evidence and no opinions.
+1. **Nothing can be published.** The exchange stores offerings and wants, and passes searches and wants on to friend exchanges ([api.rs:48](../../../../crates/roym_exchange/src/api.rs#L48)). It has no evidence and no opinions.
 2. **The disclosure rule has no grant.** `deal.present` adds a disclosure for any path the caller names ([present_ops.rs:70](../../../../crates/roym_transaction/src/app/present_ops.rs#L70)). ADR-0032 now fixes what may be shown.
 3. **A presentation cannot carry most evidence.** It holds the quote, the receipt, the progress snapshot, payment records and fulfilment receipts ([verify.rs:27](../../../../crates/roym_core/src/presentation/verify.rs#L27)). It cannot carry a `commitment-failure`, a `step`, or any EEP record, so most rows of the overview's EEP evidence table cannot be shown.
 4. **A receiver cannot say "not received".** A giver can claim a commitment. The receiver can only confirm or stay silent. With closing optional (VX-55), an issuer that claims a delivery it did not make gets the EEP closed (obligations, option A).
@@ -79,7 +79,7 @@ M08C made deals signed and showable. M08E added EEPs. M08F added the exchange an
 - Contact queries over Conversation, one level (G3).
 - The standing card (G4).
 - The three-source view in the Hub, with the labels below (G4).
-- Forwarded reads to friend exchanges (G4), only if M08F slice F5 has landed. Otherwise they move to the backlog (see [Tasks](#tasks)).
+- Forwarded reads of evidence and opinions to friend exchanges (G4), by the rules M08F built for forwarded search.
 
 **Not in v1** (each has a backlog row):
 
@@ -149,14 +149,14 @@ Kinds of test, as in the obligations document: **Unit** (a pure function in `roy
 | RP-31 | Each deal in the view shows its `formed_as`; `as-listed-instant` is labelled as a weak signal. | AG OQ14 | Hub |
 | RP-32 | A failure counts against the signer of its `commitment-failure`. A `failed` `eep-return` with reason `eep-claimed` counts against the issuer. | OB close-out | Unit |
 | RP-33 | The "no answer" levels of an EEP demand are shown in words, with the level's name and no weight. | OB-23, OB-49 | Hub |
-| RP-34 | A read of evidence about a subject is forwarded one hop to friend exchanges, and each answer keeps its source exchange and its signatures. | VX-51 | Two-node (only if F5 landed) |
-| RP-35 | Both opinions of a deal are paired at the home exchange also when one party sends its opinion through a friend exchange. | VX-52 | Two-node (only if F5 landed) |
+| RP-34 | A read of evidence about a subject is forwarded one hop to friend exchanges, and each answer keeps its source exchange and its signatures. | VX-51 | Two-node |
+| RP-35 | Both opinions of a deal are paired at the home exchange. Each party sends its own opinion there directly; no exchange relays an opinion ([open question 7](#open-questions)). | VX-52 | Two-node |
 
 ## Design
 
 ### Facts checked in the code
 
-Checked on `main` at `2349d83e`.
+Checked on `main` at `1cb8ffe2` (after M08F slice F5 merged).
 
 1. **Visible and hidden fields.** Fixed per record in [disclosure.rs:59-125](../../../../crates/roym_core/src/disclosure.rs#L59). ADR-0032 lists them.
 2. **Presentations.** `Presentation { presentation_version: 1, records, disclosures }`, at most 64 records of at most 128 KiB each ([presentation/types.rs:16-28](../../../../crates/roym_core/src/presentation/types.rs#L16)). The verified view shows the parties, the currency, `formed_as`, each record's signer and signing time, and each commitment's state, reason and `claimed` ([types.rs:33-80](../../../../crates/roym_core/src/presentation/types.rs#L33)).
@@ -168,7 +168,7 @@ Checked on `main` at `2349d83e`.
 8. **EEP resolution.** `resolve` reinstates when an issuer-given commitment ended unconfirmed and not claimed, and closes otherwise ([eep/resolve.rs:33](../../../../crates/roym_core/src/eep/resolve.rs#L33)). This is option A of the obligations document.
 9. **EEP records** are plain: `face_value_minor`, `holder_did`, `cause` and the rest are visible ([eep.rs:126](../../../../crates/roym_core/src/eep.rs#L126)).
 10. **The home exchange.** `DealTerms.home_exchange` is visible and must be a `did:key` ([deal.rs:203](../../../../crates/roym_core/src/deal.rs#L203), [deal.rs:378](../../../../crates/roym_core/src/deal.rs#L378)). It is the routing id of the exchange's `exchange` service. For an enquiry, the node copies `found_at` only when `exchange.published-to` shows the offering published there ([quote_ops/home.rs:30](../../../../crates/roym_transaction/src/app/quote_ops/home.rs#L30)). For a bid, the bidder's input is kept. For a demand, it is `None` ([quote_ops.rs:219-233](../../../../crates/roym_transaction/src/app/quote_ops.rs#L219)).
-11. **The exchange's wire table** is `exchange.search` and `exchange.info` (`Open`) and `exchange.publish` (`VerifiedOnly`) ([api.rs:40](../../../../crates/roym_exchange/src/api.rs#L40)). Every verified wire call takes a slot, 600 an hour for each caller ([app.rs:207](../../../../crates/roym_exchange/src/app.rs#L207)).
+11. **The exchange's wire table** is `exchange.search` and `exchange.info` (`Open`), and `exchange.publish`, `exchange.forward-want` and `exchange.forwarded-match` (`VerifiedOnly`; the last two answer only a friend) ([api.rs:48](../../../../crates/roym_exchange/src/api.rs#L48)). Every verified wire call takes a slot, 600 an hour for each caller ([app.rs:214](../../../../crates/roym_exchange/src/app.rs#L214)). A search that a friend passes on is counted apart, by the minute ([api.rs:41](../../../../crates/roym_exchange/src/api.rs#L41)).
 12. **Counterparties.** `transaction.counterparties { limit? }` returns distinct counterparty DIDs, newest first, at most 500 ([counterparties.rs](../../../../crates/roym_transaction/src/app/counterparties.rs)).
 13. **Contacts** are added by hand: `ContactUpsertInput { person_did, profile_envelope, display_name, conversation_address, favourite }` ([contacts.rs:29](../../../../crates/roym_profile/src/app/contacts.rs#L29)).
 14. **The step record** names the agreement, the commitment, the extension and `step_type`. Its `data` is hidden ([step.rs:96](../../../../crates/roym_core/src/step.rs#L96)).
@@ -293,7 +293,7 @@ This answers agreements open question 15 and obligations open question 3. Option
 
 14 and 7 days are first values to tune, as in the overview.
 
-**Through a friend.** The overview lets a party send its opinion to its own exchange, which forwards it one hop if it is a friend of the home exchange. That needs M08F slice F5. G2 sends every opinion to the home exchange directly. G4 adds the relay if F5 has landed, by the friend design of the exchange-membership document.
+**Through a friend.** The overview lets a party send its opinion to its own exchange, which forwards it one hop if it is a friend of the home exchange. F5 built friends, but this design adds no relay: every opinion goes to the home exchange directly ([open question 7](#open-questions)).
 
 **Translation.** The opinion text gets the opinion hook point for machine translation (backlog, "Translation hook point for opinions").
 
@@ -340,7 +340,7 @@ Computed on the reader's node, in the Hub. None of them is a penalty or a number
 
 The Hub gets a reputation view, opened from a profile, an offering page and a deal. It has three columns: "What they show", "Your contacts", "Published at <exchange name>". Opinions sit apart, below, with their rating, text, label and response. Withdrawals show with their label. Responses show under their record. The view shows no merged number.
 
-**Forwarded reads (VX-51).** With F5, `exchange.evidence` gets `hops` and forwards one hop to friends with one `call-all`, by the rules of the exchange-membership document's forwarded search. Each friend's answer keeps its source exchange and signatures. Without F5, this moves to the backlog at G4 planning.
+**Forwarded reads (VX-51).** `exchange.evidence` gets `hops`, `budget_ms` and `visited`, and forwards one hop to friends in one batched `call-all`, by the rules M08F built for forwarded search (EM-33 to EM-37). It forwards only for a verified caller whose request has `hops` of 1 or more, never past `max_hops`, and never to an exchange in `visited`. It uses the same limits. Forwarded searches and forwarded evidence reads share the exchange-wide limit of one forwarded call started in each 2 seconds, because both hold a `call-all` slot. The answer holds the exchange's own records first, then one part for each friend, with its source exchange, its outcome and the original signatures. A friend cuts its part to 96 KiB by whole records, as for search. So one evidence record must fit in 96 KiB ([open question 1](#open-questions)). The reader's node verifies every record it shows.
 
 ### First values
 
@@ -356,7 +356,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 | Presentations in one answer | ≤ 10 |
 | Closed-group label | ≥ 5 reviewers and ≥ 70% |
 | Weak-signal labels | closed within 10 minutes of forming; more than 5 deals with one counterparty in one day |
-| Evidence record size | measured in G1 ([open question 1](#open-questions)) |
+| Evidence record size | measured in G1, at most 64 KiB ([open question 1](#open-questions)) |
 
 ### Storage, backup and schema
 
@@ -378,12 +378,12 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 ## Open questions
 
-Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). These were new. The owner answered all five on 2026-12-26. Question 5 changed one agreed decision (D-RP-6).
+Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers: question 1 is reopened, and questions 6 and 7 are new.
 
 1. **The evidence record size cap.**
-   Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 128 KiB.
-   Reason: the task asks for a measured value. Twice the measured size leaves room for larger deals.
-   **Decided 2026-12-26, owner:** as recommended.
+   Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 64 KiB.
+   Reason: the task asks for a measured value. Twice the measured size leaves room for larger deals. A friend cuts its part of a forwarded read to 96 KiB by whole records, so a larger record could never be read through a friend.
+   **Decided 2026-12-26, owner:** as recommended, with an upper bound of 128 KiB. **Reopened 2026-12-26:** M08F slice F5 merged after that answer. Its 96 KiB part per friend needs the upper bound lowered to 64 KiB. Owner to confirm.
 
 2. **The issuer's price history around redemptions.**
    Recommendation: not in v1; a backlog row.
@@ -414,13 +414,25 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    Reason: "final" is when both sides' work has ended, so neither party loses its chance to write. The cap ends the window for a deal that nobody reports, and 180 days covers a long service. (b) still ends the window early when one side settles first.
    **Decided 2026-12-26, owner:** option (a).
 
+6. **Where evidence and opinion code lives, and the `exchange` WASM size limit.** (New, from the M08F close-out.)
+   The `exchange` WASM is 2 813 438 bytes. That is over its last accepted stop (2 799 616 bytes), and the owner accepted it. M08F asks for a new limit before evidence and opinions add code to `exchange`.
+   Options: (a) keep evidence and opinions in `exchange`; G1's plan measures the growth and the owner sets the new limit then; (b) a new eleventh service beside `exchange`.
+   Recommendation: (a). Put the record checks in `roym_core`, so `transaction` and `exchange` share them.
+   Reason: the home exchange is the `exchange` service's routing id, and forwarded reads use `exchange`'s friends and `call-all`. A separate service would need its own address, its own friend list and its own limits, which is much more code than it saves.
+
+7. **The opinion relay through a friend exchange.** (New, because F5 merged.)
+   The overview (VX-52) lets a party send its opinion to its own exchange, which forwards it to the home exchange if the two are friends.
+   Options: (a) no relay: each party sends its opinion to the home exchange directly; (b) build the relay as a new friend-only wire method, like `exchange.forward-want`.
+   Recommendation: (a).
+   Reason: any node can call the home exchange directly with `CallTarget::Service`, because the deal names its routing id. A relay adds a wire method and a relaying exchange that both parties must trust, and no case needs it. The pairing at the home exchange (the point of VX-52) holds either way.
+
 ## Tasks
 
 - [ ] G0: ADR-0032 and this document; every open question decided.
-- [ ] G1: evidence at the home exchange. The `category` field; the presentation extensions; the `evidence` record with its `not_received` field, the `response` and `withdrawal` records; the five exchange wire methods; credential labels; the Hub's "Publish the outcome" form with its "I did not receive this" checkboxes (RP-1 to RP-14, RP-32).
+- [ ] G1: evidence at the home exchange. G1's plan first measures the `exchange` WASM growth, and the owner sets its new size limit ([open question 6](#open-questions)). The `category` field; the presentation extensions; the `evidence` record with its `not_received` field, the `response` and `withdrawal` records; the five exchange wire methods; credential labels; the Hub's "Publish the outcome" form with its "I did not receive this" checkboxes (RP-1 to RP-14, RP-32).
 - [ ] G2: opinions. The `opinion` record, `exchange.write-opinion` and `.opinion-state`, the windows, the exchange drive's publishing, the Hub's write, reveal and revise screens, the translation hook point (RP-15 to RP-22).
 - [ ] G3: contact questions over Conversation, one level. The question and answer cards, the `transaction` to `profile` edge, the limits and the `answer_contacts` setting (RP-23 to RP-25).
-- [ ] G4: the standing card, the three-source view, the labels, and the forwarded reads and opinion relay if F5 has landed; close-out (RP-26 to RP-31, RP-33 to RP-35).
+- [ ] G4: the standing card, the three-source view, the labels, and the forwarded reads; close-out (RP-26 to RP-31, RP-33 to RP-35).
 
 [M08G task.md](../../milestones/M08G-reputation/task.md) is the source for the order of the slices.
 
@@ -433,14 +445,14 @@ The owner agreed these on 2026-12-25, in the discussion before this document was
 - **D-RP-3. EEP records are shown whole**, and the `eep-issue` leak is stated. (ADR-0032, decision 5.)
 - **D-RP-4. One visible top-level category per deal**, set by the node from the intent. (ADR-0032, decision 6.)
 - **D-RP-5. Evidence and opinions only at the deal's home exchange**, one evidence record per party per agreement. "The exchange is the deal's home exchange" replaces "the subject must be listed on that exchange". The publisher need not be a member. A deal with no home exchange shows only in sources 1 and 2.
-- **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement became final, and never later than 180 days after formation. The rest follows the overview. G2 sends opinions directly; the friend relay waits for F5. (Changed 2026-12-26 by [open question 5](#open-questions). The first agreed end, "14 days after final or after the last settlement record, whichever comes first", could close the window before the work was done.)
+- **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement became final, and never later than 180 days after formation. The rest follows the overview. Each party sends its opinion to the home exchange directly ([open question 7](#open-questions)). (Changed 2026-12-26 by [open question 5](#open-questions). The first agreed end, "14 days after final or after the last settlement record, whichever comes first", could close the window before the work was done.)
 - **D-RP-7. "Not received" is evidence only:** a `not_received` field of the publisher's evidence record, for every commitment kind, on a commitment that is `claimed` or `ended-unconfirmed`. It changes no deal state and no EEP. Obligations option A stays. (Changed 2026-12-26, owner. The first agreed form was a separate signed record that marked the commitment contested and, for `eep-return`, led to reinstatement (option C). It changed the M08C state machine and `eep::resolve`, and it let a holder take a service and get the EEP back.)
 - **D-RP-8. Source 1 in v1** is the standing card and records chosen by the participant, each labelled. Distinct counterparties, mutual pairs once. Sampling, inverse frequency, context keys and SynOrg advisories go to the backlog. The limits are stated.
 - **D-RP-9. Cartels.** The closed-group label on the reader's node, from one batched read of at most 20 reviewer DIDs, plus mutual pairs once. A label, never a penalty. The co-op and single-exchange limits are stated.
 - **D-RP-10. Contact questions.** Contacts are those added by hand. The subject is hidden as `sha256(salt ‖ subject_did)`; an honest contact checks it only against its own counterparties. First-hand records only, a cap per source, a rate limit, no answer is not a penalty. The brute-force weak point is stated.
 - **D-RP-11. EEP evidence rules from M08E** are kept: a failure counts against the signer of `commitment-failure`; "no answer" levels in words with no weights; a signed standing card; the stated total labelled "stated by the issuer, not checked".
 - **D-RP-12. EX-9.** An opinion may name one `step` record of the same agreement; its data stays hidden.
-- **D-RP-13. The view.** Three labelled columns, opinions apart, no single number, the fake-identity warning, `formed_as`, responses under records, visible withdrawals. Forwarded reads wait for F5.
+- **D-RP-13. The view.** Three labelled columns, opinions apart, no single number, the fake-identity warning, `formed_as`, responses under records, visible withdrawals. Forwarded reads use the forwarded-search rules M08F built.
 
 ## Deviations
 
@@ -452,7 +464,7 @@ Each row is a rule of the overview or a sibling document that this design change
 - **Overview, source 1: "gives less weight to a counterparty that appears in many places in the reader's own view (inverse frequency)".** Not in v1 (D-RP-8).
 - **Overview, VX-38: "It shows amounts and payment details only with the subject's grant."** v1 has no grant, so deal evidence never shows them. EEP evidence shows face values (ADR-0032).
 - **Obligations, open question 3: "Option C is decided in M08G".** Option C is rejected. Option A stays, and "not received" is a field of the evidence record (D-RP-7).
-- **Overview, opinions: "A party may send its opinion to its own exchange", which forwards it.** G2 sends directly; the relay waits for F5.
+- **Overview, opinions and VX-52: "A party may send its opinion to its own exchange", which forwards it.** No relay: each party sends to the home exchange directly ([open question 7](#open-questions)).
 - **Agreements, open question 6: "add a visible taxonomy code then".** Added as one top-level code per deal, not per commitment.
 
 ## Close-out
