@@ -161,6 +161,7 @@ Write each one in the change doc that owns the rule, and only there.
 | RP | A plain enquiry quote's category is not compared (point 2.2-2). |
 | RP | The size rule is a test in G1a. The code that builds the record comes in G1b. |
 | AG | The terms table has a visible `category`. A presentation carries `commitment-failure` and `step`, and its view has `snapshot`, `failures` and `steps`. A snapshot that lists one commitment twice is refused. |
+| AG | A quote for an enquiry takes `intent_id` from the enquiry when the input has none and the own catalog holds that offering (D-G1a-3). |
 | OB | A demand quote carries the home exchange of the issuing agreement. An input `home_exchange` for a demand is refused. `demand.get` returns `issued_in`. |
 
 ## 3. What G1a meets
@@ -200,7 +201,7 @@ Everything not in this table stays the same.
 | --- | --- | --- | --- |
 | B1 | Quotes and receipts carry a visible `terms.category` when the deal has an intent with a base-taxonomy code | the other node, a third person, every reader of `terms` | wire, signed |
 | B2 | An input `category` is refused | a caller of `quote.set` or `quote.measure` | none: `deny_unknown_fields` refuses it already. A test pins it. |
-| B3 | `quote.set` for an enquiry or a demand reads `intent.get` from the catalog, and refuses with `category-read-failed` when the read fails | the quote author | new refusal, Q3 |
+| B3 | `quote.set` for an enquiry with an intent id (its own or the input's), or for a demand, reads `intent.get` from the catalog, and refuses with `category-read-failed` when the read fails | the quote author | new refusal, Q3 |
 | B4 | `quote.set` for a demand sets `home_exchange` | the holder's node | wire, signed |
 | B5 | `quote.set` for a demand refuses an input `home_exchange` with `home-exchange-set-by-node`. Today it is dropped in silence. | `roymctl` and API callers; the Hub sends it only for bids | new refusal |
 | B6 | `demand.get` returns `issued_in` when it is known | `transaction`, the Hub's wallet (it ignores the field) | new output field |
@@ -210,6 +211,9 @@ Everything not in this table stays the same.
 | B10 | `deal.present` takes `include.failures` and `include.steps`, both `false` by default | API callers | new input |
 | B11 | `deal.verify-presentation` accepts the two record types. Its view gains `snapshot`, `failures`, `steps`. | API callers | wider input, new output fields |
 | B12 | `deal.verify-presentation` refuses a snapshot that lists one commitment twice (`commitment-mismatch`) | API callers | stricter; honest nodes never sign one |
+| B13 | A quote for an enquiry about an own offering carries the hidden `terms.intent_id` when the input has none. It can then also get a `home_exchange`. | the other node, both parties' views of the terms | wire, signed |
+| B14 | The booking hook gets that id too. A slot of another offering is refused with `slot-not-in-offering`, unless the input names that offering in `terms.intent_id`. | API callers; the Hub's quote form sends no slot | stricter |
+| B15 | In `transaction.thread`, `price_check` stands only on the card of the newest version | the Hub | fix: an old card showed the newest version's result |
 
 No wire table, manifest edge, `WIRE_REACHABLE` row or event changes. `obligation` gets no new method.
 `eep::resolve`, the commitment states and the snapshot builder are not touched (RP-14).
@@ -253,15 +257,29 @@ same rule. The error is `DealError::CategoryInvalid`, code `category-invalid`.
 
 | The quote answers | The intent | How it is read |
 | --- | --- | --- |
-| an enquiry | the one in `terms.intent_id` | own catalog, `intent.get` |
+| an enquiry | the one in the input terms; if there is none, the one in the enquiry | own catalog, `intent.get` |
 | a demand | the one the demand names, not `terms.intent_id` | own catalog, `intent.get` |
 | a want (a bid) | the want | the verified want payload, already in memory |
 | an as-listed enquiry | the offering | the payload in `terms_from_offering` |
 
-`terms.intent_id` of an enquiry quote is also what `home_exchange` uses
-([home.rs](../../../../crates/roym_transaction/src/app/quote_ops/home.rs#L30)), so the two facts are
-about one intent. `quote.measure` does not add the category. It leaves out `home_exchange` today for
-the same reason: both are small, and the limits are on hidden fields.
+**The node takes the intent id from the enquiry.** The Hub sends no `terms.intent_id` for a plain
+enquiry ([form.ts](../../../../crates/roym_web/ui/src/quote_form/form.ts#L316-L320)). Without an id
+the quote gets no category, and also no home exchange
+([home.rs](../../../../crates/roym_transaction/src/app/quote_ops/home.rs#L30)). So the node copies
+the enquiry's `intent_id` into the terms, before `prepare_terms`. The category, the home exchange
+and the booking hook then use one id. Three limits:
+
+- An id in the input always wins. The author may quote another offering than the one asked about.
+- The enquiry's id is copied only when the own catalog holds an *offering* with that id. The
+  customer writes the enquiry, and `EnquiryPayload::validate` does not check the id. A wrong or very
+  long id must not get into terms that the author signs. Without such an offering, the terms get no
+  id, no category and no home exchange, and the quote is still sent.
+- A bid and a demand do not change. A demand quote's `terms.intent_id` stays what the caller sent.
+
+`terms.intent_id` is a hidden field, so a third person sees no more than before. But hidden fields
+count in the size limits of a quote. So the Hub sends the id to `quote.measure`, or the size line
+could say "fits" for a quote that is then refused. `quote.measure` itself does not add the category
+or `home_exchange`: both are visible and small.
 
 **D-G1a-4. The issuing agreement comes from `demand.get`, not from a new method.** `obligation` owns
 the versions, and `transaction` already calls `demand.get` on both sides. So `DemandGetOutput` gets
@@ -279,9 +297,25 @@ holder's side.
 | yes | E | another, or none | `differs`, with E |
 | yes | none | F | `differs`, with no exchange |
 
-"Has the agreement" means: `issued_in` is present, the `AGREEMENTS` row exists, and the EEP's issuer
-is a party of that row. Without the last check, a version that names some other deal of the holder
-would be compared with the wrong exchange.
+The first column is "no" in each of these cases, so the result is `not-checked`: no `issued_in`; no
+`AGREEMENTS` row; only one half in the row; no such commitment in its terms; the commitment is not an
+`eep-issue`; its giver is not the EEP's issuer.
+
+"Has the agreement" means all of these:
+
+1. `issued_in` is present and the `AGREEMENTS` row exists.
+2. The deal formed: `transaction::pair_state` of the row's two halves is `Complete`. Do not use
+   `agreed_at_secs`: a quote author's half alone also sets it.
+3. The row's terms hold the commitment `issued_in.commitment_id`, its kind is `eep-issue`, and its
+   giver is the EEP's issuer. `eep_issue::issue_facts_for` answers the kind and the giver
+   ([eep_issue.rs](../../../../crates/roym_transaction/src/app/eep_issue.rs#L477)).
+
+Only the issuer signs `issued_in`. Without these checks, a version that names another deal of the
+same two people would be compared with the wrong exchange, and the line could say "same". The code
+that files an `eep` card makes the same checks today
+([sync/eep.rs](../../../../crates/roym_transaction/src/app/sync/eep.rs#L126)), but
+`obligation.receive` does not. So this step does not depend on how the version arrived. One case
+stays open: the issuer owes this holder two EEPs in two deals, and names the wrong one of the two.
 
 **D-G1a-6. The checks are stored as one field.** `RecordPointerRow` gets one field, `checks`. About
 27 places build this row, so two fields would touch each of them twice. `price_check` stays as it is.
@@ -337,8 +371,8 @@ work, use `cargo nextest run -p <crate>`. Run `mise run build:roym` before any p
 1. Run `mise run build:roym`. Write the size of every Roym WASM component and of the Hub main script
    (`gzip -9`) into section 7.4.
 2. See what `TestHost` answers for a sibling call with no stub. If it answers an error, B3 will
-   refuse quotes in existing tests whose terms have an `intent_id`. Then add one default `intent.get`
-   stub that returns `null` to the shared fixture in
+   refuse quotes in existing tests whose terms or enquiry have an `intent_id`. Then add one default
+   `intent.get` stub that returns `null` to the shared fixture in
    [app/tests.rs](../../../../crates/roym_transaction/src/app/tests.rs). Do not edit each test.
 3. Confirm that no code deletes `ver:` or `held:` rows of a closed or split EEP. If some code does,
    the walk of S6 can end early and give `not-checked`. Write it in section 2.2.
@@ -390,7 +424,7 @@ pub(crate) async fn fill<H: AppHost>(
 ) -> Result<(), Response>
 ```
 
-**S3. Set the category when a quote is signed.**
+**S3. Set the intent and the category when a quote is signed.**
 
 - [quote_ops/demand.rs](../../../../crates/roym_transaction/src/app/quote_ops/demand.rs#L24): give
   `QuoteTarget` a field `category_from: CategoryFrom`:
@@ -398,8 +432,8 @@ pub(crate) async fn fill<H: AppHost>(
 ```rust
 /// Which intent gives a quote its category.
 pub(crate) enum CategoryFrom {
-    /// The intent that the terms name.
-    TermsIntent,
+    /// The intent the input terms name, else the one the enquiry asked about.
+    Enquiry { asked: Option<String> },
     /// This intent of the own catalog.
     Intent(String),
     /// Already computed from an intent this node verified.
@@ -407,15 +441,37 @@ pub(crate) enum CategoryFrom {
 }
 ```
 
-- Set it where the target is built: `TermsIntent` for an enquiry, `Intent(out.intent_id)` for a
-  demand, `Known(category::deal_category(&payload.categories))` for a want.
-- `node_terms::fill` sets `terms.category`. It reads the intent with
-  `call_sibling(host, services::CATALOG, "intent.get", …)` into `Option<IntentGetOutput>`, as
+- Set it where the target is built: `Enquiry { asked: req_payload.intent_id }` for an enquiry,
+  `Intent(out.intent_id)` for a demand, `Known(category::deal_category(&payload.categories))` for a
+  want.
+- Add to `quote_ops/node_terms.rs`:
+
+```rust
+/// Settles which intent the quote is about, and answers its category. Copies the enquiry's intent
+/// id into the input when the caller named none and the own catalog holds that offering.
+pub(crate) async fn settle_intent<H: AppHost>(
+    host: &H,
+    category_from: &CategoryFrom,
+    input: &mut DealTermsInput,
+) -> Result<Option<String>, Response>
+```
+
+  `set_at` calls it before `prepare_terms`, and gives the answer to `fill`, which gets one more
+  parameter, `category: Option<String>`. So the catalog is read once. `set_at` moves `conversation`
+  and `counterparty_did` out of the target today. Borrow them, so that `fill` can take `&target`.
+- It reads the intent with `call_sibling(host, services::CATALOG, "intent.get", …)` into
+  `Option<IntentGetOutput>`, as
   [cards/want.rs](../../../../crates/roym_transaction/src/app/sync/cards/want.rs#L110) does, and
   parses the envelope's payload as `IntentPayload`.
   - no intent id, or the catalog answers `None`: the category is `None`;
+  - the id comes from the enquiry: copy it only when the row's `kind` is an offering. Else the
+    terms get no id and the category is `None`;
   - the call fails, or the stored envelope does not parse: refuse with `invalid_params` and
     `data.code = "category-read-failed"` (Q3 (a)). The text says "try again".
+- Hub, [form.ts](../../../../crates/roym_web/ui/src/quote_form/form.ts#L692): the size line adds
+  `intent_id` to the terms it measures. Take it from `demand_intent_id`, else `terms.intent_id`, else
+  `intent_id` when the card is an enquiry. Move the first two out of `submitQuote` into one helper.
+  `submitQuote` does not send the enquiry's id: the node decides that.
 
 Test: T4.
 
@@ -510,8 +566,8 @@ pub(crate) async fn read<H: AppHost>(
 ) -> Result<IssuingHome, String>
 ```
 
-  It reads `AGREEMENTS[agreement]`. `NotHeld` when `issued_in` is `None`, when there is no row, or
-  when `eep_issuer_did` is not a party of the row (D-G1a-5).
+  It reads `AGREEMENTS[agreement]` and makes the checks of D-G1a-5. If one fails, the answer is
+  `NotHeld`. The row is read once.
 - `node_terms::fill` for a demand: `Held(home)` gives `terms.home_exchange = home`. `NotHeld` gives
   `None` and the warning `the deal that issued this EEP is not held here`.
 - `set_at`: the refusal `home-exchange-set-by-node` now also covers `Answers::Demand` (B5). Change
@@ -569,7 +625,9 @@ pub(crate) fn category(expected: Option<String>, quoted: Option<&str>) -> Option
   Write `price_check` and `checks` with one read and one write of the row. Write `checks` also when
   `demand.answered` was refused.
 - [thread.rs](../../../../crates/roym_transaction/src/app/thread.rs#L138): insert `checks` into the
-  card's data, in the same way as `price_check`.
+  card's data only when `ptr.record_id` is the card's own `record_id`. The pointer holds the results
+  of the newest version, and the thread shows a card for each version. Put `price_check` under the
+  same condition: today it stands on every card of the quote (B15).
 - Hub: new file `cards/templates/quote_checks.ts`, called from
   [quote.ts](../../../../crates/roym_web/ui/src/cards/templates/quote.ts#L153) after the price lines.
   It draws one line, class `quote-exchange-check`, and one line, class `quote-category-check`, when
@@ -793,13 +851,13 @@ Put new unit tests in new files. `presentation/tests.rs` has 754 lines, `tests/e
 | T1 | `deal_category`: a child code gives its group; a group gives itself; an unknown first code gives `None` even when the second is known; an empty list gives `None`; every code of the base taxonomy gives a group | `category/tests.rs` | RP-3 |
 | T2 | `category` stays visible after `conceal` and comes back after `reveal`; a bad form is refused in `DealTerms` and in `SignedTerms`; a well-formed unknown code is accepted | `deal/sd/tests.rs` or a new file | RP-3 |
 | T3 | `terms_from_offering` sets the category; `same_terms` is false when only the category differs | `as_listed/tests.rs`, `as_listed_terms.rs` | RP-3 |
-| T4 | `quote.set` sets the category for an enquiry, a bid and a demand, and none with no intent or no catalog row; for a demand the demand's intent wins over `terms.intent_id`; a failed catalog read refuses with `category-read-failed` and signs nothing; an input `category` is refused | new `app/tests/category.rs` | RP-3 |
+| T4 | `quote.set` sets the category for an enquiry, a bid and a demand, and none with no intent or no catalog row; for a demand the demand's intent wins over `terms.intent_id`; a failed catalog read refuses with `category-read-failed` and signs nothing; an input `category` is refused. An enquiry with an intent id and an input with none: the quote has the id, the category and the home exchange. An input id wins over the enquiry's. An enquiry id that is unknown, or is a want, is not copied, and the quote is still sent. | new `app/tests/category.rs`; the Hub's size line in `quote_form` tests | RP-3 |
 | T5 | `transaction.bids`: `category-differs` for the held version; no such notice when the bid answers an earlier version | `app/tests/want_bids.rs` | RP-3 |
 | T6 | An as-listed quote with another category is not accepted and shows `terms-differ` | `app/tests/accept.rs` | RP-3 |
 | T7 | `demand.get` returns `issued_in` on both sides for an issued EEP, a split part, and a part of a part; none when version 1 or a parent is missing; a cause loop ends | new `obligation/src/app/origin/tests.rs` | RP-45 |
 | T8 | A demand quote carries the issuing deal's exchange; none when that deal had none; none and a warning when the deal is not held; an input `home_exchange` is refused | new `app/tests/eep/demand_home.rs` | RP-45 |
-| T9 | Every row of the table in D-G1a-5, and a deal whose parties do not include the EEP's issuer | `quote_ops/checks/tests.rs` and `demand_home.rs` | RP-45 |
-| T10 | The holder's row stores `checks` and the thread shows them; the issuer's own card has none; a new version replaces an old result; a quote that differs makes no agreement by itself | `demand_home.rs` | RP-45 |
+| T9 | Every row of the table in D-G1a-5, and each "no" case under it: no row, one half only, unknown commitment, a commitment that is not `eep-issue`, a giver who is not the EEP's issuer. Among them: an old formed deal of the same two people with no EEP in it gives `not-checked`, not `same`. | `quote_ops/checks/tests.rs` and `demand_home.rs` | RP-45 |
+| T10 | The holder's row stores `checks` and the thread shows them; the issuer's own card has none; a new version replaces an old result; with two versions, only the newest card has `checks` and `price_check`; a quote that differs makes no agreement by itself | `demand_home.rs` | RP-45 |
 | T11 | A presentation with a failure and two steps verifies, and the view lists them | `presentation/tests/later.rs` | RP-6 |
 | T12 | Each refusal of S9: another deal, another conversation, unknown commitment, wrong signer, wrong reason, two failures for one commitment, the same step twice, wrong role, other extension, unknown step type | the same | RP-6 |
 | T13 | An unknown extension adds a `not_checked` line; a disclosure of a step's `data` is refused; a snapshot with one commitment twice is refused | the same | RP-6 |
@@ -816,9 +874,10 @@ Put new unit tests in new files. `presentation/tests.rs` has 754 lines, `tests/e
 | T24 | Story 81 shows the line | `demo/81-roym-eep-demand.spec.ts` | the visible path |
 
 For T23, the fixture's deal has no exchange. Build a second one: `establish_synorg` on the issuer's
-node, `exchange.publish` of its offering, an enquiry from the holder with `intent_id` and `found_at`,
-and quote terms with the same `intent_id`. `issue_eep_to_holder` passes no `intent_id`, so give it one
-as a parameter. Do not copy the function.
+node, `exchange.publish` of its offering, and an enquiry from the holder with `intent_id` and
+`found_at`. Then call `issue_eep_to_holder` with that enquiry. It sends quote terms with no
+`intent_id`, as the Hub does, so this test also proves that the node takes the id from the enquiry.
+Do not add an `intent_id` to its terms, and do not copy the function.
 
 For T22, the `evidence` record type does not exist yet. Build its payload as JSON with the fields of
 "Records" in the RP doc, and sign it as a test record type.
