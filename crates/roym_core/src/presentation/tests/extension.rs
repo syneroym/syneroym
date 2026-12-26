@@ -10,7 +10,7 @@ use crate::{
 
 const NOT_CHECKED: &str = "terms.commitments[c1].details_matches_extension";
 
-fn slot_terms() -> DealTerms {
+pub(super) fn slot_terms() -> DealTerms {
     let mut terms = sample_two_commitment_terms();
     let slot_id = intent::derive_slot_id("lis_slot_1", 5_000, 8_000).expect("slot");
     let c1 = &mut terms.commitments[0];
@@ -25,7 +25,7 @@ fn slot_terms() -> DealTerms {
     terms
 }
 
-fn with_extension(id: &str, schema: &str, data: serde_json::Value) -> DealTerms {
+pub(super) fn with_extension(id: &str, schema: &str, data: serde_json::Value) -> DealTerms {
     let mut terms = sample_two_commitment_terms();
     let c1 = &mut terms.commitments[0];
     c1.extension = Some(ExtensionRef { id: id.to_string(), version: 1 });

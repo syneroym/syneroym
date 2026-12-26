@@ -28,13 +28,17 @@ use crate::app::{
         self, CommitmentInput, DealTermsInput, QuoteDemandRef, QuoteKeyInput, QuoteSetInput,
     },
     sync::{self, SyncInput},
+    tests::{self, TestFixture},
 };
 
 fn lang() -> LangTag {
     LangTag::parse_canonical("en").expect("parse lang")
 }
 
-fn currency_terms_input(amount_minor: i64, intent_id: Option<&str>) -> DealTermsInput {
+pub(in crate::app::tests) fn currency_terms_input(
+    amount_minor: i64,
+    intent_id: Option<&str>,
+) -> DealTermsInput {
     DealTermsInput {
         currency: "EUR".to_string(),
         home_exchange: None,
@@ -63,7 +67,7 @@ fn currency_terms_input(amount_minor: i64, intent_id: Option<&str>) -> DealTerms
     }
 }
 
-fn demand_view_json(
+pub(in crate::app::tests) fn demand_view_json(
     demand_id: &str,
     role: &str,
     state: &str,
@@ -99,13 +103,13 @@ fn demand_view_json(
     })
 }
 
-struct DemandQuoteStubs {
+pub(in crate::app::tests) struct DemandQuoteStubs {
     state: Arc<Mutex<(String, String)>>,
     opened: Arc<Mutex<Vec<String>>>,
     answered: Arc<Mutex<Vec<DemandAnsweredInput>>>,
 }
 
-fn demand_quote_stubs(f: &crate::app::tests::TestFixture) -> DemandQuoteStubs {
+pub(in crate::app::tests) fn demand_quote_stubs(f: &TestFixture) -> DemandQuoteStubs {
     let holder = Identity::generate().unwrap();
     let holder_did = substrate::derive_did_key(&holder.public_key());
     let issuer_did = f.master_did.clone();
@@ -145,7 +149,7 @@ fn demand_quote_stubs(f: &crate::app::tests::TestFixture) -> DemandQuoteStubs {
     DemandQuoteStubs { state, opened, answered }
 }
 
-fn sign_demand_quote(
+pub(in crate::app::tests) fn sign_demand_quote(
     issuer: &Identity,
     issuer_did: &str,
     holder_did: &str,
@@ -159,6 +163,7 @@ fn sign_demand_quote(
         currency: "EUR".to_string(),
         quote_expires_at_secs: now + 3_600,
         home_exchange: None,
+        category: None,
         commitments: vec![Commitment {
             commitment_id: "c1".to_string(),
             giver: DealRole::QuoteAuthor,
@@ -218,46 +223,51 @@ fn mock_card(
     card_body: String,
     now: u64,
 ) {
+    mock_cards(host, conversation, author, direction, vec![card_body], now);
+}
+
+/// Serves one card message for each body, the oldest first.
+pub(in crate::app::tests) fn mock_cards(
+    host: &TestHost,
+    conversation: &str,
+    author: &str,
+    direction: &str,
+    card_bodies: Vec<String>,
+    now: u64,
+) {
     let conv = conversation.to_string();
     let auth = author.to_string();
     let dir = direction.to_string();
     host.on_call("conversation", "conversation.changes", move |params| {
         let input: Value = serde_json::from_str(&params).unwrap_or(Value::Null);
         let after = input["after_seq"].as_u64().unwrap_or(0);
-        if after == 0 {
-            Ok(json!({
-                "result": {
-                    "messages": [{
-                        "id": "msg_quote_1",
-                        "conversation": conv,
-                        "author": auth,
-                        "direction": dir,
-                        "sender_timestamp_ms": (now * 1000) as i64,
-                        "content_type": CARD_CONTENT_TYPE,
-                        "languages": ["en"],
-                        "body_encoding": "utf8",
-                        "restored": false,
-                        "state": "delivered",
-                        "stored_at_secs": now as i64,
-                        "visible_seq": 1,
-                        "verified": true,
-                        "body": card_body,
-                    }],
-                    "last_seq": 1,
-                    "kind": "direct"
-                }
+        let messages: Vec<Value> = (1_u64..)
+            .zip(&card_bodies)
+            .filter(|(seq, _)| *seq > after)
+            .map(|(seq, body)| {
+                json!({
+                    "id": format!("msg_quote_{seq}"),
+                    "conversation": conv,
+                    "author": auth,
+                    "direction": dir,
+                    "sender_timestamp_ms": (now * 1000) as i64,
+                    "content_type": CARD_CONTENT_TYPE,
+                    "languages": ["en"],
+                    "body_encoding": "utf8",
+                    "restored": false,
+                    "state": "delivered",
+                    "stored_at_secs": now as i64,
+                    "visible_seq": seq,
+                    "verified": true,
+                    "body": body,
+                })
             })
-            .to_string())
-        } else {
-            Ok(json!({
-                "result": {
-                    "messages": [],
-                    "last_seq": after,
-                    "kind": "direct"
-                }
-            })
-            .to_string())
-        }
+            .collect();
+        let last_seq = after.max(card_bodies.len() as u64);
+        Ok(json!({
+            "result": { "messages": messages, "last_seq": last_seq, "kind": "direct" }
+        })
+        .to_string())
     });
 }
 
@@ -403,16 +413,12 @@ async fn quote_set_answers_a_demand_and_revises_it() {
     assert_eq!(revised_view.conversation, "conv_demand_1");
 }
 
-async fn assert_demand_quote_round_trips(
-    f2: &crate::app::tests::TestFixture,
-    live_now: u64,
-    q2_id: String,
-) {
+async fn assert_demand_quote_round_trips(f2: &TestFixture, live_now: u64, q2_id: String) {
     // Remove the synthetic waiting AsListed row (backup validates AsListed
     // against enquiries).
     f2.host.delete(AS_LISTED.to_string(), "rec_dmd_1".to_string()).await.unwrap();
     let bundle = backup::export(&f2.host, NoParams {}).await.unwrap();
-    let f3 = crate::app::tests::fixture_with_master(Arc::clone(&f2.master));
+    let f3 = tests::fixture_with_master(Arc::clone(&f2.master));
     f3.host.set_now(live_now);
     backup::import(&f3.host, ImportInput { bundle }).await.unwrap();
     let restored =
@@ -713,6 +719,7 @@ async fn a_refused_demand_quote_card_does_not_answer_the_demand() {
         decline_note: None,
         formed_as: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &prior.id, &prior).await.unwrap();
 

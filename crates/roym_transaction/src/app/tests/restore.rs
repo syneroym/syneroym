@@ -79,6 +79,7 @@ async fn build_test_quote(
         currency: "EUR".to_string(),
         commitments: vec![sample_commitment("c1", "list_1", now + 1000, now + 4000)],
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Scope"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "None"),
@@ -268,6 +269,7 @@ async fn seed_initial_agreed_state(f: &super::TestFixture, s: InitialAgreedState
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &s.quote.quote_id, &ptr).await.unwrap();
 }

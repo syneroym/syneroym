@@ -89,6 +89,7 @@ async fn setup_cp_deal(cp_fix: &super::TestFixture, author_did: &str, now: u64) 
         currency: "EUR".to_string(),
         commitments: vec![comm],
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("parse"), "Lesson"),
         cancellation_terms: LocalText::plain(

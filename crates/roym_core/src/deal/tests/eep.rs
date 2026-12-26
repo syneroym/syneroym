@@ -43,6 +43,7 @@ fn terms(c: Commitment) -> DealTerms {
         currency: "INR".to_string(),
         quote_expires_at_secs: 5_000,
         home_exchange: None,
+        category: None,
         commitments: vec![c],
         intent_id: None,
         scope: LocalText::plain(lang(), "Scope"),

@@ -391,6 +391,7 @@ Answers =
 | `currency` | string | ISO 4217, a code `money::currency_minor_exponent` knows | visible |
 | `quote_expires_at_secs` | u64 | must equal the envelope expiry | visible |
 | `home_exchange` | string or absent | a DID; set by M08F, absent in M08C | visible |
+| `category` | string or absent | the top-level base-taxonomy code of the intent's first category; the node sets it, and an input value is refused | visible |
 | `commitments` | list of `Commitment` | 1 to 16 | visible structure; see below |
 | `_sd` | list of strings | sorted ascending | the digests of the five hidden fields below |
 | `listing_id` | string or null | as today | hidden |
@@ -788,7 +789,7 @@ This differs from the extensions change's text, which says the writer "calls res
 
 The hidden fields are fixed in code, per object, as listed in the field tables above. The quote author cannot choose to make a price visible. This matches the overview's rule: outcomes are visible, amounts and payment details are hidden.
 
-Visible always: ids, the two parties, the currency, the expiry, the home exchange, and for each commitment its id, giver, resource kind, commitment kind, extension and `after` list. Hidden always: the free text, the offering, every declared value, details, window, location and every payment detail.
+Visible always: ids, the two parties, the currency, the expiry, the home exchange, the category, and for each commitment its id, giver, resource kind, commitment kind, extension and `after` list. Hidden always: the free text, the offering, every declared value, details, window, location and every payment detail.
 
 A signed record also holds no value computed from a hidden field. For this reason the progress snapshot carries no track end date. One small leak is accepted: when a commitment ends `ended-unconfirmed`, the snapshot that shows it is signed soon after its track end, so its `issued_at_secs` shows that date roughly (to within the time between two syncs). It is accepted, because it shows only the end of the time to settle, only roughly, and only for a commitment that nobody settled.
 
@@ -843,8 +844,8 @@ The counterparty's node also checks, before it accepts a quote, that it received
 Presentation {
   presentation_version: 1
   records:      [ envelope ]   // a quote version, and/or one or both receipt halves;
-                               // optionally the progress snapshot and settlement
-                               // records of the same deal
+                               // optionally the progress snapshot, settlement,
+                               // commitment-failure and step records of the same deal
   disclosures:  [ string ]     // the ones the presenter chooses
 }
 ```
@@ -853,6 +854,8 @@ Presentation {
 - A quote alone can be shown, before any agreement, for example to ask a contact "is this a fair price?" (VX-11, AG-34).
 - A progress snapshot counts as the writer's only when it is bound as in [Progress snapshot](#progress-snapshot). Otherwise the verifier shows it as "writer not checked".
 - **Field paths** name what to show: `terms.<field>` for a field of `terms`, `terms.commitments[<commitment_id>].<field>` for a commitment's field, and `<record_id>.<field>` for a hidden field of a settlement record. Examples: `terms.scope`, `terms.commitments[c2].declared_value_minor`.
+- A `commitment-failure` must be signed by the party that the failure counts against, with that party's reason. A commitment has at most one. A `step` must be a step that the commitment's extension declares, signed by the party whose role may record it. Its `data` stays hidden. A failure or step of an extension that the verifier does not know is accepted, and the view lists it under `not_checked`.
+- The verified view gives the snapshot (`snapshot`: its record id, `seq`, state and signing time), the failures (`failures`) and the steps (`steps`) beside the records. A snapshot that lists one commitment twice is refused.
 - A presentation with no disclosures still shows each commitment's kind, giver and outcome. That is what reputation needs without consent (overview principle 9).
 - **What cryptography cannot stop.** Both parties hold every disclosure. Either can show any hidden field. The overview's rule that amounts need the other party's grant is kept by honest clients and judged by reputation. It is not enforced by the format. The M08G disclosure ADR defines the grant.
 - M08G evidence records will embed a presentation. This document fixes only its format.
@@ -1591,6 +1594,12 @@ The owner's answers to the D3a plan's questions (recorded 2026-12-02): Q1 (a), Q
 - **`quote.set` takes `want: { envelope }` (AG deviation 11).** The bidder's node verifies the want, requires an active want before `closes_at_secs`, refuses its own want (`own-want`), opens the conversation with the wanter before signing, and signs `answers: { kind: "want", intent_id, record_id }`. The optional `terms.home_exchange` is copied for a want bid (or filled from input) and must be a `did:key` (`home-exchange-invalid`). A revision that changes answer kind or request is refused on both the sender and the receiver; for a want the same `intent_id` is kept, and a newer want record is allowed. The as-listed check allows `home_exchange` absent or equal to `found_at`.
 - **`home_exchange` and `found_at` (AG deviation 12).** `EnquiryPayload` gains optional `found_at`, checked as a `did:key`. A quote answering an enquiry fills `home_exchange` from `found_at` only when the quote author's node has a non-withdrawn row in `exchange.published-to` for that exchange; an input `home_exchange` is refused with `home-exchange-set-by-node`, and a `published-to` read error warns without setting it. Every exchange address here is the exchange routing id from `exchange.info.address`. A want bid's `home_exchange` is the source exchange's routing id; the wanter's `transaction.bids` adds the notice `home-exchange-not-published` instead of refusing a missing or unpublished value.
 - **The as-listed check and `DECLINE_CODES` (AG deviations 13 and 14).** The as-listed automatic acceptance passes when `home_exchange` is absent or equal to the enquiry's `found_at` and fails for any other value. `DECLINE_CODES` gains `want-closed` and `want-unknown`.
+
+**Written while building M08G G1a (record checks for evidence).**
+
+- **`DealTerms` has a visible `category`.** The node sets it from the offering or want of the deal, so two builds of one as-listed quote are still equal.
+- **A presentation carries `commitment-failure` and `step`**, and its view has `snapshot`, `failures` and `steps`. A snapshot that lists one commitment twice is refused.
+- **A quote for an enquiry takes `intent_id` from the enquiry** when the input has none and the author's own catalog holds that offering. So the quote can also get a `home_exchange` and a category. A slot of another offering then needs that offering's id in `terms.intent_id`, else `slot-not-in-offering`.
 
 ## Close-out
 

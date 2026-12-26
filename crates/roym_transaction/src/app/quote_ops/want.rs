@@ -3,6 +3,7 @@
 use serde::Deserialize;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    category,
     envelope::Response,
     intent::{self, IntentKind, IntentStatus},
     method::call_sibling,
@@ -10,7 +11,7 @@ use syneroym_roym_core::{
     transaction::Answers,
 };
 
-use super::{QuoteTarget, demand::map_sibling_error};
+use super::{CategoryFrom, QuoteTarget, demand::map_sibling_error};
 
 #[derive(Deserialize)]
 struct OpenConvOut {
@@ -55,12 +56,16 @@ pub(crate) async fn load_verified_want<H: AppHost>(
     let record_id = verdict
         .record_id
         .ok_or_else(|| Response::internal_error("a verified want carried no record id"))?;
+    let category = category::deal_category(&payload.categories);
     Ok(QuoteTarget {
         conversation: conv.conversation_id,
         counterparty_did: issuer,
         answers: Answers::Want { intent_id: payload.intent_id, record_id },
         demand_record_id: None,
         found_at: None,
+        issued_in: None,
+        eep_issuer_did: None,
+        category_from: CategoryFrom::Known(category),
     })
 }
 

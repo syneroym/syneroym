@@ -17,8 +17,8 @@ use syneroym_roym_core::{
     method::{
         NoParams,
         obligation::{
-            DeliverInput, DemandDeclineInput, DemandGetInput, DemandSendInput, ResolveReturnInput,
-            ReturnOutcome,
+            DeliverInput, DemandDeclineInput, DemandGetInput, DemandSendInput, IssuedIn,
+            ResolveReturnInput, ReturnOutcome,
         },
     },
     record::{Envelope, RECORD_EEP, RecordDraft},
@@ -33,7 +33,10 @@ use crate::app::{
         decline_key, demand_key, issuer_demand_key, out_key, pending_decline_key, poll_outbox_key,
         version_key,
     },
-    tests::{Person, claim_input_for, error_code, issue_input, issue_to, person, stored_ids},
+    tests::{
+        AGREEMENT, COMMITMENT, Person, claim_input_for, error_code, issue_input, issue_to, person,
+        stored_ids,
+    },
 };
 
 fn stub_catalog_intent(host: &TestHost, kind: IntentKind, status: IntentStatus, envelope: &str) {
@@ -524,6 +527,9 @@ async fn person_decline_and_holder_deliver_round_trip_work() {
     let got_issuer =
         demand::get(&alice.host, DemandGetInput { record_id: sent_id.clone() }).await.unwrap();
     assert_eq!(got_issuer.role, "issuer");
+    let issued =
+        IssuedIn { agreement: AGREEMENT.to_string(), commitment_id: COMMITMENT.to_string() };
+    assert_eq!(got_issuer.issued_in.as_ref(), Some(&issued));
     assert_eq!(got_issuer.answer.as_ref().unwrap().kind, "decline");
 
     let err = demand::decline::decline(
@@ -573,6 +579,7 @@ async fn person_decline_and_holder_deliver_round_trip_work() {
     .unwrap();
     let bob_got = demand::get(&bob.host, DemandGetInput { record_id: sent_id }).await.unwrap();
     assert_eq!(bob_got.state, "declined");
+    assert_eq!(bob_got.issued_in, Some(issued));
     assert_eq!(bob_got.answer.as_ref().unwrap().kind, "decline");
     assert_eq!(bob_got.answer.as_ref().unwrap().reason.as_ref().unwrap().text, "Out of stock");
 

@@ -90,8 +90,14 @@ pub(crate) struct SignedBid {
 }
 
 pub(crate) fn sign_bid(spec: &BidSpec<'_>) -> SignedBid {
+    sign_bid_in_category(spec, None)
+}
+
+/// The same, naming a category in the signed terms.
+pub(crate) fn sign_bid_in_category(spec: &BidSpec<'_>, category: Option<&str>) -> SignedBid {
     let issuer = substrate::derive_did_key(&spec.bidder.public_key());
-    let terms: DealTerms = terms_input(spec.home_exchange).into_deal_terms(spec.expires);
+    let mut terms: DealTerms = terms_input(spec.home_exchange).into_deal_terms(spec.expires);
+    terms.category = category.map(str::to_string);
     let plain = PlainQuote {
         quote_id: spec.quote_id.to_string(),
         conversation: spec.conversation.to_string(),
@@ -183,6 +189,7 @@ pub(crate) fn pointer_for_bid(
         decline_note: None,
         formed_as: None,
         price_check: None,
+        checks: None,
     }
 }
 

@@ -9,6 +9,7 @@ import { dealTotals, updateDealTotalsElements } from "../deals/deal_totals";
 import { fillQuoteForm, type FormValues, type ListingLike, type SavedDefaultsLike } from "./defaults";
 import { createCommitmentRow, type EepReturnOption, type RowHandles } from "./rows";
 import { bidBanner, submitWantQuote, type QuoteBidInput } from "./bid";
+import { quotedIntentId, termsToMeasure } from "./measured";
 
 const formRowHandles = new WeakMap<HTMLElement, RowHandles[]>();
 
@@ -313,10 +314,7 @@ async function submitQuote(
       }
     }
 
-    const data = reqCard.data as Record<string, unknown> | undefined;
-    const demandedIntent =
-      (data?.demand_intent_id as string | undefined) ??
-      (data?.terms as { intent_id?: string } | undefined)?.intent_id;
+    const demandedIntent = quotedIntentId(reqCard.data);
     if (demandedIntent) (terms as Record<string, unknown>).intent_id = demandedIntent;
 
     if (bid || wantRevision) {
@@ -691,7 +689,7 @@ function buildFormActions(
 
   const detachSizeLine = attachSizeLine(form, () => {
     const res = readQuoteForm(form);
-    return "terms" in res ? res.terms : undefined;
+    return "terms" in res ? termsToMeasure(res.terms, reqCard) : undefined;
   });
 
   cancelBtn.onclick = () => {

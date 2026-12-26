@@ -187,6 +187,7 @@ fn tamper_quote_commitment_disclosure_for_verify(
         intent_id: None,
         quote_expires_at_secs: 10_000,
         home_exchange: None,
+        category: None,
         commitments: vec![
             helpers::sample_service_commitment("c1"),
             helpers::sample_currency_commitment("c2", &fix.master_did),
@@ -344,7 +345,13 @@ async fn present_with_settlement_and_progress_and_record_note() {
 
     let input = PresentInput {
         record_id: quote_record_id.clone(),
-        include: PresentInclude { quote: true, receipt: true, progress: true, settlement: true },
+        include: PresentInclude {
+            quote: true,
+            receipt: true,
+            progress: true,
+            settlement: true,
+            ..PresentInclude::default()
+        },
         show: vec![format!("{req_id}.note")],
     };
 
@@ -363,7 +370,13 @@ async fn present_with_settlement_and_progress_and_record_note() {
 
     let input_not_included = PresentInput {
         record_id: quote_record_id.clone(),
-        include: PresentInclude { quote: true, receipt: true, progress: false, settlement: false },
+        include: PresentInclude {
+            quote: true,
+            receipt: true,
+            progress: false,
+            settlement: false,
+            ..PresentInclude::default()
+        },
         show: vec![format!("{req_id}.note")],
     };
 
@@ -392,7 +405,13 @@ async fn present_storage_error_on_snapshot_or_payment_returns_internal_error() {
     fix.host.fail_read(AGREEMENT_PROGRESS, "*");
     let input = PresentInput {
         record_id: quote_record_id.clone(),
-        include: PresentInclude { quote: true, receipt: true, progress: true, settlement: true },
+        include: PresentInclude {
+            quote: true,
+            receipt: true,
+            progress: true,
+            settlement: true,
+            ..PresentInclude::default()
+        },
         show: vec![],
     };
     let err_snap = present_ops::present(&fix.host, input.clone())

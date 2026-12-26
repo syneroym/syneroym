@@ -55,6 +55,7 @@ fn test_terms() -> DealTerms {
         currency: "INR".to_string(),
         quote_expires_at_secs: 3600,
         home_exchange: None,
+        category: None,
         commitments: vec![
             make_commitment(
                 "c1",

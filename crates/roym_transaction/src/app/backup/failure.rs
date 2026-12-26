@@ -5,15 +5,14 @@ use std::fmt;
 
 use serde_json::Value;
 use syneroym_roym_core::{
-    commitment_failure::verify_commitment_failure, deal::SignedCommitment, envelope::Response,
+    commitment_failure::{self, verify_commitment_failure},
+    deal::SignedCommitment,
+    envelope::Response,
     transaction::DealRole,
 };
 
 use super::{
-    super::{
-        hooks::failure_rule_parts,
-        ledger::{FailureRow, LedgerKind, LedgerRow, confirmed_id, failure_id},
-    },
+    super::ledger::{FailureRow, LedgerKind, LedgerRow, confirmed_id, failure_id},
     ImportedQuote, QuotesByRecordId,
     sections::ValidatedLedgerRow,
 };
@@ -117,9 +116,12 @@ pub(crate) fn validate_failure_entry(
         return Err(invalid(id, "row does not match its id"));
     }
     let (quote, commitment) = held_commitment(id, quotes, agreement, cid)?;
-    let (signer_role, expected_reason) =
-        failure_rule_parts(commitment.kind, commitment.giver, commitment.extension.as_ref())
-            .ok_or_else(|| invalid(id, "the commitment has no hold"))?;
+    let (signer_role, expected_reason) = commitment_failure::failure_rule(
+        commitment.kind,
+        commitment.giver,
+        commitment.extension.as_ref(),
+    )
+    .ok_or_else(|| invalid(id, "the commitment has no hold"))?;
     let verdict = verify_commitment_failure(&row.envelope, now);
     let Some(payload) = verdict.payload.as_ref().filter(|_| verdict.verified) else {
         return Err(invalid(id, format!("failure does not verify: {:?}", verdict.reason)));

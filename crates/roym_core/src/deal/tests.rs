@@ -106,6 +106,7 @@ fn sample_deal_terms(commitments: Vec<Commitment>) -> DealTerms {
         currency: "INR".to_string(),
         quote_expires_at_secs: 2_000_000,
         home_exchange: None,
+        category: None,
         commitments,
         intent_id: None,
         scope: sample_local_text("High school mathematics tutoring"),

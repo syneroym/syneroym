@@ -135,6 +135,7 @@ async fn two_syncs_send_one_refusal() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&fix.host, QUOTES, &quote_payload.signed.quote_id, &ptr).await.unwrap();
 
@@ -325,6 +326,7 @@ async fn store_sample_slot_quote(
         currency: "EUR".to_string(),
         commitments: vec![slot_comm],
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Lesson"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "24h"),
@@ -589,6 +591,7 @@ async fn refusal_crash_on_refused_write_resends_no_second_snapshot() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&fix.host, QUOTES, &quote_v1.signed.quote_id, &ptr).await.expect("put ptr");
 

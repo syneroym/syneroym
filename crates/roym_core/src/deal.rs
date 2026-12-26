@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     eep::{self, CommitmentEep},
     extension::{self, ExtensionCheck, Registry},
-    intent,
+    intent::{self, MAX_CATEGORY_LEN},
     lang::{LangTag, TranslationError, check_text, check_translation_langs},
     money, person,
     transaction::{DealRole, QuoteLocation, TimeWindow},
@@ -201,6 +201,10 @@ pub struct DealTerms {
     pub quote_expires_at_secs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_exchange: Option<String>,
+    /// The top-level category of what the deal is about. Set by the node from
+    /// the intent, and visible to anyone the deal is shown to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
     pub commitments: Vec<Commitment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent_id: Option<String>,
@@ -258,6 +262,8 @@ pub enum DealError {
     DetailsInvalid(String),
     #[error("home_exchange is not a valid did:key")]
     HomeExchangeInvalid,
+    #[error("category is not a category code")]
+    CategoryInvalid,
     #[error(transparent)]
     Text(#[from] TranslationError),
     #[error("all texts must share the same language: expected {expected}, got {actual}")]
@@ -295,6 +301,7 @@ impl DealError {
             Self::ExtensionUnknown(_) => "extension-unknown",
             Self::DetailsInvalid(_) => "details-invalid",
             Self::HomeExchangeInvalid => "home-exchange-invalid",
+            Self::CategoryInvalid => "category-invalid",
             Self::Text(_) => "text",
             Self::TextLangMismatch { .. } => "text-lang-mismatch",
             Self::TranslationSetMismatch => "translation-set-mismatch",
@@ -378,6 +385,7 @@ impl DealTerms {
         if self.home_exchange.as_deref().is_some_and(|value| !person::is_did_key(value)) {
             return Err(DealError::HomeExchangeInvalid);
         }
+        check_category(self.category.as_deref())?;
 
         for (i, c) in self.commitments.iter().enumerate() {
             let expected_id = commitment_id(i);
@@ -390,6 +398,17 @@ impl DealTerms {
         validate_after_graph(&self.commitments)?;
         validate_terms_texts(self)?;
         Ok(())
+    }
+}
+
+/// The form of a category code. Any well-formed code passes: a newer node may
+/// know a code that this build does not.
+pub(crate) fn check_category(category: Option<&str>) -> Result<(), DealError> {
+    match category {
+        Some(code) if !intent::valid_token(code, MAX_CATEGORY_LEN) => {
+            Err(DealError::CategoryInvalid)
+        }
+        _ => Ok(()),
     }
 }
 

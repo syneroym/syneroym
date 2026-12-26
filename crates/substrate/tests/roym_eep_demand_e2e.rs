@@ -6,22 +6,24 @@
     dead_code
 )]
 //! A demand across two independent substrate nodes: the issuer answers it
-//! with a person's decline and with a quote, and receives it after being
-//! offline.
+//! with a person's decline and with a quote that names the exchange of the
+//! issuing deal, and receives it after being offline.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
+use syneroym_roym_core::transaction::DEFAULT_DATA_USE_NOTICE;
 use tokio::time;
 
 mod common;
 
 use common::{
-    roym::{RoymNode as Node, roym_artifacts_present, wait_until},
+    roym::{RoymNode as Node, roym_artifacts_present, wait_delivered, wait_until},
+    roym_exchange::establish_synorg,
     roym_flow::{
-        eep_fulfilment, eep_quote_terms, issue_eep_to_holder, offering_envelope, publish_offering,
-        send_demand, send_quote_with, setup_mixed_fixture, setup_mixed_fixture_with_holder_budget,
-        sync_direct_conversations,
+        MixedFixture, eep_fulfilment, eep_quote_terms, issue_eep_to_holder, offering_envelope,
+        publish_offering, send_demand, send_quote_with, setup_mixed_fixture,
+        setup_mixed_fixture_with_holder_budget, sync_direct_conversations,
     },
 };
 
@@ -44,6 +46,143 @@ async fn sent_demand(node: &Node, record_id: &str) -> Value {
         .as_array()
         .and_then(|rows| rows.iter().find(|r| r["record_id"] == record_id).cloned())
         .unwrap_or(Value::Null)
+}
+
+/// The issuer answers a demand with a quote that takes the EEP back for work
+/// priced above the offering. Returns the quote's record id.
+async fn quote_demand(
+    f: &MixedFixture,
+    demand_id: &str,
+    (eep_id, eep_record): (&str, &str),
+    intent_id: &str,
+) -> String {
+    let terms = eep_quote_terms(
+        eep_fulfilment("quote-author", 25000),
+        json!({
+            "giver": "counterparty",
+            "resource_kind": "eep",
+            "kind": "eep-return",
+            "after": [],
+            "description": { "lang": "en", "text": "EEP back" },
+            "declared_value_minor": 20000,
+            "eep": {
+                "eep_id": eep_id,
+                "version": 1,
+                "eep_record": eep_record,
+                "face_value_minor": 20000,
+            },
+        }),
+        Some(intent_id),
+    );
+    send_quote_with(
+        &f.node_y,
+        json!({ "demand": { "record_id": demand_id }, "expires_in_secs": 3600, "terms": terms }),
+    )
+    .await
+}
+
+/// What the holder's node found when it checked the quote, as its thread shows
+/// it.
+async fn quote_checks(node: &Node, conversation: &str, quote_record_id: &str) -> Value {
+    let thread = node.rpc_ok("transaction.thread", json!({ "conversation": conversation })).await;
+    thread["cards"]
+        .as_array()
+        .and_then(|cards| cards.iter().find(|c| c["record_id"] == quote_record_id))
+        .map_or(Value::Null, |card| card["data"]["checks"].clone())
+}
+
+/// The issuer becomes an exchange that lists one of its own offerings, and the
+/// holder asks for that offering as found there. Returns the offering's id and
+/// the enquiry's record id.
+async fn enquiry_through_the_issuers_exchange(f: &MixedFixture) -> (String, String) {
+    let issuer = &f.node_y;
+    establish_synorg(
+        issuer,
+        "Garden Guild",
+        "Be honest.",
+        &["music"],
+        "help@example.org",
+        "Write first.",
+        30 * 24 * 3600,
+        json!({ "window_secs": 24 * 3600, "max_per_window": 50 }),
+    )
+    .await;
+    let expires = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_secs() + 86_400;
+    issuer
+        .rpc_ok(
+            "credential.issue",
+            json!({
+                "member_did": issuer.owner_did(),
+                "categories": ["music"],
+                "expires_at_secs": expires,
+            }),
+        )
+        .await;
+    let exchange = issuer.dids["exchange"].clone();
+    // The offering is priced in the currency of the deals below, which the
+    // issuer needs before it may issue an EEP in them.
+    let intent_id = publish_offering(issuer).await;
+    issuer.rpc_ok("exchange.add-source", json!({ "did": exchange, "label": "Guild" })).await;
+    issuer
+        .rpc_ok("exchange.publish-to-source", json!({ "source": exchange, "intent_id": intent_id }))
+        .await;
+
+    let sent = f
+        .node_x
+        .rpc_ok(
+            "enquiry.set",
+            json!({
+                "conversation": f.conv_x,
+                "description": { "lang": "en", "text": "A lesson, please" },
+                "categories": ["music"],
+                "intent_id": intent_id,
+                "found_at": exchange,
+                "data_use_notice": DEFAULT_DATA_USE_NOTICE,
+            }),
+        )
+        .await;
+    let message_id = sent["message_id"].as_str().expect("message id").to_string();
+    assert!(wait_delivered(&f.node_x, &message_id).await, "the enquiry is delivered");
+    issuer.rpc_ok("transaction.sync", json!({ "conversation": f.conv_y })).await;
+    (intent_id, sent["record_id"].as_str().expect("record id").to_string())
+}
+
+#[tokio::test]
+async fn a_demand_quote_names_the_exchange_of_the_issuing_deal() {
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let f = setup_mixed_fixture().await;
+    let (intent_id, enquiry) = enquiry_through_the_issuers_exchange(&f).await;
+    let (eep_id, eep_record) = issue_eep_to_holder(&f.node_y, &f.node_x, &enquiry, &f.conv_x).await;
+    let offering = offering_envelope(&f.node_y, &intent_id).await;
+
+    let demand = send_demand(&f.node_x, &eep_id, &offering).await;
+    let demand_id = demand["record_id"].as_str().unwrap().to_string();
+    assert!(
+        wait_until(Duration::from_secs(120), || async {
+            let list = f.node_y.rpc_ok("demand.list", json!({})).await;
+            list["received"][0]["record_id"] == demand_id
+        })
+        .await,
+        "the issuer lists the demand"
+    );
+    let quote =
+        quote_demand(&f, &demand_id, (eep_id.as_str(), eep_record.as_str()), &intent_id).await;
+    assert!(
+        wait_until(Duration::from_secs(180), || async {
+            sync_direct_conversations(&f.node_x).await;
+            f.node_x.rpc_ok("demand.get", json!({ "record_id": demand_id })).await["state"]
+                == "quoted"
+        })
+        .await,
+        "the holder files the quote against its demand"
+    );
+
+    let checks = quote_checks(&f.node_x, &f.conv_x, &quote).await;
+    assert_eq!(checks["home_exchange"]["kind"], "same", "{checks}");
+    assert_eq!(checks["home_exchange"]["address"], f.node_y.dids["exchange"], "{checks}");
 }
 
 #[tokio::test]
@@ -105,29 +244,8 @@ async fn an_issuer_declines_and_then_quotes_a_demand() {
         .await,
         "the issuer lists the second demand"
     );
-    let terms = eep_quote_terms(
-        eep_fulfilment("quote-author", 25000),
-        json!({
-            "giver": "counterparty",
-            "resource_kind": "eep",
-            "kind": "eep-return",
-            "after": [],
-            "description": { "lang": "en", "text": "EEP back" },
-            "declared_value_minor": 20000,
-            "eep": {
-                "eep_id": eep_id,
-                "version": 1,
-                "eep_record": eep_record,
-                "face_value_minor": 20000,
-            },
-        }),
-        Some(&intent_id),
-    );
-    let _ = send_quote_with(
-        &f.node_y,
-        json!({ "demand": { "record_id": second_id }, "expires_in_secs": 3600, "terms": terms }),
-    )
-    .await;
+    let quote =
+        quote_demand(&f, &second_id, (eep_id.as_str(), eep_record.as_str()), &intent_id).await;
     assert!(
         wait_until(Duration::from_secs(180), || async {
             sync_direct_conversations(&f.node_x).await;
@@ -141,6 +259,9 @@ async fn an_issuer_declines_and_then_quotes_a_demand() {
     assert_eq!(quoted["price_check"]["kind"], "above");
     assert_eq!(quoted["price_check"]["listed_minor"], 20000);
     assert_eq!(quoted["price_check"]["declared_minor"], 25000);
+    // The deal that issued the EEP named no exchange, so the quote rightly
+    // names none.
+    assert_eq!(quote_checks(&f.node_x, &f.conv_x, &quote).await["home_exchange"]["kind"], "none");
 }
 
 #[tokio::test]

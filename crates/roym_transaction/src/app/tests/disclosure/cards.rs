@@ -371,6 +371,7 @@ async fn largest_quote_card_fits_in_the_card_body() {
         currency: "EUR".to_string(),
         commitments,
         home_exchange: None,
+        category: None,
         intent_id: Some(intent_id.to_string()),
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "a".repeat(10)),
         cancellation_terms: LocalText::plain(

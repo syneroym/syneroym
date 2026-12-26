@@ -542,6 +542,13 @@ pub struct DemandListOutput {
     pub received: Vec<IssuerDemandItem>,
 }
 
+/// The deal and the commitment that first issued an EEP.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IssuedIn {
+    pub agreement: String,
+    pub commitment_id: String,
+}
+
 /// Full view of one demand, in either holder or issuer role.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DemandGetOutput {
@@ -584,6 +591,9 @@ pub struct DemandGetOutput {
     pub answer: Option<DemandAnswerView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_check: Option<PriceCheck>,
+    /// Absent when this node does not hold the first version of the EEP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issued_in: Option<IssuedIn>,
 }
 
 /// `evidence.verify`: check one kept deposit proof against the record it

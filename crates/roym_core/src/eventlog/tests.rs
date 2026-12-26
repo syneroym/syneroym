@@ -53,6 +53,7 @@ fn test_terms() -> DealTerms {
         currency: "INR".to_string(),
         quote_expires_at_secs: 3600,
         home_exchange: None,
+        category: None,
         commitments: vec![
             make_commitment(
                 "c1",
@@ -629,6 +630,7 @@ fn deal_with_no_currency_commitment_gives_same_entry_kinds() {
         currency: "INR".to_string(),
         quote_expires_at_secs: 3600,
         home_exchange: None,
+        category: None,
         commitments: vec![
             make_commitment(
                 "c1",

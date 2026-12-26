@@ -143,6 +143,7 @@ fn each_mapping_row_builds_its_field() {
     assert_eq!(terms.dispute_path.text, "Write to us first");
     assert_eq!(terms.quote_expires_at_secs, NOW + 3_600);
     assert!(terms.home_exchange.is_none());
+    assert_eq!(terms.category.as_deref(), Some("agriculture"));
 
     let [owner, payer] = terms.commitments.as_slice() else {
         panic!("two commitments");

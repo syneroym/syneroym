@@ -1,5 +1,11 @@
 use serde_json::json;
-use syneroym_roym_core::transaction;
+use syneroym_roym_core::{
+    deal::{ExtensionRef, SettlementRole},
+    record::RECORD_STEP,
+    step::STEP_VERSION,
+    testing::sd::{PlainStep, conceal_step},
+    transaction,
+};
 use syneroym_signed_record::Envelope;
 
 use super::{fixtures::*, helpers::*};
@@ -185,4 +191,75 @@ async fn scenario_242_deal_present_and_verify_presentation_parity() {
     assert_eq!(vw["result"]["terms"]["scope"], vn["result"]["terms"]["scope"]);
     assert_eq!(vw["result"]["hidden"], vn["result"]["hidden"]);
     assert_eq!(vw["result"]["commitments"], vn["result"]["commitments"]);
+}
+
+/// The peer gives the slot: it records that it started, then says that the
+/// seat is lost. This node files both.
+async fn file_a_peer_step_and_failure(h: &Harness, conv: &str, agreement: &str) {
+    let (step, disclosures) = conceal_step(
+        PlainStep {
+            agreement: agreement.to_string(),
+            conversation: conv.to_string(),
+            commitment_id: "c1".to_string(),
+            counterparty_did: peer_did(),
+            quote_author_did: owner_did(),
+            role: SettlementRole::Giver,
+            extension: ExtensionRef { id: "scheduling".to_string(), version: 1 },
+            step_type: "scheduling/started".to_string(),
+            data: json!({}),
+        },
+        346,
+    );
+    let payload = serde_json::to_value(&step).unwrap();
+    let envelope = sign_as_peer(RECORD_STEP, STEP_VERSION, agreement, payload, None, wall_now());
+    deliver_peer_card_with_disclosures(
+        h,
+        "m-step",
+        conv,
+        &peer_did(),
+        RECORD_STEP,
+        STEP_VERSION,
+        &envelope,
+        &disclosures,
+    )
+    .await;
+
+    let payload = json!({
+        "agreement": agreement,
+        "conversation": conv,
+        "commitment_id": "c1",
+        "reason": "reservation-lost",
+    });
+    let envelope = sign_as_peer("commitment-failure", 1, agreement, payload, None, wall_now());
+    deliver_peer_card(h, "m-failure", conv, &peer_did(), "commitment-failure", 1, &envelope).await;
+
+    let (sw, sn) = both_rpc(h, "transaction.sync", json!({ "conversation": conv })).await;
+    assert_eq!(sw["result"]["filed"], 2, "{sw}");
+    assert_eq!(sn["result"]["filed"], 2, "{sn}");
+}
+
+#[tokio::test]
+async fn scenario_346_a_presentation_with_a_failure_and_a_step_parity() {
+    let h = harness().await;
+    enrol_signing(&h, "conversation").await;
+    enrol_signing(&h, "transaction").await;
+    let conv = open_conv(&h, &peer_did()).await;
+    let agreement =
+        setup_slot_quote_accepted_by_peer(&h, &conv, "present-offering", "counterparty").await;
+    file_a_peer_step_and_failure(&h, &conv, &agreement).await;
+
+    let input = json!({
+        "record_id": agreement,
+        "include": { "failures": true, "steps": true },
+    });
+    let (pw, pn) = both_rpc(&h, "deal.present", input).await;
+    assert!(pw["error"].is_null(), "deal.present failed: {pw}");
+    assert_eq!(pw["result"], pn["result"]);
+    assert_eq!(pw["result"]["records"].as_array().unwrap().len(), 5);
+
+    let (vw, vn) = both_rpc(&h, "deal.verify-presentation", pw["result"].clone()).await;
+    assert!(vw["error"].is_null(), "deal.verify-presentation failed: {vw}");
+    assert_eq!(vw, vn);
+    assert_eq!(vw["result"]["failures"][0]["reason"], "reservation-lost", "{vw}");
+    assert_eq!(vw["result"]["steps"][0]["step_type"], "scheduling/started", "{vw}");
 }
