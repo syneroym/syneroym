@@ -1377,3 +1377,74 @@ other open items are G2 work.
   *Fix:* Keep one schedule. Write "at most 7 days after the write, or after
   the deal is final, whichever is later".
   *Status:* Fixed (5cfecb6b). One schedule in Automatic final proof; the longest delay says "at most 7 days after the write, or after the deal is final, whichever is later".
+
+## Doc review round 5 — fixes confirmed — Claude Sonnet 5.6 (Claude Code), 2026-12-26
+
+Checked at `adc63fea` (the fixes are in `5cfecb6b`). The code is the same as
+`main` at `1cb8ffe2`. "change.md:N" is a line at `adc63fea`. No code was built
+or tested.
+
+**Summary of open items:** 0 blocker, 0 major, 2 minor (2 open).
+
+- Confirmed fixed (3 of 3): P51, P59, P60.
+- New (2): P61 and P62, both minor. Both are gaps in the new text.
+- Owner questions 10 and 11 are decided. I do not raise them again.
+
+**For the M08G start.** No blocker or major is open. P61 and P62 are text
+fixes. Fix them before the merge, because ADR-0032 is a permanent record.
+
+### What was checked and found correct
+
+- **Hashed asks (P51).** The agreement id is the record id of the quote, so the
+  exchange cannot guess it for a deal that nobody wrote about. The two parties
+  send different values.
+- **Late first opinion (P59).** After one party writes, the other party's node
+  sends its final proof, and then the first party's node does the same. So both
+  windows end.
+- **One schedule (P60).** The schedule and the longest delay agree.
+
+### Note for the slice plans (not a finding)
+
+- **G2.** "The first opinion" rule says "an opinion" (change.md:422). Apply it
+  to the author's first write only. A later revision must not be refused
+  because its snapshot is old.
+
+### Findings
+
+#### Minor
+- [ ] **P61 — minor. The text around the new 14-day rule does not agree with
+  itself.**
+  *Where:* change.md:72, 112, 163 (RP-20), 422; RP-46; "Times".
+  *Problem:* (a) Line 112 promises the label "written <N> days after the work
+  ended". No RP criterion asks for it. RP-20 gives only "written before the
+  work ended". The exchange also cannot compute N: `report-final` stores only
+  `final_at`, which is a receive time, and not the time the snapshot was
+  signed. (b) "Times" says that no signing time is used except the deal date.
+  RP-17 now uses the signing time of the final snapshot. (c) The Hub counts
+  its 14 days from "its own copy of the deal became final" (line 422). The
+  exchange counts from the signing time. (d) Line 72 says that the second
+  party has "14 days after its own deal ends". Its window ends 14 days after
+  its final proof, which can be later.
+  *Failure case:* Asha's node is offline for three weeks. Then her copy
+  becomes final, and the Hub offers to write. The exchange answers
+  `window-closed`.
+  *Fix:* `report-final` also stores the signing time of the final snapshot.
+  Put the "written <N> days after" label in RP-20. Add the second exception to
+  "Times". The Hub counts from the signing time. On line 72, say "14 days
+  after its software tells the exchange that the deal ended".
+  *Status:* Open
+- [ ] **P62 — minor. The text says that the two asks cannot be paired; the
+  times can still suggest a pair.**
+  *Where:* ADR-0032 decision 1; change.md:71, 394, 622.
+  *Problem:* Both schedules start within one day of the same event, and later
+  run weekly. A random delay of one day does not hide this when the exchange
+  has only a few asks. The ADR also says "about once a week". The schedule is
+  once a day for the first 14 days.
+  *Failure case:* A village exchange gets two new series of asks on one
+  Tuesday and no other series that week. Its owner can guess that the two
+  people had one deal.
+  *Fix:* Say "the exchange cannot pair the two asks by their content; when it
+  has few asks, the times can still suggest a pair". Say "daily for the first
+  14 days, then weekly". Put the limit in the known limits too. No design
+  change.
+  *Status:* Open
