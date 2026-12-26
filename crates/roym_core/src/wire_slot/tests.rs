@@ -3,8 +3,8 @@ use syneroym_app_host::{AppDataLayer, types::data_layer::RecordWriteValue};
 use crate::{
     testing::TestHost,
     wire_slot::{
-        self, CounterRow, HOUR_SECS, SLOT_COUNT, SlotStore, Window, counter_key, create_rows,
-        delete_old_counters, get_row, put_row, row_bytes, slot, take_slot,
+        self, CounterRow, HOUR_SECS, MINUTE_SECS, SLOT_COUNT, SlotStore, Window, counter_key,
+        create_rows, delete_old_counters, get_row, put_row, row_bytes, slot, take_slot,
     },
 };
 
@@ -53,6 +53,37 @@ async fn day_counter_refusal_uses_the_shared_shape() {
 
 async fn bump_day(host: &TestHost, now: u64, limit: u64) {
     wire_slot::bump(host, TEST_STORE, "day:x", now, limit, Window::Day).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_minute_window_counts_and_starts_again_in_the_next_minute() {
+    let host = host();
+    let now = host.now();
+    for _ in 0..2 {
+        wire_slot::bump(&host, TEST_STORE, "min:x", now, 2, Window::Minute).await.unwrap();
+    }
+    let refused =
+        wire_slot::bump(&host, TEST_STORE, "min:x", now, 2, Window::Minute).await.unwrap_err();
+    assert!(wire_slot::is_rate_limited(&refused));
+    wire_slot::bump(&host, TEST_STORE, "min:x", now + MINUTE_SECS, 2, Window::Minute)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn prune_deletes_old_minute_rows_and_keeps_the_current_one() {
+    let host = host();
+    let now = host.now();
+    let current = now / MINUTE_SECS;
+    let old_id = counter_key("min:x", current - 1);
+    let current_id = counter_key("min:x", current);
+    for id in [&old_id, &current_id] {
+        put_row(&host, TEST_STORE.counters, id, &CounterRow { n: 1 }).await.unwrap();
+    }
+    assert_eq!(delete_old_counters(&host, TEST_STORE, now, 10).await.unwrap(), 1);
+    let rows = host.stored_rows(TEST_STORE.counters);
+    assert!(rows.iter().any(|(id, _)| id == &current_id));
+    assert!(!rows.iter().any(|(id, _)| id == &old_id));
 }
 
 #[tokio::test]

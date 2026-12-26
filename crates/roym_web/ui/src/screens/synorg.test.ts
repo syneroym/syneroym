@@ -60,6 +60,8 @@ describe("the SynOrg screen", () => {
     expect(exchangeIndex).toBeGreaterThan(infoIndex);
     const exchangeSettings = calls[exchangeIndex].params;
     expect(exchangeSettings.name).toBe("Test Guild");
+    expect(exchangeSettings.friends).toEqual([]);
+    expect(exchangeSettings.max_hops).toBe(1);
     expect(exchangeSettings.rules).toBe("Be kind.");
     expect(exchangeSettings.policy).toEqual({
       mode: "members",

@@ -242,9 +242,10 @@ pub(in crate::app) async fn cached_row<H: AppHost>(
 }
 
 /// Membership only, offering-scoped suspension included, scope not judged
-/// (the index row carries no payload to judge it against). This is the
-/// guest-side second guard: the host filter has already removed rows
-/// outside their listed window, so this re-checks the returned hits against
+/// (the index row carries no payload to judge it against). The listed window
+/// is checked first for both policy modes: a hide sets it to `(0, 0)`, so it
+/// removes a row even for a member in good standing. In `members` mode this
+/// is the guest-side second guard: it re-checks rows read directly against
 /// the cached signed evidence the hit will carry, and the stored window can
 /// never admit a hit the evidence does not support.
 pub(in crate::app) struct ListedGuard<'a> {
@@ -264,8 +265,11 @@ pub(in crate::app) async fn listed<H: AppHost>(
     cache: &mut CacheRowMap,
 ) -> Result<bool, String> {
     let ListedGuard { listed_by, from_secs, until_secs, now } = guard;
+    if !(from_secs <= now && now < until_secs) {
+        return Ok(false);
+    }
     if settings.policy.mode == PolicyMode::Open {
-        return Ok(from_secs <= now && now < until_secs);
+        return Ok(true);
     }
     if let Some(by) = listed_by
         && settings.policy.authorities.iter().any(|a| a.issuer_did == by)

@@ -49,6 +49,8 @@ describe("findListings", () => {
       verified: 2,
       refused: 0,
       truncated: false,
+      friends: [],
+      parts: [],
       message: undefined,
     });
     expect(res.outcomes[1]?.kind).toBe("not-started");
@@ -60,6 +62,8 @@ describe("findListings", () => {
       verified: 0,
       refused: 1,
       truncated: false,
+      friends: [],
+      parts: [],
       message: "bad request",
     });
     expect(res.outcomes[5]).toEqual({
@@ -68,6 +72,8 @@ describe("findListings", () => {
       verified: 0,
       refused: 0,
       truncated: false,
+      friends: [],
+      parts: [],
       message: "reply too large",
     });
   });

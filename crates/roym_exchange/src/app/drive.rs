@@ -9,10 +9,11 @@ use syneroym_roym_core::{
     wire_slot,
 };
 
-use super::{WIRE_SLOT_STORE, status_cache::DRIVE_WORK_MS, synorg};
+use super::{WIRE_SLOT_STORE, forward_search, friends::wants, status_cache::DRIVE_WORK_MS, synorg};
 
 pub(in crate::app) mod allow_list;
 mod feed;
+pub(in crate::app) mod friend_sends;
 pub(in crate::app) mod notify_queue;
 pub(in crate::app) mod queued;
 mod rounds;
@@ -53,6 +54,12 @@ async fn prune_wire_slot_counters<H: AppHost>(
     if let Err(e) = notify_queue::prune_old(host, clock::now_secs()).await {
         warnings.push(format!("notify_queue_prune: {e}"));
     }
+    if let Err(e) = forward_search::delete_old_permits(host, clock::now_secs()).await {
+        warnings.push(format!("forward_permits_prune: {e}"));
+    }
+    if let Err(e) = wants::prune_closed(host, clock::now_secs()).await {
+        warnings.push(format!("forwarded_wants_prune: {e}"));
+    }
 }
 
 pub(in crate::app) async fn drive_until<H: AppHost>(
@@ -86,5 +93,10 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     let (more, mut queue_warnings) = work_queues::run(host, deadline_ms, Some(&settings)).await;
     again |= more;
     warnings.append(&mut queue_warnings);
+    // Last, so that a friend that is off cannot take time from the rest.
+    match friend_sends::run(host, &settings, deadline_ms, &mut warnings).await {
+        Ok(more) => again |= more,
+        Err(e) => warnings.push(format!("friend-sends: {e}")),
+    }
     Ok(DriveOutput { rounds: feed_out.rounds, again, warnings })
 }

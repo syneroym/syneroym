@@ -164,26 +164,21 @@ pub(crate) async fn run_envelope<H: AppHost>(
     Ok(None)
 }
 
-async fn load_source_row_or_default<H: AppHost>(host: &H, source: &str, now: u64) -> SourceRow {
-    get_json(host, SOURCES, source).await.ok().flatten().unwrap_or(SourceRow {
-        did: source.to_string(),
-        label: String::new(),
-        added_at_secs: now,
-        last_ok_secs: None,
-        last_error: None,
-    })
+/// The row of one exchange on the person's list. A search never adds an
+/// exchange to that list, so there is nothing to update for any other.
+async fn load_source_row<H: AppHost>(host: &H, source: &str) -> Option<SourceRow> {
+    get_json(host, SOURCES, source).await.ok().flatten()
 }
 
 pub(crate) async fn mark_source_ok<H: AppHost>(host: &H, source: &str, now: u64) {
-    let mut row = load_source_row_or_default(host, source, now).await;
+    let Some(mut row) = load_source_row(host, source).await else { return };
     row.last_ok_secs = Some(now);
     row.last_error = None;
     let _ = put_json(host, SOURCES, source, &row).await;
 }
 
 pub(crate) async fn record_source_error<H: AppHost>(host: &H, source: &str, error: &SourceError) {
-    let now = clock::now_secs();
-    let mut row = load_source_row_or_default(host, source, now).await;
+    let Some(mut row) = load_source_row(host, source).await else { return };
     row.last_error = Some(error.clone());
     let _ = put_json(host, SOURCES, source, &row).await;
 }

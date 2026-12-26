@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MergedHit } from "../exchanges/search";
+import { renderHitCard, rememberFriends } from "../exchanges/hit_card";
 import { activate } from "../i18n/i18n";
 import { setTabOpener } from "../navigation";
 import { stubRpc } from "../testing/stub-rpc";
@@ -31,6 +32,30 @@ afterEach(async () => {
 });
 
 describe("a search hit's actions", () => {
+  it("names a friend through its exchange label with a short address", () => {
+    const asked = "did:key:zAsked";
+    const friend = "did:key:h7wy1f7qpqh89eo5km8ugxk4rptd9m4h5mnqo6zt1mb59ooj4t9hx4sy";
+    rememberFriends([{ source: asked, friends: [{ address: friend, label: "Far Guild" }] }]);
+    const hit: MergedHit = {
+      ...HIT,
+      sources: [
+        {
+          source: friend,
+          record_id: "rec_1",
+          received_at_secs: 0,
+          via: asked,
+          membership: null,
+        },
+      ],
+    };
+    const card = renderHitCard(hit, "run-friend");
+    const line = card.querySelector(".hit-through-friend");
+    expect(line?.textContent).toBe(
+      "Found at Far Guild (did:key:h…4t9hx4sy), through did:key:zAsked",
+    );
+    expect(line?.getAttribute("title")).toContain(friend);
+  });
+
   it("a hit shows its price and product unit", async () => {
     stubRpc({
       "exchange.sources": () => ({ sources: [] }),

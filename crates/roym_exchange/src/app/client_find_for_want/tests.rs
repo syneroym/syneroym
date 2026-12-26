@@ -72,7 +72,11 @@ async fn each_bad_want_shape_is_refused_with_its_code() {
     host.on_call("catalog", "intent.get", |_| Ok("null".to_string()));
     let refused = find_for_want(
         &host,
-        FindForWantInput { published_only: false, intent_id: "int_missing".to_string() },
+        FindForWantInput {
+            published_only: false,
+            hops: None,
+            intent_id: "int_missing".to_string(),
+        },
     )
     .await
     .unwrap_err();
@@ -82,7 +86,7 @@ async fn each_bad_want_shape_is_refused_with_its_code() {
     serve_intent(&host, sample_payload());
     let refused = find_for_want(
         &host,
-        FindForWantInput { published_only: false, intent_id: "int_offer".to_string() },
+        FindForWantInput { published_only: false, hops: None, intent_id: "int_offer".to_string() },
     )
     .await
     .unwrap_err();
@@ -94,7 +98,7 @@ async fn each_bad_want_shape_is_refused_with_its_code() {
     serve_intent(&host, past);
     let refused = find_for_want(
         &host,
-        FindForWantInput { published_only: false, intent_id: "int_past".to_string() },
+        FindForWantInput { published_only: false, hops: None, intent_id: "int_past".to_string() },
     )
     .await
     .unwrap_err();
@@ -106,7 +110,11 @@ async fn each_bad_want_shape_is_refused_with_its_code() {
     serve_intent(&host, withdrawn);
     let refused = find_for_want(
         &host,
-        FindForWantInput { published_only: false, intent_id: "int_withdrawn".to_string() },
+        FindForWantInput {
+            published_only: false,
+            hops: None,
+            intent_id: "int_withdrawn".to_string(),
+        },
     )
     .await
     .unwrap_err();
@@ -122,7 +130,7 @@ async fn an_active_want_runs_the_shared_find() {
     serve_intent(&host, payload);
     let out = find_for_want(
         &host,
-        FindForWantInput { published_only: false, intent_id: "int_good".to_string() },
+        FindForWantInput { published_only: false, hops: None, intent_id: "int_good".to_string() },
     )
     .await
     .expect("an active want finds");
@@ -185,7 +193,7 @@ async fn published_only_limits_sources_refuses_when_none_and_skips_own_offers() 
     serve_intent(&host, wanted.clone());
     let refused = find_for_want(
         &host,
-        FindForWantInput { published_only: true, intent_id: "int_good".to_string() },
+        FindForWantInput { published_only: true, hops: None, intent_id: "int_good".to_string() },
     )
     .await
     .unwrap_err();
@@ -209,6 +217,7 @@ async fn published_only_limits_sources_refuses_when_none_and_skips_own_offers() 
                 variant_ids: Vec::new(),
                 area_match: AreaMatch::NotQueried,
                 thumb: None,
+                sources: Vec::new(),
             }],
             ..Default::default()
         };
@@ -221,7 +230,7 @@ async fn published_only_limits_sources_refuses_when_none_and_skips_own_offers() 
     });
     let out = find_for_want(
         &host,
-        FindForWantInput { published_only: true, intent_id: "int_good".to_string() },
+        FindForWantInput { published_only: true, hops: None, intent_id: "int_good".to_string() },
     )
     .await
     .unwrap();
@@ -268,7 +277,7 @@ async fn published_only_asks_the_eight_newest_exchanges() {
     }
     let out = find_for_want(
         &host,
-        FindForWantInput { published_only: true, intent_id: "int_nine".to_string() },
+        FindForWantInput { published_only: true, hops: None, intent_id: "int_nine".to_string() },
     )
     .await
     .unwrap();

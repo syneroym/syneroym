@@ -35,17 +35,54 @@ pub const MAX_TRUSTED_AUTHORITIES: usize = 16;
 /// Per-source deadline for single exchange operations (probe, publish,
 /// and check-status).
 pub const DEFAULT_SOURCE_TIMEOUT_MS: u32 = 2_000;
-/// Per-source deadline for each parallel source call `exchange.find`
-/// makes via `call-all`. Derived from the guest dispatch epoch, not chosen: the
-/// dispatch traps after `dispatch_epoch_timeout_secs` of wall clock -- 5s by
-/// default -- and that budget is spent while waiting on the calls. The
-/// `waves * (FIND_SOURCE_TIMEOUT_MS + 250) + DISPATCH_HEADROOM_MS < epoch`
-/// relationship is asserted host-side, against the real `AppSandboxRole`
-/// default rather than a literal copied here.
-pub const FIND_SOURCE_TIMEOUT_MS: u32 = 1_700;
+/// Time one call to an exchange gets when no friend exchange is asked, and the
+/// base of [`find_budget_ms`]. Derived from the guest dispatch limit, not
+/// chosen: `web` waits for `exchange.find` with a plain call, so the limit (5 s
+/// by default) runs for the whole wait. The relationship
+/// `waves * (find_budget_ms(MAX_HOPS) + 250) + DISPATCH_HEADROOM_MS < limit`
+/// is asserted host-side, against the real `AppSandboxRole` default rather than
+/// a literal copied here.
+pub const BASE_MS: u32 = 1_700;
+/// Extra time for each step from one exchange to a friend exchange.
+pub const HOP_MS: u32 = 700;
+/// Steps a search may take after the first exchange.
+pub const MAX_HOPS: u8 = 1;
+/// With less time than this left, an exchange does not ask its friends.
+pub const MIN_FORWARD_MS: u32 = 200;
 /// Headroom the host-side assertion reserves for verifying a full page of
 /// envelopes and writing the run rows.
-pub const DISPATCH_HEADROOM_MS: u32 = 3_000;
+pub const DISPATCH_HEADROOM_MS: u32 = 2_300;
+/// Entries the `visited` list of a search may hold.
+pub const MAX_VISITED: usize = 8;
+/// Results a friend exchange may send in one answer.
+pub const MAX_PART_RESULTS: u32 = 10;
+/// Seconds between two forwarded searches that one exchange starts. A
+/// forwarded search holds a `call-all` slot, so this leaves slots free.
+pub const FORWARD_GAP_SECS: u64 = 2;
+/// Forwarded searches one forwarding exchange may send here in a minute.
+pub const FORWARDED_PER_MINUTE: u64 = 60;
+/// Searches of one caller that an exchange forwards in a minute.
+pub const FORWARD_PER_CALLER_MINUTE: u64 = 10;
+/// Byte cap of an exchange's own page when it also asks its friends.
+pub const OWN_PAGE_FORWARD_BYTES: usize = 352 * 1024;
+/// Byte cap of the part one friend exchange sends.
+pub const FRIEND_PART_BYTES: usize = 96 * 1024;
+/// Forwarded wants one forwarding exchange may store here.
+pub const MAX_FORWARDED_WANTS: usize = 1_000;
+/// Matches waiting or sent for one friend exchange.
+pub const MAX_WAITING_MATCHES: usize = 1_000;
+/// Finished match rows kept for one friend exchange.
+pub const MAX_FINISHED_MATCHES: usize = 5_000;
+/// Failed checks of friend copies that one `find` may spend.
+pub const MAX_FAILED_FRIEND_CHECKS: usize = 20;
+/// Failed checks of the copies from one friend that one `find` may spend.
+pub const MAX_FAILED_CHECKS_PER_FRIEND: usize = 5;
+
+/// Time a search that may take `hops` more steps gets.
+#[must_use]
+pub fn find_budget_ms(hops: u8) -> u32 {
+    BASE_MS + u32::from(hops) * HOP_MS
+}
 /// A search run's rows are pruned once older than this. Runs are working
 /// state, not a cache.
 pub const RUN_RETENTION_SECS: u64 = 3_600;
@@ -247,8 +284,8 @@ mod tests {
         );
     }
 
-    // `waves * (FIND_SOURCE_TIMEOUT_MS + 250) + DISPATCH_HEADROOM_MS < dispatch
-    // epoch` is asserted in
+    // `waves * (find_budget_ms(MAX_HOPS) + 250) + DISPATCH_HEADROOM_MS <
+    // dispatch epoch` is asserted in
     // `roym_web/tests/dual_build_parity/exchange.rs`, which links the real
     // `AppSandboxRole` defaults. A copy of those literals here would pass
     // even after the node default moved.

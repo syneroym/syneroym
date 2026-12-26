@@ -18,6 +18,8 @@ pub mod client_runs;
 pub mod client_sources;
 mod counts;
 pub mod drive;
+pub mod forward_search;
+pub mod friends;
 pub mod held;
 pub mod hide_ops;
 pub mod matching_jobs;
@@ -42,17 +44,17 @@ use syneroym_app_host::{
     types::data_layer::{CollectionSchema, IndexDefinition, IndexType},
 };
 use syneroym_roym_core::{
-    admit, clock,
+    admit,
     envelope::{Request, Response},
     services, signing, store,
-    wire_slot::{self, SlotStore},
+    wire_slot::SlotStore,
 };
 
 use crate::api;
 
 /// The exchange bundle schema version. Bump when a stored exchange row changes
 /// meaning, so an older bundle is refused instead of failing row by row.
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 
 pub const SETTINGS: &str = "settings";
 pub const PUBLICATIONS: &str = "publications";
@@ -82,6 +84,11 @@ pub const MATCH_JOBS: &str = "match_jobs";
 pub const NOTIFY_QUEUE: &str = "notify_queue";
 /// A final notification refusal, keyed by receiver address and own intent.
 pub const NOTIFY_STOPS: &str = "notify_stops";
+/// The wants friend exchanges passed on. They are kept apart from the
+/// publications, so no search reads them.
+pub const FORWARDED_WANTS: &str = "forwarded_wants";
+/// One row for each call kept for a friend exchange; node-local.
+pub const FRIEND_SENDS: &str = "friend_sends";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
 
@@ -214,16 +221,9 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
         Err(resp) => return resp,
     };
     let is_wire = api::WIRE_REACHABLE.iter().any(|(name, _)| *name == req.method);
-    if is_wire && let admit::Caller::Verified(did) = &caller {
-        let own_did = admit::service_id(host).await;
-        if did != &own_did {
-            let now = clock::now_secs();
-            if let Err(resp) =
-                wire_slot::take_slot(host, WIRE_SLOT_STORE, did, WIRE_SLOT_LIMIT, now).await
-            {
-                return resp;
-            }
-        }
+    let search_params = (req.method == api::COUNTED_APART).then_some(&req.params);
+    if is_wire && let Err(resp) = forward_search::wire_limits(host, search_params, &caller).await {
+        return resp;
     }
     if let Some(resp) = api::dispatch(host, &req).await {
         return resp;

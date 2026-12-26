@@ -120,8 +120,13 @@ pub(crate) fn all_exchange_verbs() -> Vec<String> {
 
 /// The whole security claim of this wire surface: only these verbs answer
 /// anything other than `-32013` over the wire.
-pub(crate) const WIRE_REACHABLE_EXCHANGE_VERBS: &[&str] =
-    &["exchange.info", "exchange.publish", "exchange.search"];
+pub(crate) const WIRE_REACHABLE_EXCHANGE_VERBS: &[&str] = &[
+    "exchange.forward-want",
+    "exchange.forwarded-match",
+    "exchange.info",
+    "exchange.publish",
+    "exchange.search",
+];
 
 /// A exchange's own browse answer must carry no verification verdict: each
 /// result has no `verified`/`revocation_status`/`credential`, and each

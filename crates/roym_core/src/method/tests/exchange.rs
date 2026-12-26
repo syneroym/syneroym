@@ -5,14 +5,19 @@ use serde_json::json;
 use crate::{
     area::{Area, MAX_AREAS},
     category::MAX_CATEGORIES,
-    exchange::{MAX_RETENTION_SECS, MAX_SYNORG_NAME_LEN, MIN_RETENTION_SECS},
+    exchange::{
+        MAX_HOPS, MAX_RETENTION_SECS, MAX_SYNORG_NAME_LEN, MAX_VISITED, MIN_RETENTION_SECS,
+    },
     method::{
         MethodInfo, NoParams, SiblingError, WireNoParams,
         check::assert_service_table,
         exchange::{
             AuthorityRef, ExchangeInfoOutput, ExchangeSettings, FriendRef, MAX_FRIENDS,
             MAX_POLICY_AUTHORITIES, MAX_POLICY_LABEL_LEN, MAX_STATUS_CACHE_SECS,
-            MIN_STATUS_CACHE_SECS, PolicyMode, PublishOutput, PublishingPolicy,
+            MIN_STATUS_CACHE_SECS, PolicyMode, PublishOutput, PublishingPolicy, SearchInput,
+            friends::{
+                FriendFault, MAX_FRIEND_LABEL_LEN, PartOutcome, clean_friends, friend_list_fault,
+            },
         },
         parse_value, read_reply,
     },
@@ -201,6 +206,7 @@ fn exchange_settings() -> ExchangeSettings {
         policy: PublishingPolicy { mode: PolicyMode::Open, authorities: Vec::new() },
         status_cache_secs: 900,
         friends: Vec::new(),
+        max_hops: 1,
     }
 }
 
@@ -288,6 +294,102 @@ fn exchange_friend_cap() {
         .map(|i| FriendRef { address: format!("did:key:zF{i}"), label: String::new() })
         .collect();
     assert!(s.validate().is_err());
+}
+
+fn friend(address: &str, label: &str) -> FriendRef {
+    FriendRef { address: address.to_string(), label: label.to_string() }
+}
+
+#[test]
+fn a_friend_list_takes_up_to_four_friends() {
+    let mut s = exchange_settings();
+    for count in 0..=MAX_FRIENDS {
+        s.friends = (0..count).map(|i| friend(&format!("did:key:zF{i}"), "Friend")).collect();
+        assert!(s.validate().is_ok(), "{count} friends");
+    }
+}
+
+#[test]
+fn a_bad_friend_is_refused_with_its_code() {
+    let long = "x".repeat(MAX_FRIEND_LABEL_LEN + 1);
+    let cases = [
+        (vec![friend("did:key:zF", ""), friend("did:key:zF", "again")], Some("duplicate-friend")),
+        (vec![friend("did:key:zF", &long)], Some("friend-label")),
+        (vec![friend("did:web:example.com", "")], None),
+        (vec![friend("", "")], None),
+    ];
+    for (friends, code) in cases {
+        let fault = friend_list_fault(&friends).unwrap();
+        assert_eq!(fault.code(), code, "{friends:?}");
+        let mut s = exchange_settings();
+        s.friends = friends;
+        assert_eq!(s.validate(), Err(fault.message()));
+    }
+    let longest = "x".repeat(MAX_FRIEND_LABEL_LEN);
+    assert_eq!(friend_list_fault(&[friend("did:key:zF", &longest)]), None::<FriendFault>);
+}
+
+#[test]
+fn max_hops_is_zero_or_one_and_is_one_when_absent() {
+    let mut s = exchange_settings();
+    for hops in 0..=MAX_HOPS {
+        s.max_hops = hops;
+        assert!(s.validate().is_ok());
+    }
+    s.max_hops = MAX_HOPS + 1;
+    assert!(s.validate().is_err());
+
+    let mut stored = serde_json::to_value(exchange_settings()).unwrap();
+    stored.as_object_mut().unwrap().remove("max_hops");
+    let read: ExchangeSettings = serde_json::from_value(stored).unwrap();
+    assert_eq!(read.max_hops, 1);
+}
+
+#[test]
+fn a_received_friend_list_keeps_four_good_addresses_and_whole_characters() {
+    // Each Hindi letter is 3 bytes, so 64 bytes end inside the 22nd letter.
+    let label = "क".repeat(30);
+    let mut friends = vec![friend("not-an-address", "")];
+    friends.extend((0..1_000).map(|i| friend(&format!("did:key:zF{i}"), &label)));
+    let kept = clean_friends(friends);
+    assert_eq!(kept.len(), MAX_FRIENDS);
+    assert_eq!(kept[0].address, "did:key:zF0");
+    assert_eq!(kept[0].label, "क".repeat(21));
+}
+
+#[test]
+fn a_search_takes_at_most_eight_visited_addresses() {
+    let mut input = SearchInput {
+        visited: (0..MAX_VISITED).map(|i| format!("did:key:zV{i}")).collect(),
+        ..Default::default()
+    };
+    assert!(input.check_visited().is_ok());
+    input.visited.push("did:key:zMore".to_string());
+    let too_many = input.check_visited().unwrap_err().error.unwrap();
+    input.visited = vec!["https://example.com".to_string()];
+    let bad = input.check_visited().unwrap_err().error.unwrap();
+    for error in [too_many, bad] {
+        assert_eq!(error.code, -32602);
+        assert_eq!(error.data.unwrap()["code"], "visited");
+    }
+}
+
+#[test]
+fn a_search_input_reads_old_and_newer_callers() {
+    let old: SearchInput = serde_json::from_value(json!({ "query": {} })).unwrap();
+    assert_eq!((old.hops, old.budget_ms, old.visited.len()), (None, None, 0));
+    assert_eq!(serde_json::to_value(&old).unwrap().as_object().unwrap().len(), 1);
+    let newer: SearchInput =
+        serde_json::from_value(json!({ "query": {}, "hops": 1, "later_field": true })).unwrap();
+    assert_eq!(newer.hops, Some(1));
+}
+
+#[test]
+fn an_outcome_word_this_node_does_not_know_reads_as_refused() {
+    let known: PartOutcome = serde_json::from_value(json!("rate-limited")).unwrap();
+    assert_eq!(known, PartOutcome::RateLimited);
+    let unknown: PartOutcome = serde_json::from_value(json!("moved-away")).unwrap();
+    assert_eq!(unknown, PartOutcome::Refused);
 }
 
 #[test]

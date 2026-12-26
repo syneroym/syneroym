@@ -13,6 +13,7 @@ import { appendWantBid, appendWantDetails } from "../exchanges/want_hit";
 import type { MergedHit } from "../exchanges/search";
 import { offeringPrice, readPayload, type Payload } from "../shop/payload";
 import { priceWords } from "../shop/price";
+import { shortAddress } from "../groups/words";
 
 interface NotifyKey {
   want_id: string;
@@ -234,10 +235,14 @@ async function matchCard(
   card.appendChild(titleLine(matched, matchedTitle, "match-matched-title"));
   const amount = amountLine(matched);
   if (amount) card.appendChild(amount);
-  const exchangeLabel = sourceLabels.get(item.source_exchange) || item.source_exchange;
-  card.appendChild(
-    text("div", t("matches-exchange", { exchange: exchangeLabel }), "match-exchange"),
-  );
+  const exchangeLabel =
+    sourceLabels.get(item.source_exchange) || shortAddress(item.source_exchange);
+  const exchangeEl = text("div", exchangeLine(item, sourceLabels), "match-exchange");
+  exchangeEl.title =
+    item.caller === "internal" || item.caller === item.source_exchange
+      ? item.source_exchange
+      : `${item.source_exchange} ${item.caller}`;
+  card.appendChild(exchangeEl);
 
   const actions = document.createElement("div");
   actions.className = "match-actions";
@@ -291,6 +296,18 @@ async function matchCard(
 
   card.appendChild(actions);
   return card;
+}
+
+// A match from a friend exchange is sent by the exchange that was asked, not by
+// the one where the offering is published, so both are named. A notification
+// from this node has no other sender.
+function exchangeLine(item: Notification, sourceLabels: Map<string, string>): string {
+  const name = (did: string) => sourceLabels.get(did) || shortAddress(did);
+  const exchange = name(item.source_exchange);
+  if (item.caller === "internal" || item.caller === item.source_exchange) {
+    return t("matches-exchange", { exchange });
+  }
+  return t("matches-exchange-via", { exchange, sender: name(item.caller) });
 }
 
 async function loadSources(): Promise<Map<string, string>> {

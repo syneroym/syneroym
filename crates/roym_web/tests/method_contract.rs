@@ -24,6 +24,9 @@ mod helpers;
 #[path = "dual_build_parity/image_fixtures.rs"]
 pub(crate) mod image_fixtures;
 #[allow(dead_code)]
+#[path = "dual_build_parity/slow_friend.rs"]
+mod slow_friend;
+#[allow(dead_code)]
 #[path = "dual_build_parity/trust_ceiling.rs"]
 pub(crate) mod trust_ceiling;
 #[allow(dead_code)]

@@ -12,7 +12,7 @@ use std::{fmt::Debug, time::Duration};
 
 use serde_json::Value;
 
-use crate::CallerContext;
+use crate::{CallerContext, RpcError};
 
 /// Reserved wire tag: only `JsonRpcV1` exists today. A future wRPC wire
 /// adds a variant here plus a `RemoteHop` impl in `syneroym-router` -- no
@@ -185,6 +185,20 @@ pub fn wasm_guest_error_code(msg: &str) -> i32 {
         CALL_RETRY_LATER_RPC_CODE
     } else {
         -32603
+    }
+}
+
+/// The native form of [`wasm_guest_error_code`]: the error for the body of a
+/// refused wire call, with the retry-later code kept.
+#[must_use]
+pub fn wire_rpc_error(body: String) -> RpcError {
+    let code = serde_json::from_str::<Value>(&body)
+        .ok()
+        .and_then(|resp| resp.get("error")?.get("code")?.as_i64());
+    if code == Some(i64::from(CALL_RETRY_LATER_RPC_CODE)) {
+        RpcError::Custom(CALL_RETRY_LATER_RPC_CODE, body, None)
+    } else {
+        RpcError::InternalError(body)
     }
 }
 /// Reserved JSON-RPC error code: the callee's protocol scheme is unsupported.

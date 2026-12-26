@@ -1,6 +1,6 @@
 //! Canned ceiling and limited-result source pages for the find fan-out tests.
 
-use std::sync::OnceLock;
+use std::{array, sync::OnceLock};
 
 use serde_json::{Value, json};
 use syneroym_identity::{
@@ -8,6 +8,7 @@ use syneroym_identity::{
     substrate::{self, derive_did_key},
 };
 use syneroym_roym_core::{
+    browse::MAX_ANSWER_BYTES,
     intent::{self, IntentKind},
     membership::{
         MAX_REASON_LEN, MEMBERSHIP_CREDENTIAL_VERSION, MODERATION_DECISION_VERSION,
@@ -37,6 +38,8 @@ pub(crate) fn ceiling_issuer_identity(idx: usize) -> Identity {
 pub(crate) fn ceiling_issuer_did(idx: usize) -> String {
     derive_did_key(&ceiling_issuer_identity(idx).public_key())
 }
+
+const LARGEST_PAYLOAD_BYTES: usize = 65_000;
 
 static CEILING_RESPONSES: OnceLock<[String; 8]> = OnceLock::new();
 static FIFTY_HITS_RESPONSE: OnceLock<String> = OnceLock::new();
@@ -70,7 +73,7 @@ pub(crate) fn fifty_hits_search_response() -> String {
                         &ceiling_summary,
                         CANNED_ISSUED_AT_SECS,
                         None,
-                        true,
+                        Some(LARGEST_PAYLOAD_BYTES),
                     );
                     json!({
                         "intent_id": lid,
@@ -199,7 +202,7 @@ fn signed_canned_offering(
     summary: &str,
     issued_at: u64,
     supersedes: Option<String>,
-    max_payload: bool,
+    padded_to: Option<usize>,
 ) -> (String, String) {
     let member_key = offering_owner_identity();
     let member_did = offering_owner_did();
@@ -220,15 +223,17 @@ fn signed_canned_offering(
             "max_per_booking": 1,
         },
     });
-    if max_payload {
+    if let Some(wanted_bytes) = padded_to {
+        // Quotes, because every layer of JSON around the envelope escapes
+        // them again.
         payload["description"] = json!("");
         let base_bytes = substrate::canonicalize_json_value(&payload).to_string().len();
-        let quotes_count = 65_000usize.saturating_sub(base_bytes) / 2;
+        let quotes_count = wanted_bytes.saturating_sub(base_bytes) / 2;
         payload["description"] = json!("\"".repeat(quotes_count));
         let canonical_len = substrate::canonicalize_json_value(&payload).to_string().len();
         assert!(
-            canonical_len > 64_000 && canonical_len <= 65_536,
-            "canonical payload length must be between 64,000 and 65,536 bytes, got {canonical_len}"
+            canonical_len + 1_000 > wanted_bytes && canonical_len <= 65_536,
+            "canonical payload length must be near {wanted_bytes} bytes, got {canonical_len}"
         );
     }
     let (mut env, bytes) = Envelope::unsigned(
@@ -251,52 +256,113 @@ fn signed_canned_offering(
     (rec_id, env_json)
 }
 
+/// The friend exchanges each ceiling source asks, and what each part holds.
+const CEILING_FRIENDS: usize = 4;
+const CEILING_FRIEND_RESULTS: usize = 10;
+/// Few, large own results, so that most of the checks fall on friend results,
+/// each under its own set of evidence.
+const CEILING_OWN_RESULTS: usize = 3;
+const CEILING_OWN_PAYLOAD_BYTES: usize = 52_000;
+const CEILING_FRIEND_PAYLOAD_BYTES: usize = 2_700;
+/// The byte limits a real answer keeps: its own page, and one friend's part.
+const OWN_PAGE_BYTES: usize = 352 * 1024;
+const FRIEND_PART_BYTES: usize = 96 * 1024;
+
 fn build_all_ceiling_responses() -> [String; 8] {
+    array::from_fn(ceiling_response)
+}
+
+fn ceiling_friend_did(idx: usize, friend: usize) -> String {
+    let seed = 120 + (idx * CEILING_FRIENDS + friend) as u8;
+    derive_did_key(&Identity::from_bytes(&[seed; 32]).public_key())
+}
+
+fn ceiling_results(slug: &str, count: usize, payload_bytes: usize) -> Vec<Value> {
     let member_did = offering_owner_did();
-    let ceiling_summary = "Neat hedges, fortnightly.";
-
-    core::array::from_fn(|idx| {
-        let issuer_key = ceiling_issuer_identity(idx);
-        let issuer_did = ceiling_issuer_did(idx);
-
-        let results: Vec<Value> = (0..50)
-            .map(|h| {
-                let slug = format!("ceiling-offering-{idx}-{h}");
-                let lid = intent::derive_intent_id(&member_did, IntentKind::Offer, &slug).unwrap();
-                let (rec_id, env_json) = signed_canned_offering(
-                    &slug,
-                    &format!("Ceiling Title {idx}-{h}"),
-                    ceiling_summary,
-                    CANNED_ISSUED_AT_SECS,
-                    None,
-                    false,
-                );
-                json!({
-                    "intent_id": lid,
-                    "record_id": rec_id,
-                    "envelope": env_json,
-                    "issued_at_secs": CANNED_ISSUED_AT_SECS,
-                    "variant_ids": [],
-                    "area_match": { "kind": "not-queried" },
-                })
+    (0..count)
+        .map(|h| {
+            let slug = format!("{slug}-{h}");
+            let lid = intent::derive_intent_id(&member_did, IntentKind::Offer, &slug).unwrap();
+            let (rec_id, env_json) = signed_canned_offering(
+                &slug,
+                &format!("Title {slug}"),
+                "Neat hedges, fortnightly.",
+                CANNED_ISSUED_AT_SECS,
+                None,
+                Some(payload_bytes),
+            );
+            json!({
+                "intent_id": lid,
+                "record_id": rec_id,
+                "envelope": env_json,
+                "issued_at_secs": CANNED_ISSUED_AT_SECS,
+                "variant_ids": [],
+                "area_match": { "kind": "not-queried" },
             })
-            .collect();
-        let evidence = build_ceiling_evidence(
-            &issuer_key,
-            &issuer_did,
-            &member_did,
-            "int_x",
-            (idx, 0),
-            CANNED_VALID_UNTIL_SECS,
-            MAX_REASON_LEN,
+        })
+        .collect()
+}
+
+fn ceiling_memberships(idx: usize, set: usize) -> Vec<Value> {
+    let member_did = offering_owner_did();
+    let issuer_did = ceiling_issuer_did(idx);
+    let evidence = build_ceiling_evidence(
+        &ceiling_issuer_identity(idx),
+        &issuer_did,
+        &member_did,
+        "int_x",
+        (idx, set),
+        CANNED_VALID_UNTIL_SECS,
+        MAX_REASON_LEN,
+    );
+    vec![json!({ "member_did": member_did, "issuer_did": issuer_did, "evidence": evidence })]
+}
+
+/// The largest answer one exchange gives: its own page, then the results of
+/// four friends, each part near its byte limit and with its own evidence.
+fn ceiling_response(idx: usize) -> String {
+    let mut results = ceiling_results(
+        &format!("ceiling-offering-{idx}"),
+        CEILING_OWN_RESULTS,
+        CEILING_OWN_PAYLOAD_BYTES,
+    );
+    let memberships = ceiling_memberships(idx, 0);
+    assert_fits(&json!([results, memberships]), OWN_PAGE_BYTES);
+
+    let mut friends = Vec::with_capacity(CEILING_FRIENDS);
+    let mut parts = Vec::with_capacity(CEILING_FRIENDS);
+    for f in 0..CEILING_FRIENDS {
+        let address = ceiling_friend_did(idx, f);
+        let mut theirs = ceiling_results(
+            &format!("ceiling-friend-{idx}-{f}"),
+            CEILING_FRIEND_RESULTS,
+            CEILING_FRIEND_PAYLOAD_BYTES,
         );
-        let memberships = vec![json!({
-            "member_did": member_did,
-            "issuer_did": issuer_did,
-            "evidence": evidence,
-        })];
-        json!({ "result": browse_page(results, memberships, false) }).to_string()
-    })
+        let evidence = ceiling_memberships(idx, f + 1);
+        assert_fits(&json!([theirs, evidence]), FRIEND_PART_BYTES);
+        for result in &mut theirs {
+            result["sources"] = json!([address]);
+        }
+        results.append(&mut theirs);
+        friends.push(json!({ "address": address, "label": format!("Friend {f}") }));
+        parts.push(json!({ "source": address, "outcome": "ok", "memberships": evidence }));
+    }
+
+    let mut page = browse_page(results, memberships, false);
+    page["friends"] = json!(friends);
+    page["parts"] = json!(parts);
+    let answer = json!({ "result": page }).to_string();
+    assert!(
+        (700 * 1024..=MAX_ANSWER_BYTES).contains(&answer.len()),
+        "a ceiling answer must be near the answer limit, got {}",
+        answer.len()
+    );
+    answer
+}
+
+fn assert_fits(value: &Value, limit: usize) {
+    let bytes = value.to_string().len();
+    assert!(bytes <= limit, "{bytes} bytes is over the limit of {limit}");
 }
 
 pub(crate) fn two_versions_search_response() -> String {
@@ -309,7 +375,7 @@ pub(crate) fn two_versions_search_response() -> String {
         "Neat hedges, fortnightly.",
         CANNED_ISSUED_AT_SECS,
         None,
-        false,
+        None,
     );
 
     let (rec2, env2_json) = signed_canned_offering(
@@ -318,7 +384,7 @@ pub(crate) fn two_versions_search_response() -> String {
         "Neat hedges, fortnightly.",
         CANNED_ISSUED_AT_SECS + 10,
         Some(rec1.clone()),
-        false,
+        None,
     );
 
     let hit1 = json!({

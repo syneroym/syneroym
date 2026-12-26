@@ -129,6 +129,7 @@ pub(in crate::app) async fn put_job(
         queued_at_secs: at,
         tries: 0,
         not_before_secs: 0,
+        forwarder: None,
     };
     store::put_json(host, MATCH_JOBS, &payload.intent_id, &job).await.unwrap();
 }
@@ -152,6 +153,8 @@ pub(in crate::app) async fn queue_rows(host: &TestHost) -> Vec<QueueRow> {
 pub(in crate::app) async fn load_counts(host: &TestHost) -> MatchingCounts {
     counts::load(host).await.unwrap()
 }
+
+mod forwarded;
 
 #[tokio::test]
 async fn offering_job_queues_only_matching_notified_wants() {
@@ -339,6 +342,7 @@ async fn match_job_cap_drops_the_oldest_and_old_jobs_expire() {
             queued_at_secs: i,
             tries: 0,
             not_before_secs: 0,
+            forwarder: None,
         };
         store::put_json(&host, MATCH_JOBS, &job.intent_id, &job).await.unwrap();
     }
@@ -376,6 +380,7 @@ fn finished_row(id: &str, keep_until: u64, queued_at: u64) -> QueueRow {
         matched_record_id: "rec_o".to_string(),
         inbox_address: "did:key:zInbox".to_string(),
         source_exchange: "did:key:zExchange".to_string(),
+        matched_envelope: None,
         retry_until_secs: keep_until,
         keep_until_secs: keep_until,
         state: QueueState::Done,
@@ -398,6 +403,7 @@ fn sample_request<'a>(inbox: &'a str) -> QueueRequest<'a> {
         match_intent_id: "int_o2",
         matched_record_id: "rec_o2",
         matched_envelope: "{}",
+        keep_envelope: false,
         want_closes_at_secs: 5_000,
         source_exchange: "did:key:zExchange",
     }
@@ -482,6 +488,7 @@ async fn withdrawal_forgets_job_and_rows_on_both_sides() {
         queued_at_secs: now,
         tries: 0,
         not_before_secs: 0,
+        forwarder: None,
     };
     store::put_json(&host, MATCH_JOBS, "int_1", &job).await.unwrap();
     forget(&host, "int_1").await.unwrap();
@@ -600,6 +607,7 @@ async fn an_oversized_notification_is_never_queued_or_sent() {
         match_intent_id: "int_o",
         matched_record_id: "rec_o",
         matched_envelope: &big,
+        keep_envelope: false,
         want_closes_at_secs: now + 3_600,
         source_exchange: "did:key:zExchange",
     };

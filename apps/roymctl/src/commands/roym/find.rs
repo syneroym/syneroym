@@ -14,6 +14,9 @@ use super::{
 };
 use crate::commands::session;
 
+const BUSY: &str = "This exchange is busy. Try again later.";
+const MORE_THAN_RETURNED: &str = "this exchange had more matches than it would return";
+
 /// The same wording the Hub shows for each `SourceError` kind.
 pub(crate) fn source_error_words(kind: &str) -> &'static str {
     match kind {
@@ -21,6 +24,7 @@ pub(crate) fn source_error_words(kind: &str) -> &'static str {
         "timed-out" => "the exchange did not answer in time",
         "not-found" => "no exchange answers at that address",
         "refused" => "the exchange refused the request",
+        "rate-limited" => BUSY,
         _ => "the exchange's answer could not be read",
     }
 }
@@ -32,14 +36,50 @@ pub(crate) fn source_note(outcome: &Value) -> Option<String> {
     {
         let kind = err.get("kind").and_then(Value::as_str).unwrap_or("unreadable");
         if kind == "refused" && err.get("message").and_then(Value::as_str) == Some("rate-limited") {
-            return Some("This exchange is busy. Try again later.".to_string());
+            return Some(BUSY.to_string());
         }
         return Some(source_error_words(kind).to_string());
     }
     if outcome.get("truncated").and_then(Value::as_bool).unwrap_or(false) {
-        return Some("this exchange had more matches than it would return".to_string());
+        return Some(MORE_THAN_RETURNED.to_string());
     }
     None
+}
+
+/// One line for each friend exchange of the exchange `outcome` is about.
+fn friend_lines(outcome: &Value) -> Vec<String> {
+    let text =
+        |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+    let source = text(outcome, "source").unwrap_or_else(|| "?".to_string());
+    let parts = outcome.get("parts").and_then(Value::as_array);
+    let friends = outcome.get("friends").and_then(Value::as_array);
+    friends
+        .into_iter()
+        .flatten()
+        .map(|friend| {
+            let address = text(friend, "address").unwrap_or_else(|| "?".to_string());
+            let part =
+                parts.into_iter().flatten().find(|p| text(p, "source") == Some(address.clone()));
+            let name = match text(friend, "label").filter(|label| !label.is_empty()) {
+                Some(label) => format!("{label} ({address})"),
+                None => address,
+            };
+            format!("source {source}, friend {name}: {}", part_words(part))
+        })
+        .collect()
+}
+
+/// What one friend gave. `None` means the search was not passed on to it.
+fn part_words(part: Option<&Value>) -> &'static str {
+    let Some(part) = part else { return "not searched" };
+    let outcome = part.get("outcome").and_then(Value::as_str).unwrap_or("unreadable");
+    if outcome != "ok" {
+        return source_error_words(outcome);
+    }
+    if part.get("truncated").and_then(Value::as_bool).unwrap_or(false) {
+        return MORE_THAN_RETURNED;
+    }
+    "answered"
 }
 
 /// Words for one `sources[]` entry's `membership` value -- this node's
@@ -124,6 +164,9 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
         if let Some(note) = source_note(outcome) {
             writeln!(out, "source {source}: {note}")?;
         }
+        for line in friend_lines(outcome) {
+            writeln!(out, "{line}")?;
+        }
     }
 
     let hits = reply.get("hits").and_then(|v| v.as_array()).unwrap_or(&empty_vec);
@@ -150,7 +193,12 @@ pub(crate) fn print_find_reply<W: Write>(mut out: W, reply: &Value) -> Result<()
         for source in hit.get("sources").and_then(|v| v.as_array()).unwrap_or(&empty_sources) {
             let exchange = source.get("source").and_then(|v| v.as_str()).unwrap_or("?");
             let words = membership_words(source.get("membership"));
-            writeln!(out, "  source {exchange}: membership {words}")?;
+            match source.get("via").and_then(Value::as_str) {
+                Some(via) => {
+                    writeln!(out, "  source {exchange} through {via}: membership {words}")?;
+                }
+                None => writeln!(out, "  source {exchange}: membership {words}")?,
+            }
         }
     }
 
@@ -180,6 +228,7 @@ pub(super) struct FindArgs<'a> {
     pub(super) filters: FindFilters<'a>,
     pub(super) for_want: Option<&'a str>,
     pub(super) published_only: bool,
+    pub(super) hops: Option<u8>,
 }
 
 pub(super) async fn find(
@@ -191,7 +240,7 @@ pub(super) async fn find(
     if args.published_only && args.for_want.is_none() {
         anyhow::bail!("--published-only needs --for-want");
     }
-    let (method, params) = if let Some(intent_id) = args.for_want {
+    let (method, mut params) = if let Some(intent_id) = args.for_want {
         if args.text.is_some()
             || args.category.is_some()
             || args.near.is_some()
@@ -221,6 +270,9 @@ pub(super) async fn find(
         )?;
         ("exchange.find", json!({ "query": query }))
     };
+    if let Some(hops) = args.hops {
+        params["hops"] = json!(hops);
+    }
     let result =
         session::rpc_call(gateway_url, host, ctx.run_as, ctx.ucan_path, ctx.dir, method, params)
             .await;

@@ -29,6 +29,8 @@ use crate::app::{
     status_cache::{self, CacheRow, cache_key},
 };
 
+mod send_order;
+
 const LOCAL_INBOX: &str = "did:key:zLocalInbox";
 
 fn register_local_inbox(host: &TestHost) {
@@ -128,6 +130,7 @@ fn request<'a>(
         match_intent_id: offer_id,
         matched_record_id: offer_rec,
         matched_envelope: matching_envelope,
+        keep_envelope: false,
         want_closes_at_secs: closes,
         source_exchange: "did:key:zExchange",
     }
@@ -384,6 +387,7 @@ fn sent_row(key: &str, inbox: &str, retry_until: u64, keep_until: u64, queued_at
         matched_record_id: "rec_o".to_string(),
         inbox_address: inbox.to_string(),
         source_exchange: "did:key:zExchange".to_string(),
+        matched_envelope: None,
         retry_until_secs: retry_until,
         keep_until_secs: keep_until,
         state: QueueState::Sent,
@@ -610,6 +614,36 @@ async fn hidden_matched_offer_is_dropped_at_send() {
     let now = clock::now_secs();
     register_local_inbox(&host);
     let (wid, wrec, oid, orec) = seed_pair(&host, now, "hidden", "did:key:zRemoteInbox").await;
+    let envelope = format!("{{\"record\":\"{orec}\"}}");
+    let req = request(&wid, &wrec, &oid, &orec, "did:key:zRemoteInbox", &envelope, now + 3_600);
+    let mut counts = MatchingCounts::default();
+    enqueue(&host, &req, &mut counts, now).await.unwrap();
+    let key = search_index_key(&oid, 0);
+    let row: Option<Value> = store::get_json(&host, SEARCH_INDEX, &key).await.unwrap();
+    let mut row = row.unwrap();
+    row["listed_until_secs"] = json!(now.saturating_sub(1));
+    store::put_json(&host, SEARCH_INDEX, &key, &row).await.unwrap();
+    run_queue(&host, &settings, now).await;
+    assert!(host.tracked_calls().is_empty());
+    assert!(queue_rows(&host).await.is_empty());
+    assert_eq!(load_counts(&host).await.dropped_stale, 1);
+}
+
+#[tokio::test]
+async fn hidden_matched_offer_for_a_member_is_dropped_at_send() {
+    let host = TestHost::default();
+    let settings = member_settings();
+    let now = clock::now_secs();
+    register_local_inbox(&host);
+    let (wid, wrec, oid, orec) = seed_pair(&host, now, "hiddenmem", "did:key:zRemoteInbox").await;
+    let authority = "did:key:hAuthority";
+    let wanter = "did:key:zW9";
+    let valid = member_row(authority, wanter, now - 10, now + 3_600, now);
+    let seller = member_row(authority, "did:key:zSeller", now - 10, now + 3_600, now);
+    store::put_json(&host, STATUS_CACHE, &cache_key(authority, wanter), &valid).await.unwrap();
+    store::put_json(&host, STATUS_CACHE, &cache_key(authority, "did:key:zSeller"), &seller)
+        .await
+        .unwrap();
     let envelope = format!("{{\"record\":\"{orec}\"}}");
     let req = request(&wid, &wrec, &oid, &orec, "did:key:zRemoteInbox", &envelope, now + 3_600);
     let mut counts = MatchingCounts::default();

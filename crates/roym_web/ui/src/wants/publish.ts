@@ -6,6 +6,7 @@ import { publishRefusalWords } from "../exchanges/membership";
 import { errText } from "../dom";
 import { call } from "../rpc";
 import { renderFirstMatches } from "./find_offerings";
+import { showPassedOnTo } from "./friends_line";
 
 interface SourceRow {
   did: string;
@@ -39,6 +40,7 @@ export function buildWantPublish(
         list.appendChild(text("p", t("want-publish-none"), "want-publish-none"));
         return;
       }
+      const rows: Array<{ did: string; row: HTMLElement }> = [];
       for (const source of sources) {
         const label = document.createElement("label");
         label.className = "checkbox-field want-publish-source-row";
@@ -49,7 +51,9 @@ export function buildWantPublish(
         label.append(box, text("span", source.label || source.did));
         list.appendChild(label);
         boxes.push({ box, did: source.did });
+        rows.push({ did: source.did, row: label });
       }
+      await showPassedOnTo(intentId, rows);
     } catch (err) {
       status.textContent = t("want-publish-failed", { detail: errText(err) });
     }

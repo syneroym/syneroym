@@ -222,7 +222,10 @@ fn check_file_lines(
                     || line.contains("admit::admit(host, api::WIRE_REACHABLE, &req.method)")
                     || line.contains(
                         "api::WIRE_REACHABLE.iter().any(|(name, _)| *name == req.method)",
-                    ));
+                    )
+                    // A wire limit that differs for one method, which the
+                    // service's table names.
+                    || line.contains("req.method == api::COUNTED_APART"));
             if !is_allowed {
                 problems.push(format!(
                     "{}:{}: req.method used outside allowed method_not_found or admit::admit: {}",

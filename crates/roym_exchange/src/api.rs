@@ -12,7 +12,9 @@ use syneroym_roym_core::{
             AuthorityStatesOutput, BrowseSourceInput, BrowseSourceOutput, ExchangeInfoOutput,
             ExchangeSettings, HideDecisionsInput, HideInput, PublishInput, PublishOutput,
             SearchInput, ShopBrowseInput, UnhideInput,
+            friends::{ForwardWantInput, ForwardedMatchInput},
         },
+        inbox::OkOutput,
         shop::{ShopAnswer, ShopCallInput},
         trust::{
             TrustAddInput, TrustAddOutput, TrustListOutput, TrustProbeInput, TrustProbeOutput,
@@ -29,8 +31,14 @@ use syneroym_roym_core::{
 
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
-    drive, held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
+    drive, forward_search,
+    friends::{matches, wants},
+    held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
 };
+
+/// The wire method whose passed-on calls have their own limit: a search that
+/// a friend exchange sends on is counted by the minute, not by the hour.
+pub const COUNTED_APART: &str = "exchange.search";
 
 /// The wire-reachable exchange methods. `exchange.search` and
 /// `exchange.info` admit a stranger with no identity at all -- reading
@@ -41,6 +49,15 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("exchange.search", WireRule::Open),
     ("exchange.info", WireRule::Open),
     ("exchange.publish", WireRule::VerifiedOnly),
+    ("exchange.forward-want", WireRule::VerifiedOnly),
+    ("exchange.forwarded-match", WireRule::VerifiedOnly),
+];
+
+/// The wire methods a friend exchange calls through its queue. A refusal must
+/// reach that queue as a failed call, not as a delivered answer.
+pub const QUEUED_WIRE: &[(&str, WireRule)] = &[
+    ("exchange.forward-want", WireRule::VerifiedOnly),
+    ("exchange.forwarded-match", WireRule::VerifiedOnly),
 ];
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
@@ -60,7 +77,9 @@ syneroym_roym_core::service_methods! {
     "exchange.publish": publication_ops::publish [PublishInput => PublishOutput],
     "exchange.unpublish": publication_ops::unpublish [IntentKeyInput => publication_ops::UnpublishOutput],
     "exchange.publications": publication_ops::publications [NoParams => publication_ops::PublicationsOutput],
-    "exchange.search": browse_ops::browse [SearchInput => BrowseOutput],
+    "exchange.forward-want": wants::forward_want [ForwardWantInput => OkOutput],
+    "exchange.forwarded-match": matches::forwarded_match [ForwardedMatchInput => OkOutput],
+    "exchange.search": forward_search::search [SearchInput => BrowseOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "exchange.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],

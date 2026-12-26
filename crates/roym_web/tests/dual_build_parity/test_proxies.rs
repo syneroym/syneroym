@@ -9,8 +9,8 @@ use std::{
 
 use serde_json::Value;
 use syneroym_rpc::{
-    AuthLevel, CallerContext, JsonRpcRequest, NativeInvocation, NativeService, ProxyError,
-    ProxyRequest, ServiceProxy, SessionContext,
+    AuthLevel, CallOrigin, CallerContext, JsonRpcRequest, NativeInvocation, NativeService,
+    ProxyError, ProxyRequest, ServiceProxy, SessionContext,
 };
 use syneroym_sandbox_wasm::AppSandboxEngine;
 
@@ -80,6 +80,20 @@ pub(crate) fn foreign_wire_route(target: &str) -> Option<(String, ForeignCaller)
     }
 }
 
+/// A call from one of the two exchanges to the other. It arrives at the other
+/// node over the wire, with the caller's own identity, as it would between
+/// two nodes.
+fn friend_exchange_route(request: &ProxyRequest) -> Option<(String, ForeignCaller)> {
+    let CallOrigin::Guest { service_id } = &request.origin else {
+        return None;
+    };
+    let pair = [did_for_service("exchange"), did_for_service("exchange2")];
+    let target = &request.target_service;
+    let between_exchanges =
+        service_id != target && pair.contains(service_id) && pair.contains(target);
+    between_exchanges.then(|| (target.clone(), ForeignCaller::Verified(service_id.clone())))
+}
+
 #[derive(Debug)]
 pub(crate) struct TestWasmServiceProxy {
     pub(crate) engine: Arc<AppSandboxEngine>,
@@ -107,7 +121,8 @@ impl ServiceProxy for TestWasmServiceProxy {
             return Ok(canned);
         }
 
-        if let Some((service_id, caller_kind)) = foreign_wire_route(target) {
+        let route = foreign_wire_route(target).or_else(|| friend_exchange_route(&request));
+        if let Some((service_id, caller_kind)) = route {
             let caller = foreign_wire_caller(&caller_kind);
             let rpc_req = JsonRpcRequest {
                 jsonrpc: "2.0".to_string(),
@@ -202,7 +217,8 @@ impl ServiceProxy for TestNativeServiceProxy {
             return Ok(canned);
         }
 
-        if let Some((service_id, caller_kind)) = foreign_wire_route(target) {
+        let route = foreign_wire_route(target).or_else(|| friend_exchange_route(&request));
+        if let Some((service_id, caller_kind)) = route {
             let svc = self
                 .wires
                 .iter()

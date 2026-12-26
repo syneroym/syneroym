@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::envelope::Response;
 
-use super::PublicationRow;
 use crate::app::{WITHDRAWALS, ensure_coll, get_json, put_json};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -34,6 +33,13 @@ pub(in crate::app) async fn write<H: AppHost>(
     put_json(host, WITHDRAWALS, &mark.intent_id, mark).await
 }
 
+/// The version of one intent that a store holds now.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::app) struct StoredVersion<'a> {
+    pub(in crate::app) record_id: &'a str,
+    pub(in crate::app) issued_at_secs: u64,
+}
+
 /// Refuses an envelope that is neither strictly newer than, nor a declared
 /// edit of, whatever this exchange holds or held for the intent. Without
 /// this, replaying an old signed envelope -- of any status, withdrawal
@@ -44,7 +50,7 @@ pub(in crate::app) async fn write<H: AppHost>(
 /// is what tells the two cases apart. A withdrawal mark reads like a stored
 /// publication for this check.
 pub(in crate::app) fn check_not_stale(
-    existing: Option<&PublicationRow>,
+    existing: Option<StoredVersion<'_>>,
     mark: Option<&WithdrawalMark>,
     record_id: &str,
     issued_at_secs: u64,
@@ -55,7 +61,7 @@ pub(in crate::app) fn check_not_stale(
     if let Some(existing) = existing
         && existing.record_id != record_id
         && issued_at_secs <= existing.issued_at_secs
-        && supersedes != Some(existing.record_id.as_str())
+        && supersedes != Some(existing.record_id)
     {
         return Err(Response::invalid_params(
             "a newer or equal version of this offering is already published here",

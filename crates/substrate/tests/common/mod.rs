@@ -47,6 +47,7 @@ pub mod roym_exchange;
 pub mod roym_flow;
 pub mod roym_group;
 pub mod roym_mailbox;
+pub mod roym_match;
 pub mod roym_wait;
 pub mod roym_want;
 pub mod session;

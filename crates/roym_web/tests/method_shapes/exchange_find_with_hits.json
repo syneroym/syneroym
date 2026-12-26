@@ -46,6 +46,8 @@
   "outcomes": [
     {
       "error": "null",
+      "friends": [],
+      "parts": [],
       "refused": "number",
       "source": "string",
       "truncated": "boolean",
@@ -55,6 +57,8 @@
       "error": {
         "kind": "not-found"
       },
+      "friends": [],
+      "parts": [],
       "refused": "number",
       "source": "string",
       "truncated": "boolean",

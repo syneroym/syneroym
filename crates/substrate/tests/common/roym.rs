@@ -33,7 +33,7 @@ use syneroym_sdk::{
 use syneroym_signed_record::SCOPE_RECORD_SIGNING;
 use tokio::time;
 
-use super::session;
+use super::{roym_exchange::load_roym_manifest, session};
 
 pub const SIGNING_SERVICES: &[&str] = &[
     "profile",
@@ -241,6 +241,9 @@ pub struct RoymNode {
     /// The mailbox node of this node's `obligation` and `inbox` services,
     /// when it has one.
     pub mailbox_node_did: Option<String>,
+    /// Overrides the exchange wake interval for tests that must keep drives
+    /// from running during a timing check.
+    pub exchange_wake_secs: Option<u32>,
 
     pub builder: super::NodeBuilder,
     pub node: Option<super::SubstrateNode>,
@@ -354,6 +357,11 @@ impl RoymNode {
         self
     }
 
+    pub fn with_exchange_wake_secs(mut self, secs: u32) -> Self {
+        self.exchange_wake_secs = Some(secs);
+        self
+    }
+
     pub fn make_builder(
         base_path: &Path,
         shared_registry_url: Option<&str>,
@@ -421,6 +429,7 @@ impl RoymNode {
             cert_overrides: CertOverrides::default(),
             remote_access,
             mailbox_node_did: None,
+            exchange_wake_secs: None,
             registry_url: node.registry_url().to_string(),
             gateway_url: node.gateway_url(),
             substrate_did: node.did().to_string(),
@@ -437,9 +446,7 @@ impl RoymNode {
 
     pub async fn deploy(&mut self, redeploy: bool) {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let manifest_toml =
-            fs::read_to_string(root.join("crates/roym_core/app/roym.toml")).unwrap();
-        let manifest: SynAppManifest = toml::from_str(&manifest_toml).unwrap();
+        let manifest = load_roym_manifest(&root, self.exchange_wake_secs);
         let catalog = LocalFilesystemCatalog::new(root.clone());
         let compiled = compile(AppInstanceId::new("roym"), &manifest, &catalog).await.unwrap();
         let plan = compiled.plans.last().unwrap().clone();

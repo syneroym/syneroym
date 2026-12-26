@@ -14,11 +14,12 @@ use syneroym_roym_core::{
     area::Area,
     clock,
     envelope::Response,
+    exchange::MAX_HOPS,
     method::{
         NoParams, Reply, SiblingError, WireNoParams, call_sibling,
         exchange::{
             DEFAULT_STATUS_CACHE_SECS, ExchangeInfoOutput, ExchangeSettings, FriendRef,
-            PublishingPolicy,
+            PublishingPolicy, friends,
         },
         membership::MembershipInfoOutput,
     },
@@ -27,8 +28,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    SETTINGS, SETTINGS_KEY, counts, ensure_coll, get_json, issuer_did, publication_ops, put_json,
-    status_cache,
+    SETTINGS, SETTINGS_KEY, counts, ensure_coll, friends as friend_rows, get_json, issuer_did,
+    publication_ops, put_json, status_cache,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -53,6 +54,9 @@ pub(crate) struct ExchangeSettingsInput {
     pub status_cache_secs: u64,
     #[serde(default)]
     pub friends: Vec<FriendRef>,
+    /// Absent keeps the stored value.
+    #[serde(default)]
+    pub max_hops: Option<u8>,
 }
 
 fn default_status_cache_secs() -> u64 {
@@ -73,6 +77,7 @@ impl ExchangeSettingsInput {
             policy: self.policy,
             status_cache_secs: self.status_cache_secs,
             friends: self.friends,
+            max_hops: self.max_hops.unwrap_or(MAX_HOPS),
         }
     }
 }
@@ -112,20 +117,34 @@ pub(crate) async fn set_settings<H: AppHost>(
     host: &H,
     input: ExchangeSettingsInput,
 ) -> Reply<ExchangeSettings> {
-    let settings = input.into_settings();
+    let keeps_max_hops = input.max_hops.is_none();
+    let mut settings = input.into_settings();
     if let Some(issuer_did) = authorities::duplicate_issuer(&settings.policy) {
         return Err(Response::invalid_params(format!(
             "authority issuer '{issuer_did}' is listed twice"
         ))
         .with_data(json!({ "code": "duplicate-authority" })));
     }
+    if let Some(fault) = friends::friend_list_fault(&settings.friends)
+        && let Some(code) = fault.code()
+    {
+        return Err(Response::invalid_params(fault.message()).with_data(json!({ "code": code })));
+    }
     if let Err(e) = settings.validate() {
         return Err(Response::invalid_params(e));
+    }
+    let own_address = admit::service_id(host).await;
+    if settings.friends.iter().any(|friend| friend.address == own_address) {
+        return Err(Response::invalid_params("an exchange may not be its own friend")
+            .with_data(json!({ "code": "own-address" })));
     }
     let existing = match load_settings(host).await {
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
+    if keeps_max_hops && let Some(old) = &existing {
+        settings.max_hops = old.max_hops;
+    }
     let own_issuer = issuer_did(host).await;
     authorities::check_policy_authorities(
         host,
@@ -134,6 +153,11 @@ pub(crate) async fn set_settings<H: AppHost>(
         &settings.policy,
     )
     .await?;
+    if let Some(old) = &existing
+        && let Err(e) = friend_rows::forget_removed(host, &old.friends, &settings.friends).await
+    {
+        return Err(Response::internal_error(e));
+    }
     if let Err(e) = put_json(host, SETTINGS, SETTINGS_KEY, &settings).await {
         return Err(Response::internal_error(e));
     }
@@ -185,5 +209,6 @@ pub(crate) async fn info<H: AppHost>(
         address,
         authorities: authority_views::status_views(&states),
         matching,
+        friends: settings.friends,
     }))
 }

@@ -34,7 +34,7 @@ pub struct PageSelection {
 /// The answer is at most this much JSON, so it fits the Hub's route.
 pub const MAX_ANSWER_BYTES: usize = 768 * 1024;
 /// Room for the JSON-RPC frame around the answer.
-const FRAME_BYTES: usize = 2_048;
+pub const FRAME_BYTES: usize = 2_048;
 /// JSON bytes added when `memberships` moves from empty (skipped) to one
 /// entry: `,"memberships":[` (16) + `]` (1).
 const FIRST_MEMBERSHIP_JSON_OVERHEAD: usize = 17;
@@ -67,6 +67,21 @@ pub fn page(query: &BrowseQuery, matched: &[Matched]) -> PageSelection {
     PageSelection { ids, cursors, next_cursor }
 }
 
+/// Where the byte cut of one answer falls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageCap {
+    /// The answer and its frame are at most this much JSON.
+    pub bytes: usize,
+    /// Whether the first result stays when it alone is over the cap. When it
+    /// does not, a result too large for an empty page is skipped, and the
+    /// cursor moves past it.
+    pub keep_first: bool,
+}
+
+impl PageCap {
+    pub const ANSWER: Self = Self { bytes: MAX_ANSWER_BYTES, keep_first: true };
+}
+
 /// One result with its own cursor, before the byte cut.
 #[derive(Debug, Clone)]
 pub struct PagedResult {
@@ -82,7 +97,7 @@ pub fn fill_page(
     full_next_cursor: Option<String>,
 ) -> BrowseOutput {
     let items = results.into_iter().map(|paged| (paged, Vec::new())).collect();
-    fill_exchange_page(output, items, full_next_cursor)
+    fill_exchange_page(output, items, full_next_cursor, PageCap::ANSWER)
 }
 
 /// Exchange variant of [`fill_page`]: inserts each kept result's membership
@@ -92,43 +107,36 @@ pub fn fill_exchange_page(
     mut output: BrowseOutput,
     items: Vec<(PagedResult, Vec<MembershipPair>)>,
     full_next_cursor: Option<String>,
+    page_cap: PageCap,
 ) -> BrowseOutput {
-    let cap = MAX_ANSWER_BYTES.saturating_sub(FRAME_BYTES);
+    let cap = page_cap.bytes.saturating_sub(FRAME_BYTES);
     let total = items.len();
     // Measure the part that does not change once, then add each result's own
     // size. Serializing the growing answer after every result is quadratic
     // and dominated the cost of a large shop page.
-    let mut used = serialized_len(&output);
+    let empty = serialized_len(&output);
+    let mut used = empty;
     let mut next_cursor = full_next_cursor;
     let mut last_cursor: Option<String> = None;
     for (index, (paged, member_pairs)) in items.into_iter().enumerate() {
         let result_len = serialized_len(&paged.result);
-        let mut new_pairs: Vec<MembershipPair> = Vec::new();
-        let mut pair_len = 0usize;
-        for pair in member_pairs {
-            let seen = |other: &MembershipPair| {
-                other.member_did == pair.member_did && other.issuer_did == pair.issuer_did
-            };
-            if output.memberships.iter().any(seen) || new_pairs.iter().any(seen) {
-                continue;
-            }
-            let overhead = if output.memberships.is_empty() && new_pairs.is_empty() {
-                FIRST_MEMBERSHIP_JSON_OVERHEAD
-            } else {
-                EXTRA_MEMBERSHIP_JSON_OVERHEAD
-            };
-            pair_len = pair_len.saturating_add(serialized_len(&pair)).saturating_add(overhead);
-            new_pairs.push(pair);
-        }
         // The comma before every result but the first, and the array's own
         // brackets, are covered by the one byte of slack this adds.
+        if !page_cap.keep_first {
+            let alone = result_len + new_pairs(&[], member_pairs.clone()).1 + 1;
+            if empty.saturating_add(alone) > cap {
+                last_cursor = Some(paged.cursor);
+                continue;
+            }
+        }
+        let (pairs, pair_len) = new_pairs(&output.memberships, member_pairs);
         let add = result_len.saturating_add(pair_len).saturating_add(1);
-        if used.saturating_add(add) > cap && index > 0 {
+        if used.saturating_add(add) > cap && (index > 0 || !page_cap.keep_first) {
             next_cursor = last_cursor;
             break;
         }
         output.results.push(paged.result);
-        output.memberships.extend(new_pairs);
+        output.memberships.extend(pairs);
         used = used.saturating_add(add);
         last_cursor = Some(paged.cursor);
         if used > cap {
@@ -139,6 +147,32 @@ pub fn fill_exchange_page(
     }
     output.next_cursor = next_cursor;
     output
+}
+
+/// The pairs of `member_pairs` that `kept` does not hold yet, and the bytes
+/// they add to the answer.
+fn new_pairs(
+    kept: &[MembershipPair],
+    member_pairs: Vec<MembershipPair>,
+) -> (Vec<MembershipPair>, usize) {
+    let mut added: Vec<MembershipPair> = Vec::new();
+    let mut added_len = 0usize;
+    for pair in member_pairs {
+        let seen = |other: &MembershipPair| {
+            other.member_did == pair.member_did && other.issuer_did == pair.issuer_did
+        };
+        if kept.iter().any(seen) || added.iter().any(seen) {
+            continue;
+        }
+        let overhead = if kept.is_empty() && added.is_empty() {
+            FIRST_MEMBERSHIP_JSON_OVERHEAD
+        } else {
+            EXTRA_MEMBERSHIP_JSON_OVERHEAD
+        };
+        added_len = added_len.saturating_add(serialized_len(&pair)).saturating_add(overhead);
+        added.push(pair);
+    }
+    (added, added_len)
 }
 
 pub fn serialized_len<T: Serialize>(value: &T) -> usize {

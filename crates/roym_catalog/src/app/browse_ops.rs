@@ -154,6 +154,7 @@ pub(crate) async fn browse<H: AppHost>(host: &H, query: BrowseQuery) -> Reply<Br
         truncated: Truncated { results: results_truncated, facets: facets_truncated },
         skipped_currency,
         answered_at_secs: now,
+        ..Default::default()
     };
     Ok(browse::fill_page(output, paged, selection.next_cursor))
 }
@@ -167,6 +168,7 @@ fn empty_page(now: u64) -> BrowseOutput {
         truncated: Truncated::default(),
         skipped_currency: SkippedCurrency::default(),
         answered_at_secs: now,
+        ..Default::default()
     }
 }
 
@@ -385,6 +387,7 @@ fn build_result(
         variant_ids,
         area_match,
         thumb,
+        sources: Vec::new(),
     }
 }
 

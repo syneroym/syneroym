@@ -15,6 +15,7 @@ use crate::{backup, envelope::Response, paging};
 /// Slots per hour bucket. A caller DID costs nothing, so the limit counts in
 /// a fixed table rather than one row per caller.
 pub const SLOT_COUNT: u64 = 4_096;
+pub const MINUTE_SECS: u64 = 60;
 pub const HOUR_SECS: u64 = 3_600;
 pub const DAY_SECS: u64 = 86_400;
 const PRUNE_AFTER_ID: &str = "prune_after";
@@ -46,6 +47,7 @@ pub struct SlotStore {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Window {
+    Minute,
     Hour,
     Day,
 }
@@ -53,9 +55,22 @@ pub enum Window {
 impl Window {
     fn secs(self) -> u64 {
         match self {
+            Self::Minute => MINUTE_SECS,
             Self::Hour => HOUR_SECS,
             Self::Day => DAY_SECS,
         }
+    }
+}
+
+/// The window a counter row is counted in, read from its id. A key that starts
+/// with `day:` or `min:` says so; every other key counts by the hour.
+fn window_of(row_id: &str) -> Window {
+    if row_id.starts_with("count:day:") {
+        Window::Day
+    } else if row_id.starts_with("count:min:") {
+        Window::Minute
+    } else {
+        Window::Hour
     }
 }
 
@@ -289,8 +304,7 @@ pub async fn delete_old_counters<H: AppHost>(
             else {
                 continue;
             };
-            let window = if row.id.starts_with("count:day:") { Window::Day } else { Window::Hour };
-            if old_bucket >= now / window.secs() {
+            if old_bucket >= now / window_of(&row.id).secs() {
                 continue;
             }
             AppDataLayer::delete(host, store.counters.to_string(), row.id)

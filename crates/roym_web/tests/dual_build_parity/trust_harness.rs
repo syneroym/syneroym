@@ -20,6 +20,7 @@ pub(crate) use super::trust_ceiling::{ceiling_issuer_did, warm_ceiling_responses
 use super::{
     fixtures::peer_identity,
     helpers::{owner_did, owner_identity},
+    slow_friend,
     trust_ceiling::{
         ceiling_source_index, fifty_hits_search_response, get_ceiling_response,
         two_versions_search_response,
@@ -618,6 +619,9 @@ async fn slow_or_oversized_response(target: &str, params: &Value) -> Option<Valu
 /// What both stacks' service proxies try before any real routing: the
 /// hostile forgers first, the `hNewer` source, then the trust sources.
 pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Option<Value> {
+    if target == slow_friend::address() {
+        return Some(slow_friend::hold_the_call().await);
+    }
     if let Some(resp) = trust_hostile::hostile_target_response(target, params) {
         return Some(resp);
     }

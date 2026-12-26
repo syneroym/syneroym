@@ -22,7 +22,8 @@ export function deliveryWords(state: "pending" | "delivered" | "failed"): string
 export function shortAddress(addr: string): string {
   if (!addr) return "";
   if (addr.length <= 16) return addr;
-  return addr.slice(0, 12) + "…";
+  const head = addr.startsWith("did:key:") ? 9 : 6;
+  return `${addr.slice(0, head)}…${addr.slice(-8)}`;
 }
 
 export interface MembershipEventPayload {

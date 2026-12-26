@@ -7,16 +7,21 @@
 //! remain required because defaulting them would produce misleading records.
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::{
     area::Area,
     browse::{BrowseOutput, BrowseQuery, ResultCheck},
+    envelope::Response,
     exchange::{
-        MAX_RETENTION_SECS, MIN_RETENTION_SECS, SynOrgSettingsError, validate_authority_fields,
+        MAX_HOPS, MAX_RETENTION_SECS, MAX_VISITED, MIN_RETENTION_SECS, SynOrgSettingsError,
+        validate_authority_fields,
     },
     person,
     safety::PublicationLimits,
 };
+
+pub mod friends;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishInput {
@@ -70,6 +75,8 @@ pub struct ExchangeInfoOutput {
     pub authorities: Vec<AuthorityStatusView>,
     #[serde(default)]
     pub matching: MatchingCounts,
+    #[serde(default)]
+    pub friends: Vec<FriendRef>,
 }
 
 /// Matching counts since the node started counting. Every field defaults to
@@ -94,6 +101,12 @@ pub struct MatchingCounts {
     pub jobs_dropped: u64,
     #[serde(default)]
     pub notifications_stopped: u64,
+    /// Wants and matches not kept for a friend because its share was full.
+    #[serde(default)]
+    pub forwards_cut: u64,
+    /// Wants and matches a friend refused too often.
+    #[serde(default)]
+    pub forwards_refused: u64,
 }
 
 /// One authority in `exchange.info`, with its last successful read and
@@ -150,6 +163,10 @@ pub const MAX_FRIENDS: usize = 4;
 
 fn default_status_cache_secs() -> u64 {
     DEFAULT_STATUS_CACHE_SECS
+}
+
+fn default_max_hops() -> u8 {
+    MAX_HOPS
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,6 +253,10 @@ pub struct ExchangeSettings {
     pub status_cache_secs: u64,
     #[serde(default)]
     pub friends: Vec<FriendRef>,
+    /// Steps a search may take from this exchange to its friends. 0 asks no
+    /// friend.
+    #[serde(default = "default_max_hops")]
+    pub max_hops: u8,
 }
 
 impl ExchangeSettings {
@@ -265,16 +286,11 @@ impl ExchangeSettings {
             ));
         }
         self.policy.validate()?;
-        if self.friends.len() > MAX_FRIENDS {
-            return Err(format!("at most {MAX_FRIENDS} friends are allowed"));
+        if let Some(fault) = friends::friend_list_fault(&self.friends) {
+            return Err(fault.message());
         }
-        for f in &self.friends {
-            if f.address.is_empty()
-                || f.address.len() > crate::intent::MAX_SHOP_ADDRESS_LEN
-                || !person::is_did_key(&f.address)
-            {
-                return Err("friend address must be a did:key within the length limit".to_string());
-            }
+        if self.max_hops > MAX_HOPS {
+            return Err(format!("max_hops must be between 0 and {MAX_HOPS}"));
         }
         Ok(())
     }
@@ -305,11 +321,36 @@ pub struct HideDecisionsInput {
     pub intent_id: Option<String>,
 }
 
-/// One wire search call. Unknown fields are ignored, so a later peer can send
-/// `hops`, `budget_ms` or `visited` to an exchange that does not read them yet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One wire search call. Unknown fields are ignored, so a newer peer can send
+/// fields this exchange does not read yet.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchInput {
     pub query: BrowseQuery,
+    /// Steps the search may still take to friend exchanges. Absent means none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hops: Option<u8>,
+    /// Time the caller gives this exchange for the whole answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_ms: Option<u32>,
+    /// The exchanges this search already went through.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visited: Vec<String>,
+}
+
+impl SearchInput {
+    /// Refuses a `visited` list that is too long, or that holds something that
+    /// is not a node address.
+    pub fn check_visited(&self) -> Result<(), Response> {
+        if self.visited.len() <= MAX_VISITED
+            && self.visited.iter().all(|address| person::is_did_key_address(address))
+        {
+            return Ok(());
+        }
+        Err(Response::invalid_params(format!(
+            "visited must hold at most {MAX_VISITED} did:key addresses"
+        ))
+        .with_data(json!({ "code": "visited" })))
+    }
 }
 
 /// One browse call from the buyer's node to one exchange, with each result

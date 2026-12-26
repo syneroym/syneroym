@@ -2,8 +2,9 @@ use super::payload;
 use crate::{
     browse::{
         AreaMatch, AttributeFacet, BrowseItem, BrowseOutput, BrowseQuery, BrowseResult, BrowseSort,
-        FacetCount, Facets, MAX_ANSWER_BYTES, Matched, PageRequest, PagedResult, ResultThumb,
-        SkippedCurrency, ThumbSource, Truncated, Verdict, fill_exchange_page, fill_page, page,
+        FacetCount, Facets, MAX_ANSWER_BYTES, Matched, PageCap, PageRequest, PagedResult,
+        ResultThumb, SkippedCurrency, ThumbSource, Truncated, Verdict, fill_exchange_page,
+        fill_page, page,
     },
     membership::{
         MAX_EVIDENCE_CREDENTIALS, MAX_EVIDENCE_DECISIONS, MembershipEvidence, MembershipPair,
@@ -34,6 +35,7 @@ fn browse_result(id: &str, envelope_bytes: usize) -> BrowseResult {
         variant_ids: Vec::new(),
         area_match: AreaMatch::NotQueried,
         thumb: None,
+        sources: Vec::new(),
     }
 }
 
@@ -46,6 +48,7 @@ fn empty_output() -> BrowseOutput {
         truncated: Truncated::default(),
         skipped_currency: SkippedCurrency::default(),
         answered_at_secs: 0,
+        ..Default::default()
     }
 }
 
@@ -203,7 +206,7 @@ fn fill_exchange_page_adds_each_members_pair_once() {
         (paged_result("int_b"), vec![pair(member, issuer, 100)]),
         (paged_result("int_c"), vec![pair("did:key:zOther", issuer, 100)]),
     ];
-    let filled = fill_exchange_page(empty_output(), items, None);
+    let filled = fill_exchange_page(empty_output(), items, None, PageCap::ANSWER);
     assert_eq!(filled.results.len(), 3);
     assert_eq!(filled.memberships.len(), 2);
     assert_eq!(filled.memberships[0].member_did, member);
@@ -219,7 +222,7 @@ fn fill_exchange_page_counts_a_new_pair_against_the_cap_and_drops_it_with_its_re
         (paged_result("int_c"), vec![pair("did:key:zC", "did:key:zI", big)]),
         (paged_result("int_d"), vec![pair("did:key:zD", "did:key:zI", 100)]),
     ];
-    let filled = fill_exchange_page(empty_output(), items, None);
+    let filled = fill_exchange_page(empty_output(), items, None, PageCap::ANSWER);
     let ids: Vec<&str> = filled.results.iter().map(|r| r.intent_id.as_str()).collect();
     assert!(!ids.contains(&"int_c"));
     assert_eq!(filled.memberships.len(), 2);
@@ -236,7 +239,7 @@ fn fill_exchange_page_keeps_every_authoritys_pair_for_one_member() {
         ),
         (paged_result("int_b"), vec![pair(member, "did:key:zSecond", 100)]),
     ];
-    let filled = fill_exchange_page(empty_output(), items, None);
+    let filled = fill_exchange_page(empty_output(), items, None, PageCap::ANSWER);
     let issuers: Vec<&str> = filled.memberships.iter().map(|p| p.issuer_did.as_str()).collect();
     assert_eq!(issuers, ["did:key:zFirst", "did:key:zSecond"]);
 }

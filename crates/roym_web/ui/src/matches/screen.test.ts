@@ -320,6 +320,49 @@ describe("the Matches screen", () => {
     expect(host.querySelector(".match-own-title")?.textContent).toBe("int_want_1");
   });
 
+  it("names both exchanges when the match was sent by another one", async () => {
+    stubRpc({
+      "inbox.list": () => ({
+        items: [notification({ source_exchange: "did:key:zFar", caller: "did:key:zNear" })],
+        unseen: 1,
+      }),
+      "exchange.sources": () => ({
+        sources: [{ did: "did:key:zNear", label: "Near Exchange" }],
+      }),
+      "inbox.mutes": () => ({ mutes: [] }),
+      "intent.get": () => new Error("storage down"),
+    });
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".match-exchange")).not.toBeNull());
+    const line = host.querySelector(".match-exchange")?.textContent;
+    expect(line).toBe("Found at did:key:zFar, sent by Near Exchange");
+  });
+
+  it("abbreviates unknown exchanges and senders on a match card", async () => {
+    const far = "did:key:h7wy1f7qpqh89eo5km8ugxk4rptd9m4h5mnqo6zt1mb59ooj4t9hx4sy";
+    const near = "did:key:h7wy36tabek9ik75co38yrxwzh5zry8r1tpih7t7sqzbc74brtckeaea";
+    stubRpc({
+      "inbox.list": () => ({
+        items: [notification({ source_exchange: far, caller: near })],
+        unseen: 1,
+      }),
+      "exchange.sources": () => ({ sources: [] }),
+      "inbox.mutes": () => ({ mutes: [] }),
+      "intent.get": () => new Error("storage down"),
+    });
+    const host = document.createElement("div");
+    await renderMatches(host);
+    await vi.waitFor(() => expect(host.querySelector(".match-exchange")).not.toBeNull());
+    const lineEl = host.querySelector(".match-exchange");
+    const line = lineEl?.textContent;
+    expect(line).toBe("Found at did:key:h…4t9hx4sy, sent by did:key:h…rtckeaea");
+    expect(line).not.toContain(far);
+    expect(line).not.toContain(near);
+    expect(lineEl?.getAttribute("title")).toContain(far);
+    expect(lineEl?.getAttribute("title")).toContain(near);
+  });
+
   it("reads later pages when the first page is hidden and shows more on request", async () => {
     const hidden = notification({
       id: "hidden",

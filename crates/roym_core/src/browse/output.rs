@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     browse::{AreaMatch, Facets, ItemPrice},
     membership::{MembershipLabel, MembershipPair},
+    method::exchange::{FriendRef, friends::SearchPart},
 };
 
 /// One browse call's answer.
@@ -22,6 +23,15 @@ pub struct BrowseOutput {
     pub truncated: Truncated,
     pub skipped_currency: SkippedCurrency,
     pub answered_at_secs: u64,
+    /// The exchange that answered. A shop sends none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// The friend exchanges of the exchange that answered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub friends: Vec<FriendRef>,
+    /// What each friend gave, when the search was forwarded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<SearchPart>,
 }
 
 /// One result: the signed offering, unchanged, plus the fields the source
@@ -37,6 +47,10 @@ pub struct BrowseResult {
     pub area_match: AreaMatch,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thumb: Option<ResultThumb>,
+    /// The exchanges that hold this same version, when the answer joins
+    /// friends' results. Empty means only the exchange that answered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
 }
 
 /// The picture's hash and where the bytes came from.

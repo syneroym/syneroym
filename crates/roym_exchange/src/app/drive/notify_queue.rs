@@ -4,10 +4,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use syneroym_app_host::{
-    AppDataLayer, AppHost, AppQueued,
+    AppDataLayer, AppHost,
     types::{
         data_layer::{DataLayerError, IndexType, QueryOptions},
-        queued::{CallStatus, QueueOptions, QueuedState},
+        queued::QueueOptions,
     },
 };
 use syneroym_roym_core::{
@@ -27,23 +27,27 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
-        NOTIFY_QUEUE, NOTIFY_STOPS, PUBLICATIONS, WIRE_SLOTS, counts, ensure_coll, get_json, idx,
-        publication_ops::PublicationRow,
-        put_json, search_ops, status_cache,
-        status_cache::{AuthorityView, CacheRowMap, ListedGuard},
+        NOTIFY_QUEUE, NOTIFY_STOPS, WIRE_SLOTS, counts, ensure_coll, get_json, idx, put_json,
+        status_cache::{AuthorityView, CacheRowMap},
     },
     queued,
 };
 
 mod caps;
+mod poll;
+mod recheck;
 #[cfg(test)]
 mod tests;
 
 pub(in crate::app) use caps::{QueueCaps, prune_old};
+use poll::poll_sent;
+use recheck::recheck_row;
 
 pub(in crate::app) const PENDING_CAP: usize = 5_000;
 pub(in crate::app) const FINISHED_CAP: usize = 50_000;
 pub(in crate::app) const MAX_SENDS_PER_DRIVE: usize = 20;
+/// Rows read per page while sending due notifications.
+const SEND_PAGE: u32 = 50;
 pub(in crate::app) const NOTIFY_WINDOW_MS: u64 = 1_500;
 pub(in crate::app) const MAX_POLLS_PER_DRIVE: usize = 50;
 pub(in crate::app) const RETRY_MAX_SECS: u64 = 7 * 86_400;
@@ -70,6 +74,10 @@ pub(in crate::app) struct QueueRow {
     pub matched_record_id: String,
     pub inbox_address: String,
     pub source_exchange: String,
+    /// The signed offering of a friend's match. A match found here is read
+    /// from the publications when it is sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_envelope: Option<String>,
     pub retry_until_secs: u64,
     pub keep_until_secs: u64,
     pub state: QueueState,
@@ -84,6 +92,11 @@ pub(in crate::app) struct QueueRow {
     pub daily_limited_day: Option<u64>,
     #[serde(default)]
     pub last_polled_secs: u64,
+}
+
+#[derive(Deserialize)]
+struct SendDueMeta {
+    queued_at_secs: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -170,6 +183,8 @@ pub(in crate::app) struct QueueRequest<'a> {
     pub match_intent_id: &'a str,
     pub matched_record_id: &'a str,
     pub matched_envelope: &'a str,
+    /// Keep the envelope in the row, because this exchange does not publish it.
+    pub keep_envelope: bool,
     pub want_closes_at_secs: u64,
     pub source_exchange: &'a str,
 }
@@ -287,6 +302,7 @@ pub(in crate::app) async fn enqueue_with_state<H: AppHost>(
         matched_record_id: request.matched_record_id.to_string(),
         inbox_address: request.inbox_address.to_string(),
         source_exchange: request.source_exchange.to_string(),
+        matched_envelope: request.keep_envelope.then(|| request.matched_envelope.to_string()),
         retry_until_secs,
         keep_until_secs,
         state: QueueState::Queued,
@@ -403,21 +419,50 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             ]
         })
         .to_string();
-        let mut rows: Vec<QueueRow> =
-            paging::query_all(self.host, NOTIFY_QUEUE, Some(filter)).await?;
-        rows.sort_by(|a, b| {
-            a.queued_at_secs.cmp(&b.queued_at_secs).then_with(|| a.key.cmp(&b.key))
-        });
+        let mut due: Vec<(u64, String)> = Vec::new();
+        let mut pages =
+            paging::Pages::new(self.host, NOTIFY_QUEUE, Some(filter)).with_page_size(SEND_PAGE);
+        while let Some(records) = pages.next_page().await? {
+            for record in records {
+                match serde_json::from_slice::<SendDueMeta>(&record.payload) {
+                    Ok(meta) => due.push((meta.queued_at_secs, record.id)),
+                    Err(e) => self
+                        .warnings
+                        .push(format!("notify {}: could not decode row: {e}", record.id)),
+                }
+            }
+        }
+        due.sort();
         let start_ms = clock::now_ms().max(0) as u64;
         let mut sends = 0usize;
-        for mut row in rows {
+        let mut attempted = false;
+        for (_, key) in due {
             if sends >= MAX_SENDS_PER_DRIVE {
                 break;
             }
             let now_ms = clock::now_ms().max(0) as u64;
-            if now_ms >= deadline_ms || now_ms.saturating_sub(start_ms) >= NOTIFY_WINDOW_MS {
+            if now_ms >= deadline_ms
+                || (attempted && now_ms.saturating_sub(start_ms) >= NOTIFY_WINDOW_MS)
+            {
                 break;
             }
+            let stored =
+                match AppDataLayer::get(self.host, NOTIFY_QUEUE.to_string(), key.clone()).await {
+                    Ok(Some(stored)) => stored,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        self.warnings.push(format!("notify {key}: {e}"));
+                        continue;
+                    }
+                };
+            let mut row: QueueRow = match serde_json::from_slice(&stored.payload) {
+                Ok(row) => row,
+                Err(e) => {
+                    self.warnings.push(format!("notify {key}: could not decode row: {e}"));
+                    continue;
+                }
+            };
+            attempted = true;
             match self.send_one(&mut row).await {
                 Ok(SendOutcome::Attempted | SendOutcome::Failed) => sends += 1,
                 Ok(SendOutcome::DailyLimited | SendOutcome::Dropped) => {}
@@ -435,7 +480,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
     }
 
     async fn send_one(&mut self, row: &mut QueueRow) -> Result<SendOutcome, String> {
-        let Some(publication) =
+        let Some(matched) =
             recheck_row(self.host, self.settings, self.views, row, self.now, &mut self.cache_rows)
                 .await?
         else {
@@ -448,7 +493,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             role: row.role,
             own_intent_id: row.own_intent_id.clone(),
             own_issuer: row.own_issuer.clone(),
-            matched: publication.envelope,
+            matched,
             source_exchange: row.source_exchange.clone(),
             valid_until_secs: row.retry_until_secs,
         };
@@ -521,6 +566,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
         {
             Ok(_) => {
                 row.state = QueueState::Done;
+                row.matched_envelope = None;
                 row.stopped = false;
                 row.tries = row.tries.saturating_add(1);
                 put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
@@ -544,6 +590,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
                 )
                 .await?;
                 row.state = QueueState::Sent;
+                row.matched_envelope = None;
                 row.stopped = true;
                 row.tries = row.tries.saturating_add(1);
                 put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
@@ -577,6 +624,7 @@ impl<H: AppHost> SendRun<'_, '_, H> {
             return self.fail_row(row, day_key, format!("inbox.notify enqueue: {e}")).await;
         }
         row.state = QueueState::Sent;
+        row.matched_envelope = None;
         row.stopped = false;
         row.tries = row.tries.saturating_add(1);
         put_json(self.host, NOTIFY_QUEUE, &row.key, row).await?;
@@ -628,150 +676,8 @@ fn key_for_row(row: &QueueRow) -> NotifyKey {
     }
 }
 
-async fn recheck_row<H: AppHost>(
-    host: &H,
-    settings: &ExchangeSettings,
-    views: &[AuthorityView<'_>],
-    row: &QueueRow,
-    now: u64,
-    cache_rows: &mut CacheRowMap,
-) -> Result<Option<PublicationRow>, String> {
-    let Some(publication) =
-        get_json::<H, PublicationRow>(host, PUBLICATIONS, &row.matched_record_id).await?
-    else {
-        return Ok(None);
-    };
-    if publication.record_id != row.matched_record_id
-        || publication.intent_id != row.match_intent_id
-    {
-        return Ok(None);
-    }
-    let own_rows = search_ops::rows_for_intent(host, &row.own_intent_id).await?;
-    let Some(own_row) = own_rows.iter().find(|r| r.record_id == row.own_record_id) else {
-        return Ok(None);
-    };
-    if own_row.inbox_address.as_deref() != Some(row.inbox_address.as_str()) || !own_row.notify {
-        return Ok(None);
-    }
-    if !listed_row(host, settings, views, own_row, now, cache_rows).await? {
-        return Ok(None);
-    }
-    let matched_rows = search_ops::rows_for_intent(host, &row.match_intent_id).await?;
-    let Some(matched_row) = matched_rows.iter().find(|r| r.record_id == row.matched_record_id)
-    else {
-        return Ok(None);
-    };
-    if !listed_row(host, settings, views, matched_row, now, cache_rows).await? {
-        return Ok(None);
-    }
-    Ok(Some(publication))
-}
-
-async fn listed_row<H: AppHost>(
-    host: &H,
-    settings: &ExchangeSettings,
-    views: &[AuthorityView<'_>],
-    row: &search_ops::BrowseIndexRow,
-    now: u64,
-    cache_rows: &mut CacheRowMap,
-) -> Result<bool, String> {
-    status_cache::listed(
-        host,
-        settings,
-        views,
-        &row.issuer,
-        &row.intent_id,
-        ListedGuard {
-            listed_by: row.listed_by.as_deref(),
-            from_secs: row.listed_from_secs,
-            until_secs: row.listed_until_secs,
-            now,
-        },
-        cache_rows,
-    )
-    .await
-}
-
 async fn delete_row<H: AppHost>(host: &H, key: &str) -> Result<(), String> {
     AppDataLayer::delete(host, NOTIFY_QUEUE.to_string(), key.to_string())
         .await
         .map_err(|e| e.to_string())
-}
-
-async fn poll_sent<H: AppHost>(
-    host: &H,
-    now: u64,
-    deadline_ms: u64,
-    counts: &mut MatchingCounts,
-    warnings: &mut Vec<String>,
-) -> Result<(), String> {
-    let filter = json!({
-        "$and": [
-            { "state": "sent" },
-            { "stopped": false },
-        ]
-    })
-    .to_string();
-    let mut rows: Vec<QueueRow> = paging::query_all(host, NOTIFY_QUEUE, Some(filter)).await?;
-    rows.sort_by(|a, b| {
-        a.last_polled_secs.cmp(&b.last_polled_secs).then_with(|| a.key.cmp(&b.key))
-    });
-    for mut row in rows.into_iter().take(MAX_POLLS_PER_DRIVE) {
-        if clock::now_ms().max(0) as u64 >= deadline_ms {
-            break;
-        }
-        let status = match AppQueued::queued_status(host, row.key.clone()).await {
-            Ok(status) => status,
-            Err(e) => {
-                warnings.push(format!("queue status {}: {e}", row.key));
-                row.last_polled_secs = now;
-                if let Err(put_err) = put_json(host, NOTIFY_QUEUE, &row.key, &row).await {
-                    warnings.push(format!("queue status row {}: {put_err}", row.key));
-                }
-                continue;
-            }
-        };
-        if let Err(e) = poll_one(host, &mut row, status, now, counts).await {
-            warnings.push(format!("poll {}: {e}", row.key));
-        }
-    }
-    Ok(())
-}
-
-async fn poll_one<H: AppHost>(
-    host: &H,
-    row: &mut QueueRow,
-    status: Option<CallStatus>,
-    now: u64,
-    counts: &mut MatchingCounts,
-) -> Result<(), String> {
-    let Some(status) = status else {
-        row.state = QueueState::Done;
-        row.last_polled_secs = now;
-        put_json(host, NOTIFY_QUEUE, &row.key, row).await?;
-        return Ok(());
-    };
-    match status.state {
-        QueuedState::Delivered => {
-            row.state = QueueState::Done;
-            row.last_polled_secs = now;
-            put_json(host, NOTIFY_QUEUE, &row.key, row).await?;
-        }
-        QueuedState::Rejected { .. } => {
-            write_stop(host, &row.inbox_address, &row.own_intent_id, &row.own_record_id, now)
-                .await?;
-            row.stopped = true;
-            row.last_polled_secs = now;
-            put_json(host, NOTIFY_QUEUE, &row.key, row).await?;
-            counts.notifications_stopped = counts.notifications_stopped.saturating_add(1);
-        }
-        QueuedState::GivenUp => {
-            delete_row(host, &row.key).await?;
-        }
-        QueuedState::Pending | QueuedState::Deposited => {
-            row.last_polled_secs = now;
-            put_json(host, NOTIFY_QUEUE, &row.key, row).await?;
-        }
-    }
-    Ok(())
 }

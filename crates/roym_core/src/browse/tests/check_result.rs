@@ -25,6 +25,7 @@ fn result(intent_id: &str) -> BrowseResult {
         variant_ids: Vec::new(),
         area_match: AreaMatch::NotQueried,
         thumb: None,
+        sources: Vec::new(),
     }
 }
 

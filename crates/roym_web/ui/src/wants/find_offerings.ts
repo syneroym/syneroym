@@ -4,12 +4,12 @@
 import { errText, text } from "../dom";
 import { t } from "../i18n/i18n";
 import { call } from "../rpc";
-import type { MergedHit, RefusedHit } from "../exchanges/search";
-import { renderHitCard } from "../screens/exchanges";
+import type { FriendRef, MergedHit, RefusedHit } from "../exchanges/search";
+import { rememberFriends, renderHitCard } from "../exchanges/hit_card";
 
 interface FindForWantReply {
   run_id: string;
-  outcomes?: Array<{ truncated?: boolean }>;
+  outcomes?: Array<{ source: string; truncated?: boolean; friends?: FriendRef[] }>;
   hits?: MergedHit[];
   hits_truncated?: boolean;
   refused?: RefusedHit[];
@@ -31,6 +31,7 @@ async function runFindForWant(
     if (hits.length === 0) {
       out.appendChild(text("p", t("want-find-none"), "find-offerings-none"));
     }
+    rememberFriends(res.outcomes ?? []);
     for (const hit of hits) {
       out.appendChild(renderHitCard(hit, res.run_id));
     }
