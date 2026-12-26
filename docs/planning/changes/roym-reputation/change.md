@@ -287,7 +287,7 @@ This answers agreements open question 15 and obligations open question 3 (option
 
 **The windows**, on the home exchange's clock:
 
-1. **Writing window.** It opens when the agreement forms. Its end is [open question 5](#open-questions); this design uses the recommendation there: 14 days after the agreement became final, and never later than 180 days after formation. "Final" means every commitment is in a final state. The exchange learns it from the progress snapshots in the presentations that either party sends with an opinion or an evidence record. It takes the signing time of the first snapshot it sees in which every commitment is final. A party that holds back a newer snapshot cannot change the window for the other party, because the other party can send its own.
+1. **Writing window.** It opens when the agreement forms. It ends (D-RP-6, [open question 5](#open-questions)) 14 days after the agreement became final, and never later than 180 days after formation. "Final" means every commitment is in a final state. The exchange learns it from the progress snapshots in the presentations that either party sends with an opinion or an evidence record. It takes the signing time of the first snapshot it sees in which every commitment is final. A party that holds back a newer snapshot cannot change the window for the other party, because the other party can send its own.
 2. **Reveal.** When both opinions are in, or the writing window ends with at least one, each party can read the other's with `opinion-state`. The public sees nothing.
 3. **Resolution window.** 7 days from the reveal. An author can withdraw, or send a revision with `supersedes`. A revision may not lower the rating (`rating-lowered`). `null` counts as lower than `0`, so a revision from a rating to none is refused. The subject can write a response.
 4. **Publish.** When the resolution window ends, the exchange's drive publishes the current versions with their responses. A revised one carries the label "revised during resolution". After that, a revision is refused (`opinion-published`). A response and a withdrawal stay possible.
@@ -407,6 +407,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    - **(c)** D-RP-6 as agreed.
    Recommendation: (a).
    Reason: "final" is when both sides' work has ended, so neither party loses its chance to write. The cap ends the window for a deal that nobody reports, and 180 days covers a long service. (b) still ends the window early when one side settles first.
+   **Decided 2026-12-26, owner:** option (a).
 
 ## Tasks
 
@@ -427,7 +428,7 @@ The owner agreed these on 2026-12-25, in the discussion before this document was
 - **D-RP-3. EEP records are shown whole**, and the `eep-issue` leak is stated. (ADR-0032, decision 5.)
 - **D-RP-4. One visible top-level category per deal**, set by the node from the intent. (ADR-0032, decision 6.)
 - **D-RP-5. Evidence and opinions only at the deal's home exchange**, one evidence record per party per agreement. "The exchange is the deal's home exchange" replaces "the subject must be listed on that exchange". The publisher need not be a member. A deal with no home exchange shows only in sources 1 and 2.
-- **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement is final or 14 days after its last settlement record, whichever comes first. The rest follows the overview. G2 sends opinions directly; the friend relay waits for F5. **Reopened:** see [open question 5](#open-questions).
+- **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement became final, and never later than 180 days after formation. The rest follows the overview. G2 sends opinions directly; the friend relay waits for F5. (Changed 2026-12-26 by [open question 5](#open-questions). The first agreed end, "14 days after final or after the last settlement record, whichever comes first", could close the window before the work was done.)
 - **D-RP-7. A signed "not received"** by the receiver, for every commitment kind, while the commitment is not final. For `eep-return` it leads to reinstatement (obligations, option C).
 - **D-RP-8. Source 1 in v1** is the standing card and records chosen by the participant, each labelled. Distinct counterparties, mutual pairs once. Sampling, inverse frequency, context keys and SynOrg advisories go to the backlog. The limits are stated.
 - **D-RP-9. Cartels.** The closed-group label on the reader's node, from one batched read of at most 20 reviewer DIDs, plus mutual pairs once. A label, never a penalty. The co-op and single-exchange limits are stated.
