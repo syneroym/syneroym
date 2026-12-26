@@ -4,7 +4,10 @@ use crate::{
         Commitment, DealTerms, LocalText,
         transition::{CommitmentState as State, TRACK_WINDOW_SECS},
     },
-    eep::{Cause, EepPayload, EepStatus, resolve},
+    eep::{
+        Cause, EepPayload, EepStatus,
+        resolve::{self, Resolution},
+    },
     lang::LangTag,
     progress::CommitmentProgress,
     record::{RECORD_PAYMENT_ACKNOWLEDGEMENT, RECORD_PAYMENT_REQUEST},
@@ -242,5 +245,5 @@ fn a_claimed_unconfirmed_delivery_can_be_listed_and_still_closes_the_eep() {
 
     let result = resolve::resolve(&terms, DealRole::QuoteAuthor, &progress, false, |_| true);
 
-    assert_eq!(result, resolve::Resolution::Close);
+    assert_eq!(result, Resolution::Close);
 }

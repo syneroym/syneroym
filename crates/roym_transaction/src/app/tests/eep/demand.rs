@@ -28,6 +28,7 @@ use crate::app::{
         self, CommitmentInput, DealTermsInput, QuoteDemandRef, QuoteKeyInput, QuoteSetInput,
     },
     sync::{self, SyncInput},
+    tests::{self, TestFixture},
 };
 
 fn lang() -> LangTag {
@@ -108,9 +109,7 @@ pub(in crate::app::tests) struct DemandQuoteStubs {
     answered: Arc<Mutex<Vec<DemandAnsweredInput>>>,
 }
 
-pub(in crate::app::tests) fn demand_quote_stubs(
-    f: &crate::app::tests::TestFixture,
-) -> DemandQuoteStubs {
+pub(in crate::app::tests) fn demand_quote_stubs(f: &TestFixture) -> DemandQuoteStubs {
     let holder = Identity::generate().unwrap();
     let holder_did = substrate::derive_did_key(&holder.public_key());
     let issuer_did = f.master_did.clone();
@@ -414,16 +413,12 @@ async fn quote_set_answers_a_demand_and_revises_it() {
     assert_eq!(revised_view.conversation, "conv_demand_1");
 }
 
-async fn assert_demand_quote_round_trips(
-    f2: &crate::app::tests::TestFixture,
-    live_now: u64,
-    q2_id: String,
-) {
+async fn assert_demand_quote_round_trips(f2: &TestFixture, live_now: u64, q2_id: String) {
     // Remove the synthetic waiting AsListed row (backup validates AsListed
     // against enquiries).
     f2.host.delete(AS_LISTED.to_string(), "rec_dmd_1".to_string()).await.unwrap();
     let bundle = backup::export(&f2.host, NoParams {}).await.unwrap();
-    let f3 = crate::app::tests::fixture_with_master(Arc::clone(&f2.master));
+    let f3 = tests::fixture_with_master(Arc::clone(&f2.master));
     f3.host.set_now(live_now);
     backup::import(&f3.host, ImportInput { bundle }).await.unwrap();
     let restored =

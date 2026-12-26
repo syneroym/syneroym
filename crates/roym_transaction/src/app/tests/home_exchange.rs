@@ -5,6 +5,7 @@ use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     deal::{CommitmentKind, LocalText, ResourceKind},
     record::{Envelope, RecordDraft},
+    testing::TestHost,
     transaction::{self, DealRole, ENQUIRY_VERSION, RECORD_ENQUIRY, TimeWindow, verify_quote},
 };
 
@@ -101,10 +102,7 @@ pub(super) fn input(enquiry_record_id: &str, home_exchange: Option<&str>) -> Quo
     }
 }
 
-pub(super) fn stub_published(
-    host: &syneroym_roym_core::testing::TestHost,
-    result: Result<&str, &str>,
-) {
+pub(super) fn stub_published(host: &TestHost, result: Result<&str, &str>) {
     let body: Result<String, String> = result.map(str::to_string).map_err(str::to_string);
     host.on_call("exchange", "exchange.published-to", move |_params| match &body {
         Ok(b) => Ok(b.clone()),
