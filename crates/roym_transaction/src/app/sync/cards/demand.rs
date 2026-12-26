@@ -2,12 +2,15 @@
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    category,
     deal::DealTerms,
     eep::requests::PriceCheck,
+    intent::IntentPayload,
     method::{
         SiblingError, call_sibling,
         obligation::{DemandAnsweredInput, DemandGetInput, DemandGetOutput},
     },
+    record::Envelope,
     services,
     transaction::{QuotePayload, RecordVerdict},
 };
@@ -15,7 +18,11 @@ use syneroym_roym_core::{
 use super::{VerifiedQuote, persist_verified_quote};
 use crate::app::{
     CardRow, QUOTES, RecordPointerRow, get_row, put_row,
-    quote_ops::demand::issuer_given_lines,
+    quote_ops::{
+        checks::{self, QuoteChecks},
+        demand::issuer_given_lines,
+        issuing_home,
+    },
     sync::{FileCardResult, receipts::defer_or_refuse, refuse_card},
 };
 
@@ -86,6 +93,12 @@ pub(super) async fn file_demand_quote<H: AppHost>(
         return super::finish_quote_filing(host, row, &card.payload.answers, card.now).await;
     }
 
+    let checks = if demand.role == "holder" {
+        Some(holder_checks(host, &demand, card.plain_terms).await?)
+    } else {
+        None
+    };
+
     let answered_input = DemandAnsweredInput {
         demand: card.demand_record_id.to_string(),
         quote_record_id: rid.to_string(),
@@ -116,12 +129,46 @@ pub(super) async fn file_demand_quote<H: AppHost>(
         }
     };
 
-    if let Some(check) = price_check
-        && let Some(mut ptr) =
-            get_row::<RecordPointerRow, _>(host, QUOTES, &card.payload.quote_id).await?
-    {
-        ptr.price_check = Some(check);
-        put_row(host, QUOTES, &card.payload.quote_id, &ptr).await?;
-    }
+    store_results(host, &card.payload.quote_id, price_check, checks).await?;
     super::finish_quote_filing(host, row, &card.payload.answers, card.now).await
+}
+
+/// What this node's own records say about a quote that answers its demand.
+async fn holder_checks<H: AppHost>(
+    host: &H,
+    demand: &DemandGetOutput,
+    terms: &DealTerms,
+) -> Result<QuoteChecks, String> {
+    let issuing = issuing_home::read(host, demand.issued_in.as_ref(), &demand.issuer_did).await?;
+    // The holder kept the offering it demanded, so the issuer cannot change
+    // what the quote is compared with.
+    let asked: Option<IntentPayload> = demand
+        .intent_envelope
+        .as_deref()
+        .and_then(|envelope| Envelope::from_json(envelope).ok())
+        .and_then(|envelope| serde_json::from_value(envelope.payload).ok());
+    Ok(QuoteChecks {
+        home_exchange: Some(checks::home_exchange(&issuing, terms.home_exchange.as_deref())),
+        category: asked.and_then(|asked| {
+            let expected = category::deal_category(&asked.categories);
+            checks::category(expected, terms.category.as_deref())
+        }),
+    })
+}
+
+async fn store_results<H: AppHost>(
+    host: &H,
+    quote_id: &str,
+    price_check: Option<PriceCheck>,
+    checks: Option<QuoteChecks>,
+) -> Result<(), String> {
+    if price_check.is_none() && checks.is_none() {
+        return Ok(());
+    }
+    let Some(mut pointer) = get_row::<RecordPointerRow, _>(host, QUOTES, quote_id).await? else {
+        return Ok(());
+    };
+    pointer.price_check = price_check.or(pointer.price_check);
+    pointer.checks = checks.or(pointer.checks);
+    put_row(host, QUOTES, quote_id, &pointer).await
 }

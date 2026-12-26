@@ -264,6 +264,7 @@ async fn crash_after_the_fence_is_finished_on_the_next_sync() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &quote.signed.quote_id, &ptr).await.unwrap();
 

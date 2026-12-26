@@ -158,6 +158,7 @@ async fn a_101st_open_bid_on_one_want_is_refused_with_no_quote() {
             decline_note: None,
             formed_as: None,
             price_check: None,
+            checks: None,
         };
         put_row(&f.host, QUOTES, &pointer.id, &pointer).await.unwrap();
     }
@@ -271,6 +272,7 @@ async fn bids_sorts_open_rows_before_the_cap_and_sets_truncated() {
             decline_note: None,
             formed_as: None,
             price_check: None,
+            checks: None,
         };
         put_row(&f.host, QUOTES, &pointer.id, &pointer).await.unwrap();
     }

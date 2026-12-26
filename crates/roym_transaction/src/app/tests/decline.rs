@@ -205,6 +205,7 @@ async fn repeated_decline_returns_the_same_record() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &quote.quote_id, &ptr).await.unwrap();
 
@@ -264,6 +265,7 @@ async fn decline_with_hindi_lang() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &quote.quote_id, &ptr).await.unwrap();
 
@@ -332,6 +334,7 @@ async fn decline_resends_if_message_id_is_empty() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &quote.quote_id, &ptr).await.unwrap();
 
@@ -401,6 +404,7 @@ async fn cannot_decline_enquiry_with_accepted_quote() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, ENQUIRIES, &enquiry_id, &enq_ptr).await.unwrap();
 
@@ -429,6 +433,7 @@ async fn cannot_decline_enquiry_with_accepted_quote() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &quote.quote_id, &q_ptr).await.unwrap();
 
@@ -539,6 +544,7 @@ async fn counterparty_can_decline_quote_v2_after_v1_refused() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &quote_id, &ptr2).await.unwrap();
 
@@ -611,6 +617,7 @@ async fn a_decline_card_is_verified_after_export_and_import() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &quote.quote_id, &ptr).await.unwrap();
 

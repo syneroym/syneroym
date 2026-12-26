@@ -189,6 +189,7 @@ pub(crate) fn pointer_for_bid(
         decline_note: None,
         formed_as: None,
         price_check: None,
+        checks: None,
     }
 }
 

@@ -1,5 +1,6 @@
 //! Quote record operations: set, get, list, history, decline, store.
 
+pub(crate) mod checks;
 pub mod demand;
 pub mod home;
 pub mod input;
@@ -603,6 +604,7 @@ fn build_quote_pointer(
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     }
 }
 

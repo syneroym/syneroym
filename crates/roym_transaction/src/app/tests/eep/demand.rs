@@ -150,7 +150,7 @@ pub(in crate::app::tests) fn demand_quote_stubs(
     DemandQuoteStubs { state, opened, answered }
 }
 
-fn sign_demand_quote(
+pub(in crate::app::tests) fn sign_demand_quote(
     issuer: &Identity,
     issuer_did: &str,
     holder_did: &str,
@@ -224,46 +224,51 @@ fn mock_card(
     card_body: String,
     now: u64,
 ) {
+    mock_cards(host, conversation, author, direction, vec![card_body], now);
+}
+
+/// Serves one card message for each body, the oldest first.
+pub(in crate::app::tests) fn mock_cards(
+    host: &TestHost,
+    conversation: &str,
+    author: &str,
+    direction: &str,
+    card_bodies: Vec<String>,
+    now: u64,
+) {
     let conv = conversation.to_string();
     let auth = author.to_string();
     let dir = direction.to_string();
     host.on_call("conversation", "conversation.changes", move |params| {
         let input: Value = serde_json::from_str(&params).unwrap_or(Value::Null);
         let after = input["after_seq"].as_u64().unwrap_or(0);
-        if after == 0 {
-            Ok(json!({
-                "result": {
-                    "messages": [{
-                        "id": "msg_quote_1",
-                        "conversation": conv,
-                        "author": auth,
-                        "direction": dir,
-                        "sender_timestamp_ms": (now * 1000) as i64,
-                        "content_type": CARD_CONTENT_TYPE,
-                        "languages": ["en"],
-                        "body_encoding": "utf8",
-                        "restored": false,
-                        "state": "delivered",
-                        "stored_at_secs": now as i64,
-                        "visible_seq": 1,
-                        "verified": true,
-                        "body": card_body,
-                    }],
-                    "last_seq": 1,
-                    "kind": "direct"
-                }
+        let messages: Vec<Value> = (1_u64..)
+            .zip(&card_bodies)
+            .filter(|(seq, _)| *seq > after)
+            .map(|(seq, body)| {
+                json!({
+                    "id": format!("msg_quote_{seq}"),
+                    "conversation": conv,
+                    "author": auth,
+                    "direction": dir,
+                    "sender_timestamp_ms": (now * 1000) as i64,
+                    "content_type": CARD_CONTENT_TYPE,
+                    "languages": ["en"],
+                    "body_encoding": "utf8",
+                    "restored": false,
+                    "state": "delivered",
+                    "stored_at_secs": now as i64,
+                    "visible_seq": seq,
+                    "verified": true,
+                    "body": body,
+                })
             })
-            .to_string())
-        } else {
-            Ok(json!({
-                "result": {
-                    "messages": [],
-                    "last_seq": after,
-                    "kind": "direct"
-                }
-            })
-            .to_string())
-        }
+            .collect();
+        let last_seq = after.max(card_bodies.len() as u64);
+        Ok(json!({
+            "result": { "messages": messages, "last_seq": last_seq, "kind": "direct" }
+        })
+        .to_string())
     });
 }
 
@@ -719,6 +724,7 @@ async fn a_refused_demand_quote_card_does_not_answer_the_demand() {
         decline_note: None,
         formed_as: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f.host, QUOTES, &prior.id, &prior).await.unwrap();
 

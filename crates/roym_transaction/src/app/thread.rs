@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock, envelope::Response, method::Reply, paging, progress::AgreementState,
@@ -135,14 +135,7 @@ fn enrich_quote_row(
         if row.version_count.is_none() {
             row.version_count = Some(ptr.version_count);
         }
-        if let Some(check) = ptr.price_check.clone()
-            && let Some(obj) = row.data.as_mut().and_then(Value::as_object_mut)
-        {
-            obj.insert(
-                "price_check".to_string(),
-                serde_json::to_value(check).unwrap_or(Value::Null),
-            );
-        }
+        add_check_results(row, ptr);
     }
     if let Some(exp) = row
         .data
@@ -161,6 +154,21 @@ fn enrich_quote_row(
         agreement_map,
         agreements_by_quote_id,
     ));
+}
+
+/// The pointer holds the results of the newest version only, and the thread
+/// shows a card for each version.
+fn add_check_results(row: &mut CardRow, pointer: &RecordPointerRow) {
+    if row.record_id.as_deref() != Some(pointer.record_id.as_str()) {
+        return;
+    }
+    let Some(data) = row.data.as_mut().and_then(Value::as_object_mut) else { return };
+    if let Some(check) = &pointer.price_check {
+        data.insert("price_check".to_string(), json!(check));
+    }
+    if let Some(checks) = &pointer.checks {
+        data.insert("checks".to_string(), json!(checks));
+    }
 }
 
 fn compute_quote_deal_state(

@@ -135,6 +135,7 @@ async fn two_syncs_send_one_refusal() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&fix.host, QUOTES, &quote_payload.signed.quote_id, &ptr).await.unwrap();
 
@@ -590,6 +591,7 @@ async fn refusal_crash_on_refused_write_resends_no_second_snapshot() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&fix.host, QUOTES, &quote_v1.signed.quote_id, &ptr).await.expect("put ptr");
 

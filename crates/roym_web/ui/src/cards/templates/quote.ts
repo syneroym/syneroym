@@ -26,6 +26,7 @@ import {
 } from "../../records/record_text";
 import { commitmentDetailsView } from "../details";
 import { renderLink } from "../link";
+import { appendQuoteChecks, type QuoteChecks } from "./quote_checks";
 import { dealTotals, renderDealTotalsBlock, type Commitment as TotalCommitment } from "../../deals/deal_totals";
 import { call } from "../../rpc";
 
@@ -75,6 +76,7 @@ export interface QuoteData {
     listed_minor?: number;
     declared_minor?: number;
   };
+  checks?: QuoteChecks;
   counterparty_did?: string;
   quote_author_did?: string;
   counterparty_name?: string;
@@ -170,6 +172,8 @@ export function renderQuote(data?: QuoteData): HTMLElement {
       text("p", t("quote-price-not-checked"), "quote-price-check quote-price-not-checked"),
     );
   }
+
+  appendQuoteChecks(card, data?.checks);
 
   const terms: AgreedTermsData = {
     ...data?.terms,

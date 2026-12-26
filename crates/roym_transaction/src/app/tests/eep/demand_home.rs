@@ -1,21 +1,35 @@
 //! The home exchange of a quote that answers a demand.
 
-use serde_json::json;
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
-    deal::{CommitmentKind, ResourceKind},
+    card,
+    deal::{CommitmentKind, ResourceKind, transition::CommitmentState},
+    eep::requests::PriceCheck,
     method::obligation::IssuedIn,
-    transaction::DealRole,
+    record::RECORD_QUOTE,
+    transaction::{DealRole, QUOTE_VERSION},
 };
 
 use super::{
-    super::{TestFixture, fixture},
+    super::{
+        TestFixture,
+        as_listed_fixture::{sign_offering, want_offering},
+        fixture,
+    },
     AGREEMENT, agreed_row,
-    demand::{currency_terms_input, demand_quote_stubs, demand_view_json},
+    demand::{
+        currency_terms_input, demand_quote_stubs, demand_view_json, mock_cards, sign_demand_quote,
+    },
 };
 use crate::app::{
     AGREEMENTS, AgreementRow, QUOTES, RecordPointerRow, disclosures, ensure_collections, get_row,
     put_row,
     quote_ops::{self, QuoteDemandRef, QuoteSetInput},
+    sync::{self, SyncInput},
+    thread::{self, ThreadInput},
 };
 
 const ISSUING_EXCHANGE: &str = "did:key:zIssuingExchange";
@@ -31,7 +45,7 @@ fn issuing_row(f: &TestFixture, home_exchange: Option<&str>) -> AgreementRow {
         &f.master_did,
         "did:key:zHolder",
         DealRole::QuoteAuthor,
-        syneroym_roym_core::deal::transition::CommitmentState::Fulfilled,
+        CommitmentState::Fulfilled,
     );
     row.terms.home_exchange = home_exchange.map(str::to_string);
     row
@@ -151,4 +165,98 @@ async fn an_input_home_exchange_for_a_demand_is_refused() {
         .unwrap_err();
 
     assert_eq!(refused.error.unwrap().data.unwrap()["code"], "home-exchange-set-by-node");
+}
+
+/// The holder's node: a demand it sent to `issuer_did`, and its copy of the
+/// deal in which that person issued the EEP.
+async fn hold_sent_demand(f: &TestFixture, issuer_did: &str) {
+    let mut demanded = want_offering(f.host.now());
+    demanded.categories = vec!["gardening".to_string()];
+    let (intent, _) = sign_offering(&Identity::generate().unwrap(), demanded, f.host.now());
+    let mut view = demand_view_json("rec_dmd_1", "holder", "sent", issuer_did, &f.master_did);
+    view["issued_in"] = json!(issued_in_first_commitment());
+    view["intent_envelope"] = json!(intent);
+    f.host.on_call("obligation", "demand.get", move |_params| {
+        Ok(json!({ "result": view }).to_string())
+    });
+    f.host.on_call("obligation", "demand.answered", |_params| {
+        Ok(json!({ "result": PriceCheck::NotChecked }).to_string())
+    });
+    ensure_collections(&f.host).await.unwrap();
+}
+
+async fn hold_issuing_deal(f: &TestFixture, issuer_did: &str, home_exchange: Option<&str>) {
+    let mut row =
+        agreed_row(issuer_did, &f.master_did, DealRole::QuoteAuthor, CommitmentState::Fulfilled);
+    row.terms.home_exchange = home_exchange.map(str::to_string);
+    put_row(&f.host, AGREEMENTS, AGREEMENT, &row).await.unwrap();
+}
+
+/// Files the conversation and answers the data of each card by record id.
+async fn filed_cards(f: &TestFixture) -> HashMap<String, Value> {
+    let conversation = "conv_demand_1".to_string();
+    let now = f.host.now();
+    let input = SyncInput { conversation: conversation.clone(), full: false };
+    sync::sync_at(&f.host, input, now).await.unwrap();
+    let read = ThreadInput { conversation, limit: 10, cursor: 0 };
+    let cards = thread::thread(&f.host, read).await.unwrap().cards;
+    cards
+        .into_iter()
+        .map(|card| (card.record_id.expect("record id"), card.data.expect("card data")))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_holder_sees_the_checks_on_the_newest_version_only() {
+    let f = fixture();
+    let now = f.host.now();
+    let issuer = Identity::generate().unwrap();
+    let issuer_did = substrate::derive_did_key(&issuer.public_key());
+    hold_sent_demand(&f, &issuer_did).await;
+    hold_issuing_deal(&f, &issuer_did, Some(ISSUING_EXCHANGE)).await;
+    let version = |issued_at: u64| {
+        let (_, envelope, disclosures, record_id) =
+            sign_demand_quote(&issuer, &issuer_did, &f.master_did, "rec_dmd_1", 5_000, issued_at);
+        let body = card::card_body(RECORD_QUOTE, QUOTE_VERSION, &envelope, &disclosures).unwrap();
+        (body, record_id)
+    };
+    let (first_body, first_id) = version(now);
+    let (second_body, second_id) = version(now + 1);
+
+    mock_cards(&f.host, "conv_demand_1", &issuer_did, "incoming", vec![first_body.clone()], now);
+    let cards = filed_cards(&f).await;
+    assert_eq!(
+        cards[&first_id]["checks"],
+        json!({
+            "home_exchange": { "kind": "differs", "issuing": ISSUING_EXCHANGE },
+            "category": { "expected": "agriculture" },
+        })
+    );
+    assert!(cards[&first_id].get("price_check").is_some());
+    let accepted: Option<AgreementRow> = get_row(&f.host, AGREEMENTS, &first_id).await.unwrap();
+    assert!(accepted.is_none(), "a quote that differs is not accepted by itself");
+
+    hold_issuing_deal(&f, &issuer_did, None).await;
+    let bodies = vec![first_body, second_body];
+    mock_cards(&f.host, "conv_demand_1", &issuer_did, "incoming", bodies, now);
+    let cards = filed_cards(&f).await;
+    assert_eq!(cards[&second_id]["checks"]["home_exchange"], json!({ "kind": "none" }));
+    assert!(cards[&second_id].get("price_check").is_some());
+    assert!(cards[&first_id].get("checks").is_none());
+    assert!(cards[&first_id].get("price_check").is_none());
+}
+
+#[tokio::test]
+async fn the_issuers_own_card_has_no_checks() {
+    let f = fixture();
+    let now = f.host.now();
+    hold_demand(&f, Some(issued_in_first_commitment()), None).await;
+    let (_, envelope, disclosures, record_id) =
+        sign_demand_quote(&f.master, &f.master_did, "did:key:zHolder", "rec_dmd_1", 5_000, now);
+    let body = card::card_body(RECORD_QUOTE, QUOTE_VERSION, &envelope, &disclosures).unwrap();
+    mock_cards(&f.host, "conv_demand_1", &f.master_did, "outgoing", vec![body], now);
+
+    let cards = filed_cards(&f).await;
+
+    assert!(cards[&record_id].get("checks").is_none());
 }

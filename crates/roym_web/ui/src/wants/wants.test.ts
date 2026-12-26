@@ -3,7 +3,7 @@ import { activate, t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { stubRpc } from "../testing/stub-rpc";
 import { buildWantEditor } from "./editor";
-import { renderWantBids } from "./bids";
+import { bidNoticeWord, renderWantBids } from "./bids";
 import { buildWantPublish } from "./publish";
 import { renderWants } from "./screen";
 import { renderQuote } from "../cards/templates/quote";
@@ -189,6 +189,10 @@ describe("the bids list", () => {
     difference_minor: 0,
     quote_expires_at_secs: 4_000_000_000,
     notices: ["kind-not-in-gives"],
+  });
+
+  it("words the notice about another category", () => {
+    expect(bidNoticeWord("category-differs")).toBe("This bid names another category than your want.");
   });
 
   it("does not offer Decline on accepting or not-formed, and offers it on open", async () => {
