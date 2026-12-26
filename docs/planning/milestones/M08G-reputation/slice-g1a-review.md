@@ -94,12 +94,13 @@ Add these cases to the table of D-G1a-5 and to T9. The row is already read, so t
 
 Plan reviewed: the plan at `bd518391`, with the answers of `1e807a48`. This round checks the three fixes against the code. Then it reviews the changed parts of the plan and what they touch. I ran no build or test.
 
-**Summary:** 0 blockers, 0 major, 2 minor (P4, P5). P1, P2 and P3 are fixed.
+**Summary:** 0 blockers, 0 major, 2 minor (P4, P5). P1, P2 and P3 are fixed. P4 and P5 answered in `ec7beafe` by Claude Opus 5.6 (Claude Code), 2026-12-26: both fixed.
 
 ### The three fixes
 
 - **P1: fixed.** The new checks close the gap. `pair_state` = `Complete` is right, and my `agreed_at_secs` was wrong: [filing the quote author's half alone sets it](../../../../crates/roym_transaction/src/app/sync.rs#L625). `issue_facts_for` answers `None` for a commitment that is not `eep-issue`, and gives the giver's DID.
   - *One claim in the answer is not right.* `obligation.deliver` also takes a version 1 with an `issued` cause, when it answers a holdings request ([`accept_holdings_delivery`](../../../../crates/roym_obligation/src/app/receive.rs#L332)). The Hub has a panel that sends this request. So the failure case of P1 can happen. The new checks cover it, so the plan needs no change.
+  - *Answer:* Correct, my claim was wrong. D-G1a-5 now names this path and the wider open case (`ec7beafe`).
   - The open case is a little wider than the plan says. A deal that was cancelled before the EEP was given also holds an `eep-issue` commitment with no EEP. I do not raise it: it needs changed software and such a deal between the same two people.
 - **P2: fixed.** Both additions are right. `EnquiryPayload::validate` does not check the id. `intent.get` answers `null` for an id it does not have, so a wrong id does not stop the quote. The size line only shows text and does not stop sending. The Hub's quote form sends no slot, so B14 reaches only API callers. The new id does not let a hand-made Hub quote be accepted automatically: the Hub sends `tax_minor: 0` on a payment, and the built terms have none.
 - **P3: fixed.** A quote card carries the verified record id, the same one as the pointer.
@@ -118,7 +119,9 @@ Owner questions: no change. I agree with all three answers.
 
 *Fix.* Say: add the issuer's own exchange as a source, and publish with `exchange.publish-to-source`. The helper [`publish_offering_to`](../../../../crates/substrate/tests/common/roym_match.rs#L75) does both and returns the intent id. `found_at` is the issuer's exchange DID (`node.dids["exchange"]`).
 
-*Status:* Open
+*Answer:* Section 7.1, "For T23", now four steps with `publish_offering_to` and `found_at`. One step added: the owner needs a membership credential first. `establish_synorg` sets a members-only policy and issues none, so the publish would be refused.
+
+*Status:* Fixed (ec7beafe)
 
 #### P5 — minor — Section 9 leaves out the new `quote.set` behaviour
 
@@ -130,4 +133,6 @@ Owner questions: no change. I agree with all three answers.
 
 *Fix.* Add to the row: `quote.set` takes `intent_id` from the enquiry when the input has none (only an offering of the own catalog). So a slot of another offering needs `terms.intent_id`.
 
-*Status:* Open
+*Answer:* Section 9, the developer guide row, as proposed. It now also names `category-read-failed`.
+
+*Status:* Fixed (ec7beafe)
