@@ -136,3 +136,77 @@ Owner questions: no change. I agree with all three answers.
 *Answer:* Section 9, the developer guide row, as proposed. It now also names `category-read-failed`.
 
 *Status:* Fixed (ec7beafe)
+
+## Code review round 1 — Claude Sonnet 5.6 (Claude Code), 2026-12-26
+
+Code reviewed: `git diff origin/main...HEAD` at `89ed167c` (base `5408b5e4`), [PR #463](https://github.com/syneroym/syneroym/pull/463). There is no earlier code review round in this file or for another M08G slice.
+
+**Independence.** The same model, Claude Sonnet 5.6, wrote this code and did this review. The session strategy asks for a different tool. A review by another model is still useful before merge.
+
+**Summary:** 0 blockers, 0 major, 4 minor (R1 to R4). 4 open.
+
+### What was checked and found correct
+
+- **Moved code.** `hold_owner` and `failure_rule`, `check_step_type`, the split of `collect_records`, `store_received_quote` and `rows_in_order` behave as on `main`, apart from the new `checks` value.
+- **Category.** Every path that builds quote terms sets it: enquiry, bid, demand and as-listed. An input `category` is refused. A failed catalog read refuses the quote and signs nothing.
+- **The enquiry's intent id.** It goes into the terms only when the own catalog holds an offering with that id. An unknown or strange id does not block the quote. The later EEP gates do not read `intent_id`.
+- **Demand quote.** The walk to the issuing agreement, the holder's `checks` on the stored row, and `price_check` on the newest card only match the plan. An older quote version is refused before the checks are written.
+- **Presentation.** The checks for failures and steps refuse another deal, another conversation, an unknown commitment, a wrong signer, a wrong reason and a repeat. An unknown extension adds a `not_checked` line.
+- **The new pure rules.** "Not received" matches RP-12, with the owner's answer to Q2 and the recorded deviation about payment requests. The window times match RP-17, RP-18 and RP-20.
+- **Backup import** keeps the stored rows, so `checks` is not lost.
+- **Scope.** No wire table, manifest edge or WIT file changes. `eep/resolve.rs`, `deal/transition.rs` and `progress.rs` have no change outside tests, so RP-14 holds.
+- **Docs.** TERMINOLOGY, the developer guide, the architecture and the integrated spec claim no more than the code does. The backlog has the new rows.
+- **Counts in status.md.** 2200 tests run and 1 ignored in the four Roym crates, 1182 Hub tests, and 4 tests in `roym_eep_demand_e2e.rs` match.
+- **CI at the time of writing.** `Lints, licenses & checks`, `Playwright E2E`, the CLA check and test shards 1 and 3 pass. Test shards 2, 4, 5 and 6 were still running. The push of this review cancels that run and starts a new one on the same code. Check the new run before merge.
+
+**Tests run here:** the Hub tests with `TZ=UTC` (1182 passed) and the `roym_core` tests for presentation failures, steps and fault (12 passed).
+
+### New findings
+
+#### R1 — minor — The developer guide's error table has no `category-invalid`
+
+*Where:* [developer-guide.md](../../../developer-guide.md#L2122), lines 2122 and 2123. Code: [deal.rs](../../../../crates/roym_core/src/deal.rs#L304).
+
+*Problem.* The slice adds the error code `category-invalid`. The table lists `home-exchange-invalid` and `category-read-failed`, but not the new code.
+
+*Failure case.* An API caller reads or presents a record whose quote terms have a badly formed `category`. The call answers `category-invalid`. The caller cannot find the code in the guide.
+
+*Fix.* Add one row: a `category` in quote terms does not have the form of a category code.
+
+*Status:* Open
+
+#### R2 — minor — No test sends an `eep-return` failure through the verifier
+
+*Where:* [presentation/tests/later.rs](../../../../crates/roym_core/src/presentation/tests/later.rs#L144). Code: [presentation/later.rs](../../../../crates/roym_core/src/presentation/later.rs#L80).
+
+*Problem.* The second sentence of RP-32 says that an `eep-claimed` failure counts against the issuer of the EEP. The plan says that this follows from the signer check of the verifier. All failure cases in the verifier tests and in `present_later.rs` use a reservation commitment, where the signer is the giver. For an `eep-return`, the signer is the receiver. The test in `reputation/tests/proof.rs` builds the view by hand, so it does not run the check.
+
+*Failure case.* A later change makes `check_failures` compare the signer with `commitment.giver`. All tests still pass. The verifier then accepts an `eep-claimed` failure signed by the holder, refuses the one signed by the issuer, and `fault_of` names the holder.
+
+*Fix.* Add a case with an `eep-return` commitment to `presentation/tests/later.rs`. A failure signed by the receiver verifies. A failure signed by the giver is refused with `party-mismatch`.
+
+*Status:* Open
+
+#### R3 — minor — The thread card can accept a want bid with no category warning
+
+*Where:* [want_bids/bids.rs](../../../../crates/roym_transaction/src/app/want_bids/bids.rs#L300) and [messages.ts](../../../../crates/roym_web/ui/src/screens/messages.ts#L1042) (`renderCounterpartyQuoteActions`).
+
+*Problem.* RP-3 says that a receiving node that holds the intent shows a warning when the category differs. For a want bid, only `transaction.bids` adds `category-differs`, so only the Wants screen shows it. The quote card in Messages has its own Accept button and no `checks.category` for a bid. The plan asked only for the notice, and the RP doc does not record this limit.
+
+*Failure case.* The owner of a want in one category gets a bid with another category. The owner opens the conversation and presses Accept there. No warning is shown.
+
+*Fix.* Either set `checks.category` on the received quote card when the quote answers a want of the owner, with a line that names the want and not "the offering you chose". Or add the limit to the Deviations of the RP doc.
+
+*Status:* Open
+
+#### R4 — minor — A new test uses an inline path
+
+*Where:* [category/tests.rs](../../../../crates/roym_core/src/category/tests.rs#L33).
+
+*Problem.* The line calls `std::slice::from_ref`. The import rule of AGENTS.md says to import the parent module and to remove inline paths.
+
+*Failure case.* No wrong behaviour. The file does not follow the import rule.
+
+*Fix.* Add `use std::slice;` and call `slice::from_ref`.
+
+*Status:* Open
