@@ -1448,3 +1448,24 @@ fixes. Fix them before the merge, because ADR-0032 is a permanent record.
   14 days, then weekly". Put the limit in the known limits too. No design
   change.
   *Status:* Fixed (a0d61a81). The ADR, the user section, the schedule and the question 10 note now say "by their content" and "daily for the first 14 days, then weekly"; the time limit is in the known limits.
+
+## Doc review round 6 — fixes confirmed — Claude Sonnet 5.6 (Claude Code), 2026-12-26
+
+Checked at `9d2cb16e` (the fixes are in `a0d61a81`). The code is the same as
+`main` at `1cb8ffe2`. No code was built or tested.
+
+**Summary of open items:** 0 blocker, 0 major, 0 minor (0 open). The review is
+closed.
+
+- Confirmed fixed (2 of 2): P61, P62.
+- No new finding.
+
+### Notes for the slice plans (not findings)
+
+Two short sentences say less than the full rule. Follow the full rule.
+
+- **G2.** RP-17 says "an opinion" for the 14-day refusal. The rule is in
+  "Writing window of party X": only the author's first opinion.
+- **G2.** Item 4 of "The windows" gives only "written before the work ended".
+  RP-20 also says when the label changes to "written <N> days after the work
+  ended".
