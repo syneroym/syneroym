@@ -147,7 +147,7 @@ Kinds of test, as in the obligations document: **Unit** (a pure function in `roy
 | RP-14 | "Not received" changes no commitment state and no EEP. An `eep-return` whose issuer claimed the delivery still closes the EEP (obligations, option A). | VX-17, OB OQ3 | Unit, Service |
 | **Before Accept** | | | |
 | RP-44 | Before Accept, the customer's Hub compares the quote's `home_exchange` with its own `found_at`. It shows "opinions about this deal cannot be published" when there is none, or "opinions will be published at <name>, run by <owner>" when it names another exchange. Whenever the owner that the home exchange reports (`exchange.info.issuer_did`) is the other party, also when the home exchange equals `found_at`, the Hub warns, both before Accept and before writing an opinion or publishing evidence. An as-listed deal whose `found_at` is set and whose quote has no home exchange is not accepted automatically. | VX-52, VX-53 | Hub, Service |
-| RP-45 | A quote that answers an EEP demand carries the home exchange of the agreement that issued the EEP. The issuer's node finds it from version 1's cause, following split parts back to the version it holds. The holder's node compares it with the issuing agreement when it holds that agreement, and shows the RP-44 notice. When the issuing agreement had no home exchange, the demand quote has none, and the notice says so ([open question 9](#open-questions)). | VX-17, VX-52 | Unit, Service, Two-node |
+| RP-45 | A quote that answers an EEP demand carries the home exchange of the agreement that issued the EEP. The issuer's node finds it from version 1's cause, following split parts back to the version it holds. The holder's node compares it with the issuing agreement when it holds that agreement, and shows the RP-44 notice. When the issuing agreement had no home exchange, the demand quote has none, and the notice says so (open question 9, decided). | VX-17, VX-52 | Unit, Service, Two-node |
 | **Opinions** | | | |
 | RP-15 | Each party of an agreement can sign one opinion of the other: a text of at most 2 000 bytes and a rating `0`, `1`, `2` or none. It names the agreement and the subject. | VX-42 | Unit |
 | RP-43 | An exchange accepts an opinion only with the checks of RP-4 (with the snapshot optional) and the limits of RP-40. | VX-37, VX-42 | Unit, Service |
@@ -534,7 +534,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 ## Open questions
 
-Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 came from doc review round 1, and was decided the same day. Question 9 came from doc review round 2.
+Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 came from doc review round 1, and was decided the same day. Question 9 came from doc review round 2, and the owner chose option (a) the same day.
 
 1. **The evidence record size cap.**
    Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 64 KiB.
@@ -602,6 +602,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    Options: (a) the demand quote carries the home exchange of the agreement that issued the EEP; (b) the holder names an exchange in its demand; (c) no home exchange, and state that a redemption dispute shows only in sources 1 and 2.
    Recommendation: (a), as RP-45 describes.
    Reason: the issuing agreement is where the holder and the issuer first met, its exchange already knows the issuer (check 6 passes by its `publishers` row), and neither party can choose a friendlier exchange later. (b) lets a holder pick an exchange it runs. (c) leaves the weak point of option A with no visible dispute. An EEP issued in a deal with no home exchange still has none, and the holder's notice says so.
+   **Decided 2026-12-26, owner:** option (a).
 
 ## Tasks
 
