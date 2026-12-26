@@ -4,15 +4,17 @@
 use serde_json::Value;
 
 use crate::{
-    deal::{CommitmentKind, ResourceKind, transition::CommitmentState},
+    deal::{CommitmentKind, ResourceKind, SettlementRole, transition::CommitmentState},
     presentation::{
-        CommitmentOutcome, DealHeader, PresentationView, RecordCheck, SnapshotView, WriterCheck,
+        CommitmentOutcome, DealHeader, PresentationView, RecordCheck, SettlementView, SnapshotView,
+        WriterCheck,
     },
     progress::AgreementState,
-    record::RECORD_AGREEMENT_RECEIPT,
+    record::{RECORD_AGREEMENT_RECEIPT, RECORD_FULFILMENT_RECEIPT},
     transaction::DealRole,
 };
 
+mod not_received;
 mod proof;
 mod size;
 
@@ -95,4 +97,30 @@ fn view_with_snapshot(state: CommitmentState) -> PresentationView {
         c.state = Some(state);
     }
     view
+}
+
+/// Adds a signed settlement record of `commitment_id`.
+fn add_half(
+    view: &mut PresentationView,
+    record_type: &str,
+    commitment_id: &str,
+    issuer: &str,
+    role: SettlementRole,
+) {
+    let record_id = format!("rec_{commitment_id}_{}", view.settlement.len());
+    view.records.push(record(record_type, &record_id, issuer, 2_500));
+    view.settlement.push(SettlementView {
+        record_id,
+        issuer: issuer.to_string(),
+        commitment_id: commitment_id.to_string(),
+        role,
+        supersedes: None,
+        observed_at_secs: None,
+        shown: Value::Null,
+        hidden: Vec::new(),
+    });
+}
+
+fn add_fulfilment(view: &mut PresentationView, issuer: &str, role: SettlementRole) {
+    add_half(view, RECORD_FULFILMENT_RECEIPT, "c1", issuer, role);
 }
