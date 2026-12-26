@@ -35,7 +35,7 @@ The rule of record before this ADR is in the integrated spec, under "Payment evi
 
 ## Decision
 
-1. **An outcome is the visible fields of the receipt halves, the progress snapshot and the settlement records.** A party may show them for any deal it is part of, to anyone, with no consent. These are the visible terms and commitment fields listed above, the other visible fields of those records, the commitment states, reasons and `claimed`, `formed_as`, and the signing times.
+1. **An outcome is the visible fields of the receipt halves, the progress snapshot, the settlement records, `commitment-failure` records and `step` records.** A party may show them for any deal it is part of, to anyone, with no consent. A `commitment-failure` shows its agreement, conversation, commitment, reason and signer. A `step` shows its agreement, commitment, extension and `step_type`; its `data` stays hidden. These are the visible terms and commitment fields listed above, the other visible fields of those records, the commitment states, reasons and `claimed`, `formed_as`, and the signing times.
    - **The quote is never part of evidence.** Its `answers` field names the intent in clear. For a bid, a reader could follow it to the public want and see the location, budget and description that decision 2 protects. The two receipt halves carry the same signed terms, so nothing is lost.
    - **The other visible fields are accepted.** `viewed_lang` and `viewed_via_mt` say which language a party read. `conversation` names the deal's conversation. `cancel_reason` is part of the outcome. None of them is a hidden field today, and each says less than the counterparty's DID, which decision 3 already shows.
 
