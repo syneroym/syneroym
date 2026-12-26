@@ -23,7 +23,7 @@ The disclosure rule (what a party may show about a deal without the other party'
 Related documents:
 
 - [Roym agreements](../roym-agreements/change.md): deal records, selective disclosure, presentations, the progress snapshot and `formed_as`. This document answers its open questions 11 (with ADR-0032) and 15.
-- [Roym obligations](../roym-obligations/change.md): EEPs, the "no answer" levels, the stated outstanding total. This document decides its open question 3, option C.
+- [Roym obligations](../roym-obligations/change.md): EEPs, the "no answer" levels, the stated outstanding total. This document keeps option A of its open question 3 and adds "not received" as evidence only.
 - [Roym exchange and membership](../roym-exchange-membership/change.md): the exchange, membership labels, the home exchange and friend exchanges. Friend exchanges (M08F slice F5) are not built yet. This document uses that document's design for them and does not design them again.
 - [Roym extensions](../roym-extensions/change.md): `EX-9`, an opinion that points at one step.
 - [reputation-design-note.md](../../../reputation-design-note.md): background ideas (sampling, context keys, graph reputation). Most of them are not in v1. See [Scope and non-goals](#scope-and-non-goals).
@@ -46,7 +46,7 @@ Terms from the overview (participant, commitment, EEP, issuer, holder, home exch
 - **Source 1, 2 and 3:** the three places a reader gets evidence from. Source 1: records the subject shows. Source 2: records from the reader's own contacts. Source 3: records published at an exchange.
 - **Contact:** a person the reader added by hand in the Hub's Contacts screen.
 - **Closed-group label:** a label the reader's node shows when most of a subject's reviewers mostly trade with each other.
-- **Contested:** a commitment whose receiver signed "not received" before the commitment ended.
+- **Not received:** the publisher's signed statement, inside its evidence record, that it did not get a commitment the subject claimed or let run out. It changes nothing in the deal or in any EEP.
 
 ## Problem
 
@@ -63,7 +63,7 @@ M08C made deals signed and showable. M08E added EEPs. M08F added the exchange an
 - After a deal, each party can write an opinion of the other: a short text and a rating of 0, 1, 2 or none. Neither party sees the other's opinion before writing its own. Then both see both, and have 7 days to talk and to raise a rating. Then the exchange publishes both.
 - A party can publish the outcome of a deal to the deal's home exchange: which commitments were done, unconfirmed or failed. The price and the details stay hidden.
 - The subject can answer any published evidence or opinion with a signed response.
-- A receiver who did not get what was promised can sign "not received" before the commitment ends. For an EEP redemption, this gives the EEP back to the holder.
+- A receiver who did not get what was promised can say "not received" when it publishes the outcome. Readers see the giver's claim and the receiver's statement side by side. The deal and any EEP do not change.
 - Before a deal, a person opens a stranger's reputation view and sees three labelled columns: what the stranger shows, what the person's own contacts say, and what was published at the exchange. Opinions are apart from evidence. There is no single score.
 - A person can ask its contacts "did you deal with this party?". The contacts' own software cannot see whom it asks about, unless the contact dealt with that party.
 
@@ -73,7 +73,7 @@ M08C made deals signed and showable. M08E added EEPs. M08F added the exchange an
 
 - The evidence record, the response and the withdrawal at the home exchange (G1).
 - Presentations that carry `commitment-failure`, `step` and EEP records (G1).
-- The signed "not received" claim, for every commitment kind (G1).
+- "Not received" as a field of the evidence record, for every commitment kind (G1).
 - The visible `category` of a deal (G1, ADR-0032 decision 6).
 - Opinions: sealed writing, reveal, the resolution window, and publishing at the home exchange (G2).
 - Contact queries over Conversation, one level (G3).
@@ -100,6 +100,7 @@ M08C made deals signed and showable. M08E added EEPs. M08F added the exchange an
 - **A cheap deal looks like a big one** (ADR-0032). A cartel can make many tiny deals.
 - **Hiding a few bad deals cannot be found.** A subject that leaves out a few bad deals from source 1 cannot be caught in v1. Random sampling would not find small-scale hiding either.
 - **A real village co-op looks like a cartel.** The closed-group label is a label, never a penalty.
+- **A false claim of delivery still closes an EEP.** The holder's "not received" shows the dispute, but does not give the EEP back ([D-RP-7](#decisions)).
 
 ## Acceptance criteria
 
@@ -115,7 +116,7 @@ Kinds of test, as in the obligations document: **Unit** (a pure function in `roy
 | RP-3 | A quote and an agreement carry a visible `category`: the top-level base-taxonomy code of the intent's first category, set by the quote author's node. An input `category` is refused. A deal with no intent, or with no base-taxonomy code, has none. | ADR-0032 decision 6 | Unit, Service |
 | **Evidence at the home exchange** | | | |
 | RP-4 | An exchange accepts an evidence record only when the exchange is the deal's `home_exchange`, the publisher is one party of the deal and the subject is the other, and the presentation verifies. | VX-37 | Service, Two-node |
-| RP-5 | An exchange keeps at most one evidence record per publisher per agreement. A new record replaces the old one only when its progress snapshot has a higher `seq`. | VX-37 | Service |
+| RP-5 | An exchange keeps at most one evidence record per publisher per agreement. A new record replaces the old one unless its progress snapshot has a lower `seq`. | VX-37 | Service |
 | RP-6 | A presentation can carry `commitment-failure`, `step`, `eep`, `eep-demand`, `eep-decline` and the mailbox `stored` receipt, each checked against the deal or the EEP it names. | VX-38 | Unit |
 | RP-7 | Every evidence record and opinion that a reader fetches carries the publisher's `memberships` from the exchange's listed authorities. The Hub labels it against the reader's trusted authorities: trusted, unknown authority, or no credential. | VX-39 | Service, Hub |
 | RP-8 | The subject can attach one signed response to each evidence record and each published opinion. A new response replaces the old one. | VX-40 | Service |
@@ -123,9 +124,9 @@ Kinds of test, as in the obligations document: **Unit** (a pure function in `roy
 | RP-10 | An exchange's evidence read returns, for one subject, the evidence records and published opinions with their responses and withdrawals, in pages, newest first. It never returns sealed or revealed-but-unpublished opinions to anyone but the two parties. | VX-41, VX-43 | Service |
 | RP-11 | `exchange.counterparty-sets` returns, for at most 20 DIDs, the distinct counterparties that the exchange's evidence and published opinions name for each. | Cartel label | Service |
 | **"Not received"** | | | |
-| RP-12 | The receiver of a commitment can sign a `not-received` record while the commitment is not final. The progress snapshot then marks the commitment `contested: true`. A later confirmation by the receiver replaces it. | AG OQ15 | Unit, Service |
-| RP-13 | A contested commitment that ends `ended-unconfirmed` shows `claimed` and `contested` both. A reader sees "the giver says done; the receiver says not received". | VX-55 | Unit, Hub |
-| RP-14 | For an `eep-return`, an issuer-given commitment that ends contested counts as not claimed, so the issuer reinstates the EEP. | VX-17, OB OQ3 | Unit, Two-node |
+| RP-12 | An evidence record may list commitment ids in `not_received`. The exchange accepts each id only when that commitment's `giver` is the subject and its state in the presented progress snapshot is `claimed` or `ended-unconfirmed`. Otherwise it refuses the record with `-32602` and `data.code: "not-received-invalid"`. | AG OQ15 | Unit, Service |
+| RP-13 | A reader sees each listed commitment as disputed: "the giver says done; the receiver says not received" for `claimed`, or for `ended-unconfirmed` with `claimed`; "time ran out; the receiver says not received" otherwise. Both statements are signed. | VX-55 | Unit, Hub |
+| RP-14 | "Not received" changes no commitment state and no EEP. An `eep-return` whose issuer claimed the delivery still closes the EEP (obligations, option A). | VX-17, OB OQ3 | Unit, Service |
 | **Opinions** | | | |
 | RP-15 | Each party of an agreement can sign one opinion of the other: a text of at most 2 000 bytes and a rating `0`, `1`, `2` or none. It names the agreement and the subject. | VX-42 | Unit |
 | RP-16 | An opinion may name one `step` record of the same agreement. The exchange checks that the step names the same agreement. The step's `data` stays hidden. | EX-9 | Unit, Service |
@@ -179,7 +180,7 @@ Checked on `main` at `2349d83e`.
 
 | Part | Service | Why there |
 | --- | --- | --- |
-| Building presentations, `not-received`, the standing card, opinions (signing) | `transaction` | It holds the deal records and already signs them. |
+| Building presentations, evidence records, the standing card, opinions (signing) | `transaction` | It holds the deal records and already signs them. |
 | Sending evidence and opinions to the home exchange | `exchange`, client half | It already calls other nodes' exchanges (`CallTarget::Service`). `transaction` calls it as a sibling. |
 | Storing evidence, opinions, responses, withdrawals; the windows | `exchange`, server half, at the home exchange | Only one place can pair both opinions (overview). |
 | Contact questions and answers | `transaction`, over `conversation` cards | Its drive already reads new conversation messages. It gains a `depends_on` edge to `profile`, to check that an asker is a contact. `profile` depends on nothing, so no cycle forms. |
@@ -196,9 +197,7 @@ evidence {                          // signed by the publisher
   home_exchange:  did:key           // must equal the deal's
   presentation:   Presentation      // no disclosures
   eep_records:    [envelope]        // 0..=16; EEP versions, demands, declines, stored receipts
-}
-not-received {                      // signed by the receiver of the commitment
-  agreement, conversation, commitment_id
+  not_received:   [commitment_id]   // 0..=16; the subject's commitments the publisher did not get
 }
 opinion {                           // signed by its author, one of the two parties
   agreement, subject_did, home_exchange?
@@ -232,19 +231,18 @@ G1 extends `roym_core::presentation` and `deal.present`:
 
 - `commitment-failure`, checked against a commitment of the deal. Its signer is the party a failure counts against (RP-32).
 - `step`, checked against the deal; its `data` stays hidden.
-- `not-received`, checked against a commitment whose receiver signed it.
 - EEP records travel in the evidence record's `eep_records`, not in the presentation, because they are about an EEP, not about a deal. The exchange checks each one with the existing pure checks of the obligations module, and checks that each names the deal or an EEP the deal names.
 - `deal.present` keeps its `show` input, but the Hub never passes it. The exchange and the contact answer refuse disclosures anyway (RP-1, RP-2).
 
-### "Not received" and option C
+### "Not received" as evidence
 
-This answers agreements open question 15 and obligations open question 3 (option C).
+This answers agreements open question 15 and obligations open question 3. Option A of the obligations document stays: a delivery the issuer claimed closes the EEP, even if the holder never confirms it. Option C (reinstate on a signed "not received") is rejected (see [Rejected options](#rejected-options)).
 
-- **Who and when.** The receiver of a commitment can sign `not-received` while the commitment is not final. It needs no claim by the giver first.
-- **Effect on progress.** The writer files it like a receiver half. The commitment's progress row gains `contested: true`. Its state does not change: the giver can still be confirmed later, and a later receiver confirmation (a `fulfilment-receipt` with role receiver) clears `contested`.
-- **At the end of the track.** A contested commitment ends `ended-unconfirmed`, with `claimed` as it was and `contested: true` (RP-13). `CommitmentOutcome` in the presentation view gains `contested`.
-- **EEP redemption.** In `eep::resolve`, an issuer-given commitment that is `ended-unconfirmed` and contested counts as not claimed. So the issuer reinstates the EEP (RP-14). The issuer may really have delivered. Then both records are visible: the issuer's claim and the holder's "not received". The issuer's answer is an opinion or a response.
-- **What it counts as.** A contested end is evidence of a dispute, not a failure of either party. The view shows both sides' signed statements.
+- **Where it lives.** "Not received" is the `not_received` field of the publisher's evidence record. There is no separate record and no separate action. The Hub's "Publish the outcome" form shows a checkbox "I did not receive this" beside each of the subject's commitments that is `claimed` or `ended-unconfirmed`.
+- **Who.** The publisher is always the other party of the deal. So for each commitment that the subject gives, the publisher is the receiver. The exchange checks the rule in RP-12 against the presented progress snapshot.
+- **No state change.** The deal's commitment states, the progress snapshot and `eep::resolve` do not change. M08C and M08E code is not touched.
+- **What a reader sees.** The commitment is shown as disputed, with both signed statements: the giver's claim (or the end of the time) and the receiver's "not received" (RP-13). A dispute is not a failure of either party. The subject can answer it with a response.
+- **The weak point.** An issuer that claims a delivery it did not make still gets the EEP closed. The holder loses the EEP's value, and its only remedy is the visible dispute. An issuer gives EEPs to many people and its EEPs are worth something only while people trust it, so a visible dispute costs it more than the EEP is worth to it. Reinstating on a dispute is a backlog row.
 
 ### Evidence at the home exchange (G1)
 
@@ -265,8 +263,9 @@ This answers agreements open question 15 and obligations open question 3 (option
 3. The deal's `home_exchange` is this exchange's routing id (`not-home-exchange`).
 4. The signer is one party of the deal and `subject_did` is the other (`not-a-party`).
 5. `eep_records` each verify and name this deal or an EEP it names (`eep-record-unrelated`).
-6. The size is under the cap (`too-large`).
-7. If the exchange's `evidence_members_only` setting is on, the publisher must be a member of a listed authority (`members-only`). The default is off: a customer need not be a member to review a member (overview).
+6. Each `not_received` id meets RP-12 (`not-received-invalid`).
+7. The size is under the cap (`too-large`).
+8. If the exchange's `evidence_members_only` setting is on, the publisher must be a member of a listed authority (`members-only`). The default is off: a customer need not be a member to review a member (overview).
 
 **The home exchange rule.** The overview says "the subject must be listed on that exchange". This document replaces it with "the exchange is the deal's home exchange". In a Want-Bid deal, the bidder is often not listed at the wanter's exchange, so the old rule would refuse half of the Want-Bid deals. The home exchange is set when the deal forms, so neither party can choose a friendlier exchange later.
 
@@ -362,7 +361,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 ### Storage, backup and schema
 
 - The exchange gets collections for evidence, opinions, responses and withdrawals, indexed by subject and by agreement. They are in `exchange.export` and `exchange.import`.
-- `transaction` keeps the opinions its owner wrote, the `not-received` records and the questions it sent, in its own export.
+- `transaction` keeps the opinions and evidence records its owner wrote and the questions it sent, in its own export.
 - The product is unreleased: the new terms field, the new record types and the new collections change in place, with no migration.
 
 ### Rejected options
@@ -373,6 +372,8 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 - **The writing window opens only after closing.** Closing is optional (VX-55), so a deal that nobody closes might never open the window.
 - **The exchange computes reputation numbers.** Rejected: principle 6 and VX-41.
 - **The closed-group label computed at the exchange.** It would work, but it moves judgment off the reader's node, and the overview puts exchange aggregates later.
+- **Option C: reinstate an EEP on a signed "not received".** Rejected: it changes the commitment state machine and `eep::resolve`, and it lets a holder take a service and then get the EEP back. An issuer running modified software could skip the reinstatement anyway (D-RP-7).
+- **Sealing by the parties.** Each party could first send the other a hash of its opinion over the deal's conversation, then the opinion. Rejected for v1: it needs a new conversation protocol and proofs at the exchange. The exchange is already trusted not to hide or drop records, so trusting it not to read opinions early adds little. It also lets the exchange publish on time when one party stays quiet.
 - **Answering a contact question automatically by default.** Rejected: the overview says a contact chooses whether to answer and how much to show.
 
 ## Open questions
@@ -412,7 +413,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
 ## Tasks
 
 - [ ] G0: ADR-0032 and this document; every open question decided.
-- [ ] G1: evidence at the home exchange. The `category` field; the presentation extensions; the `evidence`, `response`, `withdrawal` and `not-received` records; option C in `eep::resolve`; the five exchange wire methods; credential labels; the Hub's "Publish the outcome" and "Not received" actions (RP-1 to RP-14, RP-32). G1 is the largest slice and may split at planning into G1a (exchange evidence) and G1b ("not received").
+- [ ] G1: evidence at the home exchange. The `category` field; the presentation extensions; the `evidence` record with its `not_received` field, the `response` and `withdrawal` records; the five exchange wire methods; credential labels; the Hub's "Publish the outcome" form with its "I did not receive this" checkboxes (RP-1 to RP-14, RP-32).
 - [ ] G2: opinions. The `opinion` record, `exchange.write-opinion` and `.opinion-state`, the windows, the exchange drive's publishing, the Hub's write, reveal and revise screens, the translation hook point (RP-15 to RP-22).
 - [ ] G3: contact questions over Conversation, one level. The question and answer cards, the `transaction` to `profile` edge, the limits and the `answer_contacts` setting (RP-23 to RP-25).
 - [ ] G4: the standing card, the three-source view, the labels, and the forwarded reads and opinion relay if F5 has landed; close-out (RP-26 to RP-31, RP-33 to RP-35).
@@ -429,7 +430,7 @@ The owner agreed these on 2026-12-25, in the discussion before this document was
 - **D-RP-4. One visible top-level category per deal**, set by the node from the intent. (ADR-0032, decision 6.)
 - **D-RP-5. Evidence and opinions only at the deal's home exchange**, one evidence record per party per agreement. "The exchange is the deal's home exchange" replaces "the subject must be listed on that exchange". The publisher need not be a member. A deal with no home exchange shows only in sources 1 and 2.
 - **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement became final, and never later than 180 days after formation. The rest follows the overview. G2 sends opinions directly; the friend relay waits for F5. (Changed 2026-12-26 by [open question 5](#open-questions). The first agreed end, "14 days after final or after the last settlement record, whichever comes first", could close the window before the work was done.)
-- **D-RP-7. A signed "not received"** by the receiver, for every commitment kind, while the commitment is not final. For `eep-return` it leads to reinstatement (obligations, option C).
+- **D-RP-7. "Not received" is evidence only:** a `not_received` field of the publisher's evidence record, for every commitment kind, on a commitment that is `claimed` or `ended-unconfirmed`. It changes no deal state and no EEP. Obligations option A stays. (Changed 2026-12-26, owner. The first agreed form was a separate signed record that marked the commitment contested and, for `eep-return`, led to reinstatement (option C). It changed the M08C state machine and `eep::resolve`, and it let a holder take a service and get the EEP back.)
 - **D-RP-8. Source 1 in v1** is the standing card and records chosen by the participant, each labelled. Distinct counterparties, mutual pairs once. Sampling, inverse frequency, context keys and SynOrg advisories go to the backlog. The limits are stated.
 - **D-RP-9. Cartels.** The closed-group label on the reader's node, from one batched read of at most 20 reviewer DIDs, plus mutual pairs once. A label, never a penalty. The co-op and single-exchange limits are stated.
 - **D-RP-10. Contact questions.** Contacts are those added by hand. The subject is hidden as `sha256(salt ‖ subject_did)`; an honest contact checks it only against its own counterparties. First-hand records only, a cap per source, a rate limit, no answer is not a penalty. The brute-force weak point is stated.
@@ -446,14 +447,14 @@ Each row is a rule of the overview or a sibling document that this design change
 - **Overview, opinions: the writing window starts "after the agreement closes".** It starts at formation (D-RP-6). Closing is optional.
 - **Overview, source 1: "gives less weight to a counterparty that appears in many places in the reader's own view (inverse frequency)".** Not in v1 (D-RP-8).
 - **Overview, VX-38: "It shows amounts and payment details only with the subject's grant."** v1 has no grant, so deal evidence never shows them. EEP evidence shows face values (ADR-0032).
-- **Overview, VX-17 and obligations option A.** Option C is added: a contested commitment leads to reinstatement (D-RP-7).
+- **Obligations, open question 3: "Option C is decided in M08G".** Option C is rejected. Option A stays, and "not received" is a field of the evidence record (D-RP-7).
 - **Overview, opinions: "A party may send its opinion to its own exchange", which forwards it.** G2 sends directly; the relay waits for F5.
 - **Agreements, open question 6: "add a visible taxonomy code then".** Added as one top-level code per deal, not per commitment.
 
 ## Close-out
 
 - [ ] Every RP row has a test named in its row.
-- [ ] Living docs updated, and listed in `living-docs-touched`: the integrated spec rule "Payment evidence is not a public listing field" (ADR-0032, decision 9), the requirements, the architecture, the developer guide, TERMINOLOGY (evidence record, opinion, writing window, resolution window, contested), the traceability matrix, AGENTS.md (the `exchange` wire table and the `transaction` edge to `profile`).
+- [ ] Living docs updated, and listed in `living-docs-touched`: the integrated spec rule "Payment evidence is not a public listing field" (ADR-0032, decision 9), the requirements, the architecture, the developer guide, TERMINOLOGY (evidence record, opinion, writing window, resolution window, not received), the traceability matrix, AGENTS.md (the `exchange` wire table and the `transaction` edge to `profile`).
 - [ ] ADR-0032 set to Accepted at G0.
 - [ ] The design note rewritten (backlog, "`docs/reputation-design-note.md` still says provider and consumer").
 - [ ] `demo:` filled: a story for publishing an outcome and the three-source view, decided at G1 planning.
