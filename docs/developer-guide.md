@@ -2120,6 +2120,7 @@ An agreement holds at most 64 step rows, of both parties together. A receiving n
 | `not-a-want`, `want-not-verified`, `own-want`, `want-closed` | `quote.set` with `want` names an offering (`not-a-want`), a want envelope that does not verify (`want-not-verified`), the caller's own want (`own-want`), or a want past its close time (`want-closed`). `want-closed` and `want-unknown` are also `deal-decline` codes and join `DECLINE_CODES`. |
 | `want-unknown` | `transaction.close-want` named an offering or unknown intent; also the automatic bid decline code for a want the node does not hold. |
 | `home-exchange-invalid`, `home-exchange-set-by-node` | A quote terms `home_exchange` is not a `did:key`, or `quote.set` supplied `home_exchange` for a quote answering an enquiry (the node fills it from `found_at`) or a demand (the node takes it from the deal that issued the EEP). |
+| `category-invalid` | A `category` in quote terms does not have the form of a category code. |
 | `category-read-failed` | `quote.set` could not read the offering or want that gives the category. Nothing was signed; try again. |
 | `published-to-limit` | A client publish would add a 17th exchange address for one intent in `published_to`; the call is refused before any remote publish call. |
 | `widget-version` | A widget definition has an unsupported version. |
