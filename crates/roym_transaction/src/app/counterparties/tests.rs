@@ -1,20 +1,19 @@
 use syneroym_roym_core::{
     deal::{DealTerms, LocalText},
     lang::LangTag,
-    testing::TestHost,
 };
 
 use super::{CounterpartiesInput, counterparties};
-use crate::app::{AGREEMENTS, AgreementRow, put_row};
+use crate::app::{AGREEMENTS, AgreementRow, put_row, tests::fixture};
 
-fn row(id: &str, counterparty: &str, updated_at_secs: u64) -> AgreementRow {
+fn row(id: &str, quote_author: &str, counterparty: &str, updated_at_secs: u64) -> AgreementRow {
     let text = |value: &str| LocalText::plain(LangTag::parse_canonical("en").unwrap(), value);
     AgreementRow {
         quote_record_id: id.to_string(),
         quote_id: format!("q_{id}"),
         conversation: "conv".to_string(),
         counterparty_did: counterparty.to_string(),
-        quote_author_did: "did:key:zOwner".to_string(),
+        quote_author_did: quote_author.to_string(),
         terms: DealTerms {
             currency: "EUR".to_string(),
             quote_expires_at_secs: 9_999_999,
@@ -41,15 +40,30 @@ fn row(id: &str, counterparty: &str, updated_at_secs: u64) -> AgreementRow {
 
 #[tokio::test]
 async fn counterparties_are_distinct_newest_first_and_limited() {
-    let host = TestHost::default();
-    put_row(&host, AGREEMENTS, "rec_a", &row("rec_a", "did:key:zA", 100)).await.unwrap();
-    put_row(&host, AGREEMENTS, "rec_b", &row("rec_b", "did:key:zB", 300)).await.unwrap();
-    put_row(&host, AGREEMENTS, "rec_c", &row("rec_c", "did:key:zA", 200)).await.unwrap();
+    let f = fixture();
+    let (host, owner) = (&f.host, f.master_did.as_str());
+    put_row(host, AGREEMENTS, "rec_a", &row("rec_a", owner, "did:key:zA", 100)).await.unwrap();
+    put_row(host, AGREEMENTS, "rec_b", &row("rec_b", owner, "did:key:zB", 300)).await.unwrap();
+    put_row(host, AGREEMENTS, "rec_c", &row("rec_c", owner, "did:key:zA", 200)).await.unwrap();
 
-    let out = counterparties(&host, CounterpartiesInput { limit: None }).await.unwrap();
+    let out = counterparties(host, CounterpartiesInput { limit: None }).await.unwrap();
     assert_eq!(out.dids, vec!["did:key:zB", "did:key:zA"]);
-    let limited = counterparties(&host, CounterpartiesInput { limit: Some(1) }).await.unwrap();
+    let limited = counterparties(host, CounterpartiesInput { limit: Some(1) }).await.unwrap();
     assert_eq!(limited.dids, vec!["did:key:zB"]);
-    let capped = counterparties(&host, CounterpartiesInput { limit: Some(9_999) }).await.unwrap();
+    let capped = counterparties(host, CounterpartiesInput { limit: Some(9_999) }).await.unwrap();
     assert_eq!(capped.dids.len(), 2);
+}
+
+#[tokio::test]
+async fn counterparties_name_the_other_party_on_both_sides_of_a_deal() {
+    let f = fixture();
+    let (host, owner) = (&f.host, f.master_did.as_str());
+    // The owner sells to zA, then buys from zProvider, then buys from zA.
+    put_row(host, AGREEMENTS, "rec_a", &row("rec_a", owner, "did:key:zA", 100)).await.unwrap();
+    let bought = row("rec_b", "did:key:zProvider", owner, 200);
+    put_row(host, AGREEMENTS, "rec_b", &bought).await.unwrap();
+    put_row(host, AGREEMENTS, "rec_c", &row("rec_c", "did:key:zA", owner, 300)).await.unwrap();
+
+    let out = counterparties(host, CounterpartiesInput { limit: None }).await.unwrap();
+    assert_eq!(out.dids, vec!["did:key:zA", "did:key:zProvider"]);
 }
