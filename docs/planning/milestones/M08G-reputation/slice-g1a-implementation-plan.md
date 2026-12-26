@@ -384,6 +384,16 @@ work, use `cargo nextest run -p <crate>`. Run `mise run build:roym` before any p
 
 If a fact is not as this plan says, stop and write it down before you go on.
 
+Checked at the start of the build (Claude Sonnet 5.6, 2026-12-26):
+
+- Point 2: an unstubbed sibling call on `TestHost` does not answer an error. It
+  panics. So the shared fixture gets a default `intent.get` stub.
+- Point 3: nothing deletes a `ver:` or a `held:` version row. The only `held`
+  rows that are deleted are queue rows (pending acknowledgements, `out:`,
+  `sent:`), and the only `eeps` rows are demand, decline, split and holdings
+  rows.
+- Point 4: the highest parity scenario is 345, so the next one is 346.
+
 ### Stage 1: the category (S1 to S4)
 
 **S1. The field and the function in `roym_core`.**
@@ -933,11 +943,20 @@ M08G has no reviews yet. These findings are from M08F.
 
 | Component | Baseline (S0) | Stop |
 | --- | --- | --- |
-| `exchange` WASM | measure | no more than 2 682 bytes over the baseline. That is the room under the accepted limit of 2 816 120. |
-| `transaction` WASM | measure | baseline plus 5 % |
-| `obligation` WASM | measure | baseline plus 2 % |
-| other Roym components | measure | baseline plus 1 % |
-| Hub main script, `gzip -9` | 103 952 in M08F | 112 640 |
+| `exchange` WASM | 2 754 826 | no more than 2 682 bytes over the baseline. That is the room under the accepted limit of 2 816 120. |
+| `transaction` WASM | 3 363 825 | baseline plus 5 % |
+| `obligation` WASM | 2 076 220 | baseline plus 2 % |
+| `web` WASM | 314 201 | baseline plus 1 % |
+| `conversation` WASM | 1 055 878 | baseline plus 1 % |
+| `profile` WASM | 774 084 | baseline plus 1 % |
+| `catalog` WASM | 1 632 212 | baseline plus 1 % |
+| `scheduling` WASM | 702 649 | baseline plus 1 % |
+| `membership` WASM | 934 483 | baseline plus 1 % |
+| `inbox` WASM | 802 376 | baseline plus 1 % |
+| Hub main script, `gzip -9` | 104 166 (103 952 in M08F) | 112 640 |
+
+The baseline is a `mise run build:roym` of `ffe04009` on macOS, before any
+source change. The "after" sizes come from the same build folder.
 
 `transaction` grows because it now contains the base taxonomy (a 6 666-byte file and its parser).
 `exchange` should hardly change, because it does not call the new code. If a component passes its
