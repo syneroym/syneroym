@@ -1165,7 +1165,7 @@ record of this question and RP-45, and no finding here.
 
 #### Blockers
 
-- [x] **P51 — blocker. The automatic final proof sends every finished deal to
+- [ ] **P51 — blocker. The automatic final proof sends every finished deal to
   the home exchange.**
   *Where:* change.md:253 (the record), 387; ADR-0032 decision 1; "What a
   participant can do after this change" (change.md:64).
@@ -1185,7 +1185,33 @@ record of this question and RP-45, and no finding here.
   shown to the person in clear words before it acts. With "no", the window
   runs to the cap. After the checks, the exchange stores only the times and
   the agreement key, not the presentation. Say it in the user section.
-  *Status:* Fixed (733fbd5e). Nothing goes to the exchange unless a party acts. The one exception: a final proof is sent by itself when the exchange already holds the other party's write. This is recorded in ADR-0032 decision 1, RP-46 and the user section, and put to the owner as open question 10 (recommendation (a)).
+  *Status:* Open. 733fbd5e fixed a part of it; see the round 4 note below. The
+  author's note was: Nothing goes to the exchange unless a party acts. The one
+  exception: a final proof is sent by itself when the exchange already holds
+  the other party's write. This is recorded in ADR-0032 decision 1, RP-46 and
+  the user section, and put to the owner as open question 10 (recommendation
+  (a)).
+  *Still wrong (round 4):* Full records are no longer sent. But each party's
+  node asks `opinion-state` for every finished deal with a home exchange
+  (change.md:391), and the request names the agreement id in clear. Both
+  parties use the same id. So the exchange can pair the two signed requests
+  and learn who dealt with whom, also when nobody writes. The text says that
+  the exchange learns "that a DID had a deal with that agreement id, and
+  nothing more". The user section (change.md:71) says that nothing goes to the
+  exchange unless a party acts. The reason for the owner's choice on question
+  10 says that the exchange learns a deal only from a person who chose to
+  write. All three are not true.
+  *Failure case:* Asha takes one session with a therapist from her village
+  exchange. Nobody writes. The owner of the exchange gets two requests with
+  one agreement id, one signed by Asha and one by the therapist.
+  *Fix:* The request carries `sha256(agreement id ‖ asker DID)` and not the
+  id. For every stored write, the exchange indexes this value for both
+  parties, so it can still answer. Two requests of one deal then have
+  different values, and the exchange cannot pair them without the id. Start
+  the first ask after a random delay of up to one day, so that the times do
+  not pair them either. Name the asks in ADR-0032 decision 1 and in the user
+  section: the exchange sees that this person asked. Tell the owner, because
+  question 10 was decided on the old statement.
 
 #### Major
 
@@ -1276,3 +1302,78 @@ record of this question and RP-45, and no finding here.
   *Fix:* Warn when they are different, and name the exchange of the issuing
   agreement.
   *Status:* Fixed (733fbd5e). RP-45 warns, names the issuing exchange, and blocks automatic acceptance; it also says when it cannot check.
+
+## Doc review round 4 — fixes confirmed — Claude Sonnet 5.6 (Claude Code), 2026-12-26
+
+Checked at `cae6522a` (the fixes are in `733fbd5e`). The code is the same as
+`main` at `1cb8ffe2`. "change.md:N" is a line at `cae6522a`. No code was built
+or tested.
+
+**Summary of open items:** 1 blocker, 1 major, 1 minor (3 open). The review
+cannot be closed yet.
+
+- Confirmed fixed (8 of 9): P3, P52, P53, P54, P55, P56, P57, P58.
+- P53: I accept the rejected part. Removal of all records about one subject
+  would also remove the subject's honest reviewers.
+- Reopened (1): P51 (blocker). The note is in its place above.
+- New (2): P59 (major), P60 (minor). Both come from the new rule of question 10.
+
+**For the M08G start.** P3 is closed, so G1a can build the window function.
+P59 can add one rule to it, and the owner has to choose that first. The two
+other open items are G2 work.
+
+### What was checked and found correct
+
+- **False final snapshot (P3).** A writer's snapshot now ends only the writer's
+  window. The other party keeps its window until its own final proof or the
+  cap.
+- **`report-final` (P52).** It needs a known agreement and publish checks 1 to
+  6, stores only a time, and a second one changes nothing. So it cannot fill the
+  store.
+- **Send queue.** `given-up` and a failed reply call now have a rule.
+- **Unchecked records.** `read-evidence` with `record_ids` checks them.
+
+### Note for the slice plans (not a finding)
+
+- **P57, G1b.** Verify each EEP version in a response and tie it to the deal by
+  its cause, as publish check 7 does.
+
+### Findings
+
+#### Major
+
+- [ ] **P59 — major. The first writer now has up to a year, not 14 days.**
+  *Where:* RP-17, RP-46; "Writing window of party X" (change.md:419); D-RP-6
+  (change.md:641).
+  *Problem:* A window ends early only by the party's own final proof. A node
+  sends one only after the other party wrote. So when nobody writes, no window
+  ends before the cap, and the first writer can write on any day of that year.
+  D-RP-6 says that the window ends 14 days after the deal became final. VX-43
+  and the overview say the same. Question 10 did not tell the owner about this
+  effect.
+  *Failure case:* A deal ends well in January and nobody writes. In November
+  Ravi is angry about another thing and writes a `0`. Asha's node sees it
+  within 7 days, and Asha has 14 days to answer about work from ten months
+  before.
+  *Fix:* The owner chooses. (a) Keep it, change D-RP-6, and state it in the
+  known limits and the user section. (b) Keep 14 days for the first write: the
+  Hub offers it only that long, and when the exchange holds no write from the
+  other party, it refuses a write whose final snapshot was signed more than 14
+  days before. A changed writer can sign a new snapshot, so state that. I
+  recommend (b).
+  *Status:* Open
+
+#### Minor
+
+- [ ] **P60 — minor. Two sentences give two ask schedules.**
+  *Where:* change.md:391, 407, 424.
+  *Problem:* Line 391 and question 10 say: once a day for 14 days, then once a
+  week. Line 407 adds "once a day while its own window is open". A window with
+  no final proof is open until the cap. Line 424 also says that the other node
+  sees a write "at most 7 days after that party's deal is final". A write can
+  come months after that.
+  *Failure case:* One builder sends a request each day for a year for every
+  finished deal. Another sends one each week.
+  *Fix:* Keep one schedule. Write "at most 7 days after the write, or after
+  the deal is final, whichever is later".
+  *Status:* Open
