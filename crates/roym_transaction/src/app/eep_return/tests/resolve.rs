@@ -75,6 +75,34 @@ async fn resolve_reinstates_an_unconfirmed_unclaimed_commitment() {
     assert_eq!(ledger_value(&f.host).await.as_deref(), Some("reinstated"));
 }
 
+/// The holder never confirmed, but the issuer had claimed the delivery. That
+/// is enough to close the returned EEP.
+#[tokio::test]
+async fn resolve_closes_after_a_claimed_unconfirmed_delivery() {
+    let f = fixture();
+    let now = f.host.now();
+    let cp = Identity::generate().unwrap();
+    let cp_did = substrate::derive_did_key(&cp.public_key());
+    let mut row = writer_issuer(&f, &cp, now);
+    row.commitments[1] = progress("g1", CommitmentState::EndedUnconfirmed, Some(true));
+    store_agreement(&f.host, &row, &f.master, now).await;
+    let calls = install_resolve_return(
+        &f.host,
+        Arc::clone(&f.master),
+        &f.master_did,
+        &cp_did,
+        "rec_agreement_1",
+        "r1",
+        now,
+    );
+
+    eep_return::run(&f.host, "conv_1", &f.master_did, now).await;
+
+    assert_eq!(calls.lock().unwrap()[0].0, ReturnOutcome::Close);
+    assert_eq!(r1_state(&f.host).await, CommitmentState::Closed);
+    assert_eq!(ledger_value(&f.host).await.as_deref(), Some("closed"));
+}
+
 #[tokio::test]
 async fn resolve_waits_while_an_issuer_given_commitment_is_open() {
     let f = fixture();
