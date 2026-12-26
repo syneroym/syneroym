@@ -15,6 +15,10 @@
   "holder_did": "string",
   "intent_envelope": "string",
   "intent_id": "string",
+  "issued_in": {
+    "agreement": "string",
+    "commitment_id": "string"
+  },
   "issuer_did": "string",
   "offering_title": "string",
   "proofs": [],

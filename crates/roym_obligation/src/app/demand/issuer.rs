@@ -24,6 +24,7 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
+        origin::{self, Side},
         store::{
             self, DeclineRow, DemandAnswer, EEPS, IssuerDemandRow, VersionRow, decline_key,
             issuer_demand_key,
@@ -235,6 +236,9 @@ pub(crate) async fn issuer_get<H: AppHost>(
     let (send_state, proofs, answer) =
         issuer_answer_fields(host, &row, decline.as_ref(), now).await?;
     let (revocation, revocation_reason) = super::record_status(host, &row.envelope, now).await;
+    let issued_in = origin::issued_in(host, Side::Issuer, &row.eep_id)
+        .await
+        .map_err(Response::internal_error)?;
 
     Ok(DemandGetOutput {
         record_id: record_id.to_string(),
@@ -264,6 +268,7 @@ pub(crate) async fn issuer_get<H: AppHost>(
         issuer_mailbox: None,
         answer,
         price_check: None,
+        issued_in,
     })
 }
 
