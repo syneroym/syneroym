@@ -187,6 +187,7 @@ fn tamper_quote_commitment_disclosure_for_verify(
         intent_id: None,
         quote_expires_at_secs: 10_000,
         home_exchange: None,
+        category: None,
         commitments: vec![
             helpers::sample_service_commitment("c1"),
             helpers::sample_currency_commitment("c2", &fix.master_did),

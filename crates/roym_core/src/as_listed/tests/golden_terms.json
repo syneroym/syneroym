@@ -1,5 +1,6 @@
 {
   "after-work": {
+    "category": "agriculture",
     "cancellation_terms": {
       "lang": "en",
       "text": "Free until 24 hours before",
@@ -104,6 +105,7 @@
     }
   },
   "before-work": {
+    "category": "agriculture",
     "cancellation_terms": {
       "lang": "en",
       "text": "Free until 24 hours before",
@@ -208,6 +210,7 @@
     }
   },
   "fees-methods-translations": {
+    "category": "agriculture",
     "cancellation_terms": {
       "lang": "en",
       "text": "Free until 24 hours before",
@@ -334,6 +337,7 @@
     }
   },
   "slot": {
+    "category": "agriculture",
     "cancellation_terms": {
       "lang": "en",
       "text": "Free until 24 hours before",

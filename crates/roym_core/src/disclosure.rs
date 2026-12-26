@@ -58,7 +58,7 @@ pub struct HiddenSet {
 
 pub const TERMS_SET: HiddenSet = HiddenSet {
     hidden: &["intent_id", "scope", "cancellation_terms", "refund_terms", "dispute_path"],
-    visible: &["currency", "quote_expires_at_secs", "home_exchange", "commitments"],
+    visible: &["currency", "quote_expires_at_secs", "home_exchange", "category", "commitments"],
 };
 
 pub const COMMITMENT_SET: HiddenSet = HiddenSet {

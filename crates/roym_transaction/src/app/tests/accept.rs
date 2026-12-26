@@ -113,6 +113,7 @@ pub(super) fn quote_answering(
         currency: "EUR".to_string(),
         commitments,
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("parse lang"), "Lesson deal"),
         cancellation_terms: LocalText::plain(

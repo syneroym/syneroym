@@ -264,6 +264,7 @@ fn sample_terms_two_commitments() -> DealTerms {
         currency: "EUR".to_string(),
         quote_expires_at_secs: 15000,
         home_exchange: None,
+        category: None,
         commitments: vec![
             Commitment {
                 commitment_id: "c1".to_string(),

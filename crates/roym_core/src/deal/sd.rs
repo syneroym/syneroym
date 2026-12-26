@@ -9,7 +9,7 @@ use syneroym_signed_record::{Salt, encode_disclosure};
 use crate::{
     deal::{
         CommitmentKind, DealError, DealTerms, ExtensionRef, MAX_COMMITMENTS, ResourceKind,
-        commitment_id, validate_after_graph_entries,
+        check_category, commitment_id, validate_after_graph_entries,
     },
     disclosure::{
         COMMITMENT_SET, DisclosureIndex, FieldPath, MAX_DETAILS_DISCLOSURE_BYTES,
@@ -32,6 +32,8 @@ pub struct SignedTerms {
     pub quote_expires_at_secs: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_exchange: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
     pub commitments: Vec<SignedCommitment>,
     #[serde(rename = "_sd")]
     pub sd: Vec<String>,
@@ -248,6 +250,7 @@ impl SignedTerms {
         if self.home_exchange.as_deref().is_some_and(|value| !person::is_did_key(value)) {
             return Err(DealError::HomeExchangeInvalid);
         }
+        check_category(self.category.as_deref())?;
 
         validate_sd_list(&self.sd, 5, "terms")?;
 

@@ -325,6 +325,7 @@ async fn store_sample_slot_quote(
         currency: "EUR".to_string(),
         commitments: vec![slot_comm],
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Lesson"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "24h"),

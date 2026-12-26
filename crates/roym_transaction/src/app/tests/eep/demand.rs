@@ -159,6 +159,7 @@ fn sign_demand_quote(
         currency: "EUR".to_string(),
         quote_expires_at_secs: now + 3_600,
         home_exchange: None,
+        category: None,
         commitments: vec![Commitment {
             commitment_id: "c1".to_string(),
             giver: DealRole::QuoteAuthor,

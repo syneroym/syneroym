@@ -81,6 +81,7 @@ fn build_quote(
         currency: "EUR".to_string(),
         commitments,
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Service"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "24h"),

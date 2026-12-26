@@ -32,6 +32,7 @@ use crate::app::{
 fn sample_deal_terms(now: u64) -> DealTerms {
     DealTerms {
         currency: "EUR".to_string(),
+        category: None,
         commitments: vec![
             Commitment {
                 commitment_id: "c1".to_string(),

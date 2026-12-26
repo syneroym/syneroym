@@ -85,6 +85,7 @@ impl DealTermsInput {
             currency: self.currency,
             quote_expires_at_secs,
             home_exchange: self.home_exchange,
+            category: None,
             commitments,
             intent_id: self.intent_id,
             scope: self.scope,

@@ -253,6 +253,7 @@ mod tests {
             currency: "EUR".to_string(),
             commitments: vec![],
             home_exchange: None,
+            category: None,
             intent_id: None,
             scope: LocalText::plain(en.clone(), "Scope"),
             cancellation_terms: LocalText::plain(en.clone(), "Terms"),

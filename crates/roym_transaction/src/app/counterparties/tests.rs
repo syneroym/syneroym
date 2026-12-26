@@ -18,6 +18,7 @@ fn row(id: &str, quote_author: &str, counterparty: &str, updated_at_secs: u64) -
             currency: "EUR".to_string(),
             quote_expires_at_secs: 9_999_999,
             home_exchange: None,
+            category: None,
             commitments: Vec::new(),
             intent_id: None,
             scope: text("Scope"),

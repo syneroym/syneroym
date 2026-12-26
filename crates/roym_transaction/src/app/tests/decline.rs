@@ -75,6 +75,7 @@ fn make_quote_envelope(
         currency: "EUR".to_string(),
         commitments: vec![sample_commitment("c1", "list_1", now + 1000, now + 4000)],
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Scope"),
         cancellation_terms: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "None"),
