@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    category, clock,
+    clock,
     deal::{Commitment, ResourceKind, SideTotals, side_totals},
     envelope::Response,
     intent::{self, GiveEntry, IntentKind, IntentPayload, IntentStatus},
@@ -26,6 +26,7 @@ use crate::app::{
     AGREEMENTS, AgreementRow, LEDGER, QUOTES, RecordPointerRow,
     decide::{DecisionRow, DecisionState, decision_id},
     decline_ops, disclosures, ensure_collections, get_row,
+    quote_ops::checks,
 };
 
 #[derive(Debug, Deserialize)]
@@ -296,10 +297,13 @@ fn bid_notices(
     if want.payload.status != IntentStatus::Withdrawn && want.record_id != answers_record_id {
         notices.push("answers-earlier-version".to_string());
     }
-    // Only against the version the bid answers: the category of a want may
-    // change honestly between versions.
-    if want.record_id == answers_record_id
-        && bid_category != category::deal_category(&want.payload.categories).as_deref()
+    if checks::bid_category(
+        &want.record_id,
+        answers_record_id,
+        &want.payload.categories,
+        bid_category,
+    )
+    .is_some()
     {
         notices.push("category-differs".to_string());
     }

@@ -156,7 +156,7 @@ async fn holder_checks<H: AppHost>(
     })
 }
 
-async fn store_results<H: AppHost>(
+pub(super) async fn store_results<H: AppHost>(
     host: &H,
     quote_id: &str,
     price_check: Option<PriceCheck>,

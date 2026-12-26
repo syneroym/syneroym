@@ -173,7 +173,7 @@ export function renderQuote(data?: QuoteData): HTMLElement {
     );
   }
 
-  appendQuoteChecks(card, data?.checks);
+  appendQuoteChecks(card, data?.checks, data?.answers?.kind === "want");
 
   const terms: AgreedTermsData = {
     ...data?.terms,

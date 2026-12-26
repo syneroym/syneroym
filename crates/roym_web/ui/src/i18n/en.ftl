@@ -1442,6 +1442,7 @@ quote-exchange-added = Check before you accept: this quote names an exchange. Th
 quote-exchange-none = This quote names no exchange, like the deal in which you got this promise.
 quote-exchange-not-checked = Roym cannot check the exchange of this quote. The deal in which this promise was made is not on your node.
 quote-category-differs = Check before you accept: the category of this quote is not the category of the offering you chose.
+quote-category-differs-want = Check before you accept: the category of this quote is not the category of your want.
 quote-answers-demand = Answers your request
 demand-variant-any = Any kind
 demand-no-address = Set your conversation address in your profile first.

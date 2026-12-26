@@ -57,6 +57,17 @@ describe("the checks of a received quote", () => {
     expect(exchangeText(card)).toContain(`Exchange: ${SHORT}.`);
   });
 
+  it("names the want when a bid has another category", () => {
+    stubRpc({});
+    const bid = renderQuote({
+      answers: { kind: "want" },
+      checks: { category: { expected: "agriculture" } },
+    });
+    expect(bid.querySelector(".quote-category-check")?.textContent).toBe(
+      "Check before you accept: the category of this quote is not the category of your want.",
+    );
+  });
+
   it("warns about another category, and draws nothing without checks", () => {
     const differs = renderQuote({ checks: { category: { expected: "agriculture" } } });
     expect(differs.querySelector(".quote-category-check")?.textContent).toBe(

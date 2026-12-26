@@ -11,11 +11,18 @@ export interface QuoteChecks {
   category?: { expected?: string };
 }
 
-export function appendQuoteChecks(card: HTMLElement, checks?: QuoteChecks): void {
+export function appendQuoteChecks(
+  card: HTMLElement,
+  checks?: QuoteChecks,
+  answersWant = false,
+): void {
   const exchange = exchangeLine(checks?.home_exchange);
   if (exchange) card.appendChild(exchange);
   if (checks?.category) {
-    card.appendChild(text("p", t("quote-category-differs"), "quote-category-check"));
+    const message = answersWant
+      ? t("quote-category-differs-want")
+      : t("quote-category-differs");
+    card.appendChild(text("p", message, "quote-category-check"));
   }
 }
 

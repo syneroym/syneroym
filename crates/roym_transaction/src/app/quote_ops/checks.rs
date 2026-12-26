@@ -2,6 +2,7 @@
 //! holds.
 
 use serde::{Deserialize, Serialize};
+use syneroym_roym_core::category as deal_categories;
 
 use super::issuing_home::IssuingHome;
 
@@ -47,6 +48,21 @@ pub(crate) fn home_exchange(issuing: &IssuingHome, quoted: Option<&str>) -> Home
         }
         (issuing, _) => HomeExchangeCheck::Differs { issuing: issuing.map(str::to_string) },
     }
+}
+
+/// The category check of a bid. A bid is compared only with the want version
+/// it answers, because the category of a want may change honestly between
+/// versions.
+pub(crate) fn bid_category(
+    want_record_id: &str,
+    answers_record_id: &str,
+    want_categories: &[String],
+    quoted: Option<&str>,
+) -> Option<CategoryDiffers> {
+    if want_record_id != answers_record_id {
+        return None;
+    }
+    category(deal_categories::deal_category(want_categories), quoted)
 }
 
 /// `None` when the quote names the expected category.
