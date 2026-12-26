@@ -1,17 +1,21 @@
 //! Verification logic for presentation bundles shown to third parties.
 
+use std::collections::HashSet;
+
 use syneroym_signed_record::Envelope;
 
 use super::{
+    later::{self, Failure, Step},
     settlement::reveal_settlement_views,
     types::{
         CommitmentOutcome, DealHeader, MAX_PRESENTATION_RECORD_BYTES, MAX_PRESENTATION_RECORDS,
         PRESENTATION_VERSION, Presentation, PresentationError, PresentationView, RecordCheck,
-        WriterCheck,
+        SnapshotView, WriterCheck,
     },
     validate::validate_partial_terms_fields,
 };
 use crate::{
+    commitment_failure::{self, COMMITMENT_FAILURE_VERSION, CommitmentFailurePayload},
     deal::{
         CommitmentKind, SettlementRole,
         sd::{SignedCommitment, SignedTerms},
@@ -24,9 +28,11 @@ use crate::{
     payment::{self, PaymentAcknowledgementPayload, PaymentRequestPayload},
     progress::{self, AGREEMENT_PROGRESS_VERSION, AgreementProgressPayload},
     record::{
-        RECORD_AGREEMENT_PROGRESS, RECORD_AGREEMENT_RECEIPT, RECORD_FULFILMENT_RECEIPT,
-        RECORD_PAYMENT_ACKNOWLEDGEMENT, RECORD_PAYMENT_REQUEST, RECORD_QUOTE,
+        RECORD_AGREEMENT_PROGRESS, RECORD_AGREEMENT_RECEIPT, RECORD_COMMITMENT_FAILURE,
+        RECORD_FULFILMENT_RECEIPT, RECORD_PAYMENT_ACKNOWLEDGEMENT, RECORD_PAYMENT_REQUEST,
+        RECORD_QUOTE, RECORD_STEP,
     },
+    step::{self, STEP_VERSION, StepPayload},
     transaction::{
         self, AGREEMENT_RECEIPT_VERSION, AgreementReceiptPayload, DealRole, QUOTE_VERSION,
         QuotePayload, RecordVerdict,
@@ -40,6 +46,8 @@ pub(crate) enum VerifiedRecord {
     PaymentRequest(RecordVerdict<PaymentRequestPayload>, PaymentRequestPayload),
     PaymentAck(RecordVerdict<PaymentAcknowledgementPayload>, PaymentAcknowledgementPayload),
     Fulfilment(RecordVerdict<FulfilmentReceiptPayload>, FulfilmentReceiptPayload),
+    Failure(RecordVerdict<CommitmentFailurePayload>, CommitmentFailurePayload),
+    Step(RecordVerdict<StepPayload>, StepPayload),
 }
 
 impl VerifiedRecord {
@@ -51,6 +59,8 @@ impl VerifiedRecord {
             Self::PaymentRequest(v, _) => check_from_verdict(RECORD_PAYMENT_REQUEST, v),
             Self::PaymentAck(v, _) => check_from_verdict(RECORD_PAYMENT_ACKNOWLEDGEMENT, v),
             Self::Fulfilment(v, _) => check_from_verdict(RECORD_FULFILMENT_RECEIPT, v),
+            Self::Failure(v, _) => check_from_verdict(RECORD_COMMITMENT_FAILURE, v),
+            Self::Step(v, _) => check_from_verdict(RECORD_STEP, v),
         }
     }
 }
@@ -91,6 +101,8 @@ pub fn verify_presentation(
     }
 
     let deal_records = partition_and_check_deal(&verified_records, now_secs)?;
+    let mut not_checked = Vec::new();
+    later::check(&deal_records, &mut not_checked)?;
     let writer = check_writer_binding(&deal_records);
 
     let max_disclosures = calculate_max_disclosures(&deal_records);
@@ -112,7 +124,6 @@ pub fn verify_presentation(
         reveal_settlement_views(&deal_records.settlements, &index, &mut all_used)?;
     check_all_used(&index, &all_used)?;
 
-    let mut not_checked = Vec::new();
     validate_partial_terms_fields(
         &partial_terms,
         deal_records.signed_terms,
@@ -128,6 +139,15 @@ pub fn verify_presentation(
     let records = verified_records.iter().map(VerifiedRecord::record_check).collect();
     let hidden = partial_terms.hidden.into_iter().map(|p| p.to_string()).collect();
 
+    let snapshot = deal_records.progress.map(|(v, p)| SnapshotView {
+        record_id: v.record_id.clone().unwrap_or_default(),
+        seq: p.seq,
+        state: p.state,
+        issued_at_secs: v.issued_at_secs.unwrap_or(0),
+    });
+    let failures = later::failure_views(&deal_records.failures);
+    let steps = later::step_views(&deal_records.steps);
+
     Ok(PresentationView {
         deal: deal_records.header,
         records,
@@ -135,18 +155,25 @@ pub fn verify_presentation(
         hidden,
         commitments,
         settlement: settlement_views,
+        snapshot,
+        failures,
+        steps,
         writer,
         not_checked,
     })
 }
 
-struct DealRecords<'a> {
-    header: DealHeader,
-    signed_terms: &'a SignedTerms,
+pub(super) struct DealRecords<'a> {
+    pub(super) header: DealHeader,
+    pub(super) signed_terms: &'a SignedTerms,
     quote: Option<(&'a RecordVerdict<QuotePayload>, &'a QuotePayload)>,
     receipts: Vec<(&'a RecordVerdict<AgreementReceiptPayload>, &'a AgreementReceiptPayload)>,
     progress: Option<(&'a RecordVerdict<AgreementProgressPayload>, &'a AgreementProgressPayload)>,
     settlements: Vec<&'a VerifiedRecord>,
+    pub(super) failures: Vec<Failure<'a>>,
+    pub(super) steps: Vec<Step<'a>>,
+    /// The conversation the quote, the snapshot or a settlement record names.
+    pub(super) conversation: Option<&'a str>,
 }
 
 fn verify_envelope_record(raw: &str, now_secs: u64) -> Result<VerifiedRecord, PresentationError> {
@@ -177,6 +204,16 @@ fn verify_envelope_record(raw: &str, now_secs: u64) -> Result<VerifiedRecord, Pr
             let v = payment::verify_payment_acknowledgement(raw, now_secs);
             let payload = extract_payload(v.verified, v.reason.as_deref(), v.payload.clone())?;
             Ok(VerifiedRecord::PaymentAck(v, payload))
+        }
+        (RECORD_COMMITMENT_FAILURE, COMMITMENT_FAILURE_VERSION) => {
+            let v = commitment_failure::verify_commitment_failure(raw, now_secs);
+            let payload = extract_payload(v.verified, v.reason.as_deref(), v.payload.clone())?;
+            Ok(VerifiedRecord::Failure(v, payload))
+        }
+        (RECORD_STEP, STEP_VERSION) => {
+            let v = step::verify_step(raw, now_secs);
+            let payload = extract_payload(v.verified, v.reason.as_deref(), v.payload.clone())?;
+            Ok(VerifiedRecord::Step(v, payload))
         }
         (RECORD_FULFILMENT_RECEIPT, fulfilment::FULFILMENT_RECEIPT_VERSION) => {
             let v = fulfilment::verify_fulfilment_receipt(raw, now_secs);
@@ -231,50 +268,74 @@ fn check_receipt_half<'a>(
     Ok(())
 }
 
-fn partition_and_check_deal<'a>(
-    records: &'a [VerifiedRecord],
-    now_secs: u64,
-) -> Result<DealRecords<'a>, PresentationError> {
-    let mut quote = None;
-    let mut receipts = Vec::new();
-    let mut progress_rec = None;
-    let mut settlements = Vec::new();
+/// The records of a presentation, sorted by type.
+#[derive(Default)]
+struct Collected<'a> {
+    quote: Option<(&'a RecordVerdict<QuotePayload>, &'a QuotePayload)>,
+    receipts: Vec<(&'a RecordVerdict<AgreementReceiptPayload>, &'a AgreementReceiptPayload)>,
+    progress: Option<(&'a RecordVerdict<AgreementProgressPayload>, &'a AgreementProgressPayload)>,
+    settlements: Vec<&'a VerifiedRecord>,
+    failures: Vec<Failure<'a>>,
+    steps: Vec<Step<'a>>,
+    quote_author_half:
+        Option<(&'a RecordVerdict<AgreementReceiptPayload>, &'a AgreementReceiptPayload)>,
+    counterparty_half:
+        Option<(&'a RecordVerdict<AgreementReceiptPayload>, &'a AgreementReceiptPayload)>,
+}
 
-    let mut quote_author_half = None;
-    let mut counterparty_half = None;
-
+fn collect_records(records: &[VerifiedRecord]) -> Result<Collected<'_>, PresentationError> {
+    let mut found = Collected::default();
     for vr in records {
         match vr {
             VerifiedRecord::Quote(v, p) => {
-                if quote.is_some() {
+                if found.quote.is_some() {
                     return Err(PresentationError::DuplicateRecord("quote".to_string()));
                 }
-                quote = Some((v, p));
+                found.quote = Some((v, p));
             }
             VerifiedRecord::Receipt(v, p) => {
                 check_receipt_half(
                     v,
                     p,
-                    &mut quote_author_half,
-                    &mut counterparty_half,
-                    &mut receipts,
+                    &mut found.quote_author_half,
+                    &mut found.counterparty_half,
+                    &mut found.receipts,
                 )?;
             }
             VerifiedRecord::Progress(v, p) => {
-                if progress_rec.is_some() {
+                if found.progress.is_some() {
                     return Err(PresentationError::DuplicateRecord(
                         "agreement-progress".to_string(),
                     ));
                 }
-                progress_rec = Some((v, p));
+                found.progress = Some((v, p));
             }
             VerifiedRecord::PaymentRequest(_, _)
             | VerifiedRecord::PaymentAck(_, _)
             | VerifiedRecord::Fulfilment(_, _) => {
-                settlements.push(vr);
+                found.settlements.push(vr);
             }
+            VerifiedRecord::Failure(v, p) => found.failures.push((v, p)),
+            VerifiedRecord::Step(v, p) => found.steps.push((v, p)),
         }
     }
+    Ok(found)
+}
+
+fn partition_and_check_deal<'a>(
+    records: &'a [VerifiedRecord],
+    now_secs: u64,
+) -> Result<DealRecords<'a>, PresentationError> {
+    let Collected {
+        quote,
+        receipts,
+        progress: progress_rec,
+        settlements,
+        failures,
+        steps,
+        quote_author_half,
+        counterparty_half,
+    } = collect_records(records)?;
 
     let agreement_id = determine_agreement_id(quote, &receipts, progress_rec, &settlements)?;
     check_all_records_match_agreement(
@@ -295,7 +356,7 @@ fn partition_and_check_deal<'a>(
     }
 
     let quote_conv = quote.map(|(_, p)| p.conversation.as_str());
-    check_conversation_consistency(quote_conv, progress_rec, &settlements)?;
+    let conversation = check_conversation_consistency(quote_conv, progress_rec, &settlements)?;
     check_progress_record(
         &quote_author_did,
         &counterparty_did,
@@ -323,7 +384,17 @@ fn partition_and_check_deal<'a>(
         formed_as: progress_rec.map(|(_, p)| p.formed_as),
     };
 
-    Ok(DealRecords { header, signed_terms, quote, receipts, progress: progress_rec, settlements })
+    Ok(DealRecords {
+        header,
+        signed_terms,
+        quote,
+        receipts,
+        progress: progress_rec,
+        settlements,
+        failures,
+        steps,
+        conversation,
+    })
 }
 
 fn determine_agreement_id(
@@ -454,11 +525,11 @@ fn extract_deal_terms_and_parties<'a>(
     }
 }
 
-fn check_conversation_consistency(
-    quote_conv: Option<&str>,
-    progress: Option<(&RecordVerdict<AgreementProgressPayload>, &AgreementProgressPayload)>,
-    settlements: &[&VerifiedRecord],
-) -> Result<(), PresentationError> {
+fn check_conversation_consistency<'a>(
+    quote_conv: Option<&'a str>,
+    progress: Option<(&RecordVerdict<AgreementProgressPayload>, &'a AgreementProgressPayload)>,
+    settlements: &[&'a VerifiedRecord],
+) -> Result<Option<&'a str>, PresentationError> {
     let mut expected = quote_conv;
     if let Some((_, p)) = progress {
         if let Some(exp) = expected {
@@ -489,7 +560,7 @@ fn check_conversation_consistency(
             expected = Some(conv);
         }
     }
-    Ok(())
+    Ok(expected)
 }
 
 fn check_progress_record(
@@ -523,10 +594,19 @@ fn check_progress_record(
     if p.quote_author_did != author_did || p.counterparty_did != counterparty_did {
         return Err(PresentationError::PartyMismatch);
     }
+    // The view keeps one state for each commitment, so a second one would be
+    // lost without a sign.
+    let mut listed = HashSet::new();
     for cp in &p.commitments {
         if !terms.commitments.iter().any(|c| c.commitment_id == cp.commitment_id) {
             return Err(PresentationError::CommitmentMismatch(format!(
                 "snapshot commitment '{}' not found in deal terms",
+                cp.commitment_id
+            )));
+        }
+        if !listed.insert(cp.commitment_id.as_str()) {
+            return Err(PresentationError::CommitmentMismatch(format!(
+                "snapshot lists commitment '{}' twice",
                 cp.commitment_id
             )));
         }
