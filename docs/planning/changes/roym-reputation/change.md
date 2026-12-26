@@ -385,7 +385,7 @@ Local methods, each with a row in the router's `exchange.*` or `transaction.*` t
 - `seen_at`: the first time the exchange received a proof of formation of the agreement, in any write.
 - `final_at(X)`, for party X: the first time the exchange received from X a complete snapshot, signed by the writer, in which every commitment is final. For the writer, it is also the first time the exchange received such a snapshot from anyone, because the writer signed it. So a party's own final proof shortens only its own window, and the other party can end the writer's window with the writer's own snapshot.
 - `final_at`: the later of the two parties' `final_at`, once both exist.
-- The cap: `seen_at` plus the cap of [open question 8](#open-questions).
+- The cap: `seen_at` plus 365 days ([open question 8](#open-questions)).
 
 **The windows:**
 
@@ -468,7 +468,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 | Value | First value |
 | --- | --- |
-| Writing window | 14 days after that party's final proof, never after the cap ([open question 8](#open-questions)) |
+| Writing window | 14 days after that party's final proof, never after `seen_at` + 365 days ([open question 8](#open-questions)) |
 | Resolution window | 7 days after the reveal, never earlier than 7 days after final |
 | Opinion and response text | ≤ 2 000 bytes |
 | Records in one evidence record | both receipt halves, the snapshot, ≤ 1 settlement record per commitment, ≤ 8 EEP records |
@@ -509,7 +509,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 ## Open questions
 
-Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 is new, from doc review round 1.
+Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 came from doc review round 1, and was decided the same day.
 
 1. **The evidence record size cap.**
    Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 64 KiB.
@@ -569,6 +569,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    - **(c)** 180 days, and a party whose deal is not final may extend it once, to 365 days, with a signed request.
    Recommendation: (b).
    Reason: honest deals become final, and then the window ends 14 days later, so the cap only acts on deals that never report an end. A longer cap costs only a longer wait in that rare case. (c) gives the same reach with one more record and one more rule.
+   **Decided 2026-12-26:** option (b). The owner asked the author to choose. Reason as above: the cap acts only on deals that never report an end, and 365 days covers work booked far ahead. The cost is a longer wait for a sealed opinion only when the writer never sends a final snapshot.
 
 ## Tasks
 
@@ -591,7 +592,7 @@ The owner agreed these on 2026-12-25, in the discussion before this document was
 - **D-RP-3. EEP records are shown whole**, and the `eep-issue` leak is stated. (ADR-0032, decision 5.)
 - **D-RP-4. One visible top-level category per deal**, set by the node from the intent. (ADR-0032, decision 6.)
 - **D-RP-5. Evidence and opinions only at the deal's home exchange**, one evidence record per party per agreement. "The exchange is the deal's home exchange" replaces "the subject must be listed on that exchange". The publisher need not be a member. A deal with no home exchange shows only in sources 1 and 2. (Doc review round 1 added a gate: one party has, or had, a publication at that exchange.)
-- **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement became final, and never later than 180 days after formation. (Doc review round 1: the times are the home exchange's receive times, per party, and the cap's length is [open question 8](#open-questions).) The rest follows the overview. Each party sends its opinion to the home exchange directly ([open question 7](#open-questions)). (Changed 2026-12-26 by [open question 5](#open-questions). The first agreed end, "14 days after final or after the last settlement record, whichever comes first", could close the window before the work was done.)
+- **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement became final, and never later than 365 days after the home exchange first sees the agreement. (Doc review round 1: the times are the home exchange's receive times, per party. The cap was 180 days after formation, and became 365 days by [open question 8](#open-questions).) The rest follows the overview. Each party sends its opinion to the home exchange directly ([open question 7](#open-questions)). (Changed 2026-12-26 by [open question 5](#open-questions). The first agreed end, "14 days after final or after the last settlement record, whichever comes first", could close the window before the work was done.)
 - **D-RP-7. "Not received" is evidence only:** a `not_received` field of the publisher's evidence record, for every commitment kind, on a commitment that RP-12 allows. It changes no deal state and no EEP. Obligations option A stays. (Changed 2026-12-26, owner. The first agreed form was a separate signed record that marked the commitment contested and, for `eep-return`, led to reinstatement (option C). It changed the M08C state machine and `eep::resolve`, and it let a holder take a service and get the EEP back.)
 - **D-RP-8. Source 1 in v1** is the standing card and records chosen by the participant, each labelled. Distinct counterparties, mutual pairs once. Sampling, inverse frequency, context keys and SynOrg advisories go to the backlog. The limits are stated.
 - **D-RP-9. Cartels.** The closed-group label on the reader's node, from one batched read of at most 20 reviewer DIDs, plus mutual pairs once. A label, never a penalty. The co-op and single-exchange limits are stated.
