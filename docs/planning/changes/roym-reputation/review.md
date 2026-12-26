@@ -1412,7 +1412,7 @@ fixes. Fix them before the merge, because ADR-0032 is a permanent record.
 ### Findings
 
 #### Minor
-- [ ] **P61 — minor. The text around the new 14-day rule does not agree with
+- [x] **P61 — minor. The text around the new 14-day rule does not agree with
   itself.**
   *Where:* change.md:72, 112, 163 (RP-20), 422; RP-46; "Times".
   *Problem:* (a) Line 112 promises the label "written <N> days after the work
@@ -1432,8 +1432,8 @@ fixes. Fix them before the merge, because ADR-0032 is a permanent record.
   Put the "written <N> days after" label in RP-20. Add the second exception to
   "Times". The Hub counts from the signing time. On line 72, say "14 days
   after its software tells the exchange that the deal ended".
-  *Status:* Open
-- [ ] **P62 — minor. The text says that the two asks cannot be paired; the
+  *Status:* Fixed (a0d61a81). `report-final` also stores the snapshot's signing time; RP-20 has the "written <N> days after" label; "Times" names the second exception; the Hub counts from the signing time; the user section says "after its software tells the exchange". The G2 note is applied too: the rule covers the author's first opinion only.
+- [x] **P62 — minor. The text says that the two asks cannot be paired; the
   times can still suggest a pair.**
   *Where:* ADR-0032 decision 1; change.md:71, 394, 622.
   *Problem:* Both schedules start within one day of the same event, and later
@@ -1447,4 +1447,4 @@ fixes. Fix them before the merge, because ADR-0032 is a permanent record.
   has few asks, the times can still suggest a pair". Say "daily for the first
   14 days, then weekly". Put the limit in the known limits too. No design
   change.
-  *Status:* Open
+  *Status:* Fixed (a0d61a81). The ADR, the user section, the schedule and the question 10 note now say "by their content" and "daily for the first 14 days, then weekly"; the time limit is in the known limits.
