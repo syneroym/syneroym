@@ -20,7 +20,7 @@ A participant can judge another party before a deal, from evidence (signed facts
 
 | Slice | Content | Needs |
 | --- | --- | --- |
-| G0 | Disclosure ADR. Reputation module change doc. | — |
+| G0 | Disclosure ADR. Reputation module change doc. Done (2026-12-26): [ADR-0032](../../../decisions/0032-disclosure-of-deal-evidence.md) is accepted, and the [reputation change doc](../../changes/roym-reputation/change.md) is written and reviewed, with every owner question decided and 0 open review items ([review](../../changes/roym-reputation/review.md)). | — |
 | G1a | Record checks in `roym_core`: the deal `category`, presentations with failures and steps, the proof of formation, the "not received" rule, the size rule. | G0, M08C disclosure |
 | G1b | Evidence records on the exchange: publish with an agreement, credential labels, responses, withdrawals, exchange receipts, the send queue, limits and retention. | G1a, M08F exchange |
 | G1c | The Hub: publish the outcome, responses, withdrawals, labels on records, the notice before Accept. | G1b |

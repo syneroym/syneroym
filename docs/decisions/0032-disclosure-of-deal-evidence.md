@@ -3,7 +3,7 @@
 Reader: developers who build Roym reputation, evidence and forwards, and the project owner.
 
 ## Status
-Proposed
+Accepted (2026-12-26)
 
 ## Related
 - [Roym reputation](../planning/changes/roym-reputation/change.md): the change this ADR decides for.
