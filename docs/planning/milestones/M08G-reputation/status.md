@@ -11,7 +11,7 @@ G0 has no separate implementation plan. The [reputation change doc](../../change
 | Slice | Step | Plan by | Plan review by | Implemented by | Code review by | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | G0 | Merged | Claude Opus 5.5 (Claude Code) | Claude Opus 5.6 (Claude Code), round 1; Claude Sonnet 5.6 (Claude Code), rounds 2 to 6 | — | — | ADR-0032 accepted. Every owner question of the change doc is decided. [Review](../../changes/roym-reputation/review.md): 6 rounds, 0 open. Merged in [PR #460](https://github.com/syneroym/syneroym/pull/460) (`cc28e5b0`), 2026-12-26 |
-| G1a | Not started | — | — | — | — | — |
+| G1a | Plan written | Claude Opus 5.6 (Claude Code) | — | — | — | [Plan](slice-g1a-implementation-plan.md) written 2026-12-26 on `feat/m08g-g1a-record-checks`, base `main` at `5408b5e4`. Three owner questions open (plan section 2.1). |
 | G1b | Not started | — | — | — | — | — |
 | G1c | Not started | — | — | — | — | — |
 | G2 | Not started | — | — | — | — | — |
