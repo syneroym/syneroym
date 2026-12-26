@@ -45,6 +45,8 @@ export function bidNoticeWord(code: string): string {
       return t("want-bid-notice-kind");
     case "answers-earlier-version":
       return t("want-bid-notice-earlier");
+    case "category-differs":
+      return t("want-bid-notice-category");
     case "home-exchange-not-published":
       return t("want-bid-notice-home");
     case "totals-overflow":

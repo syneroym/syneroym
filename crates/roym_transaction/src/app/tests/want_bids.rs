@@ -12,14 +12,16 @@ use syneroym_roym_core::{
     intent::IntentStatus,
     paging,
     progress::AgreementState,
-    record::RECORD_QUOTE,
+    record::{Envelope, RECORD_QUOTE},
     transaction::{self, EVENT_WANT_CLOSED, ReceiptHalf},
 };
 
 use super::{
+    as_listed_fixture::{sign_offering, want_offering},
     fixture,
     want_fixture::{
-        BidSpec, emit_catalog_get_stub, seed_bid_pointer, sign_bid, signed_want, terms_input,
+        BidSpec, emit_catalog_get_stub, seed_bid_pointer, sign_bid, sign_bid_in_category,
+        signed_want, terms_input,
     },
 };
 use crate::app::{
@@ -538,4 +540,46 @@ async fn decline_waiting_drops_a_row_whose_quote_was_already_accepted() {
     assert!(f.host.sent_cards().is_empty());
     let pointer: RecordPointerRow = get_row(&f.host, QUOTES, &qid).await.unwrap().unwrap();
     assert!(pointer.declined_at_secs.is_none());
+}
+
+#[tokio::test]
+async fn a_bid_in_another_category_than_the_want_it_answers_gets_a_notice() {
+    let f = fixture();
+    let now = f.host.now();
+    let mut payload = want_offering(now);
+    payload.categories = vec!["gardening".to_string()];
+    let (envelope, payload) = sign_offering(f.master.as_ref(), payload, now);
+    let want_id = payload.intent_id;
+    let record_id = Envelope::from_json(&envelope).unwrap().record_id().unwrap();
+    emit_catalog_get_stub(
+        &f.host,
+        envelope,
+        record_id.clone(),
+        want_id.clone(),
+        "active".to_string(),
+        now,
+    );
+    let bids = [
+        ("conv_same", record_id.as_str(), "agriculture"),
+        ("conv_other", record_id.as_str(), "home-repair"),
+        ("conv_earlier", "rec_earlier_version", "home-repair"),
+    ];
+    for (conversation, answers, category) in bids {
+        let bidder = Identity::generate().unwrap();
+        let qid = quote_id(conversation, &bidder, 1);
+        let spec =
+            spec(&bidder, &f.master_did, conversation, &qid, 1, &want_id, answers, None, now);
+        let bid = sign_bid_in_category(&spec, Some(category));
+        seed_bid_pointer(&f.host, &bid, &spec, now, None).await;
+    }
+
+    let listed = bids_at(&f.host, BidsInput { intent_id: want_id }, now).await.unwrap();
+
+    let differs = |conversation: &str| {
+        let bid = listed.bids.iter().find(|bid| bid.conversation == conversation).expect("bid");
+        bid.notices.iter().any(|notice| notice == "category-differs")
+    };
+    assert!(!differs("conv_same"));
+    assert!(differs("conv_other"));
+    assert!(!differs("conv_earlier"));
 }

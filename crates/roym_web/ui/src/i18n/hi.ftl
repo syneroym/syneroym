@@ -1562,6 +1562,7 @@ want-bid-notice-kind = चाहत बदले में वह प्रक�
 want-bid-notice-earlier = यह बोली चाहत के पुराने संस्करण का जवाब देती है।
 want-bid-notice-home = बोली उस एक्सचेंज का नाम लेती है जहाँ चाहत प्रकाशित नहीं थी।
 want-bid-notice-overflow = योग बहुत बड़े हो गए और पूरे नहीं दिखाए गए।
+want-bid-notice-category = इस बोली में आपकी चाहत से अलग श्रेणी लिखी है।
 exchanges-kind-offerings = पेशकशें
 exchanges-kind-wants = चाहतें
 want-hit-circle = { $lat }, { $lon } पर { $radius } मीटर के वृत्त में

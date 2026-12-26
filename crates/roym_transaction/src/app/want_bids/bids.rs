@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    clock,
+    category, clock,
     deal::{Commitment, ResourceKind, SideTotals, side_totals},
     envelope::Response,
     intent::{self, GiveEntry, IntentKind, IntentPayload, IntentStatus},
@@ -231,6 +231,7 @@ pub(crate) async fn bids_at<H: AppHost>(host: &H, input: BidsInput, now: u64) ->
             &want,
             answers_record_id,
             &terms.home_exchange,
+            terms.category.as_deref(),
             &gives,
             &published,
             &totals,
@@ -277,6 +278,7 @@ fn bid_notices(
     want: &OwnedWant,
     answers_record_id: &str,
     home_exchange: &Option<String>,
+    bid_category: Option<&str>,
     gives: &[Commitment],
     published: &[PublishedRow],
     totals: &SideTotals,
@@ -293,6 +295,13 @@ fn bid_notices(
     }
     if want.payload.status != IntentStatus::Withdrawn && want.record_id != answers_record_id {
         notices.push("answers-earlier-version".to_string());
+    }
+    // Only against the version the bid answers: the category of a want may
+    // change honestly between versions.
+    if want.record_id == answers_record_id
+        && bid_category != category::deal_category(&want.payload.categories).as_deref()
+    {
+        notices.push("category-differs".to_string());
     }
     let home_published = home_exchange
         .as_ref()

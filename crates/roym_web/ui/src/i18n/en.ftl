@@ -1592,6 +1592,7 @@ want-bid-notice-kind = The want does not give that kind in return.
 want-bid-notice-earlier = This bid answers an earlier version of the want.
 want-bid-notice-home = The bid names an exchange where the want was not published.
 want-bid-notice-overflow = The totals overflow and are not shown in full.
+want-bid-notice-category = This bid names another category than your want.
 exchanges-kind-offerings = Offerings
 exchanges-kind-wants = Wants
 want-hit-circle = Circle at { $lat }, { $lon } within { $radius } m
