@@ -8,7 +8,7 @@ use syneroym_roym_core::{
     envelope::Response,
     method::{
         SiblingError, call_sibling,
-        obligation::{DemandAnsweredInput, DemandGetInput, DemandGetOutput},
+        obligation::{DemandAnsweredInput, DemandGetInput, DemandGetOutput, IssuedIn},
     },
     services,
     transaction::{Answers, DealRole},
@@ -28,6 +28,11 @@ pub(crate) struct QuoteTarget {
     pub(crate) demand_record_id: Option<String>,
     pub(crate) found_at: Option<String>,
     pub(crate) category_from: CategoryFrom,
+    /// The deal that issued the demanded EEP, when the obligation service
+    /// holds its first version.
+    pub(crate) issued_in: Option<IssuedIn>,
+    /// Who issued the demanded EEP. Set for a demand only.
+    pub(crate) eep_issuer_did: Option<String>,
 }
 
 /// Which intent gives a quote its category.
@@ -106,6 +111,8 @@ pub(crate) async fn load_verified_demand<H: AppHost>(
         demand_record_id: Some(demand_record_id.to_string()),
         found_at: None,
         category_from: CategoryFrom::Intent(out.intent_id),
+        issued_in: out.issued_in,
+        eep_issuer_did: Some(out.issuer_did),
     })
 }
 

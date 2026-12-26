@@ -4,6 +4,7 @@ pub mod demand;
 pub mod home;
 pub mod input;
 pub(crate) mod issue;
+pub(crate) mod issuing_home;
 mod node_terms;
 mod received;
 #[cfg(test)]
@@ -200,11 +201,10 @@ pub(crate) async fn set_at<H: AppHost>(
     let conversation = &target.conversation;
     let counterparty_did = &target.counterparty_did;
 
-    if matches!(target.answers, Answers::Enquiry { .. }) && input.terms.home_exchange.is_some() {
-        return Err(Response::invalid_params(
-            "this node sets home_exchange for a quote that answers an enquiry",
-        )
-        .with_data(serde_json::json!({ "code": "home-exchange-set-by-node" })));
+    let set_by_node = matches!(target.answers, Answers::Enquiry { .. } | Answers::Demand { .. });
+    if set_by_node && input.terms.home_exchange.is_some() {
+        return Err(Response::invalid_params("this node sets home_exchange for this quote")
+            .with_data(serde_json::json!({ "code": "home-exchange-set-by-node" })));
     }
 
     let (sequence, supersedes, next_count) =
@@ -279,6 +279,8 @@ async fn resolve_quote_target<H: AppHost>(
                 answers: Answers::Enquiry { record_id: eid.clone() },
                 demand_record_id: None,
                 found_at: req_payload.found_at,
+                issued_in: None,
+                eep_issuer_did: None,
                 category_from: CategoryFrom::Enquiry { asked: req_payload.intent_id },
             })
         }

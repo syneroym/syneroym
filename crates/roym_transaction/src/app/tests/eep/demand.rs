@@ -66,7 +66,7 @@ pub(in crate::app::tests) fn currency_terms_input(
     }
 }
 
-fn demand_view_json(
+pub(in crate::app::tests) fn demand_view_json(
     demand_id: &str,
     role: &str,
     state: &str,

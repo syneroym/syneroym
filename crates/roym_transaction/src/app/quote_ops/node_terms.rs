@@ -20,6 +20,7 @@ use super::{
     demand::{CategoryFrom, QuoteTarget},
     home,
     input::DealTermsInput,
+    issuing_home::{self, IssuingHome},
 };
 
 /// What this node knows about an offering or a want of its own catalog.
@@ -111,9 +112,28 @@ pub(crate) async fn fill<H: AppHost>(
             .await;
         }
         Answers::Demand { .. } => {
-            terms.home_exchange = None;
+            terms.home_exchange = demand_home(host, target, warnings).await?;
         }
         Answers::Want { .. } => {}
     }
     Ok(())
+}
+
+/// A quote for a demand names the exchange of the deal that issued the EEP.
+async fn demand_home<H: AppHost>(
+    host: &H,
+    target: &QuoteTarget,
+    warnings: &mut Vec<String>,
+) -> Result<Option<String>, Response> {
+    let issuer = target.eep_issuer_did.as_deref().unwrap_or_default();
+    let found = issuing_home::read(host, target.issued_in.as_ref(), issuer)
+        .await
+        .map_err(Response::internal_error)?;
+    match found {
+        IssuingHome::Held(home) => Ok(home),
+        IssuingHome::NotHeld => {
+            warnings.push("the deal that issued this EEP is not held here".to_string());
+            Ok(None)
+        }
+    }
 }

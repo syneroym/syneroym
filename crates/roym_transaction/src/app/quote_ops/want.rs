@@ -63,6 +63,8 @@ pub(crate) async fn load_verified_want<H: AppHost>(
         answers: Answers::Want { intent_id: payload.intent_id, record_id },
         demand_record_id: None,
         found_at: None,
+        issued_in: None,
+        eep_issuer_did: None,
         category_from: CategoryFrom::Known(category),
     })
 }
