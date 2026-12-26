@@ -143,7 +143,7 @@ Code reviewed: `git diff origin/main...HEAD` at `89ed167c` (base `5408b5e4`), [P
 
 **Independence.** The same model, Claude Sonnet 5.6, wrote this code and did this review. The session strategy asks for a different tool. A review by another model is still useful before merge.
 
-**Summary:** 0 blockers, 0 major, 4 minor (R1 to R4). 4 open.
+**Summary:** 0 blockers, 0 major, 4 minor (R1 to R4). All 4 fixed by Claude Sonnet 5.6 (Claude Code), 2026-12-27.
 
 ### What was checked and found correct
 
@@ -173,7 +173,7 @@ Code reviewed: `git diff origin/main...HEAD` at `89ed167c` (base `5408b5e4`), [P
 
 *Fix.* Add one row: a `category` in quote terms does not have the form of a category code.
 
-*Status:* Open
+*Status:* Fixed (4515cbb8)
 
 #### R2 — minor — No test sends an `eep-return` failure through the verifier
 
@@ -185,7 +185,7 @@ Code reviewed: `git diff origin/main...HEAD` at `89ed167c` (base `5408b5e4`), [P
 
 *Fix.* Add a case with an `eep-return` commitment to `presentation/tests/later.rs`. A failure signed by the receiver verifies. A failure signed by the giver is refused with `party-mismatch`.
 
-*Status:* Open
+*Status:* Fixed (8f59162b). Proof: with `check_failures` comparing the signer with `commitment.giver`, only the new test (`the_receiver_of_an_eep_return_signs_its_failure`) failed. The other 6 tests of the file passed.
 
 #### R3 — minor — The thread card can accept a want bid with no category warning
 
@@ -197,7 +197,7 @@ Code reviewed: `git diff origin/main...HEAD` at `89ed167c` (base `5408b5e4`), [P
 
 *Fix.* Either set `checks.category` on the received quote card when the quote answers a want of the owner, with a line that names the want and not "the offering you chose". Or add the limit to the Deviations of the RP doc.
 
-*Status:* Open
+*Status:* Fixed (45ba2bd1). The first of the two fixes: the received bid card has `checks.category`, and its line names the want. The bid list and the card use one function. The RP doc records the difference from the plan. Proof: when the check is not saved, `the_card_of_a_bid_in_another_category_carries_the_warning` fails. Without the want flag in `renderQuote`, the new Hub test fails.
 
 #### R4 — minor — A new test uses an inline path
 
@@ -209,4 +209,4 @@ Code reviewed: `git diff origin/main...HEAD` at `89ed167c` (base `5408b5e4`), [P
 
 *Fix.* Add `use std::slice;` and call `slice::from_ref`.
 
-*Status:* Open
+*Status:* Fixed (36ced7ca)
