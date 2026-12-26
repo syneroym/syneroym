@@ -95,7 +95,7 @@ through shared database access.
 
 | Service | Runs on | Owns | Main API |
 |---|---|---|---|
-| **Web entrypoint** | Every participant's substrate | The UI bundle; nothing else | serves static assets; forwards JSON-RPC to the eight services below |
+| **Web entrypoint** | Every participant's substrate | The UI bundle; nothing else | serves static assets; forwards JSON-RPC to the nine other services |
 | **Conversation** | Every participant's substrate | Conversations, messages, delivery state, outbox, group keys, message bodies, and the search index over them. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `open`, `send`, `history`, `conversations`, `delivery-status`, `outbox`, `retry`, `search`, `delete-message`, `transcript-digest`, `group.*`, `export`/`import` |
 | **Profile & Contacts** | Every participant's substrate | Own profile, contact list, favourites, block list, reports | `profile.get/set`, `contacts.*`, `block.*`, `report.*` |
 | **Catalog** | Listing owner's substrate | Offerings and wants, their prices, areas and text | `intent.*` (incl. `verify`, `limits`/`set-limits`), `export`/`import` |
@@ -103,7 +103,8 @@ through shared database access.
 | **Scheduling** | The substrate of the party that gives a slot | Availability slots and the seat reservations on them. Only `transaction` calls the reservation hooks, and no other node can | `availability.*`, `export`/`import` (the hooks `reservation.prepare`, `.reserve`, `.confirm` and `.release` are local calls with no route from the Hub) |
 | **Transaction** | Quote author's substrate | Enquiries, bids and quotes, agreements, commitments, settlements, event log, statements. A wanter's node also receives bids on its wants and closes a want. Changes appear on the host event feed (`/_syneroym/events`, ADR-0027) | `enquiry.*`, `quote.*`, `bids`, `close-want`, `agreement.*`, `payment.*`, `fulfilment.*`, `step.*`, `eventlog.*`, `statement.*`, `deal.*` |
 | **Membership** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is) | Member list, signed membership credentials, revocations and membership-wide moderation decisions, and the authority's changes feed | Authority half: `membership.info`, `membership.status`, `membership.changes` (same-node, or an exchange on the reader list), `membership.readers`/`add-reader`/`remove-reader` (the reader list; the Hub's Readers panel), `member.*`, `credential.*`, `revocation.*`. Local authority settings: `membership.settings`/`set-settings`; `export`/`import` |
-| **Exchange** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of exchanges and trusted authorities | Publishing policy and exchange settings, published offerings and wants, search index (with `kind` and `closes_at_secs`), withdrawal marks, stored 32 KB thumbnails, own hides, membership status cache, trusted authorities, client sources, `published_to` rows and held memberships | Server half: `exchange.search`, `exchange.info`, `exchange.publish`, `exchange.unpublish`, `exchange.hide`/`unhide`/`decisions`, `exchange.drive` (sends want withdrawals, then reads the own authority and, in one batch, authorities on other nodes), `exchange.authority-states` (local; the Hub's authority list with its last-read time, stale and problem marks). Client half (local-only, one node's own list of exchanges, trusted authorities, `published_to` and search runs): `exchange.add-source`/`remove-source`/`sources`, `exchange.publish-to-source`, `exchange.published-to`, `trust.list`/`add`/`remove`, `exchange.find`, `exchange.browse-source`, `exchange.run-envelope`, `exchange.check-status` |
+| **Exchange** | SynOrg's substrate, on every installation (deployed everywhere the SynApp is; the column names where the server half *matters*, not where the component lives) — and, on a searcher's own node, that person's list of exchanges and trusted authorities | Publishing policy and exchange settings, published offerings and wants, search index (with `kind` and `closes_at_secs`), withdrawal marks, stored 32 KB thumbnails, own hides, membership status cache, friend exchanges and the wants they passed on, match jobs and the notification queue, trusted authorities, client sources, `published_to` rows and held memberships | Server half: `exchange.search`, `exchange.info`, `exchange.publish`, `exchange.forward-want` and `exchange.forwarded-match` (from a listed friend only), `exchange.unpublish`, `exchange.hide`/`unhide`/`decisions`, `exchange.drive` (sends want withdrawals, then reads the own authority and, in one batch, authorities on other nodes), `exchange.authority-states` (local; the Hub's authority list with its last-read time, stale and problem marks). Client half (local-only, one node's own list of exchanges, trusted authorities, `published_to` and search runs): `exchange.add-source`/`remove-source`/`sources`, `exchange.publish-to-source`, `exchange.published-to`, `trust.list`/`add`/`remove`, `exchange.find`, `exchange.find-for-want`, `exchange.browse-source`, `exchange.run-envelope`, `exchange.check-status` |
+| **Inbox** | Every participant's substrate | Match notifications from exchanges, the list of exchanges that may send them, and the intents that the person muted. Not in the Roym backup | `inbox.notify` (from an exchange on the list, or the exchange on the same node), `inbox.list`, `.mark-seen`, `.mute`, `.unmute`, `.mutes`; `inbox.address` and `.set-allowed` are local calls from `catalog` and `exchange` |
 
 Four rules follow from this split:
 
@@ -154,7 +155,7 @@ originally rested on two independent reasons. **Only the second survives**
    removes that entirely. This reason is untouched by M06A and still holds, so
    the entrypoint stays — as a WASM component.
 
-The entrypoint reaches the other eight services by declared dependency, which is
+The entrypoint reaches the other nine services by declared dependency, which is
 intra-app and works today.
 
 - Every Roym capability the UI uses is a public JSON-RPC method. If the UI
@@ -266,7 +267,7 @@ tests before the next begins.
 | Goal | Required contract | User scenario | Excluded | Acceptance test |
 |---|---|---|---|---|
 | A searcher can transact with a listing owner on a different install | Endpoint resolution through the discovery overlay ([ADR-0022](decisions/0022-two-tier-logical-service-discovery.md)) | Searcher on install X hires a listing owner on install Z | Automatic discovery between SynOrgs | Full R1+R2 flow passes end to end with the three parties on three separate installs. **Passed (C9).** One test walks X from Z's exchange address alone, through the registry, to a finished signed booking with Y on a third installation |
-| Group membership means something checkable | Signed membership credential with issuer, scope, and expiry; signed revocation list | Searcher checks a listing owner's guild membership | Trade licences; third-party credentials | The searcher's own node verifies signature, issuer, scope, and expiry — never the exchange that served the result. **Passed (C9).** The verdict is computed on the searcher's node from the group's signed evidence. A exchange serving a forged, expired, out-of-scope or wrong-group credential does not win; the searcher keeps its own trusted authorities list, keyed by issuer DID, and a trust add confirms the displayed DID and refuses an issuer already trusted at another address until its old row is removed |
+| Group membership means something checkable | Signed membership credential with issuer, scope, and expiry; signed revocation list | Searcher checks a listing owner's guild membership | Trade licences; third-party credentials | The searcher's own node verifies signature, issuer, scope, and expiry — never the exchange that served the result. **Passed (C9).** The verdict is computed on the searcher's node from the group's signed evidence. An exchange serving a forged, expired, out-of-scope or wrong-group credential does not win; the searcher keeps its own trusted authorities list, keyed by issuer DID, and a trust add confirms the displayed DID and refuses an issuer already trusted at another address until its old row is removed |
 | A group can enforce its rules | Signed, scoped moderation decision with source and timestamp | SynOrg suspends a member | Cross-group propagation; global blocklists | A suspended member vanishes from that exchange's results; already-cached copies show the revocation on next check, and the document does not claim instant removal. **Passed (C9).** A suspended member's listings leave that exchange's search at once; a held copy reads as it did until the searcher checks again, and the Hub says so in the same words on the Memberships screen and beside the group owner's suspend and revoke controls |
 
 ### R4 — Private group chat (**Passed 2026-09-30**)
@@ -473,7 +474,7 @@ sequenced with the Matching Fabric in M8.
 ```
 
 The searcher queries exchanges directly and verifies every result on its own
-node. A exchange can be skipped entirely when the searcher already has a link
+node. An exchange can be skipped entirely when the searcher already has a link
 or a referral.
 
 ---
@@ -707,7 +708,7 @@ Syneroym.
   and calls other apps through their APIs.
 - Roym calls services two ways, and the difference matters for what has to be
   built. A **declared dependency** (`Bind`) is fixed at deploy time and resolved
-  against Roym's own app instance — right for Roym's six services calling each
+  against Roym's own app instance — right for Roym's own services calling each
   other. A **direct service call** names a DID at runtime — the only shape that
   fits an exchange the *user* chose after deployment, since a deploy-time
   binding cannot express "the exchanges this person added last week".

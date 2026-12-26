@@ -139,7 +139,7 @@ cd "$REPO"
 mise install
 cargo build --release --bin roymctl --bin syneroym-substrate
 mise run build:test-components      # all WASM test components, incl. the web app
-mise run build:roym                 # Roym UI bundle + nine Roym WASM services
+mise run build:roym                 # Roym UI bundle + ten Roym WASM services
 ```
 
 Pre-build the two test programs that stories F11 and F12 run live (so nothing compiles on stage):
@@ -1168,7 +1168,7 @@ for n in 1 2; do
 done
 ```
 
-**Expect:** nine services deployed on each node. (Run the file paths from `$REPO`:
+**Expect:** ten services deployed on each node. (Run the file paths from `$REPO`:
 the manifest paths are relative to the repository root.)
 
 Give each Hub a gateway name, then read the host names:

@@ -746,7 +746,7 @@ Milestone 8 is split into sub-milestones, in dependency order. Each has a folder
 - [ ] **Later: analytics and insight extensions.** Exchange aggregates with the minimum group size. Suggestions on the participant's node. Insight extensions (see [Roym extensions](../roym-extensions/change.md)).
 
 **On approval**
-- [ ] Add rows to [deferred-backlog.md](../../deferred-backlog.md) for each non-goal that is postponed: multi-hop forwarding, contact queries beyond one level, index sharding to Milestone 7, the Merkle commitment option, shared EEP pools, investment features for EEPs, policy hooks and the pre-sign hook, reviewer pseudonyms and context keys, more than one currency per agreement, and exchange content rules for opinions.
+- [x] (2026-12-26) Add rows to [deferred-backlog.md](../../deferred-backlog.md) for each non-goal that is postponed: multi-hop forwarding, contact queries beyond one level, index sharding to Milestone 7, the Merkle commitment option, shared EEP pools, investment features for EEPs, policy hooks and the pre-sign hook, reviewer pseudonyms and context keys, more than one currency per agreement, and exchange content rules for opinions.
 - [x] Replace the Milestone 8 row in [roadmap.md](../../roadmap.md) with M08A to M08H (2026-10-26).
 
 ## Deviations
@@ -815,6 +815,12 @@ change doc refines each row below through its `AG-*` rows.
 
 - **VX-33 to VX-36** are met through the EM rows named in each Test cell. Federation is one hop: the client chooses 0 or 1, and `MAX_HOPS` stays 1.
 - **Close-out items done in living docs:** the requirements, the architecture, the integrated experience spec, the developer guide and the terminology describe friend exchanges.
+
+**Written at the M08F close-out audit (2026-12-26).** Every row that M08F owns is met: VX-3, VX-4, VX-6, VX-30 to VX-36, VX-56 and the record part of VX-52. This change stays `draft`. What is left:
+
+- **M08G:** VX-37 to VX-44, VX-51, the opinions part of VX-52, and VX-53.
+- **M08H:** VX-25 to VX-29.
+- **Later (analytics):** VX-47 and VX-48.
 
 ## Close-out
 
