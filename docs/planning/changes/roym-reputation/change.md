@@ -538,7 +538,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 ## Open questions
 
-Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 came from doc review round 1, and was decided the same day. Question 9 came from doc review round 2, and the owner chose option (a) the same day. Question 10 came from doc review round 3 and is open.
+Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 came from doc review round 1, and was decided the same day. Question 9 came from doc review round 2, and the owner chose option (a) the same day. Question 10 came from doc review round 3, and the owner chose option (a) the same day.
 
 1. **The evidence record size cap.**
    Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 64 KiB.
@@ -615,6 +615,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    - **(c)** The node sends nothing by itself; the person sends it by hand, or the opinion waits for the cap.
    Recommendation: (a).
    Reason: (b) tells the exchange's owner about every deal, also one nobody reviews (a therapy session on a village exchange). (c) lets a subject delay a bad opinion for a year by doing nothing. With (a), the exchange learns a deal only from a person who chose to write about it, and the final proof adds only the final states. Its cost is the asks: one request per finished deal each week until the cap, which names an agreement id and the asker. ADR-0032 decision 1 records the rule.
+   **Decided 2026-12-26, owner:** option (a).
 
 ## Tasks
 
