@@ -147,7 +147,7 @@ views do not change those answers.
   RP-4, and a test with a quote-only presentation.
   *Status:* Fixed (39ca5964)
 
-- [ ] **P3 — blocker. One party controls when the writing window ends.**
+- [x] **P3 — blocker. One party controls when the writing window ends.**
   *Where:* change.md:133 (RP-17), 287-289, D-RP-6.
   *Problem:* "Final" comes from the progress snapshot. Only the quote author's
   node writes snapshots. The text says a held-back snapshot does no harm,
@@ -173,7 +173,7 @@ views do not change those answers.
   "the agreement forms": for example, the time the exchange first sees both
   halves for the start, and the later signing time of the two halves for the
   180 days. Then change RP-17 so a test can check the exact times.
-  *Status:* Open. c7fcb586 fixed a part of it; see the round 3 note below. The
+  *Status:* Fixed (733fbd5e). The 60-day end is removed. A party's window ends only by its own final proof or the cap. An honest node sends its final proof once `opinion-state` shows the other party wrote (RP-46). The reason of question 8 is corrected again. The
   author's note was: Honest nodes send a `final-proof` by themselves
   (`exchange.report-final`); the other party's window ends at the latest 60
   days after a final proof; the longest delay and the reason of question 8 are
@@ -1165,7 +1165,7 @@ record of this question and RP-45, and no finding here.
 
 #### Blockers
 
-- [ ] **P51 — blocker. The automatic final proof sends every finished deal to
+- [x] **P51 — blocker. The automatic final proof sends every finished deal to
   the home exchange.**
   *Where:* change.md:253 (the record), 387; ADR-0032 decision 1; "What a
   participant can do after this change" (change.md:64).
@@ -1185,11 +1185,11 @@ record of this question and RP-45, and no finding here.
   shown to the person in clear words before it acts. With "no", the window
   runs to the cap. After the checks, the exchange stores only the times and
   the agreement key, not the presentation. Say it in the user section.
-  *Status:* Open
+  *Status:* Fixed (733fbd5e). Nothing goes to the exchange unless a party acts. The one exception: a final proof is sent by itself when the exchange already holds the other party's write. This is recorded in ADR-0032 decision 1, RP-46 and the user section, and put to the owner as open question 10 (recommendation (a)).
 
 #### Major
 
-- [ ] **P52 — major. `exchange.report-final` has no checks, limits or
+- [x] **P52 — major. `exchange.report-final` has no checks, limits or
   retention.**
   *Where:* change.md:339-357 (the checks), 400 (the method); RP-1, RP-40,
   RP-42.
@@ -1206,11 +1206,11 @@ record of this question and RP-45, and no finding here.
   limit, and it stores only the times (P51). Say whether it uses the 2 000
   records of one day. If it does, honest automatic sends use the budget of
   real evidence.
-  *Status:* Open
+  *Status:* Fixed (733fbd5e). RP-46: `agreement-unknown`, publish checks 1 to 6 with a complete snapshot, only the times are stored, no daily record limit, removed with the agreement's records.
 
 #### Minor
 
-- [ ] **P53 — minor. A removed signer can send the same records again.**
+- [x] **P53 — minor. A removed signer can send the same records again.**
   *Where:* change.md:365; RP-40.
   *Problem:* `remove-signer` leaves a marker that reads show. No text says
   that the marker refuses a new send. The removed records were public through
@@ -1221,9 +1221,9 @@ record of this question and RP-45, and no finding here.
   *Fix:* The marker refuses every later write of that signer. Add removal of
   all records that name one party, for many keys that deal with one member.
   Say in the known limits that a flood can fill the store in about 25 days.
-  *Status:* Open
+  *Status:* Fixed (733fbd5e). The marker refuses the signer's later writes (`signer-removed`); up to 100 signers in one call; the 25-day fill is a known limit. Rejected in part: no removal by subject, because it would remove the subject's honest reviewers with one call.
 
-- [ ] **P54 — minor. Check 6 names two different time limits.**
+- [x] **P54 — minor. Check 6 names two different time limits.**
   *Where:* change.md:352.
   *Problem:* The check says "holds, or held within `retention_secs`". The next
   sentence keeps the row for `MAX_RETENTION_SECS` (5 years), so that an EEP
@@ -1231,9 +1231,9 @@ record of this question and RP-45, and no finding here.
   *Failure case:* With a short `retention_secs`, one builder refuses the
   evidence of a redemption deal (`no-listing-here`), and another accepts it.
   *Fix:* Name one limit in check 6.
-  *Status:* Open
+  *Status:* Fixed (733fbd5e). Check 6 names only `MAX_RETENTION_SECS`.
 
-- [ ] **P55 — minor. The `counterparties` bug is not fixed on `main`.**
+- [x] **P55 — minor. The `counterparties` bug is not fixed on `main`.**
   *Where:* change.md:453 (step 4).
   *Problem:* The text says "fixed on `main` apart from this change". At this
   check `main` is `1cb8ffe2` and has no fix. The fix is uncommitted work in
@@ -1242,9 +1242,9 @@ record of this question and RP-45, and no finding here.
   `counterparties`, and contact questions find no past provider.
   *Fix:* Write that a separate change must fix it, and make G3 depend on it.
   Or merge that fix first.
-  *Status:* Open
+  *Status:* Fixed (733fbd5e). The text says a separate code change fixes it; G3 needs it merged (change.md tasks and task.md).
 
-- [ ] **P56 — minor. "Not received" can be listed before the work is due.**
+- [x] **P56 — minor. "Not received" can be listed before the work is due.**
   *Where:* RP-12 (c); the known limits.
   *Problem:* Case (c) opens 30 days after the deal formed. The work can be due
   months later. This came from my P5 fix text.
@@ -1253,9 +1253,9 @@ record of this question and RP-45, and no finding here.
   is not due.
   *Fix:* Add it to the known limits. Show the deal date and "the work may not
   be due yet" beside a claim that rests only on the 30 days.
-  *Status:* Open
+  *Status:* Fixed (733fbd5e). Known limit and the RP-13 label "the work may not be due yet" with the deal date.
 
-- [ ] **P57 — minor. A response cannot carry an EEP version.**
+- [x] **P57 — minor. A response cannot carry an EEP version.**
   *Where:* RP-8, RP-12 (b), RP-13; the `response` record (change.md:243).
   *Problem:* RP-12 (b) lets a publisher dispute an `issued` commitment by
   leaving the EEP version out of its record. A response can carry settlement
@@ -1264,9 +1264,9 @@ record of this question and RP-45, and no finding here.
   cannot show the signed version. Readers see only words.
   *Fix:* Let a response carry the subject's EEP versions of that commitment,
   and let RP-13 read them.
-  *Status:* Open
+  *Status:* Fixed (733fbd5e). A response carries `eep_records`, and RP-8 and RP-13 read them.
 
-- [ ] **P58 — minor. A different exchange on a demand quote gets no warning.**
+- [x] **P58 — minor. A different exchange on a demand quote gets no warning.**
   *Where:* RP-45.
   *Problem:* The holder's node "compares" the two exchanges. No text says what
   happens when they are different.
@@ -1275,4 +1275,4 @@ record of this question and RP-45, and no finding here.
   accepts.
   *Fix:* Warn when they are different, and name the exchange of the issuing
   agreement.
-  *Status:* Open
+  *Status:* Fixed (733fbd5e). RP-45 warns, names the issuing exchange, and blocks automatic acceptance; it also says when it cannot check.
