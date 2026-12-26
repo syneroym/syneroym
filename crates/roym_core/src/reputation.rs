@@ -1,0 +1,9 @@
+//! The rules that evidence and opinions about a deal rest on.
+//!
+//! Pure functions over records that the caller has already verified, so that
+//! every node that stores or reads them decides the same way.
+
+pub mod proof;
+
+#[cfg(test)]
+mod tests;
