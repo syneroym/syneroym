@@ -146,7 +146,7 @@ The following table lists key personas in the Syneroym ecosystem. A single perso
 <a id="glossary--terminology"></a>
 ## Glossary / Terminology
 
-**Aggregator.** A exchange-type SynOrg service that aggregates listings and credentials. It does not host or control the infrastructure of listing owners (such as a guild exchange or trade cooperative).
+**Aggregator.** An exchange-type SynOrg service that aggregates listings and credentials. It does not host or control the infrastructure of listing owners (such as a guild exchange or trade cooperative).
 
 **App Developer.** A person or organization that builds SynApps and publishes them for others to deploy. An App Developer does not necessarily host or operate any infrastructure.
 
@@ -708,9 +708,9 @@ Private SynApp services enforce an application-tier admission firewall on all in
 
 - **Caller Origin Inspection:** Inbound method dispatch inspects caller origin through the invocation host interface (`syneroym:invocation/invocation`). Calls originating from inside the local substrate installation resolve to `CallerOrigin::Internal`.
 - **Fail-Closed Rejection (`NOT_LOCAL`):** The firewall rejects inbound calls from remote nodes (`CallerOrigin::Verified` or `CallerOrigin::Anonymous`) with JSON-RPC error code `-32013` (`NOT_LOCAL`: "this method is reachable only from inside this installation"). This refusal reveals no internal service identifiers or caller DIDs to unauthorized callers.
-- **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `exchange`, `membership` and `catalog` each have one:
+- **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `exchange`, `membership`, `catalog`, `obligation` and `inbox` each have one:
   - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`exchange.search`, `exchange.info`, `membership.info`, `membership.status`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
-  - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`exchange.publish`, and `exchange.forward-want` and `exchange.forwarded-match`, which admit only the exchange's listed friends). `membership.changes` is listed `VerifiedOnly` and admits only a same-node (`Caller::Internal`) caller or a verified caller on the authority's reader list.
+  - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`exchange.publish`, and `exchange.forward-want` and `exchange.forwarded-match`, which admit only the exchange's listed friends). `membership.changes` is listed `VerifiedOnly` and admits only a same-node (`Caller::Internal`) caller or a verified caller on the authority's reader list. The five wire methods of `obligation` (`obligation.demand`, `.split`, `.acknowledge`, `.holdings` and `.deliver`) are `VerifiedOnly`. `inbox.notify` is `VerifiedOnly` and admits only an exchange on the node's allow-list, or the exchange on the same node.
 - **Default Isolation:** Services without explicit wire exception tables (such as `profile`, `transaction`, `scheduling`, `conversation` and `web`) remain internal and reject all off-node calls.
 
 ### [TXN-SLT] First-Claim Slot Reservation Concurrency Fence
