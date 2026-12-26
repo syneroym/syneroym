@@ -378,26 +378,30 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 ## Open questions
 
-Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). These are new. Question 5 reopens one agreed decision.
+Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). These were new. The owner answered all five on 2026-12-26. Question 5 changed one agreed decision (D-RP-6).
 
 1. **The evidence record size cap.**
    Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 128 KiB.
    Reason: the task asks for a measured value. Twice the measured size leaves room for larger deals.
+   **Decided 2026-12-26, owner:** as recommended.
 
 2. **The issuer's price history around redemptions.**
    Recommendation: not in v1; a backlog row.
    Reason: catalog keeps only the current offering version for others. A history needs a new record of past prices, and it is not needed to judge most deals.
+   **Decided 2026-12-26, owner:** as recommended.
 
 3. **The default for answering contact questions.**
    Options: `ask` (the person chooses each time), `auto` (the node sends every matching deal), `off`.
    Recommendation: `ask` by default, with `off` available. No `auto` in v1.
    Reason: the overview says the contact chooses. `auto` would send deal records without a person's look.
+   **Decided 2026-12-26, owner:** as recommended.
 
 4. **A bid that names a home exchange where the want is not published.**
    Today the wanter's node keeps such a bid and shows a notice (backlog). With opinions paired at the home exchange, a bidder could name an exchange it controls.
    Options: (a) keep the notice; (b) refuse the bid at Accept.
    Recommendation: (a), with the notice naming the exchange where opinions will be paired.
    Reason: the wanter sees the name and decides. Refusing would also refuse a want found through a friend exchange, where the source is not in `published_to`.
+   **Decided 2026-12-26, owner:** as recommended.
 
 5. **The end of the writing window.** (Found while writing this document. It changes D-RP-6.)
    D-RP-6, as agreed, ends the window 14 days after the agreement is final or 14 days after its last settlement record, whichever comes first. That has a flaw. Example: Ravi pays on day 1 (a settlement record), and Asha's service is due on day 20. The window then ends on day 15, before the service happens, so Ravi cannot review the service.
