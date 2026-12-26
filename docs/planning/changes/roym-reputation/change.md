@@ -541,7 +541,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 ## Open questions
 
-Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 came from doc review round 1, and was decided the same day. Question 9 came from doc review round 2, and the owner chose option (a) the same day. Question 10 came from doc review round 3, and the owner chose option (a) the same day. Question 11 came from doc review round 4 and is open.
+Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 came from doc review round 1, and was decided the same day. Question 9 came from doc review round 2, and the owner chose option (a) the same day. Question 10 came from doc review round 3, and the owner chose option (a) the same day. Question 11 came from doc review round 4, and the owner chose option (b) the same day.
 
 1. **The evidence record size cap.**
    Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 64 KiB.
@@ -619,13 +619,14 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    Recommendation: (a).
    Reason: (b) tells the exchange's owner about every deal, also one nobody reviews (a therapy session on a village exchange). (c) lets a subject delay a bad opinion for a year by doing nothing. With (a), the exchange learns a deal only from a person who chose to write about it, and the final proof adds only the final states. Its cost is the asks: one request per finished deal each week until the cap, which names an agreement id and the asker. ADR-0032 decision 1 records the rule.
    **Decided 2026-12-26, owner:** option (a).
-   **Corrected 2026-12-26, doc review round 4:** the reason said the exchange learns a deal only from a person who wrote. With the agreement id in clear, the exchange could pair the two parties' asks and learn who dealt with whom. Now the request carries a hash of the agreement id and the asker's DID, and the first ask has a random delay, so the asks of one deal cannot be paired. The exchange still sees that a person asks, and how often; ADR-0032 decision 1 says so.
+   **Corrected 2026-12-26, doc review round 4:** the reason said the exchange learns a deal only from a person who wrote. With the agreement id in clear, the exchange could pair the two parties' asks and learn who dealt with whom. Now the request carries a hash of the agreement id and the asker's DID, and the first ask has a random delay, so the asks of one deal cannot be paired. The exchange still sees that a person asks, and how often; ADR-0032 decision 1 says so. **Confirmed 2026-12-26, owner:** option (a) stays, with this correction.
 
 11. **How late the first opinion may come.** (New, from doc review round 4.)
    With question 10, no window ends early when nobody writes, so the first writer could write on any day of the cap year.
    Options: (a) keep it, and change D-RP-6; (b) the first opinion must come within 14 days after the final snapshot it carries (RP-17).
    Recommendation: (b).
    Reason: VX-43 and D-RP-6 promise 14 days, and an opinion about work from ten months ago, written in anger about something else, helps no reader. The weak point: a changed writer can sign a new final snapshot, and a party can send none. Then the label "written before the work ended" shows until a final proof shows the end. This is stated in the known limits.
+   **Decided 2026-12-26, owner:** option (b).
 
 ## Tasks
 
