@@ -88,7 +88,7 @@ views do not change those answers.
 
 #### Blockers
 
-- [x] **P1 — blocker. The person checks cannot be built as written.**
+- [ ] **P1 — blocker. The person checks cannot be built as written.**
   *Where:* change.md:254-255, 261, 284-285.
   *Problem:* The tables say "caller is the subject", "caller is the author" and
   "caller is a party". Check 1 says the signer "is the verified caller, or the
@@ -109,7 +109,26 @@ views do not change those answers.
   time, and it expires after a few minutes. `eep-holdings-request` is a model.
   Remove the on-behalf sentence from check 1. This does not narrow the
   `on_behalf` trust rule, because that rule is about a different check.
-  *Status:* Fixed (39ca5964)
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* The person is now the envelope's issuer,
+  and the state request is signed. Both are right. One part is missing.
+  change.md:275 says "an older version never replaces a newer one", but no
+  rule does this. RP-5 accepts an equal `seq`, and only the record that is
+  stored now is a no-op. A new response replaces the old one with no order at
+  all (RP-8). Withdrawals, and revisions that keep the rating, have no order
+  either.
+  *Failure case:* Ravi publishes evidence (version 1). Later he publishes
+  version 2 with `not_received`. The snapshot did not change, so `seq` is
+  equal. Asha saved version 1 from the open read. She sends it to
+  `publish-evidence`, which is `VerifiedOnly`. Version 1 replaces version 2,
+  and Ravi's complaint is gone. Readers see only "changed on". If a replay
+  counts in the daily limit, Asha can also use all of Ravi's 20 records.
+  *Fix:* A replacement must have a later signing time than the stored record,
+  or must name the stored record id in `supersedes`. Keep the ids of replaced
+  records and refuse them. State this for evidence, response, withdrawal and
+  opinion. Add a Service test: an older envelope that is sent again changes
+  nothing and uses no daily budget.
+
 
 - [x] **P2 — blocker. Nothing checks that the other party agreed.**
   *Where:* change.md:118 (RP-4), 131 (RP-15), 259-268, 317.
@@ -128,7 +147,7 @@ views do not change those answers.
   RP-4, and a test with a quote-only presentation.
   *Status:* Fixed (39ca5964)
 
-- [x] **P3 — blocker. One party controls when the writing window ends.**
+- [ ] **P3 — blocker. One party controls when the writing window ends.**
   *Where:* change.md:133 (RP-17), 287-289, D-RP-6.
   *Problem:* "Final" comes from the progress snapshot. Only the quote author's
   node writes snapshots. The text says a held-back snapshot does no harm,
@@ -154,7 +173,28 @@ views do not change those answers.
   "the agreement forms": for example, the time the exchange first sees both
   halves for the start, and the later signing time of the two halves for the
   180 days. Then change RP-17 so a test can check the exact times.
-  *Status:* Fixed (39ca5964). Times are receive times; final proof is per party, and the writer's own snapshot ends the writer's window whoever sends it. The longest delay is stated. `seen_at` defines formation for the cap.
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* Receive times and the per-party rule are
+  right. The longest delay is wrong. change.md:110 and 397 say that a sealed
+  opinion waits for the cap when the writer never sends a final snapshot. It
+  also waits when the other party sends nothing: `final_at(X)` for a party
+  that is not the writer needs an upload by that party. There is also no
+  method that sends only a final proof. So a party that wrote before the end
+  must write again to set its own `final_at`. Owner question 8 was decided on
+  the reason "the cap only acts on deals that never report an end". That
+  reason is not true.
+  *Failure case:* Asha, the writer, gives an honest bad opinion about a
+  customer who did not pay. The customer writes nothing and publishes nothing,
+  as most people will. The opinion stays sealed until `seen_at` plus 365 days,
+  then 7 more. The subject delays it by doing nothing. VX-43 means a window of
+  14 days.
+  *Fix:* When the exchange holds a complete final snapshot from either party,
+  end the other party's window a fixed time after that receipt, at the latest
+  (for example 60 days). Its own final proof can end it sooner. The writer can
+  start this clock early, so keep the time much longer than 14 days and show
+  it to the party (P45). Let a node send a final snapshot alone. Ask the owner
+  question 8 again.
+
 
 #### Major: evidence and "not received"
 
@@ -171,7 +211,7 @@ views do not change those answers.
   is a statement by the quote author, unless a signed half supports it.
   *Status:* Fixed (39ca5964)
 
-- [x] **P5 — major. The quote author can prevent "not received", and one of the
+- [ ] **P5 — major. The quote author can prevent "not received", and one of the
   two "signed statements" may not exist.**
   *Where:* change.md:127-128 (RP-12, RP-13), 241-244, D-RP-7.
   *Problem:* RP-12 accepts an id only when the snapshot says `claimed` or
@@ -191,7 +231,24 @@ views do not change those answers.
   done" only when the giver's `fulfilment-receipt` (or its payment record) is
   present. Let a response carry the subject's own settlement halves, with no
   disclosures. Then change RP-12 and RP-13 to match.
-  *Status:* Fixed (39ca5964). RP-12 now has cases (a) to (c); a response may carry the subject's settlement records.
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* Cases (a) to (c) cover the `fulfilled`
+  state and the claim that was left out. One case stays. A giver who is also
+  the writer does no work, leaves the state at `promised` and signs no giver
+  half. Case (c) needs that half. The exchange cannot see the window, which is
+  hidden, and only the writer's node marks `ended-unconfirmed`
+  (`progress_ops.rs:301`). Also, `issued` is in no case, and case (c) can
+  never apply to `eep-issue`, which has no giver half (`transition.rs:297`).
+  So "for every commitment kind" (D-RP-7) is not true.
+  *Failure case:* Asha never delivers and runs a changed node. Ravi's "not
+  received" is refused with `not-received-invalid`, a year later too.
+  *Fix:* A track never ends before `agreed_at` plus 30 days
+  (`commitment_track_end`). So accept `promised` and `payment-requested`
+  without a giver half when the later receipt half is more than 30 days old.
+  Label it "the writer's report says promised". Add a case for `issued`:
+  accept it when the record holds no EEP version of that commitment, and let a
+  response carry one.
+
 
 - [x] **P6 — major. Replacing an evidence record removes its history.**
   *Where:* change.md:119 (RP-5), 122-123 (RP-8, RP-9), 211, 215.
@@ -237,7 +294,7 @@ views do not change those answers.
   `found_at` is set and the quote has `None`. Add an RP row and a Hub test.
   *Status:* Fixed (39ca5964)
 
-- [x] **P9 — major. A hostile home exchange is not covered.**
+- [ ] **P9 — major. A hostile home exchange is not covered.**
   *Where:* change.md:97-103, 270, 376.
   *Problem:* The text says the home exchange is already trusted. But any person
   can run an exchange and publish a listing on it. Then a **party** is the home
@@ -250,7 +307,22 @@ views do not change those answers.
   time, exchange. The author keeps it and can show it. In the Hub, show who runs
   the home exchange before Accept and before writing an opinion, and warn when
   that person is the other party. Add this to the known limits.
-  *Status:* Fixed (39ca5964)
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* Exchange receipts and the known limit are
+  in (see P36 and P48 for what a receipt can do). RP-44 still misses two
+  things that P9 asked for. It puts the warning in the sentence about "another
+  exchange". In P9's own failure case Asha runs the exchange where Ravi found
+  her, so `home_exchange` equals `found_at`. And change.md:109 promises a
+  warning before writing, but no RP row tests it. The owner name also comes
+  from `exchange.info.issuer_did`, which the exchange reports about itself.
+  *Failure case:* A builder passes RP-44 and shows no warning in the case that
+  P9 described.
+  *Fix:* In RP-44, warn whenever the reported owner of the home exchange is
+  the other party, also when the exchange equals `found_at`, and also before
+  writing. Say in the known limits that a party can run an exchange under a
+  second identity.
+  Severity of what remains: minor.
+
 
 - [x] **P10 — major. The EEP evidence does not have the shape the text gives.**
   *Where:* change.md:120 (RP-6), 152 (RP-33), 199, 234, 265.
@@ -326,7 +398,7 @@ views do not change those answers.
 
 #### Major: reads, storage and labels
 
-- [x] **P14 — major. Forwarded reads can hide bad evidence, and today's limits
+- [ ] **P14 — major. Forwarded reads can hide bad evidence, and today's limits
   do not fit them.**
   *Where:* change.md:152 (RP-34), 343.
   *Problem:* There are four gaps.
@@ -350,9 +422,22 @@ views do not change those answers.
   Make the counted-apart rule a list of methods, and write the new limits for
   evidence reads. Give evidence reads their own permit, or say why sharing is
   fair. Plan the generic forward code as a task in G4.
-  *Status:* Fixed (39ca5964). Evidence reads get their own permit, one in each 4 seconds; parts keep their first record.
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* The totals and `truncated` are in. The slot
+  arithmetic is wrong. A permit is one row for each time step
+  (`forward_search.rs:254`), so two starts can be a few milliseconds apart
+  across a step border. A forwarded call holds a slot for up to 1.75 s
+  (D-EM-31), not 2.4 s. Every 4 s a border of the 2 s steps and a border of
+  the 4 s steps are at the same moment.
+  *Failure case:* At such a moment two searches and two evidence reads can be
+  open at once. All 4 `call-all` slots are taken and the drive gets none. This
+  breaks EM-37.
+  *Fix:* Allow at most 2 open forwarded calls for both kinds together, for
+  example with one shared permit row. Correct change.md:464 and add a test
+  like the EM-37 test.
 
-- [x] **P15 — major. Any two identities can fill any exchange.**
+
+- [ ] **P15 — major. Any two identities can fill any exchange.**
   *Where:* change.md:259-272.
   *Problem:* A deal can name any `did:key` as its home exchange, and that
   exchange does not agree to it. The old rule "the subject must be listed" was
@@ -367,7 +452,19 @@ views do not change those answers.
   let new records push out old bad ones. Consider this gate: at least one party
   has, or had, a listing or a want on this exchange. It still accepts Want-Bid
   deals, because the wanter published there.
-  *Status:* Fixed (39ca5964). Gate and per-person limit added. No per-subject limit: a cartel could fill it with praise and block real bad records.
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* The gate and the limit for each person are
+  in. They do not stop the failure case. With an open publishing policy one
+  listing passes the gate, and identities are free. With members only, one
+  member M is still enough: many new keys sign deals with M, each passes the
+  gate, and each may write 20 records a day.
+  *Failure case:* 2 500 keys fill 50 000 records in one day. After that every
+  honest record gets `store-full`, for up to the retention time. The exchange
+  owner has no method to remove the false records.
+  *Fix:* Add a limit of accepted records a day for the whole exchange, so a
+  flood takes weeks. Give the owner a method that removes all records of one
+  signer. If v1 does neither, state it as a known limit with a backlog row.
+
 
 - [x] **P16 — major. The retention setting can delete an opinion before it is
   published.**
@@ -456,7 +553,7 @@ views do not change those answers.
   and `TERMS_SET.visible`.
   *Status:* Fixed (39ca5964)
 
-- [x] **P21 — major. An opinion can be written and published before the work.**
+- [ ] **P21 — major. An opinion can be written and published before the work.**
   *Where:* change.md:133 (RP-17), 289-292, D-RP-6.
   *Problem:* The window opens at formation. When both opinions are in, the reveal
   happens at once, and seven days later they are published. After that, no
@@ -473,7 +570,18 @@ views do not change those answers.
   from the latest visible time, or let a party that is not final yet ask for more
   time. Or state clearly that deals booked more than about 6 months ahead cannot
   be reviewed. The owner should see this effect of question 5.
-  *Status:* Fixed (39ca5964). The resolution window ends no earlier than 7 days after final, and early opinions get a label. The cap's length is new open question 8 (owner).
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* The label and the cap question are done.
+  The new end rule has no value when one party never sends final proof.
+  change.md:387 says `final_at` exists only when both parties have one.
+  change.md:394 and RP-20 use it.
+  *Failure case:* Asha and Ravi both write on day 1. Ravi's opinion has a
+  snapshot that is not final, and he sends nothing more. One builder publishes
+  on day 8. Another waits for `final_at`, so nothing is published before the
+  cap. Both can say they pass RP-20.
+  *Fix:* Say what `final_at` is when only one party has final proof (for
+  example, the writer's `final_at`). Add this case to the RP-20 test.
+
 
 - [x] **P22 — major. The slices do not build in order.**
   *Where:* change.md:433-437; `M08G-reputation/task.md`.
@@ -492,7 +600,7 @@ views do not change those answers.
   the same change. The document names it as the source for the order.
   *Status:* Fixed (39ca5964). Also updated the M08G task.md slice table.
 
-- [x] **P23 — major. The local side is not designed.**
+- [ ] **P23 — major. The local side is not designed.**
   *Where:* change.md:276, 251-258, 282-285.
   *Problem:* `exchange.send-evidence { agreement }` cannot work. `exchange` has
   no edge to `transaction`, so it cannot read the deal. The reverse edge exists,
@@ -507,7 +615,22 @@ views do not change those answers.
   the service, the caller and the errors. Add a send queue with retries, like the
   want withdrawals in `exchange.drive`, and show "waiting to send" in the Hub.
   Say what a send after the window's end does.
-  *Status:* Fixed (39ca5964). `transaction` signs; `exchange.send-reputation { envelope, home_exchange }` queues; local method table added.
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* The send methods and the queue are in (the
+  queue itself is P36). Reading is still missing, and P23 named it. Every
+  `exchange.*` row in `router.rs` is a local owner method, so the Hub needs
+  client methods that read `exchange.evidence` and `counterparty-sets` at
+  another exchange, like `exchange.shop-call`. None is listed. There is also
+  no limit on checking. change.md:465 says the reader's node verifies every
+  record it shows, and one 768 KiB page can hold several hundred signed
+  envelopes. Search allows at most 70 for one find (EM-19), and 80 full
+  results used about 73 % of the WASM instruction limit.
+  *Failure case:* A reader opens the view of a subject with many records. The
+  call stops at the instruction limit, and the column stays empty.
+  *Fix:* Add the two client methods with their routes. Say how many envelopes
+  one call may check, and check the rest when the reader opens a record. Add a
+  worst-case test on the WASM build, as EM-19 has.
+
 
 #### Minor
 
@@ -524,7 +647,7 @@ views do not change those answers.
   graph in one call.
   *Status:* Fixed (39ca5964)
 
-- [x] **P25 — minor. The hash of the contact question is not exact.**
+- [ ] **P25 — minor. The hash of the contact question is not exact.**
   *Where:* change.md:140 (RP-23), 304-313.
   *Problem:* The text does not say how the salt and the hash are written, or
   which DID text is hashed. The same salt goes to all contacts, so two contacts
@@ -537,7 +660,16 @@ views do not change those answers.
   the DID, output as lower-case hex) and one test vector. Use a new salt for each
   contact. Leave the subject out of the receivers. Ask with `limit: 500`, count
   only formed deals, and state the 500 limit.
-  *Status:* Fixed (39ca5964)
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* The encoding is clear and the hash of the
+  test vector is right (computed again). The DID form is wrong. change.md:420
+  says `did:key:z…`, and the vector uses `did:key:z6Mk…`. This product makes
+  only `did:key:h…`, and `resolve_did_z32` refuses other forms
+  (`identity/src/substrate.rs:150`).
+  *Failure case:* A developer builds the hash input or a test from a DID form
+  that no record holds.
+  *Fix:* Write `did:key:h…`, and compute the vector again with such a DID.
+
 
 - [x] **P26 — minor. An EEP holder with no deal cannot publish.**
   *Where:* change.md:118 (RP-4), 194-201.
@@ -549,7 +681,7 @@ views do not change those answers.
   when EEPs can be passed on (M08H).
   *Status:* Fixed (39ca5964)
 
-- [x] **P27 — minor. The states for responses and withdrawals are not clear.**
+- [ ] **P27 — minor. The states for responses and withdrawals are not clear.**
   *Where:* change.md:122 (RP-8), 136 (RP-20), 211, 291.
   *Problem:* RP-8 and the `response` record allow a response only to a
   **published** opinion. The resolution window allows one before that. A revision
@@ -560,7 +692,19 @@ views do not change those answers.
   *Fix:* Add a small state table: sealed, revealed, published, withdrawn, and
   which method each state accepts. Key a response by agreement and author, as in
   P6.
-  *Status:* Fixed (39ca5964)
+  *Status:* Open. 39ca5964 fixed a part of it.
+  *Still wrong (round 1 confirm):* The table has no `withdrawn` state, which
+  P27 asked for. The text also does not say that `supersedes` must name the
+  version that is stored now.
+  *Failure case:* After the reveal Asha reads a `0` from Ravi. She withdraws
+  her `2`. Then she writes a new opinion with a `0` and no `supersedes`. RP-19
+  speaks only of a revision, so a builder can accept it. That is the revenge
+  rating that VX-44 stops.
+  *Fix:* Add the `withdrawn` row. After a withdrawal refuse every new write
+  from that author (`withdrawn`). Treat every write after the first one as a
+  revision: it must name the stored record id.
+  Severity of what remains: major.
+
 
 - [x] **P28 — minor. Public evidence can show what a sealed opinion says.**
   *Where:* change.md:226, 241.
@@ -638,3 +782,310 @@ views do not change those answers.
   the person met the subject, then the person's own list. Define "support" as
   "source 2 has no answer that holds a deal".
   *Status:* Fixed (39ca5964)
+
+## Doc review round 1, fixes confirmed — Claude Sonnet 5.6 (Claude Code, high effort), 2026-12-26
+
+Checked at `d5b7e5a0`, the tip of `claude/roym-reputation-change-doc-cd3c96`.
+The code is the same as `main` at `1cb8ffe2`. "change.md:N" is a line at
+`d5b7e5a0`. No code was built or tested. The only run was the hash of the
+contact-question test vector.
+
+**Summary of open items:** 3 blockers, 16 major, 7 minor (26 open).
+
+- Confirmed fixed (24): P2, P4, P6, P7, P8, P10, P11, P12, P13, P16, P17,
+  P18, P19, P20, P22, P24, P26, P28, P29, P30, P31, P32, P33, P34. What is
+  left of P4 is in P46, of P6 in P1, and of P12 in P43.
+- Reopened, partly fixed (10): P1, P3 (blockers); P5, P14, P15, P21, P23, P27
+  (major); P9, P25 (minor). Each has a note in its place above.
+- New (16): P35 to P50.
+
+Two items need the owner: P35 (the exchange of a redemption deal) and P3
+(open question 8).
+
+### What was checked and found correct
+
+- **Links.** Every file link and line link in change.md and ADR-0032 points at
+  the item that the text names.
+- **Facts.** Facts 18 to 21 match the code. Fact 12 does not (P37).
+- **Hash.** The test vector's SHA-256 value is right for its input.
+- **Sizes.** The 16-commitment estimate (about 47 KB with one settlement record
+  for each commitment) follows from the measured table.
+- **Slices.** Every RP row is in a slice, and the M08G `task.md` table agrees
+  with change.md.
+- **Backlog.** Each "Not in v1" item has a row, and the bid row has the owner's
+  decision.
+- **As-listed Accept.** `same_terms` already refuses another home exchange, so
+  RP-44's rule for a missing one closes the last gap.
+- **Owner rules.** No merged score, no migration, no legal gate on EEPs,
+  nothing presents EEPs as investments, and the `on_behalf` trust rule is not
+  narrowed.
+
+### Open questions — reviewer view
+
+The owner has decided all eight. These views do not change the decisions.
+
+1. **Size cap.** Agree with 64 KiB.
+2. **Price history.** Agree, not in v1.
+3. **Default `ask`.** Agree. Fix P41 first, or a passed-on question shows the
+   wrong name and the person approves it.
+4. **A bid that names another home exchange.** Agree with the notice. It is not
+   enough alone, because the exchange reports its own owner (P9).
+5. **End of the writing window.** Option (a) is the right aim. The rule that
+   builds it still has gaps (P3, P45).
+6. **Where the code lives.** Agree with `exchange`.
+7. **No relay.** Agree. A direct call works, but the client must be able to
+   read the reply (P36).
+8. **Length of the cap.** Please look at it again. The stated reason is not
+   true (P3). With P3 fixed, 365 days is reasonable. Also count from the other
+   party's signing time (P40).
+
+### Findings
+
+#### Blockers
+
+- [ ] **P35 — blocker. A redemption deal can never carry "not received".**
+  *Where:* change.md:194 (fact 10), 321, 340 (check 4), 594 (D-RP-5);
+  `crates/roym_transaction/src/app/quote_ops.rs:230-231`.
+  *Problem:* A quote that answers an EEP demand gets no home exchange: the
+  node sets `None`. So a redemption deal of this kind is refused at every
+  exchange (`not-home-exchange`): no "not received", no failed `eep-return`,
+  no opinion. D-RP-7 keeps option A because the holder still has a visible
+  dispute. At an exchange there is none. Source 1 shows what the subject
+  chooses to show. Source 2 reaches only the holder's own contacts, and its
+  cards have no `not_received` field.
+  *Failure case:* Ravi holds Asha's EEP and demands redemption. Asha quotes,
+  Ravi accepts and returns the EEP. Asha claims the delivery and does nothing.
+  The EEP closes (option A). Ravi cannot publish anything at any exchange, and
+  Asha's next customers see nothing.
+  *Fix:* Give a demand quote the home exchange of the agreement that issued
+  the EEP (follow split parts back where the node holds them). The holder's
+  node compares it and shows the RP-44 notice. Add an RP row and a two-node
+  test. Where the issuing deal had none, state it. The owner should see this,
+  because D-RP-7 rests on the visible dispute.
+  *Status:* Open
+
+#### Major
+
+- [ ] **P36 — major. The send queue cannot return the receipt or the refusal
+  code.**
+  *Where:* change.md:329-333, 351, 372; RP-41;
+  `crates/wit_interfaces/wit/proxy/proxy.wit:259-288`;
+  `crates/router/src/proxy/outbox_forwarding.rs:272`;
+  `crates/roym_core/src/dual_build.rs:62-69`;
+  `crates/roym_exchange/src/api.rs:58`.
+  *Problem:* "As it sends want withdrawals" means `enqueue_tracked`. Its
+  status is `pending`, `deposited`, `delivered`, `rejected` or `given-up`,
+  with no reply body. A refused call is `rejected` with the code
+  `call_failed`. And a wire error reaches the queue as a failure only when the
+  method is in `QUEUED_WIRE`. If not, the queue counts it as `delivered`.
+  *Failure case:* The exchange refuses Ravi's opinion with `window-closed`.
+  The Hub shows "sent", or a failure with no reason. An accepted opinion
+  brings no receipt, so the defence against a home exchange that drops it (P9)
+  does not exist.
+  *Fix:* Say how the client reads the reply. For example, after `delivered` or
+  `rejected`, make one direct call with the same envelope and store the
+  receipt or `data.code`. So all four writes must answer the same envelope
+  with the stored receipt. Add the write methods to `QUEUED_WIRE`. Say which
+  refusals are tried again: the queue does this only for the messages
+  `rate-limited` and `retry-later`. When the home exchange is this node, apply
+  the write in the process, as withdrawals do.
+  *Status:* Open
+
+- [ ] **P37 — major. `counterparties` returns the owner's own DID.**
+  *Where:* change.md:196 (fact 12), 424-431, RP-24;
+  `crates/roym_transaction/src/app/counterparties.rs:47-48`; `app.rs:233`;
+  `crates/roym_web/ui/src/exchanges/personal_rank.ts`.
+  *Problem:* An agreement row stores the two roles. `counterparty_did` is the
+  party with the counterparty role, not "the other party". `counterparties`
+  reads only that field. `owner_role_and_counterparty` does this correctly and
+  is not used here. So for every deal where the node's owner was the customer,
+  the result is the owner.
+  *Failure case:* Ravi booked Dev. Asha asks her contact Ravi about Dev.
+  Ravi's node finds only Ravi's own DID and sends nothing. So source 2 is
+  empty for the most common case, a customer's experience of a provider. The
+  same bug is live on `main`: personal ranking (M08F) never raises a provider
+  that the person dealt with. Found by reading the code, not by a run.
+  *Fix:* Use `owner_role_and_counterparty` in `counterparties` and in the
+  answer code. Add a test where the owner is the counterparty. A node never
+  matches its own DID. The fix on `main` does not need this document.
+  *Status:* Open
+
+- [ ] **P38 — major. State for one agreement must also name the two parties.**
+  *Where:* change.md:385, 393, 492; RP-18, RP-35.
+  *Problem:* The agreement id is the quote record id. The quote is left out,
+  so nothing proves that an id belongs to the two signers: any two keys can
+  sign two receipt halves with any id. The text keys `seen_at`, pairing and
+  "both opinions are in" by the agreement.
+  *Failure case:* Asha's opinion about Ravi is sealed. Ravi knows the id. He
+  signs two receipt halves with the same id between two new keys and sends one
+  opinion. If "both opinions are in" counts by id, Asha's opinion is revealed.
+  Ravi reads it with `opinion-state` and only then writes. This breaks VX-43.
+  *Fix:* The key of all state for one agreement is the agreement id and the
+  two party DIDs. Pair an opinion only with the opinion whose author is its
+  subject and whose subject is its author. Keep `seen_at` under the same key,
+  and never remove it by retention. Add a Service test with this attack.
+  *Status:* Open
+
+- [ ] **P39 — major. A changed writer can still block "not received".**
+  *Where:* change.md:318, 339 (check 3); RP-12.
+  *Problem:* Evidence needs a snapshot, and only the writer signs snapshots.
+  RP-12 also refuses `cancelled` and `failed`. A presentation holds no record
+  that proves a cancellation to a third person, so the writer's word is all
+  there is. So "the writer cannot block it" is not true.
+  *Failure case:* (1) Asha's changed node countersigns and never sends a
+  snapshot. Ravi cannot publish any evidence about Asha. (2) Asha marks her
+  own commitment `cancelled`. Readers see "cancelled", and Ravi cannot dispute
+  it.
+  *Fix:* Accept evidence without a snapshot, label it "the writer sent no
+  progress report", and allow `not_received` for each commitment that the
+  subject gives. Allow it on `cancelled` and `failed` when the publisher is
+  not the writer, and show both statements. Correct change.md:318.
+  *Status:* Open
+
+- [ ] **P40 — major. The writing window of an old deal can open years later.**
+  *Where:* change.md:385, 388, 392; D-RP-6.
+  *Problem:* The cap counts from `seen_at`, the first time the exchange gets a
+  proof. Before that no window runs. The overview's window is 14 days after
+  the agreement closes.
+  *Failure case:* A deal ended in 2027 and nobody published. In 2030 Ravi is
+  angry and writes a `0` with the final snapshot. The windows of both parties
+  open in 2030. Asha has 14 days from that upload and may not know it (P45).
+  *Fix:* Also end a party's window 365 days after the signing time of the
+  other party's receipt half, taken from the author's own write. An author
+  cannot change the other party's signing time. Show the date of the deal with
+  each opinion.
+  *Status:* Open
+
+- [ ] **P41 — major. Another person can pass a contact question on.**
+  *Where:* change.md:261-263, 417-431; RP-24.
+  *Problem:* The question names no addressee and no conversation. Step 1
+  checks that "the asker" is in Contacts and does not say how the asker is
+  known. Other cards name their conversation and are refused in any other one
+  (`sync/cards.rs:48`).
+  *Failure case:* Ravi asks the contacts about Dev. Asha gets the question and
+  forwards the card to Mira, who has Ravi in Contacts. Mira's node reads the
+  signer and accepts, and the Hub says "Ravi asks". Mira agrees. The answer
+  goes to the conversation that brought the card, so Asha gets Mira's deals
+  with Dev.
+  *Fix:* The question carries `conversation`, as other cards do. A node
+  answers only when the signer is the contact whose conversation address is
+  the other side of this conversation. It ignores a `question_id` that it has
+  seen.
+  *Status:* Open
+
+- [ ] **P42 — major. The asker does not check that the contact took part in
+  the deal.**
+  *Where:* change.md:435; RP-36.
+  *Problem:* The asker's node checks each deal with the proof of formation.
+  That proves that two parties signed. It does not say that one of them is the
+  contact and the other is the subject, or that the contact wrote the opinion.
+  "First-hand only" is a rule for the sender only.
+  *Failure case:* Mira's changed node sends deals between the subject and keys
+  that Mira made, or records of other people. The asker's Hub shows them as
+  "from your contact Mira".
+  *Fix:* Accept a card only when the contact that got the question signed it,
+  `question_id` matches, the two parties of the deal are that contact and the
+  subject, and an opinion's issuer is that contact. Add a test for each rule.
+  *Status:* Open
+
+- [ ] **P43 — major. Source 1 still carries the quote.**
+  *Where:* RP-2, change.md:441; ADR decision 1;
+  `crates/roym_transaction/src/app/present_ops.rs:49-68`.
+  *Problem:* The ADR says the quote is never part of evidence, but only the
+  exchange and contact answers refuse it. RP-2 forbids disclosures only, and
+  `deal.present` includes the quote by default. `answers` names the want's
+  `intent_id`.
+  *Failure case:* A bidder shows a past deal to a new customer. The customer
+  follows `intent_id` to the old want and reads the location, budget and
+  description (ADR decision 2).
+  *Fix:* RP-2: reputation presentations and forwards carry no disclosures and
+  no quote. The Hub passes `include.quote = false`. Add a Hub test.
+  *Status:* Open
+
+- [ ] **P44 — major. A direct read has no totals, so praise can hide bad
+  records.**
+  *Where:* RP-10, RP-34; change.md:332, 463.
+  *Problem:* Only a friend's part gives the total and the counts of withdrawn
+  and `not_received` records. The exchange's own answer gives the 20 newest.
+  P14 fixed this for friend parts only.
+  *Failure case:* Asha has one "not received" against her. She makes ten keys
+  and publishes 40 small good deals. The reader sees page 1: all good. No
+  number says that there is a disputed record further down.
+  *Fix:* Every answer gives the number of evidence records, how many are
+  withdrawn, how many list `not_received`, and the number of opinions. The Hub
+  shows these numbers and can show disputed records first and low ratings
+  first. No merged score is needed.
+  *Status:* Open
+
+- [ ] **P45 — major. A party cannot know when its window ends.**
+  *Where:* change.md:372, 381, 386.
+  *Problem:* The times are at the exchange. `opinion-state` returns only
+  `sealed`, `revealed` or `published`. An upload by the other party can start
+  the writer's 14 days. So the Hub cannot show "less than 2 days left".
+  *Failure case:* Ravi writes early with a final snapshot. Asha's 14 days
+  start, and her node knows nothing. She writes on day 20 and gets
+  `window-closed`.
+  *Fix:* `opinion-state` also returns the end of the caller's window, and
+  whether final proof or the cap set it, also while sealed. The node asks
+  after the deal is final, and then once a day. State that this tells the
+  caller that a final snapshot arrived, not what came with it.
+  *Status:* Open
+
+#### Minor
+
+- [ ] **P46 — minor. A state in evidence is the writer's word at one time.**
+  *Where:* change.md:310; RP-5, RP-13.
+  *Problem:* change.md:310 says the view labels such states (RP-13), but RP-13
+  covers only the `not_received` ids. "Time ran out" reads as a fact. A
+  response cannot carry a newer snapshot.
+  *Failure case:* Ravi publishes right after the deal forms, with everything
+  `promised`. Asha does the work. Readers still see "promised", and Asha
+  cannot add the newer report.
+  *Fix:* Label each state "the writer's report of <date>" unless a signed half
+  supports it. Let a response carry a later writer snapshot, and show both.
+  *Status:* Open
+
+- [ ] **P47 — minor. The EEP check asks for a name that is hidden.**
+  *Where:* RP-6; change.md:300; `crates/roym_core/src/disclosure.rs:75`.
+  *Problem:* "An EEP the deal names" is the commitment's `eep` field. It is a
+  hidden field, and evidence has no disclosures.
+  *Failure case:* A builder reads the field, finds nothing and refuses every
+  `eep-return` record, or drops the check.
+  *Fix:* Tie a record to the deal by the version's cause (`issued`, `returned`
+  and `reinstated` name the agreement and commitment), or by the `eep_id` that
+  an `eep-issue` commitment gives. Accept a demand or decline only when one of
+  these gives its `eep_id`.
+  *Status:* Open
+
+- [ ] **P48 — minor. A third person cannot check an exchange receipt.**
+  *Where:* change.md:109, 220, 258-260, 351;
+  `crates/core/src/record_signer.rs:118-126`.
+  *Problem:* The deal names the exchange's routing id. The exchange signs with
+  another key: the host derives the service key from the routing id, or the
+  owner's delegated key signs. Only `exchange.info`, which the exchange
+  reports about itself, links the key to the id.
+  *Failure case:* Ravi shows a receipt. Asha, who runs the exchange, says that
+  the key is not hers. Nobody can decide it.
+  *Fix:* Say which key signs. The author's node stores the key that
+  `exchange.info` gave before the write. Change change.md:109: the receipt
+  convinces only a person who trusts that link.
+  *Status:* Open
+
+- [ ] **P49 — minor. ADR decision 1 does not cover two record types.**
+  *Where:* ADR-0032, decision 1; change.md:77; RP-6, RP-16.
+  *Problem:* Decision 1 lists receipt halves, the snapshot and settlement
+  records. The design also shows `commitment-failure` and `step`. change.md:77
+  cites decision 6 for them, which is about the category only.
+  *Failure case:* A developer reads the ADR as the list of what may be shown
+  and refuses a `commitment-failure`.
+  *Fix:* Add both records and their visible fields to decision 1 (the ADR is
+  still Proposed). Correct the citation.
+  *Status:* Open
+
+- [ ] **P50 — minor. No RP row has a Parity test.**
+  *Where:* change.md:123 and the criteria table.
+  *Problem:* The text defines "Parity" (both builds), and no row uses it.
+  *Failure case:* A check works in the native build and stops at the
+  instruction or time limit in WASM. No test sees it.
+  *Fix:* Add Parity to RP-4, RP-10, RP-12, RP-18, RP-24 and RP-34.
+  *Status:* Open
