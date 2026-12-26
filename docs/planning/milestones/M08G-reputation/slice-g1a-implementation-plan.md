@@ -314,8 +314,12 @@ Only the issuer signs `issued_in`. Without these checks, a version that names an
 same two people would be compared with the wrong exchange, and the line could say "same". The code
 that files an `eep` card makes the same checks today
 ([sync/eep.rs](../../../../crates/roym_transaction/src/app/sync/eep.rs#L126)), but
-`obligation.receive` does not. So this step does not depend on how the version arrived. One case
-stays open: the issuer owes this holder two EEPs in two deals, and names the wrong one of the two.
+`obligation.receive` does not. A version 1 can also arrive without a card, in the answer to a
+holdings request
+([receive.rs](../../../../crates/roym_obligation/src/app/receive.rs#L332)), and nothing compares that
+one with the deal. So this step does not depend on how the version arrived. One case stays open: the
+version names another deal of the same two people in which the issuer also promised this holder an
+EEP.
 
 **D-G1a-6. The checks are stored as one field.** `RecordPointerRow` gets one field, `checks`. About
 27 places build this row, so two fields would touch each of them twice. `price_check` stays as it is.
@@ -873,11 +877,20 @@ Put new unit tests in new files. `presentation/tests.rs` has 754 lines, `tests/e
 | T23 | Two nodes: a deal with a home exchange issues an EEP, the holder sends a demand, the issuer quotes; the quote names that exchange and the holder's thread says `same`. In the existing test, whose deal has no exchange, the holder's thread says `none`. | `roym_eep_demand_e2e.rs` | RP-45 |
 | T24 | Story 81 shows the line | `demo/81-roym-eep-demand.spec.ts` | the visible path |
 
-For T23, the fixture's deal has no exchange. Build a second one: `establish_synorg` on the issuer's
-node, `exchange.publish` of its offering, and an enquiry from the holder with `intent_id` and
-`found_at`. Then call `issue_eep_to_holder` with that enquiry. It sends quote terms with no
-`intent_id`, as the Hub does, so this test also proves that the node takes the id from the enquiry.
-Do not add an `intent_id` to its terms, and do not copy the function.
+For T23, the fixture's deal has no exchange. Build a second one, on the issuer's node first:
+
+1. `establish_synorg`, then `credential.issue` to the owner. The exchange admits only members, and
+   the owner is not one without a credential. `set_up` in
+   [roym_friend_exchanges_e2e.rs](../../../../crates/substrate/tests/roym_friend_exchanges_e2e.rs#L34)
+   shows both calls.
+2. [`publish_offering_to`](../../../../crates/substrate/tests/common/roym_match.rs#L75) with the
+   issuer's own exchange, `node.dids["exchange"]`, and a category that the exchange lists. It calls
+   `exchange.publish-to-source` and returns the intent id. Do not use `exchange.publish`: it writes
+   no `published_to` row, and without that row the deal gets no home exchange.
+3. An enquiry from the holder with that `intent_id`, and `found_at` set to the same exchange DID.
+4. `issue_eep_to_holder` with that enquiry. It sends quote terms with no `intent_id`, as the Hub
+   does, so this test also proves that the node takes the id from the enquiry. Do not add an
+   `intent_id` to its terms, and do not copy the function.
 
 For T22, the `evidence` record type does not exist yet. Build its payload as JSON with the fields of
 "Records" in the RP doc, and sign it as a test record type.
@@ -947,7 +960,7 @@ fields". Both stay true. The notice for enquiries before Accept (RP-44) needs no
 | Document | Change |
 | --- | --- |
 | [system-architecture.md](../../../system-architecture.md#L1233) | the `quote` row and the `agreement-receipt` row: visible `home_exchange` and `category`; what a presentation can carry |
-| [developer-guide.md](../../../developer-guide.md#L2980) | `deal.present` with `failures` and `steps`; the new view fields; `category` and its refusal; who sets `home_exchange` for a demand; `issued_in` in `demand.get` |
+| [developer-guide.md](../../../developer-guide.md#L2980) | `deal.present` with `failures` and `steps`; the new view fields; `category` and its refusal; who sets `home_exchange` for a demand; `issued_in` in `demand.get`. In the text about [`quote.set` for an enquiry](../../../developer-guide.md#L2968): the node takes `intent_id` from the enquiry when the input has none and the own catalog holds that offering; so a slot of another offering needs that offering's id in `terms.intent_id`, else `slot-not-in-offering`; `category-read-failed` |
 | [roym-integrated-experience-spec.md](../../../roym-integrated-experience-spec.md) | the exchange line on a quote that answers a demand; the bid notice |
 | [system-requirements-spec.md](../../../system-requirements-spec.md) | only if a sentence about terms or demands is now incomplete; search for "home exchange" and "demand" |
 | [TERMINOLOGY.md](../../../TERMINOLOGY.md) | "Deal category" and "Issuing agreement". "Not received", "writing window" and the other evidence words wait until a person can use them (G1b, G2). |
