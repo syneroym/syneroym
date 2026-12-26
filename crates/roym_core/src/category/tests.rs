@@ -1,3 +1,5 @@
+use std::slice;
+
 use super::*;
 
 #[test]
@@ -30,7 +32,7 @@ fn only_the_first_category_counts() {
 fn every_code_of_the_base_taxonomy_gives_a_group() {
     let taxonomy = taxonomy::base().expect("base taxonomy");
     for def in &taxonomy.categories {
-        let group = deal_category(std::slice::from_ref(&def.code)).expect("a group");
+        let group = deal_category(slice::from_ref(&def.code)).expect("a group");
         assert!(taxonomy.is_group(&group), "{} gave {group}", def.code);
     }
 }
