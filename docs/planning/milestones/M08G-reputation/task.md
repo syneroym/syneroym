@@ -21,9 +21,11 @@ A participant can judge another party before a deal, from evidence (signed facts
 | Slice | Content | Needs |
 | --- | --- | --- |
 | G0 | Disclosure ADR. Reputation module change doc. | — |
-| G1 | Evidence records on the exchange: publish with an agreement, credential labels, responses, withdrawals. | G0, M08F exchange, M08C disclosure |
-| G2 | Opinions from both parties: sealed writing, reveal, resolution window, publish at the home exchange (through a friend if needed). | G1 |
-| G3 | Contact queries over Conversation, one level. | G0 |
+| G1a | Record checks in `roym_core`: the deal `category`, presentations with failures and steps, the proof of formation, the "not received" rule, the size rule. | G0, M08C disclosure |
+| G1b | Evidence records on the exchange: publish with an agreement, credential labels, responses, withdrawals, exchange receipts, the send queue, limits and retention. | G1a, M08F exchange |
+| G1c | The Hub: publish the outcome, responses, withdrawals, labels on records, the notice before Accept. | G1b |
+| G2 | Opinions from both parties: sealed writing, reveal, resolution window, publish at the home exchange (sent directly, no relay). | G1b |
+| G3 | Contact queries over Conversation, one level. | G1a, G2 |
 | G4 | The three-source view in the Hub. Forwarded reads to friend exchanges. Close-out. | G1 to G3 |
 
 ## Open before planning

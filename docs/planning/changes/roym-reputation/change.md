@@ -46,6 +46,9 @@ Terms from the overview (participant, commitment, EEP, issuer, holder, home exch
 - **Source 1, 2 and 3:** the three places a reader gets evidence from. Source 1: records the subject shows. Source 2: records from the reader's own contacts. Source 3: records published at an exchange.
 - **Contact:** a person the reader added by hand in the Hub's Contacts screen.
 - **Closed-group label:** a label the reader's node shows when most of a subject's reviewers mostly trade with each other.
+- **Writer:** the quote author's node. It is the only node that signs progress snapshots.
+- **Proof of formation:** both halves of the agreement receipt, one signed by each party, over the same terms.
+- **Exchange receipt:** a record that the home exchange signs when it accepts a write. The author keeps it as proof that the exchange got the record.
 - **Not received:** the publisher's signed statement, inside its evidence record, that it did not get a commitment the subject claimed or let run out. It changes nothing in the deal or in any EEP.
 
 ## Problem
@@ -71,10 +74,10 @@ M08C made deals signed and showable. M08E added EEPs. M08F added the exchange an
 
 **In scope (v1):**
 
-- The evidence record, the response and the withdrawal at the home exchange (G1).
-- Presentations that carry `commitment-failure`, `step` and EEP records (G1).
-- "Not received" as a field of the evidence record, for every commitment kind (G1).
-- The visible `category` of a deal (G1, ADR-0032 decision 6).
+- The visible `category` of a deal, and presentations that carry `commitment-failure` and `step` (G1a, ADR-0032 decision 6).
+- The evidence record, the response, the withdrawal, exchange receipts and the send queue at the home exchange (G1b).
+- "Not received" as a field of the evidence record, for every commitment kind (G1b).
+- The Hub's publish form, the labels on records, and the notice before Accept (G1c).
 - Opinions: sealed writing, reveal, the resolution window, and publishing at the home exchange (G2).
 - Contact queries over Conversation, one level (G3).
 - The standing card (G4).
@@ -90,6 +93,9 @@ M08C made deals signed and showable. M08E added EEPs. M08F added the exchange an
 - **SynOrg advisories** (signed public warnings based on evidence bundles). `member.suspend` covers serious cases today.
 - **Contacts of contacts** (levels 2 and 3 in source 2).
 - **The issuer's price history around redemptions** (overview, notes for reputation). See [open question 2](#open-questions).
+- **Mailbox receipts and deposit proofs in evidence.** The "no answer" levels that need them are not shown from an exchange.
+- **Publishing without a deal**, for an EEP holder that got its EEP by a split.
+- **Checking key revocations** at the exchange.
 - **Rules for the content of opinions** (moderation of text). The overview leaves them for later.
 
 **Never:** a single merged score (VX-41); TEEs or notaries on the provider's node; zero-knowledge proofs; a legal gate on EEPs; anything that presents EEPs as investments. The `on_behalf` trust rule is not narrowed: any verified immediate caller may present an on-behalf proof.
@@ -100,6 +106,14 @@ M08C made deals signed and showable. M08E added EEPs. M08F added the exchange an
 - **A cheap deal looks like a big one** (ADR-0032). A cartel can make many tiny deals.
 - **Hiding a few bad deals cannot be found.** A subject that leaves out a few bad deals from source 1 cannot be caught in v1. Random sampling would not find small-scale hiding either.
 - **A real village co-op looks like a cartel.** The closed-group label is a label, never a penalty.
+- **A party can run the home exchange.** Anyone can run an exchange and list on it. Then that party can read the other's sealed opinion early, and write its own after it. It cannot drop the opinion without being caught, because the author holds an exchange receipt (RP-41). The Hub warns before Accept and before writing when the home exchange is run by the other party (RP-44).
+- **The writer can delay the end of the window.** If the quote author's node never sends a final snapshot, the other party's window ends only at the cap ([open question 8](#open-questions)). A sealed opinion can wait that long, and then 7 days more.
+- **An opinion sent in the last hours can be lost.** If the home exchange is offline until the window ends, the queued send is refused. The Hub warns when less than 2 days are left.
+- **Public evidence can hint at a sealed opinion.** A `not_received` list is public at once, so the other party can guess what the sealed opinion says. The Hub offers to write the opinion first.
+- **A revealed opinion can be copied.** After the reveal, each party holds the other's signed opinion. The Hub offers no action to forward it, but a changed client can. Readers should check the home exchange for a withdrawal.
+- **A contact question is signed.** Cards carry signed envelopes, so a contact can show anyone who asked about which hash, and test the hash later.
+- **An EEP holder with no deal cannot publish.** A holder who got an EEP by a split has no agreement with the issuer, so it has no evidence record to publish a refused demand in.
+- **A stolen key is not handled.** `exchange` does not check key revocations. A thief with a party's old key can withdraw that party's records.
 - **A false claim of delivery still closes an EEP.** The holder's "not received" shows the dispute, but does not give the EEP back ([D-RP-7](#decisions)).
 
 ## Acceptance criteria
@@ -111,46 +125,56 @@ Kinds of test, as in the obligations document: **Unit** (a pure function in `roy
 | ID | Criterion | Refines | Test |
 | --- | --- | --- | --- |
 | **Disclosure** | | | |
-| RP-1 | An exchange refuses an evidence record, opinion or response that carries any disclosure, with `-32602` and `data.code: "disclosure-not-allowed"`. EEP records are not disclosures and are accepted. | VX-38, ADR-0032 | Unit, Service |
-| RP-2 | The Hub's presentation and forward actions to a third person send no disclosures. An answer to a contact's question carries none. | VX-38, ADR-0032 | Hub, Service |
-| RP-3 | A quote and an agreement carry a visible `category`: the top-level base-taxonomy code of the intent's first category, set by the quote author's node. An input `category` is refused. A deal with no intent, or with no base-taxonomy code, has none. | ADR-0032 decision 6 | Unit, Service |
+| RP-1 | An exchange refuses an evidence record, opinion or response that carries any disclosure (`disclosure-not-allowed`) or a quote (`quote-not-allowed`). Every refusal in this document is `-32602` with the named `data.code`. EEP records are not disclosures and are accepted. | VX-38, ADR-0032 | Unit, Service |
+| RP-2 | The Hub's presentation and forward actions to a third person send no disclosures. | VX-38, ADR-0032 | Hub |
+| RP-3 | A quote and an agreement carry a visible `category`: the top-level base-taxonomy code of the intent's first category. One `roym_core` function computes it, and every path that builds terms calls it: an enquiry quote, a bid, a demand quote and an as-listed quote. An input `category` is refused. A deal with no intent, or with no base-taxonomy code, has none. A receiving node that holds the intent compares the value and shows a warning when it differs. | ADR-0032 decision 6 | Unit, Service |
 | **Evidence at the home exchange** | | | |
-| RP-4 | An exchange accepts an evidence record only when the exchange is the deal's `home_exchange`, the publisher is one party of the deal and the subject is the other, and the presentation verifies. | VX-37 | Service, Two-node |
-| RP-5 | An exchange keeps at most one evidence record per publisher per agreement. A new record replaces the old one unless its progress snapshot has a lower `seq`. | VX-37 | Service |
-| RP-6 | A presentation can carry `commitment-failure`, `step`, `eep`, `eep-demand`, `eep-decline` and the mailbox `stored` receipt, each checked against the deal or the EEP it names. | VX-38 | Unit |
+| RP-4 | An exchange accepts an evidence record only when every check of [the publish checks](#evidence-at-the-home-exchange-g1b) passes: the proof of formation, the writer's complete snapshot, this exchange as the deal's `home_exchange`, the envelope's issuer as one party and the subject as the other, and one party with a publication here. A presentation with only a quote, or only one receipt half, is refused (`agreement-not-proved`). | VX-37 | Unit, Service, Two-node |
+| RP-5 | An exchange keeps at most one evidence record per publisher per agreement. The same envelope again is a no-op that returns the stored exchange receipt. A record whose snapshot has a lower `seq` is refused (`older-record`). A record with an equal or higher `seq` replaces the old one, and when its `not_received` list changed, readers see "changed on <date>". After a withdrawal, a replacement is refused (`withdrawn`). | VX-37, VX-40 | Service |
+| RP-6 | A presentation can carry `commitment-failure` and `step` records, each checked against the deal. The evidence record's `eep_records` can carry EEP versions, and `eep-demand` and `eep-decline` records with no `note` or `reason`, each checked against the deal or an EEP it names (`eep-record-unrelated`, `eep-record-has-text`). Mailbox `stored` receipts and deposit proofs are not carried in v1. | VX-38 | Unit |
 | RP-7 | Every evidence record and opinion that a reader fetches carries the publisher's `memberships` from the exchange's listed authorities. The Hub labels it against the reader's trusted authorities: trusted, unknown authority, or no credential. | VX-39 | Service, Hub |
-| RP-8 | The subject can attach one signed response to each evidence record and each published opinion. A new response replaces the old one. | VX-40 | Service |
+| RP-8 | The subject can attach one signed response to each evidence record, kept by agreement and publisher. A response may carry the subject's own settlement records of that agreement, with no disclosures. A new response replaces the old one. When the evidence record is replaced, the response stays, labelled "written for an earlier version". | VX-40 | Service |
 | RP-9 | The publisher can withdraw its evidence record only with a signed withdrawal with one label: `settled-otherwise`, `forgiven` or `complaint-withdrawn`. The withdrawn record stays visible with its label. | VX-40 | Service |
-| RP-10 | An exchange's evidence read returns, for one subject, the evidence records and published opinions with their responses and withdrawals, in pages, newest first. It never returns sealed or revealed-but-unpublished opinions to anyone but the two parties. | VX-41, VX-43 | Service |
-| RP-11 | `exchange.counterparty-sets` returns, for at most 20 DIDs, the distinct counterparties that the exchange's evidence and published opinions name for each. | Cartel label | Service |
+| RP-10 | `exchange.evidence` returns, for one subject, the evidence records with their responses and withdrawals, newest first, 20 a page by default and at most 50, within 768 KiB. | VX-41 | Service |
+| RP-11 | `exchange.counterparty-sets` (`VerifiedOnly`) returns, for at most 20 DIDs, the distinct counterparties that the exchange's evidence records name for each: at most 100 for one DID, with the total count and `truncated`. | Cartel label | Service |
+| RP-40 | An exchange accepts at most 20 records a day signed by one person (`rate-limited`). It holds at most 50 000 evidence records and 50 000 opinions (`store-full`). A full store refuses new records; it never removes old records to make room. | VX-37 | Service |
+| RP-41 | For every write it accepts (evidence, response, withdrawal, opinion), the exchange returns a signed exchange receipt: the record id, the subject, the receive time and the exchange. | VX-43 | Unit, Service |
+| RP-42 | Retention removes an evidence record `retention_secs` after its first acceptance, and a published opinion `retention_secs` after its publication. A response or a withdrawal does not extend it. A sealed or revealed opinion is never removed by retention. After a removal, a small marker refuses the same agreement and publisher again (`already-removed`). `exchange.info` shows `retention_secs`. | VX-37 | Service |
 | **"Not received"** | | | |
-| RP-12 | An evidence record may list commitment ids in `not_received`. The exchange accepts each id only when that commitment's `giver` is the subject and its state in the presented progress snapshot is `claimed` or `ended-unconfirmed`. Otherwise it refuses the record with `-32602` and `data.code: "not-received-invalid"`. | AG OQ15 | Unit, Service |
-| RP-13 | A reader sees each listed commitment as disputed: "the giver says done; the receiver says not received" for `claimed`, or for `ended-unconfirmed` with `claimed`; "time ran out; the receiver says not received" otherwise. Both statements are signed. | VX-55 | Unit, Hub |
+| RP-12 | An evidence record may list commitment ids in `not_received`. The exchange accepts an id only when the subject gives that commitment and one of these holds: (a) its state in the snapshot is `claimed` or `ended-unconfirmed`; (b) the state is `fulfilled` or `acknowledged`, the publisher is not the writer, and the record holds no settlement record of that commitment signed by the publisher; (c) the state is `promised` or `payment-requested` and the record holds the subject's giver half of that commitment. Every other case is refused (`not-received-invalid`). | AG OQ15 | Unit, Service |
+| RP-13 | A reader sees each listed commitment as disputed. It shows "the giver says done" only when the giver's signed half is in the record or in the subject's response; "the writer's snapshot says <state>" when only the snapshot says so; and "time ran out" for `ended-unconfirmed` with no claim. Beside it: "the receiver says not received". When the subject's response carries the publisher's own signed confirmation, the view shows "the receiver confirmed on <date>". | VX-55 | Unit, Hub |
 | RP-14 | "Not received" changes no commitment state and no EEP. An `eep-return` whose issuer claimed the delivery still closes the EEP (obligations, option A). | VX-17, OB OQ3 | Unit, Service |
+| **Before Accept** | | | |
+| RP-44 | Before Accept, the customer's Hub compares the quote's `home_exchange` with its own `found_at`. It shows "opinions about this deal cannot be published" when there is none, or "opinions will be published at <name>, run by <owner>" when it names another exchange, and a warning when that exchange is run by the other party. An as-listed deal whose `found_at` is set and whose quote has no home exchange is not accepted automatically. | VX-52, VX-53 | Hub, Service |
 | **Opinions** | | | |
 | RP-15 | Each party of an agreement can sign one opinion of the other: a text of at most 2 000 bytes and a rating `0`, `1`, `2` or none. It names the agreement and the subject. | VX-42 | Unit |
+| RP-43 | An exchange accepts an opinion only with the checks of RP-4 (with the snapshot optional) and the limits of RP-40. | VX-37, VX-42 | Unit, Service |
 | RP-16 | An opinion may name one `step` record of the same agreement. The exchange checks that the step names the same agreement. The step's `data` stays hidden. | EX-9 | Unit, Service |
-| RP-17 | An opinion is accepted at the home exchange only inside the writing window: from the agreement's formation to the window's end by [open question 5](#open-questions). | VX-43 | Service |
-| RP-18 | A sealed opinion is shown to nobody. When both opinions are in, or the writing window ends, each party can read the other's. The public cannot. | VX-43 | Service, Two-node |
-| RP-19 | In the 7-day resolution window an author can withdraw its opinion or revise it. A revision whose rating is lower than the current one is refused with `rating-lowered`. A revised opinion is published with the label "revised during resolution". | VX-44 | Service |
-| RP-20 | When the resolution window ends, the exchange publishes the current versions with their responses. Later, a response can be added at any time, and a withdrawal stays visible with its label. | VX-44 | Service |
+| RP-17 | An opinion is accepted only inside its author's writing window, computed from the exchange's receive times by [The windows](#opinions-g2): from the first proof of formation to 14 days after that party's final proof, and never after the cap. A test sets each time and checks each end exactly. | VX-43 | Service |
+| RP-18 | A sealed opinion is shown to nobody. When both opinions are in, or the writing window of the party without one ends, each party can read the other's with a signed `opinion-state` request. The public cannot. | VX-43 | Service, Two-node |
+| RP-19 | After the reveal, an author can withdraw its opinion or revise it. A revision may raise a rating or keep it. A lower rating is refused (`rating-lowered`), and none may change only to `2`. The exchange publishes the first version beside the current one, and a revised one carries the label "revised during resolution". | VX-44 | Service |
+| RP-20 | The resolution window ends 7 days after the reveal, and never earlier than 7 days after the deal became final, unless the cap ends it. From then on every read shows the opinions as published. The state is computed from stored receive times at each read and write, not by the drive. An opinion first received before any final proof carries the label "written before the work ended". | VX-44 | Service |
+| RP-37 | The subject can attach one response to each opinion from the reveal on, kept by agreement and author. It stays after a revision, labelled "written for an earlier version". | VX-40, VX-44 | Service |
+| RP-38 | `exchange.evidence` also returns published opinions, with their first and current versions, responses and withdrawals. It never returns a sealed or revealed opinion. | VX-41, VX-43 | Service |
+| RP-39 | `exchange.counterparty-sets` also counts the parties of published opinions. | Cartel label | Service |
 | RP-21 | A deal with no home exchange publishes no opinions. Each author keeps its opinion and can show it on request. | VX-53 | Service |
 | RP-22 | Nobody can block an opinion about a real agreement: the subject has no method that removes or hides it at the exchange. | VX-42 | Service |
+| RP-35 | Both opinions of a deal are paired at the home exchange. Each party sends its own opinion there directly; no exchange relays an opinion ([open question 7](#open-questions)). | VX-52 | Two-node |
 | **Contacts (source 2)** | | | |
-| RP-23 | A person can ask its contacts about a subject. The question names the subject only as `sha256(salt ‖ subject_did)` with a fresh 16-byte salt. | Source 2 | Unit, Service |
-| RP-24 | A contact's node answers only a question from a person in its own Contacts, and only about a DID in its own `transaction.counterparties`. It answers with outcome-only presentations of its own deals and its own opinions, never with others' records. | Source 2 | Service, Two-node |
+| RP-23 | A person can ask its contacts about a subject. Each contact gets its own question with a fresh 16-byte salt. The question names the subject only by the hash in [Contact questions](#contact-questions-g3). The subject is never asked about itself. | Source 2 | Unit, Service |
+| RP-24 | A contact's node answers only a question from a person in its own Contacts, only about a DID among its own formed agreements' counterparties, and never when the hash matches the asker's own DID. It answers with its own deals and its own opinions only: an opinion only when the home exchange has published it, or when the deal has no home exchange. It never sends others' records. | Source 2, VX-43 | Service, Two-node |
+| RP-36 | An answer carries no disclosures and no quote, one deal or one opinion in each card, and the asker's node checks each deal with the proof of formation of RP-4. | VX-38 | Unit, Service |
 | RP-25 | A contact's node takes at most 10 questions a day from one asker. No answer is not shown as negative. | Source 2 | Service, Hub |
 | **Source 1 and the view** | | | |
 | RP-26 | A participant can send a signed standing card: first agreement time, number of agreements, number of distinct counterparties, and the stated outstanding EEP total per currency. The Hub labels it "stated by the participant" and the total "stated by the issuer, not checked". | OB-27 | Unit, Hub |
 | RP-27 | Records a subject shows itself are labelled "chosen by the participant". The reader counts distinct counterparties, and a mutual pair (A reviewed B, B reviewed A) once. | VX-41 | Unit, Hub |
 | RP-28 | The Hub shows the three sources in three labelled columns and opinions apart from evidence. It shows no number that merges them. | VX-41 | Hub |
-| RP-29 | The Hub shows a warning when only sources 1 and 3 support a subject and no publisher holds a credential from a trusted authority. | Overview, fake identities | Hub |
-| RP-30 | The Hub shows the closed-group label when at least 5 reviewers are known and at least 70% of their counterparties are inside the group of the subject and its reviewers. It is a label only. | Cartel label | Unit, Hub |
-| RP-31 | Each deal in the view shows its `formed_as`; `as-listed-instant` is labelled as a weak signal. | AG OQ14 | Hub |
+| RP-29 | The Hub shows a warning when source 2 has no answer that holds a deal with the subject, and no publisher in source 3 holds a credential from a trusted authority. | Overview, fake identities | Hub |
+| RP-30 | The Hub shows the closed-group label by the rule in [The reader's labels](#the-readers-labels): at least 5 counted reviewers, and at least 70% of them with most of their other counterparties inside the group. A new shop with five first-time customers shows no label. It is a label only. | Cartel label | Unit, Hub |
+| RP-31 | Each deal in the view shows its `formed_as`; `as-listed-instant` is labelled as a weak signal. So are a deal that became final within 10 minutes of forming, and more than 5 deals with the same counterparty in one day. | AG OQ14 | Unit, Hub |
 | RP-32 | A failure counts against the signer of its `commitment-failure`. A `failed` `eep-return` with reason `eep-claimed` counts against the issuer. | OB close-out | Unit |
-| RP-33 | The "no answer" levels of an EEP demand are shown in words, with the level's name and no weight. | OB-23, OB-49 | Hub |
-| RP-34 | A read of evidence about a subject is forwarded one hop to friend exchanges, and each answer keeps its source exchange and its signatures. | VX-51 | Two-node |
-| RP-35 | Both opinions of a deal are paired at the home exchange. Each party sends its own opinion there directly; no exchange relays an opinion ([open question 7](#open-questions)). | VX-52 | Two-node |
+| RP-33 | The "no answer" levels of an EEP demand are shown in words, with the level's name and no weight. Levels that need a mailbox receipt are not shown from an exchange in v1. | OB-23, OB-49 | Hub |
+| RP-34 | A read of evidence about a subject is forwarded one hop to friend exchanges, and each answer keeps its source exchange and its signatures. Each friend's part gives its total number of records, how many are withdrawn or list `not_received`, and `truncated: true` when it was cut. The Hub then offers a direct read at that exchange. | VX-51 | Unit, Two-node |
 
 ## Design
 
@@ -167,36 +191,42 @@ Checked on `main` at `1cb8ffe2` (after M08F slice F5 merged).
 7. **`commitment-failure`** has the reasons `reservation-lost` and `eep-claimed` ([commitment_failure.rs:38](../../../../crates/roym_core/src/commitment_failure.rs#L38)).
 8. **EEP resolution.** `resolve` reinstates when an issuer-given commitment ended unconfirmed and not claimed, and closes otherwise ([eep/resolve.rs:33](../../../../crates/roym_core/src/eep/resolve.rs#L33)). This is option A of the obligations document.
 9. **EEP records** are plain: `face_value_minor`, `holder_did`, `cause` and the rest are visible ([eep.rs:126](../../../../crates/roym_core/src/eep.rs#L126)).
-10. **The home exchange.** `DealTerms.home_exchange` is visible and must be a `did:key` ([deal.rs:203](../../../../crates/roym_core/src/deal.rs#L203), [deal.rs:378](../../../../crates/roym_core/src/deal.rs#L378)). It is the routing id of the exchange's `exchange` service. For an enquiry, the node copies `found_at` only when `exchange.published-to` shows the offering published there ([quote_ops/home.rs:30](../../../../crates/roym_transaction/src/app/quote_ops/home.rs#L30)). For a bid, the bidder's input is kept. For a demand, it is `None` ([quote_ops.rs:219-233](../../../../crates/roym_transaction/src/app/quote_ops.rs#L219)).
+10. **The home exchange.** `DealTerms.home_exchange` is visible and must be a `did:key` ([deal.rs:203](../../../../crates/roym_core/src/deal.rs#L203), [deal.rs:378](../../../../crates/roym_core/src/deal.rs#L378)). It is the routing id of the exchange's `exchange` service. For an enquiry, the node copies `found_at` only when `exchange.published-to` shows the offering published there ([quote_ops/home.rs:30](../../../../crates/roym_transaction/src/app/quote_ops/home.rs#L30)). For a bid, the bidder's input is kept. For a demand, it is `None` ([quote_ops.rs:219-233](../../../../crates/roym_transaction/src/app/quote_ops.rs#L219)). For an as-listed deal, `same_terms` accepts a quote with no home exchange without a word ([accept.rs:145](../../../../crates/roym_transaction/src/app/as_listed_ops/accept.rs#L145)).
 11. **The exchange's wire table** is `exchange.search` and `exchange.info` (`Open`), and `exchange.publish`, `exchange.forward-want` and `exchange.forwarded-match` (`VerifiedOnly`; the last two answer only a friend) ([api.rs:48](../../../../crates/roym_exchange/src/api.rs#L48)). Every verified wire call takes a slot, 600 an hour for each caller ([app.rs:214](../../../../crates/roym_exchange/src/app.rs#L214)). A search that a friend passes on is counted apart, by the minute ([api.rs:41](../../../../crates/roym_exchange/src/api.rs#L41)).
-12. **Counterparties.** `transaction.counterparties { limit? }` returns distinct counterparty DIDs, newest first, at most 500 ([counterparties.rs](../../../../crates/roym_transaction/src/app/counterparties.rs)).
+12. **Counterparties.** `transaction.counterparties { limit? }` returns distinct counterparty DIDs, newest first, 200 by default and at most 500, including deals that never formed ([counterparties.rs:11](../../../../crates/roym_transaction/src/app/counterparties.rs#L11)).
 13. **Contacts** are added by hand: `ContactUpsertInput { person_did, profile_envelope, display_name, conversation_address, favourite }` ([contacts.rs:29](../../../../crates/roym_profile/src/app/contacts.rs#L29)).
 14. **The step record** names the agreement, the commitment, the extension and `step_type`. Its `data` is hidden ([step.rs:96](../../../../crates/roym_core/src/step.rs#L96)).
 15. **Service edges.** `transaction` depends on `conversation`, `scheduling`, `catalog`, `obligation` and `exchange` ([roym.toml:87](../../../../crates/roym_core/app/roym.toml#L87)). `profile` depends on nothing. `transaction.drive` wakes on new conversation messages and reads them with `conversation.list` ([drive.rs:179](../../../../crates/roym_transaction/src/app/drive.rs#L179)).
 16. **No standing card** exists. `obligation.outstanding` gives the owner its outstanding totals ([router.rs:135](../../../../crates/roym_core/src/router.rs#L135)).
 17. **No category in the terms.** `DealTerms` has none ([deal.rs:199](../../../../crates/roym_core/src/deal.rs#L199)). Intents carry up to 8 codes; the base taxonomy has 14 top-level codes with children ([intent.rs:195-200](../../../../crates/roym_core/src/intent.rs#L195), [taxonomy/base.json](../../../../crates/roym_core/taxonomy/base.json)).
+18. **The verified caller is a service.** `VerifiedOnly` admits a caller whose DID "names the calling service's node, never a person" ([admit.rs:56](../../../../crates/roym_core/src/admit.rs#L56)). A guest cannot read an on-behalf proof (ADR-0016, Amendment 3).
+19. **Presentation checks today.** A quote alone, or the quote author's receipt half alone, verifies ([verify.rs:429-452](../../../../crates/roym_core/src/presentation/verify.rs#L429)). A snapshot signed by the counterparty verifies, marked `WriterCheck::NotChecked` ([verify.rs:620](../../../../crates/roym_core/src/presentation/verify.rs#L620)). A snapshot may leave commitments out ([verify.rs:526](../../../../crates/roym_core/src/presentation/verify.rs#L526)). A signing time in the past is not refused.
+20. **Sizes.** An envelope payload is at most 64 KiB ([envelope.rs:7](../../../../crates/signed_record/src/envelope.rs#L7)). A card body is at most 160 KiB, and a card over 13 KiB goes by pending direct delivery, not through a mailbox ([card.rs:41](../../../../crates/roym_core/src/card.rs#L41)). A deal has at most 16 commitments.
+21. **Retention.** An exchange's `retention_secs` is between 3 600 seconds and 5 years ([exchange.rs:20](../../../../crates/roym_core/src/exchange.rs#L20)). Anonymous calls take no wire slot ([forward_search.rs:221](../../../../crates/roym_exchange/src/app/forward_search.rs#L221)).
 
 ### Where it runs
 
 | Part | Service | Why there |
 | --- | --- | --- |
-| Building presentations, evidence records, the standing card, opinions (signing) | `transaction` | It holds the deal records and already signs them. |
-| Sending evidence and opinions to the home exchange | `exchange`, client half | It already calls other nodes' exchanges (`CallTarget::Service`). `transaction` calls it as a sibling. |
-| Storing evidence, opinions, responses, withdrawals; the windows | `exchange`, server half, at the home exchange | Only one place can pair both opinions (overview). |
+| Building presentations, evidence records, opinions, responses, withdrawals and the standing card (signing) | `transaction` | It holds the deal records and already signs them. |
+| Sending them to the home exchange, with a queue and retries | `exchange`, client half | It already calls other nodes' exchanges (`CallTarget::Service`). `transaction` calls it as a sibling and passes the signed envelope and the home exchange, because `exchange` cannot read deals: `transaction` depends on `exchange`, so the reverse edge would make a cycle. |
+| Storing evidence, opinions, responses, withdrawals; the windows; exchange receipts | `exchange`, server half, at the home exchange | Only one place can pair both opinions (overview). |
+| The record checks (proof of formation, the writer's snapshot, `not_received`, EEP records, the windows from stored times) | `roym_core`, pure functions | `transaction`, `exchange` and the asker's node share them, in both builds. |
 | Contact questions and answers | `transaction`, over `conversation` cards | Its drive already reads new conversation messages. It gains a `depends_on` edge to `profile`, to check that an asker is a contact. `profile` depends on nothing, so no cycle forms. |
 | The three-source view, the labels | the Hub (`crates/roym_web/ui`) | The reader's own node judges (overview, principle 3). |
 
 ### Records
 
-All are signed through the `signing` host interface with the person's delegated key, as deal records are. Each new type is added to `RECORD_TYPES` at version 1 ([record.rs:19](../../../../crates/roym_core/src/record.rs#L19)).
+All are signed through the `signing` host interface with the person's delegated key, as deal records are, except the exchange receipt, which the exchange signs. Each new type is added to `RECORD_TYPES` at version 1 ([record.rs:19](../../../../crates/roym_core/src/record.rs#L19)).
 
 ```text
 evidence {                          // signed by the publisher
   agreement:      string            // rec_…
   subject_did:    did:key
   home_exchange:  did:key           // must equal the deal's
-  presentation:   Presentation      // no disclosures
-  eep_records:    [envelope]        // 0..=16; EEP versions, demands, declines, stored receipts
+  presentation:   Presentation      // both receipt halves, the snapshot, at most one
+                                    // settlement record per commitment; no quote, no disclosures
+  eep_records:    [envelope]        // 0..=8; EEP versions, and demands and declines with no text
   not_received:   [commitment_id]   // 0..=16; the subject's commitments the publisher did not get
 }
 opinion {                           // signed by its author, one of the two parties
@@ -205,15 +235,36 @@ opinion {                           // signed by its author, one of the two part
   text:           LocalText         // ≤ 2 000 bytes
   step:           envelope?         // one `step` record of the same agreement
   supersedes:     record_id?        // a revision names the version it replaces
-  presentation:   Presentation      // outcome-only; proves the agreement and the window
+  presentation:   Presentation      // both receipt halves and, if the author has one, the latest snapshot
 }
 response {                          // signed by the subject
-  target:         record_id         // an evidence record or a published opinion
+  agreement:      string
+  target:         "evidence" | "opinion"
+  author_did:     did:key           // the publisher or the opinion's author
   text:           LocalText         // ≤ 2 000 bytes
+  records:        [envelope]        // 0..=16; the subject's own settlement records of this agreement,
+                                    // or the author's signed confirmation; no disclosures
 }
 withdrawal {                        // signed by the publisher or the author
-  target:         record_id
+  agreement:      string
+  target:         "evidence" | "opinion"
   label:          "settled-otherwise" | "forgiven" | "complaint-withdrawn"
+}
+opinion-state-request {             // signed by one party; read only
+  agreement, exchange:  did:key
+  caller:         did:key           // the routing id of the service that sends the request
+  issued_at_secs: u64               // refused 5 minutes later
+}
+exchange-receipt {                  // signed by the home exchange
+  record_id, subject_did, agreement, received_at_secs, exchange: did:key
+}
+reputation-question {               // a card, signed by the asker
+  question_id, salt, subject_hash, expires_at_secs
+}
+reputation-answer {                 // a card, signed by the contact; one deal or one opinion per card
+  question_id, part: u32, of: u32
+  presentation:   Presentation?     // both receipt halves and the snapshot
+  opinion:        envelope?         // a published opinion, or one of a deal with no home exchange
 }
 standing-card {                     // signed by the participant
   first_agreement_at_secs, agreements, distinct_counterparties
@@ -221,59 +272,104 @@ standing-card {                     // signed by the participant
 }
 ```
 
-- **`category`** is added to the visible part of `DealTerms` (ADR-0032, decision 6). `quote_ops` sets it beside `home_exchange`: it reads the intent's first category, walks up the base taxonomy to the top-level code, and leaves it `None` if the code is not in the base taxonomy.
-- **Size.** An evidence record has a size cap that G1 measures on a real record ([open question 1](#open-questions)). The overview says 2 KB is probably too small.
+- **The person is the envelope's issuer.** On the wire, a verified caller is the routing id of the calling service, "never a person" ([admit.rs:56](../../../../crates/roym_core/src/admit.rs#L56)). So every write names its person by the envelope's issuer, as `exchange.publish` does. The verified caller only pays the wire slot. An on-behalf proof plays no part: a guest cannot read it (ADR-0016, Amendment 3). This does not narrow the `on_behalf` trust rule, which is about who may present such a proof, not about this check. Because any caller can send an old envelope again, the same envelope is a no-op, and an older version never replaces a newer one.
+- **Responses and withdrawals point at an agreement and an author**, not at a record id. So they survive a replacement or a revision.
+- **`category`** is added to the visible part of `DealTerms` and `SignedTerms`, and to `TERMS_SET.visible` ([disclosure.rs:59](../../../../crates/roym_core/src/disclosure.rs#L59)) (ADR-0032, decision 6). One function in `roym_core` gives the category of an intent: it reads the intent's first category, walks up the base taxonomy to the top-level code, and gives `None` if the code is not in the base taxonomy. Every path that builds terms calls it: `quote_ops` for an enquiry and a bid, the demand path (the demand names its intent), and `as_listed::terms_from_offering`. The customer's node builds the same as-listed terms and compares them with `same_terms`, so both sides must call the same function. A receiving node that holds the intent compares the value and shows a warning when it differs (RP-3).
+- **Card types.** `reputation-question` and `reputation-answer` join `CARD_TYPES` at version 1 ([card.rs:11](../../../../crates/roym_core/src/card.rs#L11)).
 - **Why the evidence record holds no opinion.** The overview's evidence record "holds an optional opinion". An opinion is sealed and evidence is not, so one record cannot hold both. They are separate records (see [Deviations](#deviations)).
+
+### Size
+
+The cap is the envelope payload limit, 64 KiB ([envelope.rs:7](../../../../crates/signed_record/src/envelope.rs#L7); [open question 1](#open-questions)). The review measured real signed records (bytes of the payload):
+
+| Commitments | Two receipt halves + snapshot | + quote | + two settlement halves for each commitment | + 2 EEP versions |
+| --- | --- | --- | --- | --- |
+| 1 | 6 147 | 8 290 | 10 777 | 13 638 |
+| 4 | 10 347 | 14 311 | 24 259 | 27 120 |
+| 8 | 15 947 | 22 339 | 42 235 | 45 096 |
+| 16 | 27 168 | 38 423 | 78 229, refused | 81 090, refused |
+
+So the node builds the smallest record that proves the outcome: both receipt halves, the snapshot, and **at most one settlement record for each commitment**. It picks the receiver's confirmation when there is one, else the giver's claim. A settlement half is about 1 250 bytes, so a 16-commitment deal needs about 47 KB, and up to 8 EEP records fit beside it. If a record is still over the limit, the node leaves out EEP records and the Hub says which. An opinion carries only the two halves and the snapshot (27 168 bytes at 16 commitments). A unit test signs a 16-commitment evidence record with one settlement record each and checks that it fits.
 
 ### Presentations that carry more records
 
-G1 extends `roym_core::presentation` and `deal.present`:
+G1a extends `roym_core::presentation` and `deal.present`:
 
 - `commitment-failure`, checked against a commitment of the deal. Its signer is the party a failure counts against (RP-32).
 - `step`, checked against the deal; its `data` stays hidden.
-- EEP records travel in the evidence record's `eep_records`, not in the presentation, because they are about an EEP, not about a deal. The exchange checks each one with the existing pure checks of the obligations module, and checks that each names the deal or an EEP the deal names.
-- `deal.present` keeps its `show` input, but the Hub never passes it. The exchange and the contact answer refuse disclosures anyway (RP-1, RP-2).
+- EEP records travel in the evidence record's `eep_records`, not in the presentation, because they are about an EEP, not about a deal. The exchange checks each one with the existing pure checks of the obligations module, and checks that each names the deal or an EEP the deal names. Demands and declines are accepted only with no `note` or `reason`, because those are free texts the other party wrote (ADR-0032, decision 5).
+- **Mailbox `stored` receipts are not carried in v1.** Proof that a stored receipt covers a demand is a `DepositProof` ([proof.rs](../../../../crates/mailbox_format/src/proof.rs)), not an envelope. It holds the message's plaintext, and it is checked by the host interface `syneroym:signing/deposit-proofs`, which only `obligation` imports. So a third person sees only the levels it can check from signed records (RP-33). This is a backlog row.
+- `deal.present` keeps its `show` input, but the Hub never passes it. The exchange and the contact answer refuse disclosures anyway (RP-1, RP-36).
+
+**The proof checks** are one pure function in `roym_core`, used by the exchange and by the asker's node. Today a presentation with only a quote verifies, and so does one with only the quote author's receipt half ([verify.rs:429-452](../../../../crates/roym_core/src/presentation/verify.rs#L429)). A snapshot signed by the counterparty is accepted and marked only `WriterCheck::NotChecked` ([verify.rs:620](../../../../crates/roym_core/src/presentation/verify.rs#L620)). A snapshot that leaves commitments out verifies, because only extra ones are refused ([verify.rs:526](../../../../crates/roym_core/src/presentation/verify.rs#L526)). The new checks, on top of `verify`:
+
+1. Both receipt halves are present, one signed by each party, over the same agreement and the same terms (`agreement-not-proved`).
+2. No quote (`quote-not-allowed`).
+3. When a snapshot is present: its writer check is `Checked` (`snapshot-not-writer`), it lists every commitment of the terms (`snapshot-incomplete`), and its state is not `not-formed` (`agreement-not-proved`).
+
+A commitment state in the snapshot is the writer's statement. It is a fact only where a signed settlement half supports it. The view says so (RP-13).
 
 ### "Not received" as evidence
 
 This answers agreements open question 15 and obligations open question 3. Option A of the obligations document stays: a delivery the issuer claimed closes the EEP, even if the holder never confirms it. Option C (reinstate on a signed "not received") is rejected (see [Rejected options](#rejected-options)).
 
-- **Where it lives.** "Not received" is the `not_received` field of the publisher's evidence record. There is no separate record and no separate action. The Hub's "Publish the outcome" form shows a checkbox "I did not receive this" beside each of the subject's commitments that is `claimed` or `ended-unconfirmed`.
-- **Who.** The publisher is always the other party of the deal. So for each commitment that the subject gives, the publisher is the receiver. The exchange checks the rule in RP-12 against the presented progress snapshot.
+- **Where it lives.** "Not received" is the `not_received` field of the publisher's evidence record. There is no separate record and no separate action. The Hub's "Publish the outcome" form shows a checkbox "I did not receive this" beside each of the subject's commitments that RP-12 allows.
+- **Who.** The publisher is always the other party of the deal. So for each commitment that the subject gives, the publisher is the receiver.
+- **The writer cannot block it.** The writer signs the snapshot, so a giver who is also the writer could write `fulfilled` with no receiver half, or leave the state at `promised`. RP-12's cases (b) and (c) let the receiver say "not received" then. A receiver who is the writer could leave the giver's claim out of the snapshot. The giver then answers with a response that carries its signed claim (RP-8, RP-13).
 - **No state change.** The deal's commitment states, the progress snapshot and `eep::resolve` do not change. M08C and M08E code is not touched.
-- **What a reader sees.** The commitment is shown as disputed, with both signed statements: the giver's claim (or the end of the time) and the receiver's "not received" (RP-13). A dispute is not a failure of either party. The subject can answer it with a response.
+- **What a reader sees.** The commitment is shown as disputed, with each side's statement and whether it is signed (RP-13). A dispute is not a failure of either party.
 - **The weak point.** An issuer that claims a delivery it did not make still gets the EEP closed. The holder loses the EEP's value, and its only remedy is the visible dispute. An issuer gives EEPs to many people and its EEPs are worth something only while people trust it, so a visible dispute costs it more than the EEP is worth to it. Reinstating on a dispute is a backlog row.
 
-### Evidence at the home exchange (G1)
+### Evidence at the home exchange (G1b)
 
-**Wire methods** added to `exchange`:
+**Wire methods** added to `exchange`. Every write names its person by the envelope's issuer ([Records](#records)).
 
 | Method | Rule | What it does |
 | --- | --- | --- |
-| `exchange.publish-evidence { envelope }` | `VerifiedOnly` | stores an evidence record (RP-1, RP-4 to RP-6) |
-| `exchange.respond { envelope }` | `VerifiedOnly`, caller is the subject | stores or replaces a response (RP-8) |
-| `exchange.withdraw { envelope }` | `VerifiedOnly`, caller is the publisher or author | stores a withdrawal (RP-9) |
-| `exchange.evidence { subject_did, cursor?, limit? }` | `Open` | the evidence read (RP-10) |
-| `exchange.counterparty-sets { dids }` | `Open` | at most 20 DIDs (RP-11) |
+| `exchange.publish-evidence { envelope }` | `VerifiedOnly` | stores an evidence record; returns an exchange receipt (RP-1, RP-4 to RP-6, RP-40, RP-41) |
+| `exchange.respond { envelope }` | `VerifiedOnly`; the issuer is the subject | stores or replaces a response (RP-8, RP-37) |
+| `exchange.withdraw { envelope }` | `VerifiedOnly`; the issuer is the publisher or the author | stores a withdrawal (RP-9) |
+| `exchange.evidence { subject_did, cursor?, limit?, hops?, budget_ms?, visited? }` | `Open` | the evidence read: 20 a page by default, at most 50, within 768 KiB (RP-10, RP-38). Anonymous callers take no slot, as for search. |
+| `exchange.counterparty-sets { dids }` | `VerifiedOnly` | at most 20 DIDs, at most 100 counterparties for each (RP-11). Not `Open`: ADR-0032 decision 3 accepts that one deal shows a DID, not that anyone reads the whole trade graph anonymously. |
 
 **Checks on `publish-evidence`**, in this order, each with `-32602` and a `data.code`:
 
-1. The envelope verifies and its signer is the verified caller, or the caller presents an on-behalf proof for it (the trust rule is unchanged).
-2. `presentation` verifies with no disclosures (`disclosure-not-allowed`).
-3. The deal's `home_exchange` is this exchange's routing id (`not-home-exchange`).
-4. The signer is one party of the deal and `subject_did` is the other (`not-a-party`).
-5. `eep_records` each verify and name this deal or an EEP it names (`eep-record-unrelated`).
-6. Each `not_received` id meets RP-12 (`not-received-invalid`).
-7. The size is under the cap (`too-large`).
-8. If the exchange's `evidence_members_only` setting is on, the publisher must be a member of a listed authority (`members-only`). The default is off: a customer need not be a member to review a member (overview).
+1. The envelope verifies. The same envelope already stored is a no-op that returns the stored exchange receipt.
+2. The presentation carries no disclosure (`disclosure-not-allowed`) and no quote (`quote-not-allowed`).
+3. The proof checks above pass, and a snapshot is present (`agreement-not-proved`, `snapshot-not-writer`, `snapshot-incomplete`).
+4. The deal's `home_exchange` is this exchange's routing id (`not-home-exchange`).
+5. The issuer is one party of the deal and `subject_did` is the other (`not-a-party`).
+6. One of the two parties holds, or held within `retention_secs`, a publication at this exchange (`no-listing-here`). The exchange keeps a small `publishers` collection (issuer DID, last publication time) for this, because `publication_log` is keyed by the calling service and is pruned.
+7. At most one settlement record for each commitment (`too-many-records`), and `eep_records` each verify and relate to the deal (`eep-record-unrelated`, `eep-record-has-text`).
+8. Each `not_received` id meets RP-12 (`not-received-invalid`).
+9. The replacement rules of RP-5 (`older-record`, `withdrawn`) and the removal marker of RP-42 (`already-removed`).
+10. The limits of RP-40 (`rate-limited`, `store-full`).
+11. If the exchange's `evidence_members_only` setting is on, the publisher must be a member of a listed authority (`members-only`). The default is off: a customer need not be a member to review a member (overview).
 
-**The home exchange rule.** The overview says "the subject must be listed on that exchange". This document replaces it with "the exchange is the deal's home exchange". In a Want-Bid deal, the bidder is often not listed at the wanter's exchange, so the old rule would refuse half of the Want-Bid deals. The home exchange is set when the deal forms, so neither party can choose a friendlier exchange later.
+**The home exchange rule.** The overview says "the subject must be listed on that exchange". This document replaces it with "the exchange is the deal's home exchange, and one party has a publication there" (check 6). In a Want-Bid deal, the bidder is often not listed at the wanter's exchange, but the wanter published its want there, so the deal passes. Check 6 is also a gate against spam: any `did:key` can be named as a home exchange, and that exchange never agreed to it. Without the gate, two free identities could fill any exchange. The home exchange is set when the deal forms, so neither party can choose a friendlier exchange later. A party can choose one before, by listing on an exchange it runs (known limits).
 
-**Retention.** Evidence and published opinions follow the exchange's `retention_secs`, counted from the record's last change.
+**Exchange receipts.** For every write it accepts, the exchange signs an `exchange-receipt` and returns it (RP-41). The author's `transaction` keeps it with the record. An author whose record does not appear can show the receipt.
+
+**Retention** (RP-42). An evidence record is removed `retention_secs` after its first acceptance, a published opinion `retention_secs` after its publication. A response or a withdrawal does not extend it. `retention_secs` may be as low as 3 600 seconds ([exchange.rs:20](../../../../crates/roym_core/src/exchange.rs#L20)), so sealed and revealed opinions are never removed by retention. A removed record leaves a marker (agreement, publisher or author) that refuses the same record again, kept for `MAX_RETENTION_SECS`.
 
 **Credential labels.** The exchange attaches the publisher's `memberships` pairs from its status cache, by the same code that `exchange.search` uses. A publisher with no row gets an empty list. The Hub labels each record against the reader's own trusted authorities (RP-7). A publisher with a credential from an authority this exchange does not list shows as "no credential" here. This is a known limit.
 
-**The publisher's side.** The Hub's deal screen gets "Publish the outcome". `transaction` builds the outcome-only presentation and calls the client half `exchange.send-evidence { agreement }` as a sibling, which sends to the home exchange with `CallTarget::Service`. A deal with no home exchange shows no such button.
+### The local side (G1b, G2)
+
+Local methods, each with a row in the router's `exchange.*` or `transaction.*` table ([router.rs](../../../../crates/roym_core/src/router.rs)):
+
+| Method | Service, caller | What it does |
+| --- | --- | --- |
+| `transaction.publish-outcome { agreement, not_received? }` | `transaction`, owner | builds and signs the evidence record, then queues it |
+| `transaction.write-opinion { agreement, rating, text, step? }` | `transaction`, owner | signs an opinion or a revision, then queues it |
+| `transaction.respond { agreement, target, author_did, text, records? }` | `transaction`, owner | signs a response, then queues it |
+| `transaction.withdraw { agreement, target, label }` | `transaction`, owner | signs a withdrawal, then queues it |
+| `transaction.opinion-state { agreement }` | `transaction`, owner | signs an `opinion-state-request` and reads the state through `exchange.read-opinion-state` |
+| `exchange.send-reputation { envelope, home_exchange }` | `exchange` client half, sibling only (`Caller::Internal`) | adds the envelope to a `reputation_sends` queue |
+| `exchange.read-opinion-state { request, home_exchange }` | `exchange` client half, sibling only | calls the home exchange's `exchange.opinion-state` |
+| `exchange.reputation-sends` | `exchange`, owner | the queued and stopped sends, for the Hub |
+
+**The send queue.** `exchange.drive` sends queued envelopes with `CallTarget::Service`, as it sends want withdrawals: at most 2 sends in one drive, 5 tries, then stopped. The exchange receipt goes back to `transaction` with a sibling call. The Hub shows "waiting to send" for a queued record and the refusal code for a stopped one. A send refused with `window-closed` is stopped at once. When less than 2 days of the writing window are left, the Hub says so on the opinion screen.
 
 ### Opinions (G2)
 
@@ -281,44 +377,64 @@ This answers agreements open question 15 and obligations open question 3. Option
 
 | Method | Rule | What it does |
 | --- | --- | --- |
-| `exchange.write-opinion { envelope }` | `VerifiedOnly`, caller is the author | stores a sealed opinion, or a revision |
-| `exchange.opinion-state { agreement }` | `VerifiedOnly`, caller is a party | `sealed`, `revealed` with the other's opinion, or `published` |
+| `exchange.write-opinion { envelope }` | `VerifiedOnly`; the issuer is the author | stores a sealed opinion or a revision; returns an exchange receipt (RP-15 to RP-19, RP-43) |
+| `exchange.opinion-state { request }` | `VerifiedOnly` | `sealed`, `revealed` with the other's opinion, or `published`. The request is an `opinion-state-request` signed by a party. Its `caller` must equal the verified caller, and it is refused 5 minutes after `issued_at_secs` (`request-expired`). The model is `eep-holdings-request`. |
 
-**The windows**, on the home exchange's clock:
+**Times.** All times are the home exchange's receive times, never signing times. A signing time can be in the past by any amount: the verifier refuses only a future one.
 
-1. **Writing window.** It opens when the agreement forms. It ends (D-RP-6, [open question 5](#open-questions)) 14 days after the agreement became final, and never later than 180 days after formation. "Final" means every commitment is in a final state. The exchange learns it from the progress snapshots in the presentations that either party sends with an opinion or an evidence record. It takes the signing time of the first snapshot it sees in which every commitment is final. A party that holds back a newer snapshot cannot change the window for the other party, because the other party can send its own.
-2. **Reveal.** When both opinions are in, or the writing window ends with at least one, each party can read the other's with `opinion-state`. The public sees nothing.
-3. **Resolution window.** 7 days from the reveal. An author can withdraw, or send a revision with `supersedes`. A revision may not lower the rating (`rating-lowered`). `null` counts as lower than `0`, so a revision from a rating to none is refused. The subject can write a response.
-4. **Publish.** When the resolution window ends, the exchange's drive publishes the current versions with their responses. A revised one carries the label "revised during resolution". After that, a revision is refused (`opinion-published`). A response and a withdrawal stay possible.
+- `seen_at`: the first time the exchange received a proof of formation of the agreement, in any write.
+- `final_at(X)`, for party X: the first time the exchange received from X a complete snapshot, signed by the writer, in which every commitment is final. For the writer, it is also the first time the exchange received such a snapshot from anyone, because the writer signed it. So a party's own final proof shortens only its own window, and the other party can end the writer's window with the writer's own snapshot.
+- `final_at`: the later of the two parties' `final_at`, once both exist.
+- The cap: `seen_at` plus the cap of [open question 8](#open-questions).
+
+**The windows:**
+
+1. **Writing window of party X.** From `seen_at` to `final_at(X)` + 14 days, and never after the cap (RP-17). A send after it is refused (`window-closed`).
+2. **Reveal.** When both opinions are in, or when the writing window of the party with no opinion ends, with at least one opinion in. Then each party can read the other's with `opinion-state`. The public sees nothing (RP-18).
+3. **Resolution window.** It ends 7 days after the reveal, and never earlier than `final_at` + 7 days, unless the cap + 7 days ends it first (RP-20). An author can withdraw, or send a revision with `supersedes`. A revision may raise a rating or keep it. A lower rating is refused (`rating-lowered`), and none may change only to `2`: a change from none to `0` or `1` after reading the other opinion would be a revenge rating (RP-19). The subject can write a response (RP-37).
+4. **Published.** From the end of the resolution window, every read shows the current version, the first version, and their responses. A revised one carries the label "revised during resolution". An opinion first received before any final proof carries "written before the work ended". After that, a revision is refused (`opinion-published`). A response and a withdrawal stay possible.
+
+**The longest delay.** If the writer never sends a final snapshot, nobody's window ends before the cap, so a sealed opinion waits up to the cap and then 7 days more. This is stated in the known limits.
+
+**State, not a timer.** The state of an opinion is computed from the stored receive times at each read and write. The drive only cleans up and records events: it has a 5-second timeout and a 3-second work budget, and it can be late.
+
+| State | Revision | Response by the subject | Withdrawal by the author | Who can read it |
+| --- | --- | --- | --- | --- |
+| sealed | a replacement, with no rating rule; nobody has read it | refused | the opinion is removed; nothing is published | nobody |
+| revealed | by the rating rules | accepted | accepted; shown with its label after publication | the two parties |
+| published | refused (`opinion-published`) | accepted | accepted; stays visible with its label | anyone |
 
 14 and 7 days are first values to tune, as in the overview.
 
-**Through a friend.** The overview lets a party send its opinion to its own exchange, which forwards it one hop if it is a friend of the home exchange. F5 built friends, but this design adds no relay: every opinion goes to the home exchange directly ([open question 7](#open-questions)).
+**Through a friend.** The overview lets a party send its opinion to its own exchange, which forwards it one hop if it is a friend of the home exchange. F5 built friends, but this design adds no relay: every opinion goes to the home exchange directly ([open question 7](#open-questions)), through the send queue.
+
+**Showing an opinion elsewhere.** The Hub offers no action to forward the other party's opinion, and it warns an author who shows its own opinion in chat before it is published.
 
 **Translation.** The opinion text gets the opinion hook point for machine translation (backlog, "Translation hook point for opinions").
 
 ### Contact questions (G3)
 
-**The question.** The Hub's view has "Ask my contacts". The asker's `transaction` makes a fresh 16-byte salt and sends a Roym card to each contact that has a conversation address, at most 20 contacts:
+**The question.** The Hub's view has "Ask my contacts". The asker's `transaction` sends a `reputation-question` card to each contact that has a conversation address, at most 20 contacts, never to the subject itself. Each contact gets its own `question_id` and its own fresh salt, so two contacts cannot tell that they got the same question.
 
-```text
-reputation-question { question_id, salt, subject_hash, expires_at_secs }
-// subject_hash = sha256(salt ‖ subject_did), expires 3 days after sending
-```
+- `salt`: 16 random bytes, written as 32 lower-case hex characters.
+- `subject_hash`: SHA-256 of the 16 salt bytes followed by the UTF-8 bytes of the subject's DID string (`did:key:z…`, exactly as in the records), written as lower-case hex.
+- Test vector: salt `000102030405060708090a0b0c0d0e0f` and DID `did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK` give `9c13ffe9dd69f569cd93ef04d606e138b1626d2f5f02b46ccf4372e4e2a8db0e`.
+- It expires 3 days after sending.
 
 **The answer, on the contact's node.** The drive sees the card and then:
 
 1. checks that the asker is in Contacts, with a sibling call to `profile`;
 2. checks the per-asker limit, 10 questions a day;
-3. hashes each DID from its own `transaction.counterparties` with the salt and looks for a match;
-4. with no match, sends nothing;
-5. with a match, acts on the person's setting `answer_contacts`: `ask` (the default) puts a notice in the Hub, and the person chooses which deals and opinions to send; `off` sends nothing ([open question 3](#open-questions)).
+3. hashes the asker's own DID with the salt, and sends nothing when it matches: a subject must not ask about itself, or it could read an unpublished opinion;
+4. hashes each DID from `transaction.counterparties { limit: 500, formed_only: true }` with the salt and looks for a match. `counterparties` returns 200 by default and at most 500 ([counterparties.rs:11](../../../../crates/roym_transaction/src/app/counterparties.rs#L11)), and today it also counts deals that never formed, so it gains `formed_only`. A counterparty beyond the 500 newest is not found. This is stated;
+5. with no match, sends nothing;
+6. with a match, acts on the person's setting `answer_contacts`: `ask` (the default) puts a notice in the Hub, and the person chooses which deals and opinions to send; `off` sends nothing ([open question 3](#open-questions)).
 
-The answer is a card with at most 10 outcome-only presentations of the contact's own deals with the subject, and the contact's own opinions of the subject. It never holds another person's opinion (overview: first-hand only).
+**The answer cards.** Each `reputation-answer` card holds one deal (both receipt halves and the snapshot, no quote, no disclosures) or one opinion. An opinion is sent only when the home exchange has published it, or when the deal has no home exchange, so an answer never breaks a seal. The first card's `of` gives the count, so the asker knows how many to expect. A card over 13 KiB cannot go through a mailbox, so the conversation sends it by its pending direct delivery when both nodes are online ([card.rs:41](../../../../crates/roym_core/src/card.rs#L41)). Cards not sent before the question expires are dropped. The answer never holds another person's records (overview: first-hand only).
 
-**On the asker's node** each answer is verified and shown in the source 2 column as "from your contact <name>". Distinct contacts count, and each contact's answer counts once, however many deals it shows. No answer is not shown as negative.
+**On the asker's node** each card is checked with the proof checks above and shown in the source 2 column as "from your contact <name>". Distinct contacts count, and each contact's answer counts once, however many deals it shows. No answer is not shown as negative.
 
-**The weak point of the hash.** An honest contact's node only checks the hash against its own counterparties. A modified client can test the hash against every DID listed on the exchanges it can read, and so learn whom the asker asks about. The salt stops a table built in advance, not this test. The doc for users says so.
+**The weak points of the hash.** An honest contact's node only checks the hash against its own counterparties. A modified client can test the hash against every DID listed on the exchanges it can read, and so learn whom the asker asks about. The salt stops a table built in advance, not this test. The question is also a signed card, so a contact can show anyone who asked. The doc for users says so.
 
 ### Source 1 and the standing card (G4)
 
@@ -331,59 +447,75 @@ Computed on the reader's node, in the Hub. None of them is a penalty or a number
 
 - **Distinct counterparties.** Each source counts distinct counterparties. A mutual pair counts once.
 - **Credential labels** (RP-7).
-- **Fake-identity warning** (RP-29).
-- **Closed-group label** (RP-30). The Hub takes at most 20 reviewer DIDs of the subject from the home exchange's evidence read, and calls `exchange.counterparty-sets` once for them. It counts the share of their counterparties that are the subject or another reviewer. At least 5 reviewers and at least 70% show "N of M reviewers mostly trade with each other". The thresholds are first values to tune. The label sees one exchange only.
-- **`formed_as`** (RP-31), and these weak signals shown as labels only: a deal that closed within 10 minutes of forming, and more than 5 deals with the same counterparty in one day.
+- **Fake-identity warning** (RP-29): source 2 has no answer that holds a deal with the subject, and no publisher in source 3 holds a credential from a trusted authority.
+- **Closed-group label** (RP-30). The Hub takes at most 20 reviewer DIDs of the subject from the evidence read, and calls `exchange.counterparty-sets` once for them. The subject is left out of every count. A reviewer is **counted** when it has at least 2 counterparties other than the subject. A counted reviewer is **inside** when more than half of its other counterparties are other counted reviewers. The label shows when at least 5 reviewers are counted and at least 70% of them are inside: "N of M reviewers mostly trade with each other". A new shop whose five customers each have only the shop as a counterparty counts no reviewer and shows no label. A reviewer whose set is `truncated` counts with the 100 it got. The thresholds are first values to tune. The label sees one exchange only.
+- **`formed_as` and weak signals** (RP-31): `as-listed-instant`, a deal that became final within 10 minutes of forming, and more than 5 deals with the same counterparty in one day. Labels only.
 - **EEP events**, by the overview's table. A failure counts against the signer of its `commitment-failure` (RP-32). The "no answer" levels are named in words (RP-33).
 
 ### The three-source view (G4)
 
-The Hub gets a reputation view, opened from a profile, an offering page and a deal. It has three columns: "What they show", "Your contacts", "Published at <exchange name>". Opinions sit apart, below, with their rating, text, label and response. Withdrawals show with their label. Responses show under their record. The view shows no merged number.
+The Hub gets a reputation view, opened from a profile, an offering page and a deal. It has three columns: "What they show", "Your contacts", "Published at <exchange name>". Opinions sit apart, below, with their rating, text, labels, first version and response. Withdrawals show with their label. Responses show under their record. The view shows no merged number.
 
-**Forwarded reads (VX-51).** `exchange.evidence` gets `hops`, `budget_ms` and `visited`, and forwards one hop to friends in one batched `call-all`, by the rules M08F built for forwarded search (EM-33 to EM-37). It forwards only for a verified caller whose request has `hops` of 1 or more, never past `max_hops`, and never to an exchange in `visited`. It uses the same limits. Forwarded searches and forwarded evidence reads share the exchange-wide limit of one forwarded call started in each 2 seconds, because both hold a `call-all` slot. The answer holds the exchange's own records first, then one part for each friend, with its source exchange, its outcome and the original signatures. A friend cuts its part to 96 KiB by whole records, as for search. So one evidence record must fit in 96 KiB ([open question 1](#open-questions)). The reader's node verifies every record it shows.
+**Which exchange "Published at" reads.** First the exchange where the reader met the subject (`found_at`), then the reader's own exchanges, in its list order, up to 4. A reader with none sees only sources 1 and 2.
+
+**Forwarded reads (VX-51).** `exchange.evidence` gets `hops`, `budget_ms` and `visited`, and forwards one hop to friends in one batched `call-all`, by the rules M08F built for forwarded search (EM-33 to EM-36). It forwards only for a verified caller whose request has `hops` of 1 or more, never past `max_hops`, and never to an exchange in `visited`.
+
+- **Parts.** The answer holds the exchange's own records first, then one part for each friend, with its source exchange, its outcome and the original signatures. A friend cuts its part to 96 KiB by whole records, newest first, and always keeps its first record (`keep_first: true`; search skips a too-large first result, [page.rs:125](../../../../crates/roym_core/src/browse/page.rs#L125)). A record is at most 64 KiB, so one always fits. Each part also gives its total number of records, how many are withdrawn or list `not_received`, and `truncated: true` when it was cut. The Hub then offers a direct read at that exchange, with a cursor (RP-34). So a subject cannot hide one bad record behind three large good ones.
+- **Limits.** Today only `exchange.search` is counted apart (`COUNTED_APART`, [api.rs:41](../../../../crates/roym_exchange/src/api.rs#L41)), and the forwarding code knows only search. G4 makes the counted-apart rule a list of methods and generalises the forward code. A friend takes at most 60 forwarded evidence reads a minute from one forwarding exchange. An exchange forwards at most 10 evidence reads a minute for one verified caller. Evidence reads get their own exchange-wide permit, one started in each 4 seconds, so they cannot stop forwarded searches. With searches at one in each 2 seconds and about 2.4 s each, the two together hold at most 3 of the node's 4 `call-all` slots, and one stays free for the drive and other apps.
+- The reader's node verifies every record it shows.
 
 ### First values
 
 | Value | First value |
 | --- | --- |
-| Writing window | 14 days after final, at most 180 days after formation ([open question 5](#open-questions)) |
-| Resolution window | 7 days |
+| Writing window | 14 days after that party's final proof, never after the cap ([open question 8](#open-questions)) |
+| Resolution window | 7 days after the reveal, never earlier than 7 days after final |
 | Opinion and response text | ≤ 2 000 bytes |
-| EEP records in one evidence record | ≤ 16 |
-| DIDs in one `counterparty-sets` call | ≤ 20 |
+| Records in one evidence record | both receipt halves, the snapshot, ≤ 1 settlement record per commitment, ≤ 8 EEP records |
+| Records in one response | ≤ 16 |
+| Evidence record size | the envelope payload limit, 64 KiB ([open question 1](#open-questions)) |
+| Records accepted from one person | ≤ 20 a day |
+| Store | ≤ 50 000 evidence records and ≤ 50 000 opinions |
+| Evidence read page | 20 by default, ≤ 50, ≤ 768 KiB |
+| DIDs in one `counterparty-sets` call | ≤ 20, ≤ 100 counterparties each |
+| `opinion-state-request` life | 5 minutes |
+| Send queue | ≤ 2 sends in one drive, 5 tries |
+| Forwarded evidence reads | ≤ 60 a minute from one forwarding exchange; ≤ 10 a minute for one verified caller; one started in each 4 seconds per exchange |
 | Contacts asked by one question | ≤ 20 |
 | Questions from one asker | ≤ 10 a day |
-| Presentations in one answer | ≤ 10 |
-| Closed-group label | ≥ 5 reviewers and ≥ 70% |
-| Weak-signal labels | closed within 10 minutes of forming; more than 5 deals with one counterparty in one day |
-| Evidence record size | measured in G1, at most 64 KiB ([open question 1](#open-questions)) |
+| Counterparties searched by a contact | the 500 newest formed agreements |
+| Closed-group label | ≥ 5 counted reviewers and ≥ 70% inside |
+| Weak-signal labels | final within 10 minutes of forming; more than 5 deals with one counterparty in one day |
 
 ### Storage, backup and schema
 
-- The exchange gets collections for evidence, opinions, responses and withdrawals, indexed by subject and by agreement. They are in `exchange.export` and `exchange.import`.
-- `transaction` keeps the opinions and evidence records its owner wrote and the questions it sent, in its own export.
+- The exchange gets collections for evidence, opinions, responses, withdrawals, removal markers and `publishers`, indexed by subject and by agreement, and the client half gets `reputation_sends`. They are in `exchange.export` and `exchange.import`.
+- `transaction` keeps the records its owner wrote, their exchange receipts and the questions it sent, in its own export.
 - The product is unreleased: the new terms field, the new record types and the new collections change in place, with no migration.
 
 ### Rejected options
 
 - **A grant in v1** (ADR-0032).
 - **Evidence and opinions at any exchange.** Rejected in the overview: only one place can pair the two opinions.
-- **"The subject must be listed on that exchange."** Rejected here: it refuses Want-Bid deals.
+- **"The subject must be listed on that exchange."** Rejected here: it refuses Want-Bid deals. Check 6 keeps its spam gate in a form that accepts them.
 - **The writing window opens only after closing.** Closing is optional (VX-55), so a deal that nobody closes might never open the window.
+- **Signing times for the windows.** Rejected: a party can date a record in the past, and end the other's window.
 - **The exchange computes reputation numbers.** Rejected: principle 6 and VX-41.
 - **The closed-group label computed at the exchange.** It would work, but it moves judgment off the reader's node, and the overview puts exchange aggregates later.
 - **Option C: reinstate an EEP on a signed "not received".** Rejected: it changes the commitment state machine and `eep::resolve`, and it lets a holder take a service and then get the EEP back. An issuer running modified software could skip the reinstatement anyway (D-RP-7).
-- **Sealing by the parties.** Each party could first send the other a hash of its opinion over the deal's conversation, then the opinion. Rejected for v1: it needs a new conversation protocol and proofs at the exchange. The exchange is already trusted not to hide or drop records, so trusting it not to read opinions early adds little. It also lets the exchange publish on time when one party stays quiet.
+- **Sealing by the parties.** Each party could first send the other a hash of its opinion over the deal's conversation, then the opinion. Rejected for v1: it needs a new conversation protocol and proofs at the exchange. Its gain is against a home exchange that reads opinions early. With exchange receipts, an exchange that drops an opinion can be caught. One that reads early cannot, and the Hub warns when the other party runs the exchange (known limits). The home exchange also publishes on time when one party stays quiet.
+- **Mailbox receipts in evidence.** Rejected for v1: they need a host import in `exchange` and make the message's plaintext public.
 - **Answering a contact question automatically by default.** Rejected: the overview says a contact chooses whether to answer and how much to show.
 
 ## Open questions
 
-Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day.
+Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day. Question 8 is new, from doc review round 1.
 
 1. **The evidence record size cap.**
    Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 64 KiB.
    Reason: the task asks for a measured value. Twice the measured size leaves room for larger deals. A friend cuts its part of a forwarded read to 96 KiB by whole records, so a larger record could never be read through a friend.
    **Decided 2026-12-26, owner:** as recommended, with an upper bound of 128 KiB. **Reopened 2026-12-26:** M08F slice F5 merged after that answer. Its 96 KiB part per friend needs the upper bound lowered to 64 KiB. **Decided 2026-12-26, owner:** at most 64 KiB.
+   Note from doc review round 1: the review measured a 4-commitment record with the quote and all settlement records at 27 120 bytes, so the formula gives exactly 64 KiB, the envelope payload limit. The cap is therefore that limit, and the record holds at most one settlement record per commitment so that a 16-commitment deal fits ([Size](#size)).
 
 2. **The issuer's price history around redemptions.**
    Recommendation: not in v1; a backlog row.
@@ -413,6 +545,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    Recommendation: (a).
    Reason: "final" is when both sides' work has ended, so neither party loses its chance to write. The cap ends the window for a deal that nobody reports, and 180 days covers a long service. (b) still ends the window early when one side settles first.
    **Decided 2026-12-26, owner:** option (a).
+   Note from doc review round 1: "final" and "formation" are now the home exchange's receive times, per party ([The windows](#opinions-g2)). The length of the cap is [open question 8](#open-questions).
 
 6. **Where evidence and opinion code lives, and the `exchange` WASM size limit.** (New, from the M08F close-out.)
    The `exchange` WASM is 2 813 438 bytes. That is over its last accepted stop (2 799 616 bytes), and the owner accepted it. M08F asks for a new limit before evidence and opinions add code to `exchange`.
@@ -428,13 +561,24 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    Reason: any node can call the home exchange directly with `CallTarget::Service`, because the deal names its routing id. A relay adds a wire method and a relaying exchange that both parties must trust, and no case needs it. The pairing at the home exchange (the point of VX-52) holds either way.
    **Decided 2026-12-26, owner:** as recommended.
 
+8. **The length of the writing window's cap.** (New, from doc review round 1.)
+   Question 5 set a cap of 180 days, now counted from `seen_at`, the first time the home exchange sees the agreement. Two effects: a deal whose work is more than about 6 months after formation (a wedding photographer booked 8 months ahead) loses its window before the work. And when the writer never sends a final snapshot, a sealed opinion waits until the cap, then 7 days more.
+   Options:
+   - **(a)** 180 days, and state that work later than that cannot be reviewed.
+   - **(b)** 365 days.
+   - **(c)** 180 days, and a party whose deal is not final may extend it once, to 365 days, with a signed request.
+   Recommendation: (b).
+   Reason: honest deals become final, and then the window ends 14 days later, so the cap only acts on deals that never report an end. A longer cap costs only a longer wait in that rare case. (c) gives the same reach with one more record and one more rule.
+
 ## Tasks
 
 - [ ] G0: ADR-0032 and this document; every open question decided.
-- [ ] G1: evidence at the home exchange. G1's plan first measures the `exchange` WASM growth, and the owner sets its new size limit ([open question 6](#open-questions)). The `category` field; the presentation extensions; the `evidence` record with its `not_received` field, the `response` and `withdrawal` records; the five exchange wire methods; credential labels; the Hub's "Publish the outcome" form with its "I did not receive this" checkboxes (RP-1 to RP-14, RP-32).
-- [ ] G2: opinions. The `opinion` record, `exchange.write-opinion` and `.opinion-state`, the windows, the exchange drive's publishing, the Hub's write, reveal and revise screens, the translation hook point (RP-15 to RP-22).
-- [ ] G3: contact questions over Conversation, one level. The question and answer cards, the `transaction` to `profile` edge, the limits and the `answer_contacts` setting (RP-23 to RP-25).
-- [ ] G4: the standing card, the three-source view, the labels, and the forwarded reads; close-out (RP-26 to RP-31, RP-33 to RP-35).
+- [ ] G1a: the record checks in `roym_core`. The `category` field and its one function on all four term paths; the presentation extensions (`commitment-failure`, `step`); the proof checks (both halves, the writer's complete snapshot, no quote); the "not received" rule; the size rule with the 16-commitment test (RP-3, RP-6 presentation part, RP-12, RP-14, RP-32).
+- [ ] G1b: evidence at the home exchange. Its plan first estimates the `exchange` WASM growth of G1b and G2 together, and the owner sets one new size limit for both ([open question 6](#open-questions)). The `evidence`, `response`, `withdrawal` and `exchange-receipt` records; the five wire methods and their checks; the `publishers` gate, the limits, retention and removal markers; credential labels; the local methods and the send queue (RP-1, RP-4 to RP-11, RP-40 to RP-42).
+- [ ] G1c: the Hub. The "Publish the outcome" form with its "I did not receive this" checkboxes, responses and withdrawals, the labels on records, and the notice before Accept (RP-2, RP-7 Hub part, RP-13, RP-44).
+- [ ] G2: opinions. The `opinion` and `opinion-state-request` records, `exchange.write-opinion` and `.opinion-state`, the times and windows, the state table, the Hub's write, reveal and revise screens, the translation hook point (RP-15 to RP-22, RP-35, RP-37 to RP-39, RP-43). Needs G1b.
+- [ ] G3: contact questions over Conversation, one level. The question and answer cards, the `transaction` to `profile` edge, `counterparties { formed_only }`, the limits and the `answer_contacts` setting (RP-23 to RP-25, RP-36). Needs G1a and G2, because an answer carries deals and published opinions.
+- [ ] G4: the standing card, the three-source view, the labels, and the forwarded reads with the counted-apart list and the generalised forward code; close-out (RP-26 to RP-31, RP-33, RP-34).
 
 [M08G task.md](../../milestones/M08G-reputation/task.md) is the source for the order of the slices.
 
@@ -446,12 +590,12 @@ The owner agreed these on 2026-12-25, in the discussion before this document was
 - **D-RP-2. No grant in v1.** The exchange refuses evidence with any disclosure. Presentations and forwards to a third person carry none. A grant inside the terms is the first design to try later. (ADR-0032, decision 4.)
 - **D-RP-3. EEP records are shown whole**, and the `eep-issue` leak is stated. (ADR-0032, decision 5.)
 - **D-RP-4. One visible top-level category per deal**, set by the node from the intent. (ADR-0032, decision 6.)
-- **D-RP-5. Evidence and opinions only at the deal's home exchange**, one evidence record per party per agreement. "The exchange is the deal's home exchange" replaces "the subject must be listed on that exchange". The publisher need not be a member. A deal with no home exchange shows only in sources 1 and 2.
-- **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement became final, and never later than 180 days after formation. The rest follows the overview. Each party sends its opinion to the home exchange directly ([open question 7](#open-questions)). (Changed 2026-12-26 by [open question 5](#open-questions). The first agreed end, "14 days after final or after the last settlement record, whichever comes first", could close the window before the work was done.)
-- **D-RP-7. "Not received" is evidence only:** a `not_received` field of the publisher's evidence record, for every commitment kind, on a commitment that is `claimed` or `ended-unconfirmed`. It changes no deal state and no EEP. Obligations option A stays. (Changed 2026-12-26, owner. The first agreed form was a separate signed record that marked the commitment contested and, for `eep-return`, led to reinstatement (option C). It changed the M08C state machine and `eep::resolve`, and it let a holder take a service and get the EEP back.)
+- **D-RP-5. Evidence and opinions only at the deal's home exchange**, one evidence record per party per agreement. "The exchange is the deal's home exchange" replaces "the subject must be listed on that exchange". The publisher need not be a member. A deal with no home exchange shows only in sources 1 and 2. (Doc review round 1 added a gate: one party has, or had, a publication at that exchange.)
+- **D-RP-6. The writing window** opens at formation and ends 14 days after the agreement became final, and never later than 180 days after formation. (Doc review round 1: the times are the home exchange's receive times, per party, and the cap's length is [open question 8](#open-questions).) The rest follows the overview. Each party sends its opinion to the home exchange directly ([open question 7](#open-questions)). (Changed 2026-12-26 by [open question 5](#open-questions). The first agreed end, "14 days after final or after the last settlement record, whichever comes first", could close the window before the work was done.)
+- **D-RP-7. "Not received" is evidence only:** a `not_received` field of the publisher's evidence record, for every commitment kind, on a commitment that RP-12 allows. It changes no deal state and no EEP. Obligations option A stays. (Changed 2026-12-26, owner. The first agreed form was a separate signed record that marked the commitment contested and, for `eep-return`, led to reinstatement (option C). It changed the M08C state machine and `eep::resolve`, and it let a holder take a service and get the EEP back.)
 - **D-RP-8. Source 1 in v1** is the standing card and records chosen by the participant, each labelled. Distinct counterparties, mutual pairs once. Sampling, inverse frequency, context keys and SynOrg advisories go to the backlog. The limits are stated.
 - **D-RP-9. Cartels.** The closed-group label on the reader's node, from one batched read of at most 20 reviewer DIDs, plus mutual pairs once. A label, never a penalty. The co-op and single-exchange limits are stated.
-- **D-RP-10. Contact questions.** Contacts are those added by hand. The subject is hidden as `sha256(salt ‖ subject_did)`; an honest contact checks it only against its own counterparties. First-hand records only, a cap per source, a rate limit, no answer is not a penalty. The brute-force weak point is stated.
+- **D-RP-10. Contact questions.** Contacts are those added by hand. The subject is hidden as `sha256(salt ‖ subject_did)`, with a salt for each contact; an honest contact checks it only against its own counterparties. First-hand records only, a cap per source, a rate limit, no answer is not a penalty. The brute-force weak point is stated.
 - **D-RP-11. EEP evidence rules from M08E** are kept: a failure counts against the signer of `commitment-failure`; "no answer" levels in words with no weights; a signed standing card; the stated total labelled "stated by the issuer, not checked".
 - **D-RP-12. EX-9.** An opinion may name one `step` record of the same agreement; its data stays hidden.
 - **D-RP-13. The view.** Three labelled columns, opinions apart, no single number, the fake-identity warning, `formed_as`, responses under records, visible withdrawals. Forwarded reads use the forwarded-search rules M08F built.
@@ -468,11 +612,14 @@ Each row is a rule of the overview or a sibling document that this design change
 - **Obligations, open question 3: "Option C is decided in M08G".** Option C is rejected. Option A stays, and "not received" is a field of the evidence record (D-RP-7).
 - **Overview, opinions and VX-52: "A party may send its opinion to its own exchange", which forwards it.** No relay: each party sends to the home exchange directly ([open question 7](#open-questions)).
 - **Agreements, open question 6: "add a visible taxonomy code then".** Added as one top-level code per deal, not per commitment.
+- **Overview, EEP evidence table: the "stored, never collected" levels.** Not shown from an exchange in v1, because a third person cannot check a mailbox receipt there. They stay visible in sources 1 and 2.
+- **Overview, VX-44: a revision only raises a rating.** Also, none may change only to `2`, and the first version is published beside the current one.
+- **Overview, opinions: the writing window ends 14 days "after the agreement closes".** It is counted per party from the exchange's receive time of that party's final proof.
 
 ## Close-out
 
 - [ ] Every RP row has a test named in its row.
-- [ ] Living docs updated, and listed in `living-docs-touched`: the integrated spec rule "Payment evidence is not a public listing field" (ADR-0032, decision 9), the requirements, the architecture, the developer guide, TERMINOLOGY (evidence record, opinion, writing window, resolution window, not received), the traceability matrix, AGENTS.md (the `exchange` wire table and the `transaction` edge to `profile`).
+- [ ] Living docs updated, and listed in `living-docs-touched`: the integrated spec rule "Payment evidence is not a public listing field" (ADR-0032, decision 9), the requirements, the architecture, the developer guide, TERMINOLOGY (evidence record, opinion, writing window, resolution window, not received, proof of formation, exchange receipt), the traceability matrix, AGENTS.md (the `exchange` wire table and the `transaction` edge to `profile`).
 - [ ] ADR-0032 set to Accepted at G0.
 - [ ] The design note rewritten (backlog, "`docs/reputation-design-note.md` still says provider and consumer").
-- [ ] `demo:` filled: a story for publishing an outcome and the three-source view, decided at G1 planning.
+- [ ] `demo:` filled: a story for publishing an outcome and the three-source view, decided at G1c planning.
