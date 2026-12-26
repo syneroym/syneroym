@@ -147,7 +147,7 @@ views do not change those answers.
   RP-4, and a test with a quote-only presentation.
   *Status:* Fixed (39ca5964)
 
-- [x] **P3 — blocker. One party controls when the writing window ends.**
+- [ ] **P3 — blocker. One party controls when the writing window ends.**
   *Where:* change.md:133 (RP-17), 287-289, D-RP-6.
   *Problem:* "Final" comes from the progress snapshot. Only the quote author's
   node writes snapshots. The text says a held-back snapshot does no harm,
@@ -173,7 +173,12 @@ views do not change those answers.
   "the agreement forms": for example, the time the exchange first sees both
   halves for the start, and the later signing time of the two halves for the
   180 days. Then change RP-17 so a test can check the exact times.
-  *Status:* Fixed (c7fcb586). Honest nodes send a `final-proof` by themselves (`exchange.report-final`); the other party's window ends at the latest 60 days after a final proof; the longest delay and the reason of question 8 are corrected. The owner asked the author to decide question 8; 365 days stays, with the true reason.
+  *Status:* Open. c7fcb586 fixed a part of it; see the round 3 note below. The
+  author's note was: Honest nodes send a `final-proof` by themselves
+  (`exchange.report-final`); the other party's window ends at the latest 60
+  days after a final proof; the longest delay and the reason of question 8 are
+  corrected. The owner asked the author to decide question 8; 365 days stays,
+  with the true reason.
   *Still wrong (round 1 confirm):* Receive times and the per-party rule are
   right. The longest delay is wrong. change.md:110 and 397 say that a sealed
   opinion waits for the cap when the writer never sends a final snapshot. It
@@ -194,7 +199,27 @@ views do not change those answers.
   start this clock early, so keep the time much longer than 14 days and show
   it to the party (P45). Let a node send a final snapshot alone. Ask the owner
   question 8 again.
-
+  *Still wrong (round 3):* The silent party is solved. But the new 60-day rule
+  gives the writer the control that this item is about. `final_at` starts with
+  any complete final snapshot, and only the writer signs snapshots. The
+  exchange cannot check the states. The other party's node asks
+  `opinion-state` only after its own deal becomes final (change.md:403). So a
+  node whose copy is not final never asks. My round 1 fix text suggested this
+  rule. It was wrong.
+  *Failure case:* Asha books work for June. Ravi writes the snapshots. On day
+  1 Ravi's changed node signs a snapshot with every commitment final, sends it
+  only to the exchange, and writes a `0`. Asha's window ends on day 61.
+  Nothing tells her, and her node still shows the work as promised. The
+  opinion is published on day 68. When the work fails in June, Asha's opinion
+  is refused (`window-closed`).
+  *Fix:* Remove the rule "`final_at` + 60 days". A party's window then ends by
+  its own final proof (the writer's also by its own snapshot from any sender),
+  or at the cap. An honest silent party sends its final proof automatically,
+  so the old problem does not return. A changed silent node can delay to the
+  cap, which the document already accepts for a changed writer. If the owner
+  does not want automatic sending (P51), keep the rule only when each node
+  also asks `opinion-state` for every deal that can still have an open window,
+  and warns the person.
 
 #### Major: evidence and "not received"
 
@@ -1089,3 +1114,165 @@ The owner has decided all eight. These views do not change the decisions.
   instruction or time limit in WASM. No test sees it.
   *Fix:* Add Parity to RP-4, RP-10, RP-12, RP-18, RP-24 and RP-34.
   *Status:* Fixed (c7fcb586)
+
+## Doc review round 3 — fixes confirmed — Claude Sonnet 5.6 (Claude Code), 2026-12-26
+
+Checked at `5dbc23ab` (the fixes are in `c7fcb586`). The code is the same as
+`main` at `1cb8ffe2`. "change.md:N" is a line at `5dbc23ab`. No code was built
+or tested.
+
+**Summary of open items:** 2 blockers, 1 major, 6 minor (9 open). The review
+cannot be closed yet.
+
+- Confirmed fixed (25 of 26): P1, P5, P9, P14, P15, P21, P23, P25, P27, P35 to
+  P50.
+- Reopened (1): P3 (blocker). The note is in its place above.
+- New (8): P51 (blocker), P52 (major), P53 to P58 (minor). Most of them come
+  from new text in `c7fcb586`.
+
+**For the M08G start.** G1a builds "the window times as a pure function". That
+function waits for P3. P56 and P58 also touch G1a, and they are small.
+
+### What was checked and found correct
+
+- **Test vector.** The DID is `ed01` and the bytes 0 to 31 in z-base-32, and
+  the SHA-256 value is right.
+- **30-day rule.** No commitment track ends before 30 days after the deal
+  formed (`deal/transition.rs:82-87`), so RP-12 (c) has a safe lower limit.
+- **Shared permit.** One start in each 2-second step and a call of at most
+  1.75 s give at most 2 open forwarded calls.
+- **Exchange receipts.** A service record signed with a delegation carries the
+  owner's DID as issuer (`roym_core/src/signing.rs`), as the text says.
+- **Window cap.** A party cannot move `formed_at` below the other party's
+  signing time, so it cannot shorten the other's window with it.
+- **ADR decision 1.** `step` hides only `data`, as the new text says.
+
+### Notes for the slice plans (not findings)
+
+- **P23, G1b.** No method is named that checks the records shown as "not checked
+  yet".
+- **P36, G1b.** Say what the drive does for `given-up`, and when its one direct
+  reply call fails.
+
+### Open question 9 — reviewer view
+
+Agree with (a). The holder and the issuer met at that exchange, and neither can
+choose a friendlier one later. Add the warning of P58. The owner chose (a) in
+`654be3c4`, made while this round was running. That commit changes only the
+record of this question and RP-45, and no finding here.
+
+### Findings
+
+#### Blockers
+
+- [ ] **P51 — blocker. The automatic final proof sends every finished deal to
+  the home exchange.**
+  *Where:* change.md:253 (the record), 387; ADR-0032 decision 1; "What a
+  participant can do after this change" (change.md:64).
+  *Problem:* When a deal with a home exchange becomes final, the node sends
+  both receipt halves and the final snapshot. "An honest node needs no person
+  for this." That shows both DIDs, the category, every commitment state and
+  the cancel reason. It happens also for a deal that nobody wants to publish
+  or review. ADR-0032 says that a party *may* show these records. It does not
+  say that the software shows them by itself. The user section does not
+  mention it. RP-42 does not remove these records.
+  *Failure case:* Asha finds a therapist on her village exchange and takes one
+  session. Nobody writes anything. The person who runs the exchange gets a
+  signed record: Asha, this therapist, category `health`, done. Nobody asked
+  Asha.
+  *Fix:* The owner decides this, and ADR-0032 records it. My recommendation: a
+  setting like `answer_contacts` ("tell the home exchange when a deal ends"),
+  shown to the person in clear words before it acts. With "no", the window
+  runs to the cap. After the checks, the exchange stores only the times and
+  the agreement key, not the presentation. Say it in the user section.
+  *Status:* Open
+
+#### Major
+
+- [ ] **P52 — major. `exchange.report-final` has no checks, limits or
+  retention.**
+  *Where:* change.md:339-357 (the checks), 400 (the method); RP-1, RP-40,
+  RP-42.
+  *Problem:* The method table says only "the issuer is a party". The publish
+  checks and RP-1, RP-40 and RP-42 name evidence, responses and opinions. No
+  text says that a final proof must name this exchange, must prove the
+  agreement, must carry no quote and no disclosure, counts in a daily limit,
+  or is ever removed.
+  *Failure case:* Two new keys send final proofs of up to 64 KiB, as many as
+  they want. They are not in the 50 000 store limit and are never removed. The
+  disk becomes full.
+  *Fix:* Add an RP row. `report-final` runs publish checks 1 to 6, with a
+  complete snapshot required. It has a daily limit for each signer and a store
+  limit, and it stores only the times (P51). Say whether it uses the 2 000
+  records of one day. If it does, honest automatic sends use the budget of
+  real evidence.
+  *Status:* Open
+
+#### Minor
+
+- [ ] **P53 — minor. A removed signer can send the same records again.**
+  *Where:* change.md:365; RP-40.
+  *Problem:* `remove-signer` leaves a marker that reads show. No text says
+  that the marker refuses a new send. The removed records were public through
+  `exchange.evidence`. Also, a flood uses many keys, and one removal takes one
+  key.
+  *Failure case:* The owner removes false records. The signer, or any reader
+  who kept a copy, sends them again, and they are stored again.
+  *Fix:* The marker refuses every later write of that signer. Add removal of
+  all records that name one party, for many keys that deal with one member.
+  Say in the known limits that a flood can fill the store in about 25 days.
+  *Status:* Open
+
+- [ ] **P54 — minor. Check 6 names two different time limits.**
+  *Where:* change.md:352.
+  *Problem:* The check says "holds, or held within `retention_secs`". The next
+  sentence keeps the row for `MAX_RETENTION_SECS` (5 years), so that an EEP
+  redeemed long after still passes.
+  *Failure case:* With a short `retention_secs`, one builder refuses the
+  evidence of a redemption deal (`no-listing-here`), and another accepts it.
+  *Fix:* Name one limit in check 6.
+  *Status:* Open
+
+- [ ] **P55 — minor. The `counterparties` bug is not fixed on `main`.**
+  *Where:* change.md:453 (step 4).
+  *Problem:* The text says "fixed on `main` apart from this change". At this
+  check `main` is `1cb8ffe2` and has no fix. The fix is uncommitted work in
+  another session.
+  *Failure case:* G3 is built on this sentence. The builder does not change
+  `counterparties`, and contact questions find no past provider.
+  *Fix:* Write that a separate change must fix it, and make G3 depend on it.
+  Or merge that fix first.
+  *Status:* Open
+
+- [ ] **P56 — minor. "Not received" can be listed before the work is due.**
+  *Where:* RP-12 (c); the known limits.
+  *Problem:* Case (c) opens 30 days after the deal formed. The work can be due
+  months later. This came from my P5 fix text.
+  *Failure case:* Asha books a hall for a date in six months. On day 31 the
+  customer publishes "not received". A reader sees a complaint about work that
+  is not due.
+  *Fix:* Add it to the known limits. Show the deal date and "the work may not
+  be due yet" beside a claim that rests only on the 30 days.
+  *Status:* Open
+
+- [ ] **P57 — minor. A response cannot carry an EEP version.**
+  *Where:* RP-8, RP-12 (b), RP-13; the `response` record (change.md:243).
+  *Problem:* RP-12 (b) lets a publisher dispute an `issued` commitment by
+  leaving the EEP version out of its record. A response can carry settlement
+  records, a confirmation or a snapshot, but not an EEP version.
+  *Failure case:* Asha issued the EEP, and Ravi's record leaves it out. Asha
+  cannot show the signed version. Readers see only words.
+  *Fix:* Let a response carry the subject's EEP versions of that commitment,
+  and let RP-13 read them.
+  *Status:* Open
+
+- [ ] **P58 — minor. A different exchange on a demand quote gets no warning.**
+  *Where:* RP-45.
+  *Problem:* The holder's node "compares" the two exchanges. No text says what
+  happens when they are different.
+  *Failure case:* A changed issuer puts its own exchange in the demand quote.
+  The holder sees only the normal line "opinions will be published at …" and
+  accepts.
+  *Fix:* Warn when they are different, and name the exchange of the issuing
+  agreement.
+  *Status:* Open
