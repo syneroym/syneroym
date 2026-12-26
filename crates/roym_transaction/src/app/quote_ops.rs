@@ -42,7 +42,8 @@ use syneroym_roym_core::{
 };
 
 use self::demand::{
-    DemandAnswerMeta, QuoteTarget, issuer_given_lines, load_verified_demand, notify_demand_answered,
+    CategoryFrom, DemandAnswerMeta, QuoteTarget, issuer_given_lines, load_verified_demand,
+    notify_demand_answered,
 };
 use super::{
     ENQUIRY_HISTORY, ListInput, QUOTE_HISTORY, QUOTES, RecordPointerRow, SendState,
@@ -218,9 +219,10 @@ pub(crate) async fn set_at<H: AppHost>(
         },
     };
 
+    let category = node_terms::settle_intent(host, &target.category_from, &mut input.terms).await?;
     let mut terms = prepare_terms(host, &input.terms, expires_at_secs).await?;
     let mut warnings = Vec::new();
-    node_terms::fill(host, &target, &mut terms, &mut warnings).await?;
+    node_terms::fill(host, &target, &mut terms, category, &mut warnings).await?;
     Box::pin(eep_issue::require_eep_gates(
         host,
         &terms,
@@ -277,6 +279,7 @@ async fn resolve_quote_target<H: AppHost>(
                 answers: Answers::Enquiry { record_id: eid.clone() },
                 demand_record_id: None,
                 found_at: req_payload.found_at,
+                category_from: CategoryFrom::Enquiry { asked: req_payload.intent_id },
             })
         }
         (None, Some(demand), None) => {

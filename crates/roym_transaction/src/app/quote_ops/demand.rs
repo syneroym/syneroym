@@ -27,6 +27,17 @@ pub(crate) struct QuoteTarget {
     pub(crate) answers: Answers,
     pub(crate) demand_record_id: Option<String>,
     pub(crate) found_at: Option<String>,
+    pub(crate) category_from: CategoryFrom,
+}
+
+/// Which intent gives a quote its category.
+pub(crate) enum CategoryFrom {
+    /// The intent the input terms name, else the one the enquiry asked about.
+    Enquiry { asked: Option<String> },
+    /// This intent of the own catalog.
+    Intent(String),
+    /// Already computed from an intent this node verified.
+    Known(Option<String>),
 }
 
 pub(crate) struct DemandAnswerMeta {
@@ -94,6 +105,7 @@ pub(crate) async fn load_verified_demand<H: AppHost>(
         answers: Answers::Demand { record_id: demand_record_id.to_string() },
         demand_record_id: Some(demand_record_id.to_string()),
         found_at: None,
+        category_from: CategoryFrom::Intent(out.intent_id),
     })
 }
 

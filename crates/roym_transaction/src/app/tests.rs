@@ -9,6 +9,7 @@ pub mod as_listed_owner;
 pub mod as_listed_terms;
 pub mod as_listed_variant;
 pub mod cancel;
+pub mod category;
 pub mod close;
 pub mod commitment_failure;
 pub mod commitment_failure_backup;
@@ -159,6 +160,9 @@ pub fn fixture_with_master(master: Arc<Identity>) -> TestFixture {
     });
 
     let scheduling = hooks_fake::FakeScheduling::install(&host);
+    // A quote reads the offering it is about. Without a stub the call panics,
+    // so by default the own catalog knows no offering.
+    host.on_call("catalog", "intent.get", |_params| Ok("null".to_string()));
 
     TestFixture { host, scheduling, master, master_did, service_key, service_did, cert_json }
 }

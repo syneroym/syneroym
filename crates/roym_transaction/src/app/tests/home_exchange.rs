@@ -40,9 +40,10 @@ fn terms_input(home_exchange: Option<&str>) -> DealTermsInput {
     }
 }
 
-async fn hold_enquiry(
+pub(super) async fn hold_enquiry(
     f: &crate::app::tests::TestFixture,
     peer: &Identity,
+    intent_id: Option<&str>,
     found_at: Option<&str>,
     now: u64,
 ) -> String {
@@ -53,7 +54,7 @@ async fn hold_enquiry(
         enquiry_id: enquiry_id.clone(),
         conversation: conversation.clone(),
         sequence: 1,
-        intent_id: None,
+        intent_id: intent_id.map(str::to_string),
         categories: Vec::new(),
         description: Some(LocalText::plain(lang("en"), "Need a door fixed")),
         as_listed: None,
@@ -89,7 +90,7 @@ async fn hold_enquiry(
     rec
 }
 
-fn input(enquiry_record_id: &str, home_exchange: Option<&str>) -> QuoteSetInput {
+pub(super) fn input(enquiry_record_id: &str, home_exchange: Option<&str>) -> QuoteSetInput {
     QuoteSetInput {
         enquiry_record_id: Some(enquiry_record_id.to_string()),
         demand: None,
@@ -100,7 +101,10 @@ fn input(enquiry_record_id: &str, home_exchange: Option<&str>) -> QuoteSetInput 
     }
 }
 
-fn stub_published(host: &syneroym_roym_core::testing::TestHost, result: Result<&str, &str>) {
+pub(super) fn stub_published(
+    host: &syneroym_roym_core::testing::TestHost,
+    result: Result<&str, &str>,
+) {
     let body: Result<String, String> = result.map(str::to_string).map_err(str::to_string);
     host.on_call("exchange", "exchange.published-to", move |_params| match &body {
         Ok(b) => Ok(b.clone()),
@@ -114,7 +118,7 @@ async fn an_enquiry_found_at_in_published_to_sets_home_exchange() {
     let now = f.host.now();
     let peer = Identity::generate().unwrap();
     let found = "did:key:zExchangeFound";
-    let rec = hold_enquiry(&f, &peer, Some(found), now).await;
+    let rec = hold_enquiry(&f, &peer, None, Some(found), now).await;
     stub_published(
         &f.host,
         Ok(&json!({"result": {"rows": [{"address": found, "record_id": "rec_x", "published_at_secs": now, "withdrawn": false}]}}).to_string()),
@@ -149,7 +153,7 @@ async fn an_enquiry_found_at_in_published_to_sets_home_exchange() {
 
     // no found_at: no published-to call needed and no home exchange
     let peer2 = Identity::generate().unwrap();
-    let rec2 = hold_enquiry(&f, &peer2, None, now).await;
+    let rec2 = hold_enquiry(&f, &peer2, None, None, now).await;
     let out = quote_ops::set_at(&f.host, input(&rec2, None), now).await.expect("quote no found");
     let ptr = crate::app::get_row::<crate::app::RecordPointerRow, _>(
         &f.host,
@@ -167,7 +171,7 @@ async fn an_input_home_exchange_for_an_enquiry_is_refused() {
     let f = fixture();
     let now = f.host.now();
     let peer = Identity::generate().unwrap();
-    let rec = hold_enquiry(&f, &peer, Some("did:key:zFound"), now).await;
+    let rec = hold_enquiry(&f, &peer, None, Some("did:key:zFound"), now).await;
     let err =
         quote_ops::set_at(&f.host, input(&rec, Some("did:key:zInput")), now).await.unwrap_err();
     assert_eq!(err.error.unwrap().data.unwrap()["code"], "home-exchange-set-by-node");
@@ -178,7 +182,7 @@ async fn a_published_to_error_gives_no_home_exchange_and_a_warning() {
     let f = fixture();
     let now = f.host.now();
     let peer = Identity::generate().unwrap();
-    let rec = hold_enquiry(&f, &peer, Some("did:key:zFound"), now).await;
+    let rec = hold_enquiry(&f, &peer, None, Some("did:key:zFound"), now).await;
     stub_published(&f.host, Err("unreachable"));
     let out = quote_ops::set_at(&f.host, input(&rec, None), now).await.expect("quote");
     assert!(!out.warnings.is_empty(), "{out:?}");

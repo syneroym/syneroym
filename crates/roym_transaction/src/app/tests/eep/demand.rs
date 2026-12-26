@@ -34,7 +34,10 @@ fn lang() -> LangTag {
     LangTag::parse_canonical("en").expect("parse lang")
 }
 
-fn currency_terms_input(amount_minor: i64, intent_id: Option<&str>) -> DealTermsInput {
+pub(in crate::app::tests) fn currency_terms_input(
+    amount_minor: i64,
+    intent_id: Option<&str>,
+) -> DealTermsInput {
     DealTermsInput {
         currency: "EUR".to_string(),
         home_exchange: None,
@@ -99,13 +102,15 @@ fn demand_view_json(
     })
 }
 
-struct DemandQuoteStubs {
+pub(in crate::app::tests) struct DemandQuoteStubs {
     state: Arc<Mutex<(String, String)>>,
     opened: Arc<Mutex<Vec<String>>>,
     answered: Arc<Mutex<Vec<DemandAnsweredInput>>>,
 }
 
-fn demand_quote_stubs(f: &crate::app::tests::TestFixture) -> DemandQuoteStubs {
+pub(in crate::app::tests) fn demand_quote_stubs(
+    f: &crate::app::tests::TestFixture,
+) -> DemandQuoteStubs {
     let holder = Identity::generate().unwrap();
     let holder_did = substrate::derive_did_key(&holder.public_key());
     let issuer_did = f.master_did.clone();
