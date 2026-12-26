@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     commitment_failure::{COMMITMENT_FAILURE_VERSION, CommitmentFailurePayload, FailureReason},
-    deal::{ExtensionRef, SettlementRole},
+    deal::{CommitmentKind, DealTerms, ExtensionRef, ResourceKind, SettlementRole},
     record::{RECORD_COMMITMENT_FAILURE, RECORD_STEP},
     step::STEP_VERSION,
     testing::sd::{PlainStep, conceal_step},
@@ -138,6 +138,37 @@ fn a_failure_and_two_steps_verify_and_show_in_the_view() {
     assert_eq!(steps, vec![(1_100, SettlementRole::Giver), (1_200, SettlementRole::Giver)]);
     assert_eq!(view.steps[0].step_type, "scheduling/started");
     assert_eq!(view.records.len(), 7);
+}
+
+/// The terms of a deal in which `c1` gives an EEP back to its issuer.
+fn eep_return_terms() -> DealTerms {
+    let mut terms = sample_two_commitment_terms();
+    let c1 = &mut terms.commitments[0];
+    c1.resource_kind = ResourceKind::Eep;
+    c1.kind = CommitmentKind::EepReturn;
+    c1.window = None;
+    c1.eep = Some(json!({
+        "eep_id": "eep_1",
+        "version": 1,
+        "eep_record": "rec_1",
+        "face_value_minor": c1.declared_value_minor,
+    }));
+    terms
+}
+
+#[test]
+fn the_receiver_of_an_eep_return_signs_its_failure() {
+    let fix = setup_test_deal(eep_return_terms());
+    let mut claimed = failure_payload(&fix, "c1");
+    claimed.reason = FailureReason::EepClaimed;
+
+    let by_receiver = failure(&fix.cp_key, &claimed, 1_300);
+    let view = verify_presentation(&presented(&fix, vec![by_receiver]), 2_000).expect("verifies");
+    assert_eq!(view.failures[0].issuer, fix.counterparty_did);
+    assert_eq!(view.failures[0].reason, FailureReason::EepClaimed);
+
+    let by_giver = failure(&fix.author_key, &claimed, 1_300);
+    assert_eq!(code_of(&fix, vec![by_giver]), "party-mismatch");
 }
 
 #[test]
