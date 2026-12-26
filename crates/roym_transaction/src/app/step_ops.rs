@@ -123,6 +123,19 @@ pub(crate) async fn count_steps<H: AppHost>(host: &H, agreement: &str) -> Result
     paging::count(host, STEPS, Some(filter)).await
 }
 
+/// The stored steps of one agreement, oldest first.
+pub(crate) async fn rows_in_order<H: AppHost>(
+    host: &H,
+    agreement: &str,
+) -> Result<Vec<StepRow>, String> {
+    let filter = json!({ "agreement": agreement }).to_string();
+    let mut rows: Vec<StepRow> = paging::query_all(host, STEPS, Some(filter)).await?;
+    rows.sort_by(|a, b| {
+        (a.half.issued_at_secs, &a.half.record_id).cmp(&(b.half.issued_at_secs, &b.half.record_id))
+    });
+    Ok(rows)
+}
+
 /// What the commitment says about a new step.
 struct StepTarget {
     extension: ExtensionRef,
@@ -372,12 +385,7 @@ async fn answer_existing<H: AppHost>(
 
 pub(crate) async fn list<H: AppHost>(host: &H, input: StepListInput) -> Reply<StepListOutput> {
     load_agreement(host, &input.agreement).await?;
-    let filter = json!({ "agreement": input.agreement }).to_string();
-    let mut rows: Vec<StepRow> =
-        paging::query_all(host, STEPS, Some(filter)).await.map_err(Response::internal_error)?;
-    rows.sort_by(|a, b| {
-        (a.half.issued_at_secs, &a.half.record_id).cmp(&(b.half.issued_at_secs, &b.half.record_id))
-    });
+    let rows = rows_in_order(host, &input.agreement).await.map_err(Response::internal_error)?;
     let now = clock::now_secs();
     let mut steps = Vec::with_capacity(rows.len());
     for row in rows {
