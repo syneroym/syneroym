@@ -378,12 +378,12 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 ## Open questions
 
-Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers: question 1 is reopened, and questions 6 and 7 are new.
+Each has a recommendation and a reason. The questions agreed with the owner on 2026-12-25 are recorded under [Decisions](#decisions). The owner answered questions 1 to 5 on 2026-12-26. Question 5 changed one agreed decision (D-RP-6). M08F slice F5 merged after those answers. Question 1 was reopened, and questions 6 and 7 were added; the owner answered all three the same day.
 
 1. **The evidence record size cap.**
    Recommendation: G1 measures a real evidence record (a deal with 4 commitments, the receipt, the progress snapshot, the settlement records and 2 EEP versions) and sets the cap at twice that size, rounded up to a power of two, and never above 64 KiB.
    Reason: the task asks for a measured value. Twice the measured size leaves room for larger deals. A friend cuts its part of a forwarded read to 96 KiB by whole records, so a larger record could never be read through a friend.
-   **Decided 2026-12-26, owner:** as recommended, with an upper bound of 128 KiB. **Reopened 2026-12-26:** M08F slice F5 merged after that answer. Its 96 KiB part per friend needs the upper bound lowered to 64 KiB. Owner to confirm.
+   **Decided 2026-12-26, owner:** as recommended, with an upper bound of 128 KiB. **Reopened 2026-12-26:** M08F slice F5 merged after that answer. Its 96 KiB part per friend needs the upper bound lowered to 64 KiB. **Decided 2026-12-26, owner:** at most 64 KiB.
 
 2. **The issuer's price history around redemptions.**
    Recommendation: not in v1; a backlog row.
@@ -419,12 +419,14 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    Options: (a) keep evidence and opinions in `exchange`; G1's plan measures the growth and the owner sets the new limit then; (b) a new eleventh service beside `exchange`.
    Recommendation: (a). Put the record checks in `roym_core`, so `transaction` and `exchange` share them.
    Reason: the home exchange is the `exchange` service's routing id, and forwarded reads use `exchange`'s friends and `call-all`. A separate service would need its own address, its own friend list and its own limits, which is much more code than it saves.
+   **Decided 2026-12-26, owner:** as recommended.
 
 7. **The opinion relay through a friend exchange.** (New, because F5 merged.)
    The overview (VX-52) lets a party send its opinion to its own exchange, which forwards it to the home exchange if the two are friends.
    Options: (a) no relay: each party sends its opinion to the home exchange directly; (b) build the relay as a new friend-only wire method, like `exchange.forward-want`.
    Recommendation: (a).
    Reason: any node can call the home exchange directly with `CallTarget::Service`, because the deal names its routing id. A relay adds a wire method and a relaying exchange that both parties must trust, and no case needs it. The pairing at the home exchange (the point of VX-52) holds either way.
+   **Decided 2026-12-26, owner:** as recommended.
 
 ## Tasks
 
