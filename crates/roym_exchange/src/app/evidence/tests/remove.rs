@@ -81,11 +81,20 @@ async fn removing_the_subject_takes_only_its_response() {
     exchange.publish(&evidence).await.unwrap();
     exchange.respond(&answer_of(&deal)).await.unwrap();
 
-    remove_signers(&exchange, &[&deal.counterparty.did]).await;
+    let out = remove_signers(&exchange, &[&deal.counterparty.did]).await;
 
+    assert_eq!(out, RemoveSignerOutput { marked: 1, cleared: 1, more: false });
     let row = exchange.rows().await[&record_id_of(&evidence)].clone();
-    assert_eq!((row.removed, row.response_record_id), (0, None));
+    assert_eq!((row.removed, row.response_removed), (0, 1));
     assert_eq!(exchange.count(TEXTS).await, 1);
+    let ask =
+        EvidenceInput { subject_did: deal.counterparty.did.clone(), ..EvidenceInput::default() };
+    let page = read::evidence(&exchange.host, ask).await.unwrap();
+    let response = page.records[0].response.as_ref().expect("the marker of the response");
+    assert!(response.removed_at_secs.is_some() && response.envelope.is_none());
+    assert_eq!(response.record_id, record_id_of(&answer_of(&deal)));
+    assert!(page.records[0].envelope.is_some());
+    assert!(!drive(&exchange).await, "a cleared response is not found again");
     assert_eq!(exchange.respond(&answer_of(&deal)).await.unwrap_err(), "signer-removed");
 }
 

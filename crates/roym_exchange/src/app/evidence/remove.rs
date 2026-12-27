@@ -95,19 +95,17 @@ async fn clear_signer<H: AppHost>(host: &H, did: &str, left: &mut u32) -> Result
     if more || *left == 0 {
         return Ok(false);
     }
-    let answered = json!({ "subject_did": did, "response_received_at_secs": { "$gt": 0 } });
+    let answered = json!({
+        "subject_did": did,
+        "response_received_at_secs": { "$gt": 0 },
+        "response_removed": 0,
+    });
     let (found, more) = query::<H, EvidenceRow>(host, ROWS, &answered, *left).await?;
     for (row_id, row) in found {
         if let Some(response) = &row.response_record_id {
             store::delete(host, TEXTS, response).await?;
         }
-        let empty = json!({
-            "response_record_id": null,
-            "response_received_at_secs": null,
-            "response_for_record_id": null,
-            "response_snapshot_seq": null,
-        });
-        store::patch(host, ROWS, &row_id, &empty).await?;
+        store::patch(host, ROWS, &row_id, &json!({ "response_removed": 1 })).await?;
         *left -= 1;
     }
     Ok(!more)

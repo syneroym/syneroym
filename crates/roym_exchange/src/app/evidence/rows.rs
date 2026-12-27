@@ -145,6 +145,9 @@ pub(in crate::app) struct EvidenceRow {
     pub response_for_record_id: Option<String>,
     #[serde(default)]
     pub response_snapshot_seq: Option<u32>,
+    /// 1 after the owner removed the subject, and so the text of its response.
+    #[serde(default)]
+    pub response_removed: u8,
     #[serde(default)]
     pub withdrawal_record_id: Option<String>,
     #[serde(default)]

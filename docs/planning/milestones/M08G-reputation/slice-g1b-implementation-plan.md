@@ -446,8 +446,9 @@ Counterparty sets read at most 1 000 groups in each direction for each DID. When
 Every read of records then hides that signer's text and shows `removed_at_secs`. The call then clears
 up to 200 rows and answers `{ marked, cleared, more }`. The drive clears the rest. To clear a row
 means: delete the signer's texts and set `removed` to 1 in the `evidence` row. The row and its key row
-stay, so readers see the marker. When the signer wrote only the response, clear only the response
-fields and its text. **A removed record counts in no total and in no counterparty set**: both reads
+stay, so readers see the marker. When the signer wrote only the response, delete only its text, keep
+the response fields, and set `response_removed` to 1 in the row, so that reads show the marker and the
+drive does not find the row again. **A removed record counts in no total and in no counterparty set**: both reads
 match `removed` = 0. `aggregate` cannot see the markers, so these numbers are late until `more` is
 false and the drive has ended the work. The developer guide says so. There is no undo in v1 (backlog).
 
