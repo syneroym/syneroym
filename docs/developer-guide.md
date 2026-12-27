@@ -2081,7 +2081,7 @@ The person named by a write is the issuer of the envelope, not the caller. Sendi
 | `not-the-subject` | a response that is not from the subject of the record |
 | `not-latest` | a new version that does not name the stored one; `data.record_id` is the stored one |
 | `superseded` | a version that was already replaced |
-| `older-record` | the progress report is older than the stored one |
+| `older-record` | the progress report is older than the stored one. A response can leave out a report that the evidence record already shows |
 | `withdrawn` | a new version of a withdrawn record |
 | `already-removed` | the record was removed, by retention or by the owner |
 | `signer-removed` | the owner removed this signer |

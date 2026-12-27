@@ -47,7 +47,10 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
     let stored_id = stored.as_ref().map(|key| key.record_id.as_str());
     check_place(host, &opened.record_id, opened.supersedes.as_deref(), stored_id).await?;
     let seq = view.snapshot.as_ref().map(|snapshot| snapshot.seq);
-    if stored.is_some() && is_older(seq, evidence.row.response_snapshot_seq) {
+    // A report that the evidence record already shows is one that no new
+    // response has to repeat.
+    let shown = evidence.row.snapshot_seq >= evidence.row.response_snapshot_seq;
+    if stored.is_some() && !shown && is_older(seq, evidence.row.response_snapshot_seq) {
         return Err(refused("older-record"));
     }
     limits::take_daily(host, &opened.signer_did, now).await?;

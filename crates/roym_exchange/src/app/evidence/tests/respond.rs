@@ -91,6 +91,27 @@ async fn a_response_stays_with_a_replaced_record_and_is_allowed_after_a_withdraw
 }
 
 #[tokio::test]
+async fn a_response_may_drop_a_report_that_the_record_shows() {
+    let exchange = Exchange::new();
+    let deal = exchange.deal().await;
+    let first = by_writer(&deal, 4);
+    exchange.publish(&first).await.unwrap();
+    let answer = with_report(&deal, 5, None);
+    exchange.respond(&answer).await.unwrap();
+
+    let without = response(&deal, Some(record_id_of(&answer)));
+    assert_eq!(exchange.respond(&without).await.unwrap_err(), "older-record");
+
+    let mut options = report(&deal, 5, CommitmentState::Fulfilled);
+    options.supersedes = Some(record_id_of(&first));
+    exchange.publish(&deal.evidence(DealRole::QuoteAuthor, options)).await.unwrap();
+
+    let repeated = with_report(&deal, 5, Some(record_id_of(&answer)));
+    assert_eq!(exchange.respond(&repeated).await.unwrap_err(), "older-record");
+    exchange.respond(&without).await.expect("the record shows the report");
+}
+
+#[tokio::test]
 async fn a_response_needs_its_record_and_its_subject() {
     let exchange = Exchange::new();
     let deal = exchange.deal().await;
