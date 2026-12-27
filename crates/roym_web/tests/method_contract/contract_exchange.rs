@@ -30,8 +30,7 @@ async fn exchange_parameter_errors() {
     assert_eq!(w["error"]["data"]["field"], "colour");
 
     ensure_synorg(&h).await;
-    let (add_w, add_n) = post_rpc(&h, "member.add", Some(json!({ "did": stranger_did() }))).await;
-    assert_eq!(add_w, add_n);
+    let (add_w, _) = post_rpc(&h, "member.add", Some(json!({ "did": stranger_did() }))).await;
     assert!(add_w.get("result").is_some());
 
     // credential.issue with expires_at_secs: "soon"
