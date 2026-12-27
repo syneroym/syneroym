@@ -158,7 +158,8 @@ async fn sends_to_one_target_are_paced_below_the_receivers_slot_limit() {
 #[tokio::test]
 async fn a_delivered_status_copies_its_proofs_and_the_no_mailbox_fact() {
     let host = TestHost::default();
-    host.set_now(now());
+    let at = now();
+    host.set_now(at);
     let (ack_id, ack) = ack_row("k1");
     put(&host, HELD, &ack_id, &ack);
     put(&host, HELD, "held:eep_x:1", &held_row());
@@ -172,13 +173,13 @@ async fn a_delivered_status_copies_its_proofs_and_the_no_mailbox_fact() {
         }),
     );
 
-    let out = drive::drive(&host, NoParams {}).await.unwrap();
+    let out = drive::drive_at(&host, at).await.unwrap();
     assert_eq!(out.polled, 1);
 
     let stored: AckRow = row(&host, &ack_id);
     assert_eq!(stored.send.state, "delivered");
     assert_eq!(stored.send.proofs, ["proof-1", "proof-2"]);
-    assert!(stored.send.last_read_at_secs >= now());
+    assert_eq!(stored.send.last_read_at_secs, at);
 
     let mailbox: MailboxOfRow = row(&host, &crate::app::store::mailbox_of_key("did:key:zIssuer"));
     assert_eq!(mailbox.value, "none");
@@ -201,6 +202,7 @@ async fn a_delivered_status_copies_its_proofs_and_the_no_mailbox_fact() {
 async fn an_unknown_mailbox_writes_nothing_and_keeps_the_older_fact() {
     let host = TestHost::default();
     host.set_now(now());
+    let read_at_secs = now() - 10;
     let (ack_id, ack) = ack_row("k1");
     put(&host, HELD, &ack_id, &ack);
     put(&host, HELD, "held:eep_x:1", &held_row());
@@ -209,7 +211,7 @@ async fn an_unknown_mailbox_writes_nothing_and_keeps_the_older_fact() {
         &host,
         HELD,
         &crate::app::store::mailbox_of_key("did:key:zIssuer"),
-        &MailboxOfRow { value: "none".to_string(), read_at_secs: now() - 10 },
+        &MailboxOfRow { value: "none".to_string(), read_at_secs },
     );
     host.set_queued_status(
         "k1",
@@ -223,7 +225,7 @@ async fn an_unknown_mailbox_writes_nothing_and_keeps_the_older_fact() {
     drive::drive(&host, NoParams {}).await.unwrap();
     let mailbox: MailboxOfRow = row(&host, &crate::app::store::mailbox_of_key("did:key:zIssuer"));
     assert_eq!(mailbox.value, "none");
-    assert_eq!(mailbox.read_at_secs, now() - 10);
+    assert_eq!(mailbox.read_at_secs, read_at_secs);
 }
 
 #[tokio::test]
