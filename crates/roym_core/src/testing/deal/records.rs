@@ -4,7 +4,7 @@
 use serde_json::json;
 use syneroym_signed_record::Envelope;
 
-use super::{CONVERSATION, DealFixture, FACE_VALUE_MINOR, Party, record_id_of, signed_at};
+use super::{CONVERSATION, DealFixture, FACE_VALUE_MINOR, Party, record_id_of};
 use crate::{
     commitment_failure::{COMMITMENT_FAILURE_VERSION, CommitmentFailurePayload, FailureReason},
     deal::{CommitmentKind, SettlementRole},
@@ -187,7 +187,7 @@ impl DealFixture {
     pub fn demand(&self, holder: &Party, version: &str, note: Option<&str>) -> String {
         let payload_of: EepPayload =
             serde_json::from_value(Envelope::from_json(version).unwrap().payload).unwrap();
-        let answer_by = signed_at() + REDEMPTION_NOTICE_SECS;
+        let answer_by = holder.signed_at + REDEMPTION_NOTICE_SECS;
         let payload = EepDemandPayload {
             eep_id: payload_of.eep_id.clone(),
             version: payload_of.version,

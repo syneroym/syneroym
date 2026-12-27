@@ -54,6 +54,10 @@ pub struct Party {
     pub did: String,
     service: Arc<Identity>,
     certificate: String,
+    /// The time this party signs at. It is read once, so that a record signed
+    /// twice is the same record, and a time written into a payload agrees with
+    /// the time of its signature.
+    signed_at: u64,
 }
 
 impl Default for Party {
@@ -80,10 +84,11 @@ impl Party {
             did: derive_did_key(&master.public_key()),
             service: Arc::new(service),
             certificate: certificate.to_json().unwrap(),
+            signed_at: signed_at(),
         }
     }
 
-    /// Signs `payload` now, with no end time.
+    /// Signs `payload`, with no end time.
     #[must_use]
     pub fn sign(&self, record_type: &str, version: u32, subject: &str, payload: Value) -> String {
         self.sign_draft(RecordDraft {
@@ -100,7 +105,7 @@ impl Party {
     /// When the draft cannot be signed.
     #[must_use]
     pub fn sign_draft(&self, draft: RecordDraft) -> String {
-        self.sign_draft_at(draft, signed_at())
+        self.sign_draft_at(draft, self.signed_at)
     }
 
     fn sign_draft_at(&self, draft: RecordDraft, at_secs: u64) -> String {
@@ -169,13 +174,16 @@ impl DealFixture {
     /// When the terms do not make a signable quote.
     #[must_use]
     pub fn with_terms(
-        author: Party,
-        counterparty: Party,
+        mut author: Party,
+        mut counterparty: Party,
         home_exchange: &str,
         owed: &[(DealRole, CommitmentKind)],
         sequence: u32,
         change: impl FnOnce(&mut DealTerms),
     ) -> Self {
+        // One time for the deal, after both certificates were issued.
+        let signed_at = author.signed_at.max(counterparty.signed_at);
+        (author.signed_at, counterparty.signed_at) = (signed_at, signed_at);
         let quote_id = derive_quote_id(CONVERSATION, &author.did, sequence).unwrap();
         let mut deal_terms = terms(&author, home_exchange, owed);
         change(&mut deal_terms);
@@ -307,7 +315,7 @@ fn terms(author: &Party, home_exchange: &str, owed: &[(DealRole, CommitmentKind)
         .collect();
     DealTerms {
         currency: "INR".to_string(),
-        quote_expires_at_secs: signed_at() + QUOTE_LIFE_SECS,
+        quote_expires_at_secs: author.signed_at + QUOTE_LIFE_SECS,
         home_exchange: (!home_exchange.is_empty()).then(|| home_exchange.to_string()),
         category: Some("agriculture".to_string()),
         commitments,
@@ -376,7 +384,7 @@ impl DealFixture {
             quote_author_did: self.author.did.clone(),
             counterparty_did: self.counterparty.did.clone(),
             role,
-            observed_at_secs: signed_at(),
+            observed_at_secs: signer.signed_at,
             method: Some("upi".to_string()),
             reference: None,
             settlement_note: None,

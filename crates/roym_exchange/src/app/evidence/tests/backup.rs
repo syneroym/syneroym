@@ -144,7 +144,7 @@ async fn a_damaged_part_and_a_part_of_another_owner_are_refused() {
 #[tokio::test]
 async fn a_key_with_many_replaced_ids_goes_over_several_parts() {
     let source = Exchange::new();
-    let deal = work_deal_with_record(&source).await;
+    let (deal, _) = work_deal_with_record(&source).await;
     let key = large_key(&source, &deal, 1).key();
     for n in 0..6_000 {
         let row = ReplacedRow { key: key.clone(), by: format!("rec_{n:064}") };
@@ -163,17 +163,19 @@ async fn a_key_with_many_replaced_ids_goes_over_several_parts() {
     assert_eq!(target.count(KEYS).await, source.count(KEYS).await);
 }
 
-async fn work_deal_with_record(exchange: &Exchange) -> DealFixture {
+/// A deal with one published record, and the envelope that was published. A
+/// second signing gives another envelope when a second has passed.
+async fn work_deal_with_record(exchange: &Exchange) -> (DealFixture, String) {
     let deal = exchange.deal().await;
-    exchange.publish(&by_writer(&deal, 1)).await.unwrap();
-    deal
+    let envelope = by_writer(&deal, 1);
+    exchange.publish(&envelope).await.unwrap();
+    (deal, envelope)
 }
 
 #[tokio::test]
 async fn an_import_brings_back_nothing_that_was_removed_or_replaced() {
     let source = Exchange::new();
-    let deal = work_deal_with_record(&source).await;
-    let first = by_writer(&deal, 1);
+    let (deal, first) = work_deal_with_record(&source).await;
     let mut options = report(&deal, 2, CommitmentState::Claimed);
     options.supersedes = Some(record_id_of(&first));
     source.publish(&deal.evidence(DealRole::QuoteAuthor, options)).await.unwrap();
