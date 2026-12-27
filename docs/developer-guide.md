@@ -2024,7 +2024,7 @@ A **record link** is `roym:<owner-did>/<record-type>/<record-id>`, at most 256 b
 
 ##### Evidence at the home exchange
 
-A deal can name one exchange as its **home exchange** (`terms.home_exchange`, the routing id of an `exchange` service). After the deal formed, each party can publish there what the deal shows about the other party. This published record is an **evidence record**. The other party can add a **response** to it, and the publisher or the responder a **withdrawal**. All are signed records of the person, and the exchange owner signs an **exchange receipt** for each one the exchange accepts. See [TERMINOLOGY.md](TERMINOLOGY.md).
+A deal can name one exchange as its **home exchange** (`terms.home_exchange`, the routing id of an `exchange` service). After the deal formed, each party can publish there what the deal shows about the other party. This published record is an **evidence record**. The other party can add a **response** to it, and the publisher can withdraw its evidence record with a **withdrawal**. A response cannot be withdrawn, only replaced. All are signed records of the person, and the exchange owner signs an **exchange receipt** for each one the exchange accepts. See [TERMINOLOGY.md](TERMINOLOGY.md).
 
 **Methods.** The Hub's `/rpc` route reaches the owner of the node for `exchange.evidence`, `exchange.remove-signer`, `exchange.export-evidence` and `exchange.import-evidence`. The other methods are calls from another node.
 
