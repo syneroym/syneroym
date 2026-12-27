@@ -4,6 +4,7 @@
     "string"
   ],
   "dispute_path": "string",
+  "evidence_members_only": "boolean",
   "friends": [],
   "max_hops": "number",
   "name": "string",

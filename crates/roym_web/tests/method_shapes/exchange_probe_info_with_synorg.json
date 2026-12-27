@@ -13,6 +13,7 @@
     "string"
   ],
   "dispute_path": "string",
+  "evidence_members_only": "boolean",
   "friends": [],
   "issuer_did": "string",
   "matching": {

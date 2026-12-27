@@ -13,6 +13,7 @@ use syneroym_roym_core::{
             ExchangeSettings, HideDecisionsInput, HideInput, PublishInput, PublishOutput,
             SearchInput, ShopBrowseInput, UnhideInput,
             friends::{ForwardWantInput, ForwardedMatchInput},
+            reputation::{ReceiptOutput, WriteRecordInput},
         },
         inbox::OkOutput,
         shop::{ShopAnswer, ShopCallInput},
@@ -31,7 +32,9 @@ use syneroym_roym_core::{
 
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
-    drive, forward_search,
+    drive,
+    evidence::{publish, respond, withdraw},
+    forward_search,
     friends::{matches, wants},
     held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
 };
@@ -51,6 +54,9 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("exchange.publish", WireRule::VerifiedOnly),
     ("exchange.forward-want", WireRule::VerifiedOnly),
     ("exchange.forwarded-match", WireRule::VerifiedOnly),
+    ("exchange.publish-evidence", WireRule::VerifiedOnly),
+    ("exchange.respond", WireRule::VerifiedOnly),
+    ("exchange.withdraw", WireRule::VerifiedOnly),
 ];
 
 /// The wire methods a friend exchange calls through its queue. A refusal must
@@ -80,6 +86,9 @@ syneroym_roym_core::service_methods! {
     "exchange.forward-want": wants::forward_want [ForwardWantInput => OkOutput],
     "exchange.forwarded-match": matches::forwarded_match [ForwardedMatchInput => OkOutput],
     "exchange.search": forward_search::search [SearchInput => BrowseOutput],
+    "exchange.publish-evidence": publish::publish [WriteRecordInput => ReceiptOutput],
+    "exchange.respond": respond::respond [WriteRecordInput => ReceiptOutput],
+    "exchange.withdraw": withdraw::withdraw [WriteRecordInput => ReceiptOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "exchange.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],

@@ -1,0 +1,154 @@
+//! The collections for records about deals. Lists and counts read only the
+//! small rows: a signed record can be as large as a whole page.
+
+use serde::{Deserialize, Serialize};
+use syneroym_app_host::{AppHost, types::data_layer::IndexType};
+use syneroym_roym_core::image::sha256_hex;
+
+use super::super::{ensure_coll, idx};
+
+/// The current record of each kind for one deal and publisher.
+pub(in crate::app) const KEYS: &str = "evidence_keys";
+/// One row for each evidence record, newest first.
+pub(in crate::app) const ROWS: &str = "evidence";
+/// The signed text and receipt of each current record.
+pub(in crate::app) const TEXTS: &str = "evidence_records";
+/// The ids that a newer record replaced.
+pub(in crate::app) const REPLACED: &str = "evidence_replaced";
+/// When each issuer last had a publication here.
+pub(crate) const PUBLISHERS: &str = "publishers";
+/// The signers whose records the owner removed.
+pub(crate) const REMOVED_SIGNERS: &str = "removed_signers";
+
+pub(in crate::app) async fn ensure<H: AppHost>(host: &H) -> Result<(), String> {
+    let by_key = [idx("key", IndexType::String)];
+    let listed = [
+        idx("subject_did", IndexType::String),
+        idx("publisher_did", IndexType::String),
+        idx("first_received_at_secs", IndexType::Numeric),
+    ];
+    ensure_coll(host, KEYS, &[]).await?;
+    ensure_coll(host, ROWS, &listed).await?;
+    ensure_coll(host, TEXTS, &by_key).await?;
+    ensure_coll(host, REPLACED, &by_key).await?;
+    ensure_coll(host, REMOVED_SIGNERS, &[]).await
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Evidence,
+    Response,
+    Withdrawal,
+}
+
+/// One deal and the party who published the evidence record about it. The
+/// record, its response and its withdrawal share it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct DealRecord {
+    pub deal_key: String,
+    pub publisher_did: String,
+}
+
+impl DealRecord {
+    pub(super) fn key(&self) -> String {
+        format!("{}:{}", self.deal_key, self.publisher_did)
+    }
+
+    pub(super) fn key_row_id(&self, kind: Kind) -> String {
+        let suffix = match kind {
+            Kind::Evidence => "",
+            Kind::Response => ":response",
+            Kind::Withdrawal => ":withdrawal",
+        };
+        format!("{}{suffix}", self.key())
+    }
+
+    /// The id of the row in [`ROWS`]. The first receive time is inverted, so
+    /// the order of the ids is newest first.
+    pub(super) fn row_id(&self, first_received_at_secs: u64) -> String {
+        let inverted = u64::MAX - first_received_at_secs;
+        let deal = self.deal_key.get(..32).unwrap_or(&self.deal_key);
+        let publisher = sha256_hex(self.publisher_did.as_bytes());
+        format!("{inverted:020}:{deal}:{}", publisher.get(..16).unwrap_or(&publisher))
+    }
+}
+
+/// Which record counts. A text that no key row names is not shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::app) struct KeyRow {
+    pub record_id: String,
+    pub key: String,
+    /// The row in [`ROWS`].
+    pub row_id: String,
+    /// Set when retention removed the record. It then refuses the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_at_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::app) struct TextRow {
+    pub envelope: String,
+    pub receipt: String,
+    pub key: String,
+}
+
+/// A signer whose records the owner removed. The row id is the DID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::app) struct RemovedSigner {
+    pub removed_at_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::app) struct ReplacedRow {
+    pub key: String,
+    /// The record that replaced the one of the row id.
+    pub by: String,
+}
+
+/// What lists and counts read. The three numbers are 0 or 1, so the data
+/// layer can add them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(in crate::app) struct EvidenceRow {
+    pub subject_did: String,
+    pub publisher_did: String,
+    pub agreement: String,
+    pub key: String,
+    pub record_id: String,
+    pub received_at_secs: u64,
+    pub first_received_at_secs: u64,
+    #[serde(default)]
+    pub snapshot_seq: Option<u32>,
+    #[serde(default)]
+    pub not_received: Vec<String>,
+    #[serde(default)]
+    pub not_received_changed_at_secs: Option<u64>,
+    #[serde(default)]
+    pub response_record_id: Option<String>,
+    #[serde(default)]
+    pub response_received_at_secs: Option<u64>,
+    #[serde(default)]
+    pub response_for_record_id: Option<String>,
+    #[serde(default)]
+    pub response_snapshot_seq: Option<u32>,
+    #[serde(default)]
+    pub withdrawal_record_id: Option<String>,
+    #[serde(default)]
+    pub withdrawal_received_at_secs: Option<u64>,
+    #[serde(default)]
+    pub withdrawal_for_record_id: Option<String>,
+    pub counted: u8,
+    pub withdrawn: u8,
+    pub with_not_received: u8,
+    /// 1 after the owner removed the publisher's records.
+    pub removed: u8,
+}
+
+impl EvidenceRow {
+    pub(super) fn current_id(&self, kind: Kind) -> Option<&str> {
+        match kind {
+            Kind::Evidence => Some(&self.record_id),
+            Kind::Response => self.response_record_id.as_deref(),
+            Kind::Withdrawal => self.withdrawal_record_id.as_deref(),
+        }
+    }
+}

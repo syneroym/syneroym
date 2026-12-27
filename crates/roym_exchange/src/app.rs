@@ -18,6 +18,7 @@ pub mod client_runs;
 pub mod client_sources;
 mod counts;
 pub mod drive;
+pub mod evidence;
 pub mod forward_search;
 pub mod friends;
 pub mod held;

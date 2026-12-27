@@ -20,8 +20,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    PUBLICATIONS, SEARCH_INDEX, ensure_search_index, publication_ops::PublicationRow, put_json,
-    status_cache, synorg,
+    PUBLICATIONS, SEARCH_INDEX, ensure_search_index, evidence::publishers,
+    publication_ops::PublicationRow, put_json, status_cache, synorg,
 };
 
 #[cfg(test)]
@@ -452,6 +452,7 @@ pub(in crate::app) async fn rebuild_search_index<H: AppHost>(
     };
     let mut rebuilt = 0u64;
     for row in rows {
+        publishers::note(host, &row.issuer, row.received_at_secs).await;
         let verdict = intent::verify_envelope(&row.envelope, now);
         let Some(payload) = verdict.payload else { continue };
         let (listed_window, listed_by) = match (settings, views.as_deref()) {

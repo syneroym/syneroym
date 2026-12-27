@@ -363,7 +363,7 @@ This answers agreements open question 15 and obligations open question 3. Option
 3. The proof checks above pass (`agreement-not-proved`, `snapshot-not-writer`, `snapshot-incomplete`). A publisher that is the writer must include its snapshot (`snapshot-missing`).
 4. The deal's `home_exchange` is this exchange's routing id (`not-home-exchange`).
 5. The issuer is one party of the deal and `subject_did` is the other (`not-a-party`).
-6. One of the two parties holds, or held within the last `MAX_RETENTION_SECS` (5 years), a publication at this exchange (`no-listing-here`). The exchange keeps a small `publishers` collection (issuer DID, last publication time) for this, for that time, so an EEP redeemed long after its issuer stopped listing still passes. `publication_log` cannot serve, because it is keyed by the calling service and is pruned.
+6. One of the two parties holds, or held within the last `MAX_RETENTION_SECS` (5 years), a publication at this exchange (`no-publication-here`). The exchange keeps a small `publishers` collection (issuer DID, last publication time) for this, for that time, so an EEP redeemed long after its issuer stopped listing still passes. `publication_log` cannot serve, because it is keyed by the calling service and is pruned.
 7. At most one settlement record and one `commitment-failure` for each commitment (`too-many-records`), no `step` (`record-not-allowed`), and `eep_records` each verify and relate to the deal (`eep-record-unrelated`, `eep-record-has-text`).
 8. Each `not_received` id meets RP-12 (`not-received-invalid`).
 9. The replacement rules of RP-5 (`not-latest`, `superseded`, `older-record`, `withdrawn`) and the removal marker of RP-42 (`already-removed`).

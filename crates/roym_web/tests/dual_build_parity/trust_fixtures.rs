@@ -125,7 +125,10 @@ pub(crate) const WIRE_REACHABLE_EXCHANGE_VERBS: &[&str] = &[
     "exchange.forwarded-match",
     "exchange.info",
     "exchange.publish",
+    "exchange.publish-evidence",
+    "exchange.respond",
     "exchange.search",
+    "exchange.withdraw",
 ];
 
 /// A exchange's own browse answer must carry no verification verdict: each

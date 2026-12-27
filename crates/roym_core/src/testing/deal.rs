@@ -3,6 +3,8 @@
 //! party publishes about the deal. Every record is signed the way records are
 //! signed in use, so that each check runs on real signatures.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use syneroym_identity::{
     Identity,
@@ -34,6 +36,7 @@ use crate::{
     },
 };
 
+mod host;
 mod records;
 mod reputation;
 
@@ -46,10 +49,10 @@ const QUOTE_LIFE_SECS: u64 = 30 * 86_400;
 
 /// A party that signs as records are signed in use: by a delegated key, with
 /// the certificate inside the envelope.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Party {
     pub did: String,
-    service: Identity,
+    service: Arc<Identity>,
     certificate: String,
 }
 
@@ -75,7 +78,7 @@ impl Party {
         .unwrap();
         Self {
             did: derive_did_key(&master.public_key()),
-            service,
+            service: Arc::new(service),
             certificate: certificate.to_json().unwrap(),
         }
     }
@@ -97,13 +100,13 @@ impl Party {
     /// When the draft cannot be signed.
     #[must_use]
     pub fn sign_draft(&self, draft: RecordDraft) -> String {
-        let (mut env, bytes) = Envelope::unsigned(
-            draft,
-            self.did.clone(),
-            Some(self.certificate.clone()),
-            signed_at(),
-        )
-        .unwrap();
+        self.sign_draft_at(draft, signed_at())
+    }
+
+    fn sign_draft_at(&self, draft: RecordDraft, at_secs: u64) -> String {
+        let (mut env, bytes) =
+            Envelope::unsigned(draft, self.did.clone(), Some(self.certificate.clone()), at_secs)
+                .unwrap();
         env.attach_signature(z32::encode(&self.service.sign(&bytes).to_bytes())).unwrap();
         env.to_json().unwrap()
     }

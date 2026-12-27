@@ -27,6 +27,7 @@ mod tests;
 use super::{
     NODE_STATE, PUBLICATION_LOG, PUBLICATIONS, SEARCH_INDEX, SETTINGS, SETTINGS_KEY, WITHDRAWALS,
     admission, ensure_coll, ensure_search_index,
+    evidence::publishers,
     friends::sends::{self, Ending, SendWhat},
     get_json, idx, matching_jobs, no_exchange, owner_did_or_node, put_json, search_ops,
     status_cache, synorg, thumbnail_ops, warning_log,
@@ -168,6 +169,9 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: PublishInput) -> Reply<
         current_publication(host, &payload.intent_id, version, now, &settings).await?;
 
     if matches!(payload.status, IntentStatus::Withdrawn) {
+        if existing_row.is_some() {
+            publishers::note(host, &issuer, now).await;
+        }
         return withdraw_publication(
             host,
             &payload.intent_id,
@@ -312,6 +316,7 @@ async fn finish_publish<H: AppHost>(
     {
         return Err(Response::internal_error(e));
     }
+    publishers::note(host, &issuer, now).await;
     let version = matching_jobs::PublishedVersion {
         intent_id: payload.intent_id.clone(),
         record_id: record_id.clone(),
