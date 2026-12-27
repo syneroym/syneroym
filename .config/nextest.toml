@@ -64,6 +64,13 @@ test-group = 'substrate-e2e'
 filter = 'package(syneroym-roym-web) & kind(test)'
 test-group = 'dual-build-parity'
 
+# This test checks a time limit for a 1 MB upload. Tests that run beside it take
+# its CPU time and can make it two times slower, so it takes every test slot and
+# runs alone. The CI profile gets this setting from here too.
+[[profile.default.overrides]]
+filter = 'package(syneroym-substrate) & test(=test_chunked_upload_decline_and_round_trip_meets_performance_budget)'
+threads-required = "num-test-threads"
+
 [profile.ci]
 # CI shows every failure at the end again, and never stops early -- one
 # flaky test should not mask the rest of the run.
