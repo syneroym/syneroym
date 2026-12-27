@@ -16,10 +16,10 @@ use syneroym_roym_core::{
 use super::{
     super::{
         read,
-        rows::{DealRecord, EvidenceRow, REMOVED_SIGNERS, ROWS, RemovedSigner, TEXTS, TextRow},
+        rows::{DealRecord, EvidenceRow, REMOVED_SIGNERS, ROWS, RemovedSigner, TEXTS},
     },
     limits::{members_only, seed_member},
-    support::{Exchange, by_writer, code},
+    support::{Exchange, by_writer, code, text_row},
 };
 use crate::app::{SETTINGS, SETTINGS_KEY, status_cache::tests::member_did};
 
@@ -52,7 +52,7 @@ fn seed(exchange: &Exchange, age: u64, text_len: usize, change: impl FnOnce(&mut
     };
     change(&mut row);
     exchange.host.set_storage_row(ROWS, &deal.row_id(received), &row);
-    let text = TextRow { envelope: "x".repeat(text_len), receipt: String::new(), key: deal.key() };
+    let text = text_row("x".repeat(text_len), deal.key());
     exchange.host.set_storage_row(TEXTS, &record_id, &text);
 }
 

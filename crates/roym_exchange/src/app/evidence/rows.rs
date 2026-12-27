@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppHost, types::data_layer::IndexType};
-use syneroym_roym_core::image::sha256_hex;
+use syneroym_roym_core::{image::sha256_hex, reputation::records::ExchangeReceiptPayload};
 
 use super::super::{ensure_coll, idx};
 
@@ -11,7 +11,7 @@ use super::super::{ensure_coll, idx};
 pub(in crate::app) const KEYS: &str = "evidence_keys";
 /// One row for each evidence record, newest first.
 pub(in crate::app) const ROWS: &str = "evidence";
-/// The signed text and receipt of each current record.
+/// The signed text of each current record, with its receipt.
 pub(in crate::app) const TEXTS: &str = "evidence_records";
 /// The ids that a newer record replaced.
 pub(in crate::app) const REPLACED: &str = "evidence_replaced";
@@ -22,6 +22,7 @@ pub(crate) const REMOVED_SIGNERS: &str = "removed_signers";
 
 pub(in crate::app) async fn ensure<H: AppHost>(host: &H) -> Result<(), String> {
     let by_key = [idx("key", IndexType::String)];
+    let texts = [idx("key", IndexType::String), idx("unsigned", IndexType::Numeric)];
     let listed = [
         idx("subject_did", IndexType::String),
         idx("publisher_did", IndexType::String),
@@ -29,7 +30,7 @@ pub(in crate::app) async fn ensure<H: AppHost>(host: &H) -> Result<(), String> {
     ];
     ensure_coll(host, KEYS, &[]).await?;
     ensure_coll(host, ROWS, &listed).await?;
-    ensure_coll(host, TEXTS, &by_key).await?;
+    ensure_coll(host, TEXTS, &texts).await?;
     ensure_coll(host, REPLACED, &by_key).await?;
     ensure_coll(host, REMOVED_SIGNERS, &[idx("pending", IndexType::Numeric)]).await
 }
@@ -94,8 +95,13 @@ pub(in crate::app) struct KeyRow {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::app) struct TextRow {
     pub envelope: String,
-    pub receipt: String,
     pub key: String,
+    /// What the receipt says.
+    pub about: ExchangeReceiptPayload,
+    /// Empty until the drive signed it.
+    pub receipt: String,
+    /// 1 while `receipt` is empty.
+    pub unsigned: u8,
 }
 
 /// A signer whose records the owner removed. The row id is the DID.

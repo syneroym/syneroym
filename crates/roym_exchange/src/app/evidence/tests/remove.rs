@@ -15,10 +15,10 @@ use syneroym_roym_core::{
 use super::{
     super::{
         publishers, read, remove, retention,
-        rows::{EvidenceRow, KEYS, KeyRow, PUBLISHERS, ROWS, TEXTS, TextRow},
+        rows::{EvidenceRow, KEYS, KeyRow, PUBLISHERS, ROWS, TEXTS},
         sets,
     },
-    support::{Exchange, by_writer},
+    support::{Exchange, by_writer, text_row},
 };
 use crate::app::synorg;
 
@@ -101,7 +101,7 @@ fn seed(exchange: &Exchange, n: u32, first_received_at_secs: u64) {
         ..EvidenceRow::default()
     };
     exchange.host.set_storage_row(ROWS, &format!("row{n:04}"), &row);
-    let text = TextRow { envelope: "x".to_string(), receipt: String::new(), key: row.key };
+    let text = text_row("x".to_string(), row.key);
     exchange.host.set_storage_row(TEXTS, &record_id, &text);
 }
 

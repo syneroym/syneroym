@@ -70,9 +70,17 @@
         {
           "id": "string",
           "payload": {
+            "about": {
+              "agreement": "string",
+              "exchange": "string",
+              "received_at_secs": "number",
+              "record_id": "string",
+              "subject_did": "string"
+            },
             "envelope": "string",
             "key": "string",
-            "receipt": "string"
+            "receipt": "string",
+            "unsigned": "number"
           }
         }
       ],

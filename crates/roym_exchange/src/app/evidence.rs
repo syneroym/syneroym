@@ -7,6 +7,7 @@ pub mod limits;
 pub mod publish;
 pub mod publishers;
 pub mod read;
+pub mod receipts;
 pub mod remove;
 pub mod respond;
 pub mod retention;

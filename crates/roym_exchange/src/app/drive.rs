@@ -10,8 +10,12 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    WIRE_SLOT_STORE, evidence::retention, forward_search, friends::wants,
-    status_cache::DRIVE_WORK_MS, synorg,
+    WIRE_SLOT_STORE,
+    evidence::{receipts, retention},
+    forward_search,
+    friends::wants,
+    status_cache::DRIVE_WORK_MS,
+    synorg,
 };
 
 pub(in crate::app) mod allow_list;
@@ -88,6 +92,7 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
         }
         Err(e) => return Err(Response::internal_error(e)),
     };
+    again |= receipts::sign_pending(host, deadline_ms, &mut warnings).await;
     again |= retention::run(host, &settings, deadline_ms, &mut warnings).await;
     let feed_deadline =
         work_queues::feed_deadline(host, deadline_ms, clock::now_secs(), &mut warnings).await;

@@ -11,17 +11,16 @@ use syneroym_roym_core::{
     admit, clock,
     envelope::Response,
     presentation::{self, PresentationView},
-    record::{Envelope, RECORD_EXCHANGE_RECEIPT},
     reputation::{
         check::{self, OpenedEvidence, OpenedResponse},
-        records::{EXCHANGE_RECEIPT_VERSION, ExchangeReceiptPayload},
+        records::ExchangeReceiptPayload,
     },
-    signing::{self, CertificateError},
     wire_slot,
 };
 
 use super::{
-    super::{get_json, warning_log},
+    super::get_json,
+    receipts,
     rows::{
         DealRecord, EvidenceRow, KEYS, KeyRow, Kind, REPLACED, ROWS, ReplacedRow, TEXTS, TextRow,
     },
@@ -148,7 +147,7 @@ fn same_set(a: &[String], b: &[String]) -> bool {
     a.len() == b.len() && a.iter().all(|id| b.contains(id))
 }
 
-fn retry_later(code: &str) -> Response {
+pub(super) fn retry_later(code: &str) -> Response {
     Response::invalid_params("retry-later").with_data(json!({ "code": code }))
 }
 
@@ -201,68 +200,12 @@ pub(super) async fn create<H: AppHost, T: Serialize>(
     Ok(taken.is_none())
 }
 
-/// No receipt, no record: an exchange that cannot sign stores nothing, and the
-/// author sends again later.
-async fn sign_receipt<H: AppHost>(
-    host: &H,
-    record_id: &str,
-    subject_did: &str,
-    agreement: &str,
-    now: u64,
-) -> Result<String, Response> {
-    let code = match signing::person_principal(host, now).await {
-        Ok(_) => None,
-        Err(CertificateError::NotEnrolled) => Some("signing-not-enrolled"),
-        Err(CertificateError::Expired(_)) => Some("signing-certificate-expired"),
-        Err(CertificateError::Stale { .. }) => Some("signing-certificate-stale"),
-        Err(_) => Some("receipt-not-signed"),
-    };
-    if let Some(code) = code {
-        warning_log::record(host, format!("no receipt signed: {code}")).await;
-        return Err(retry_later(code));
-    }
-    let payload = ExchangeReceiptPayload {
-        record_id: record_id.to_string(),
-        subject_did: subject_did.to_string(),
-        agreement: agreement.to_string(),
-        received_at_secs: now,
-        exchange: admit::service_id(host).await,
-    };
-    let signed = signing::sign_synorg_record(
-        host,
-        RECORD_EXCHANGE_RECEIPT,
-        EXCHANGE_RECEIPT_VERSION,
-        subject_did,
-        &payload,
-        None,
-        None,
-    )
-    .await;
-    match signed {
-        Ok((envelope, _, _)) => Ok(envelope),
-        Err(_) => {
-            warning_log::record(host, "no receipt signed: receipt-not-signed".to_string()).await;
-            Err(retry_later("receipt-not-signed"))
-        }
-    }
-}
-
-fn received_at(receipt: &str) -> Result<u64, Response> {
-    Envelope::from_json(receipt)
-        .ok()
-        .and_then(|envelope| {
-            serde_json::from_value::<ExchangeReceiptPayload>(envelope.payload).ok()
-        })
-        .map(|payload| payload.received_at_secs)
-        .ok_or_else(|| Response::internal_error("a stored receipt cannot be read"))
-}
-
 /// The stored receipt of a record, when its text is kept.
 pub(super) async fn receipt_of<H: AppHost>(host: &H, record_id: &str) -> Result<String, Response> {
-    read::<H, TextRow>(host, TEXTS, record_id)
+    let text = read::<H, TextRow>(host, TEXTS, record_id)
         .await?
-        .map(|row| row.receipt)
-        .ok_or_else(|| Response::internal_error("a current record has no stored text"))
+        .ok_or_else(|| Response::internal_error("a current record has no stored text"))?;
+    receipts::answer(&text)
 }
 
 pub(super) async fn text_of<H: AppHost>(host: &H, record_id: &str) -> Result<String, Response> {
@@ -290,7 +233,7 @@ pub(super) async fn is_replaced<H: AppHost>(host: &H, record_id: &str) -> Result
     Ok(read::<H, ReplacedRow>(host, REPLACED, record_id).await?.is_some())
 }
 
-/// Keeps the text and receipt. A record has one receipt: the first one stays.
+/// Keeps the text. The row of the first write stays, with its receive time.
 async fn keep_text<H: AppHost>(
     host: &H,
     record_id: &str,
@@ -368,14 +311,28 @@ async fn write_row<H: AppHost>(
     }
 }
 
-/// Stores the record and returns its receipt.
+/// Stores the record. The first answer for a new record is that its receipt is
+/// not signed yet.
 pub(super) async fn commit<H: AppHost>(host: &H, write: Write<'_>) -> Result<String, Response> {
     let record_id = write.fields.record_id().to_string();
     let now = clock::now_secs();
-    let receipt = sign_receipt(host, &record_id, &write.subject_did, &write.agreement, now).await?;
-    let text = TextRow { envelope: write.envelope.to_string(), receipt, key: write.deal.key() };
+    receipts::require_signing(host, now).await?;
+    let about = ExchangeReceiptPayload {
+        record_id: record_id.clone(),
+        subject_did: write.subject_did.clone(),
+        agreement: write.agreement.clone(),
+        received_at_secs: now,
+        exchange: admit::service_id(host).await,
+    };
+    let text = TextRow {
+        envelope: write.envelope.to_string(),
+        key: write.deal.key(),
+        about,
+        receipt: String::new(),
+        unsigned: 1,
+    };
     let text = keep_text(host, &record_id, text).await?;
-    let received_at = received_at(&text.receipt)?;
+    let received_at = text.about.received_at_secs;
     let row_id = write.row_id.clone().unwrap_or_else(|| write.deal.row_id(received_at));
     claim(host, &write, &row_id).await?;
     write_row(host, &write.deal, &row_id, &write.fields, received_at).await?;
@@ -384,7 +341,8 @@ pub(super) async fn commit<H: AppHost>(host: &H, write: Write<'_>) -> Result<Str
         patch(host, KEYS, &key_row_id, &json!({ "record_id": record_id })).await?;
         delete(host, TEXTS, old).await?;
     }
-    Ok(text.receipt)
+    receipts::ask_for_signing(host, &record_id).await;
+    receipts::answer(&text)
 }
 
 /// The list row fields of a stored record, read back from its text.
@@ -453,7 +411,7 @@ pub(super) async fn repair<H: AppHost>(
         && let Some(text) = read::<H, TextRow>(host, TEXTS, &last).await?
     {
         let fields = stored_fields(host, kind, &text.envelope, listed.as_ref()).await?;
-        let received_at = received_at(&text.receipt)?;
+        let received_at = text.about.received_at_secs;
         write_row(host, deal, &key_row.row_id, &fields, received_at).await?;
     }
     if last != key_row.record_id {

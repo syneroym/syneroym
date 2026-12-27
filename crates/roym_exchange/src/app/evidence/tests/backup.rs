@@ -17,9 +17,9 @@ use syneroym_roym_core::{
 use super::{
     super::{
         backup, read,
-        rows::{DealRecord, KEYS, KeyRow, Kind, REPLACED, ROWS, ReplacedRow, TEXTS, TextRow},
+        rows::{DealRecord, KEYS, KeyRow, Kind, REPLACED, ROWS, ReplacedRow, TEXTS},
     },
-    support::{Exchange, by_writer, code, report},
+    support::{Exchange, by_writer, code, report, text_row},
 };
 use crate::app::{SETTINGS, SETTINGS_KEY};
 
@@ -89,7 +89,7 @@ fn large_key(exchange: &Exchange, signer: &DealFixture, n: u32) -> DealRecord {
         removed_at_secs: None,
     };
     exchange.host.set_storage_row(KEYS, &deal.key_row_id(Kind::Evidence), &key);
-    let text = TextRow { envelope, receipt: String::new(), key: deal.key() };
+    let text = text_row(envelope, deal.key());
     exchange.host.set_storage_row(TEXTS, &record_id, &text);
     deal
 }

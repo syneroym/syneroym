@@ -14,7 +14,10 @@ use syneroym_roym_core::{
         Reply,
         exchange::reputation::{ReceiptOutput, WriteRecordInput},
     },
-    reputation::check::{self, ExpectedReceipt},
+    reputation::{
+        check::{self, ExpectedReceipt},
+        records::ExchangeReceiptPayload,
+    },
     testing::{
         TestHost,
         deal::{DealFixture, EvidenceOptions, Party, record_id_of},
@@ -23,8 +26,8 @@ use syneroym_roym_core::{
 };
 
 use super::super::{
-    publish, respond,
-    rows::{EvidenceRow, ROWS},
+    publish, receipts, respond,
+    rows::{EvidenceRow, ROWS, TextRow},
     withdraw,
 };
 use crate::app::{SETTINGS, SETTINGS_KEY, evidence::publishers};
@@ -73,17 +76,40 @@ impl Exchange {
         self.listed(work_deal()).await
     }
 
+    /// Publishes as a sender does: it sends again after the drive signed.
     pub(super) async fn publish(&self, envelope: &str) -> Result<String, String> {
-        outcome(publish::publish(&self.host, input(envelope)).await, self, envelope)
+        let mut reply = publish::publish(&self.host, input(envelope)).await;
+        if self.signed_what_waited(&reply).await {
+            reply = publish::publish(&self.host, input(envelope)).await;
+        }
+        outcome(reply, self, envelope)
     }
 
     pub(super) async fn respond(&self, envelope: &str) -> Result<String, String> {
-        outcome(respond::respond(&self.host, input(envelope)).await, self, envelope)
+        let mut reply = respond::respond(&self.host, input(envelope)).await;
+        if self.signed_what_waited(&reply).await {
+            reply = respond::respond(&self.host, input(envelope)).await;
+        }
+        outcome(reply, self, envelope)
     }
 
     pub(super) async fn withdraw(&self, envelope: &str) -> Result<String, String> {
-        let reply = withdraw::withdraw(&self.host, input(envelope)).await;
+        let mut reply = withdraw::withdraw(&self.host, input(envelope)).await;
+        if self.signed_what_waited(&reply).await {
+            reply = withdraw::withdraw(&self.host, input(envelope)).await;
+        }
         reply.map(|output| output.receipt).map_err(|e| code(&e))
+    }
+
+    /// Signs as the drive does, when the reply waits for a receipt.
+    async fn signed_what_waited(&self, reply: &Reply<ReceiptOutput>) -> bool {
+        if !matches!(reply, Err(e) if code(e) == "receipt-pending") {
+            return false;
+        }
+        let mut warnings = Vec::new();
+        receipts::sign_pending(&self.host, u64::MAX, &mut warnings).await;
+        assert_eq!(warnings, Vec::<String>::new());
+        true
     }
 
     /// The list rows, by the record id they hold now.
@@ -111,7 +137,7 @@ impl Exchange {
     }
 }
 
-fn input(envelope: &str) -> WriteRecordInput {
+pub(super) fn input(envelope: &str) -> WriteRecordInput {
     WriteRecordInput { envelope: envelope.to_string() }
 }
 
@@ -136,6 +162,18 @@ pub(super) fn code(response: &Response) -> String {
     let error = response.error.as_ref().expect("an error");
     let data = error.data.as_ref().and_then(|data| data["code"].as_str());
     data.unwrap_or(&error.message).to_string()
+}
+
+/// A stored text with a signed receipt, for rows that a test writes itself.
+pub(super) fn text_row(envelope: String, key: String) -> TextRow {
+    let about = ExchangeReceiptPayload {
+        record_id: String::new(),
+        subject_did: String::new(),
+        agreement: String::new(),
+        received_at_secs: 0,
+        exchange: EXCHANGE.to_string(),
+    };
+    TextRow { envelope, key, about, receipt: "signed".to_string(), unsigned: 0 }
 }
 
 pub(super) fn work_deal() -> DealFixture {

@@ -5,6 +5,7 @@ mod backup;
 mod limits;
 mod publish;
 mod read;
+mod receipts;
 mod remove;
 mod replace;
 mod respond;
