@@ -215,7 +215,7 @@ Code reviewed: `git diff origin/main...HEAD` at `89ed167c` (base `5408b5e4`), [P
 
 Reviewed at `584208a3`. The base is `main` at `5408b5e4`. This round checked the four fixes of round 1. Then it read the whole slice again, to find what round 1 missed.
 
-**Counts: 0 blockers, 0 major, 3 minor. 3 open.**
+**Counts: 0 blockers, 0 major, 3 minor. 3 open.** All 3 fixed by Claude Sonnet 5.6 (Claude Code), 2026-12-27.
 
 ### The four fixes
 
@@ -252,7 +252,7 @@ CI must be green before the merge. These two tests are not findings of this slic
 
 *Fix.* In `received.rs`, keep `price_check` only when the prior row has the same `record_id`, as the code already does for `checks`. Add a test: version 1 has a price result, `demand.answered` fails for version 2, and the card of version 2 has no `price_check`.
 
-*Status:* Open
+*Status:* Fixed (03f870b6). Proof: with `price_check` copied from any prior version, `a_new_version_does_not_keep_the_old_price_result` fails.
 
 #### R6 — minor — A publisher can list as "not received" a return that it refused itself
 
@@ -264,7 +264,7 @@ CI must be green before the merge. These two tests are not findings of this slic
 
 *Fix.* Refuse the id when `proof::fault_of(view, commitment_id)` is the publisher. Add this to RP-12, and add a test. The publisher can still leave its failure record out of the evidence. Then the subject's response must show it, so say in RP-12 that the check covers only what the record holds. G1b uses this rule in the exchange, so fix it before G1b.
 
-*Status:* Open
+*Status:* Fixed (fb375d72). The check does not use `fault_of`. `fault_of` answers `None` when the snapshot state is not `failed`, so the publisher's own signed failure would still pass, for example with `ended-unconfirmed`. The id is now refused when the record holds a failure of that commitment signed by the publisher, in every state. RP-12 says so, with the limit that the check covers only what the record holds. Proof: without the check, `the_publishers_own_failure_refuses_every_state` fails.
 
 #### R7 — minor — The category warning does not name the expected category, and the doc gives a wrong reason
 
@@ -276,4 +276,4 @@ CI must be green before the merge. These two tests are not findings of this slic
 
 *Fix.* Show the label of `expected` when it is present, and remove the deviation. Or keep the short line, and write the real reason in the deviation.
 
-*Status:* Open
+*Status:* Fixed (6be2b435). The first of the two fixes: the line shows the label of `expected`, and the deviation is removed. The short line stays for a quote with no expected category. Proof: when the card ignores `expected`, 2 tests of `quote_checks.test.ts` fail.
