@@ -1,6 +1,7 @@
 //! Issue inside a deal: the signing refusal, the issue pass and the card.
 mod claim;
-mod demand;
+pub(super) mod demand;
+mod demand_home;
 mod filing;
 
 use std::{
@@ -371,6 +372,7 @@ fn terms(giver: DealRole) -> DealTerms {
         currency: "EUR".to_string(),
         quote_expires_at_secs: 5_000,
         home_exchange: None,
+        category: None,
         commitments: vec![eep_commitment(giver, 5_000)],
         intent_id: None,
         scope: LocalText::plain(lang(), "Lesson deal"),

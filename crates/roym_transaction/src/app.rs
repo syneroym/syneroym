@@ -60,7 +60,7 @@ use syneroym_roym_core::{
     transaction::{DealRole, EVENT_CARD, EVENT_PROGRESS, ReceiptHalf},
 };
 
-use crate::api;
+use crate::{api, app::quote_ops::checks::QuoteChecks};
 
 // Schema version 6 switches deal and settlement records to selective
 // disclosure. Version 7 moves seat holds to the scheduling service, so a
@@ -185,6 +185,9 @@ pub(crate) struct RecordPointerRow {
     pub(crate) formed_as: Option<FormedAs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) price_check: Option<PriceCheck>,
+    /// Results for the version this row names, on the node that received it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) checks: Option<QuoteChecks>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

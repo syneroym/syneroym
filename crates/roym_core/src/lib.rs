@@ -41,6 +41,7 @@ pub mod presentation;
 pub mod progress;
 pub mod record;
 pub mod record_forward;
+pub mod reputation;
 pub mod revocations;
 pub mod router;
 pub mod safety;

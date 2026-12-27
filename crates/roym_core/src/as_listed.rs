@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::intent::as_listed::{NotComplete, as_listed_ready};
 use crate::{
+    category,
     deal::{
         Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, LocalText, ResourceKind,
         TextTranslation, commitment_id,
@@ -154,6 +155,7 @@ pub fn terms_from_offering(
         currency: price.currency.clone(),
         quote_expires_at_secs: now_secs.saturating_add(deal_terms.quote_valid_secs),
         home_exchange: None,
+        category: category::deal_category(&offering.categories),
         commitments,
         intent_id: Some(offering.intent_id.clone()),
         scope: scope_of(offering, variant),

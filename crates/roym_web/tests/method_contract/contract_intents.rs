@@ -340,7 +340,8 @@ async fn a_want_closing_after_ninety_days_is_refused_on_save() {
     enrol_signing(&h, "catalog").await;
     let now = now_secs();
     let mut want = want_params("late-want", "Rice", now);
-    want["want"]["closes_at_secs"] = json!(now + 90 * 86_400 + 1);
+    // Well over the limit, because the node reads its clock later than this.
+    want["want"]["closes_at_secs"] = json!(now + 90 * 86_400 + 3_600);
     let (w, _) = post_rpc(&h, "intent.set", Some(want)).await;
     assert_eq!(code(&w), "want-close-time");
 }

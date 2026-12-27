@@ -299,6 +299,29 @@ async fn a_quote_that_differs_in_any_field_is_shown() {
 }
 
 #[tokio::test]
+async fn a_quote_in_another_category_than_listed_is_shown() {
+    let f = fixture();
+    let now = f.host.now();
+    let owner = Identity::generate().expect("owner");
+    let peer = Identity::generate().expect("peer");
+    let tap = tap(&owner, now);
+    let enquiry_record = hold_enquiry(&f.host, &peer, &tap, now + 3_600, now, &f.master_did).await;
+    hold_tap(&f.host, &tap, &enquiry_record, now + 3_600, now).await;
+
+    let mut different = tap.terms.clone();
+    assert_eq!(different.category.as_deref(), Some("agriculture"));
+    different.category = Some("home-repair".to_string());
+
+    let quote_record =
+        store_quote(&f.host, &f.master_did, &owner, &enquiry_record, different, now + 3_600, now)
+            .await;
+    let outcome =
+        auto_accept(&f.host, &enquiry_record, &quote_record, now).await.expect("auto accept");
+    assert_eq!(outcome, AutoAccept::Shown("terms-differ".to_string()));
+    assert_eq!(held_tap(&f.host, &enquiry_record).await.state, AsListedState::Shown);
+}
+
+#[tokio::test]
 async fn a_quote_signed_by_another_identity_is_shown() {
     let f = fixture();
     let now = f.host.now();

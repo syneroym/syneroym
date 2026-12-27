@@ -167,6 +167,7 @@ fn terms(place: ServiceLocation) -> DealTerms {
         currency: "EUR".to_string(),
         quote_expires_at_secs: 5_000,
         home_exchange: None,
+        category: None,
         commitments: vec![Commitment {
             commitment_id: "c1".to_string(),
             giver: DealRole::QuoteAuthor,

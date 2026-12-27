@@ -13,7 +13,7 @@ use thiserror::Error;
 use crate::{
     deal::{ExtensionRef, MAX_EXTENSION_ID_LEN, SettlementRole},
     disclosure::check_sd_shape,
-    extension::{MAX_STEP_TYPE_LEN, Registry, StepBy},
+    extension::{MAX_STEP_TYPE_LEN, Registry, StepBy, StepType},
     intent, person,
     record::RECORD_STEP,
     verdict::{self, PartyRecordPayload, RecordVerdict},
@@ -194,8 +194,24 @@ pub fn check_step(
     data: &Value,
 ) -> Result<StepCheck, StepError> {
     check_data_size(data)?;
-    if registry.workflow(ext).is_none() {
+    let Some(declared) = check_step_type(registry, ext, step_type, role)? else {
         return Ok(StepCheck::NotChecked);
+    };
+    declared.check(data).map_err(|e| StepError::DataInvalid(e.0))?;
+    Ok(StepCheck::Checked)
+}
+
+/// The part of [`check_step`] that needs no `data`: the extension declares the
+/// step type and lets this role record it. `None` when this build does not
+/// know the extension.
+pub fn check_step_type<'r>(
+    registry: &'r Registry,
+    ext: &ExtensionRef,
+    step_type: &str,
+    role: SettlementRole,
+) -> Result<Option<&'r StepType>, StepError> {
+    if registry.workflow(ext).is_none() {
+        return Ok(None);
     }
     let declared = registry
         .step_type(ext, step_type)
@@ -208,8 +224,7 @@ pub fn check_step(
     if !by_ok {
         return Err(StepError::NotYourStep(step_type.to_string()));
     }
-    declared.check(data).map_err(|e| StepError::DataInvalid(e.0))?;
-    Ok(StepCheck::Checked)
+    Ok(Some(declared))
 }
 
 impl PartyRecordPayload for StepPayload {

@@ -9,7 +9,7 @@ mod claim;
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    commitment_failure::FailureReason,
+    commitment_failure::{self, FailureReason},
     deal::{
         Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, transition::CommitmentState,
     },
@@ -44,45 +44,14 @@ fn manifest_of(extension: Option<&ExtensionRef>) -> Option<&'static Manifest> {
     extension.and_then(|e| extension::registry().workflow(e))
 }
 
-fn hold_owner_parts(
-    kind: CommitmentKind,
-    giver: DealRole,
-    extension: Option<&ExtensionRef>,
-) -> Option<DealRole> {
-    if kind == CommitmentKind::EepReturn {
-        Some(giver.other())
-    } else if manifest_of(extension).is_some_and(Manifest::has_reserve_hook) {
-        Some(giver)
-    } else {
-        None
-    }
-}
-
-/// The party whose node takes, confirms and releases the hold of `c`:
-/// the giver for an extension with a reserve hook, the receiver (the
-/// issuer) for an `eep-return`, and nobody for every other commitment.
+/// The party whose node takes, confirms and releases the hold of `c`.
 pub(crate) fn hold_owner(c: &Commitment) -> Option<DealRole> {
-    hold_owner_parts(c.kind, c.giver, c.extension.as_ref())
-}
-
-/// Who may sign a commitment failure for a commitment, and with what reason.
-pub(crate) fn failure_rule_parts(
-    kind: CommitmentKind,
-    giver: DealRole,
-    extension: Option<&ExtensionRef>,
-) -> Option<(DealRole, FailureReason)> {
-    let signer = hold_owner_parts(kind, giver, extension)?;
-    let reason = if kind == CommitmentKind::EepReturn {
-        FailureReason::EepClaimed
-    } else {
-        FailureReason::ReservationLost
-    };
-    Some((signer, reason))
+    commitment_failure::hold_owner(c.kind, c.giver, c.extension.as_ref())
 }
 
 /// Who may sign a commitment failure for `c`, and with what reason.
 pub(crate) fn failure_rule(c: &Commitment) -> Option<(DealRole, FailureReason)> {
-    failure_rule_parts(c.kind, c.giver, c.extension.as_ref())
+    commitment_failure::failure_rule(c.kind, c.giver, c.extension.as_ref())
 }
 
 /// The commitments of `terms` whose hold `role` owns.

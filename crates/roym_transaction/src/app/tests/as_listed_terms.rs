@@ -25,6 +25,7 @@ const TERM_FIELDS: &[&str] = &[
     "after",
     "area",
     "cancellation_terms",
+    "category",
     "code",
     "commitment_id",
     "commitments",
@@ -105,6 +106,7 @@ fn change_field(terms: &mut DealTerms, field: &str) -> bool {
         "currency" => terms.currency.push('X'),
         "quote_expires_at_secs" => terms.quote_expires_at_secs = 0,
         "home_exchange" => terms.home_exchange = Some("other".to_string()),
+        "category" => terms.category = Some("other".to_string()),
         "commitments" => {
             let first = terms.commitments[0].clone();
             terms.commitments.push(first);
@@ -325,6 +327,7 @@ fn full_terms(base: &DealTerms, now: u64) -> DealTerms {
     let mut terms = base.clone();
     terms.quote_expires_at_secs = now + 3_600;
     terms.home_exchange = Some("RE".to_string());
+    terms.category = Some("home-repair".to_string());
     terms.intent_id = Some("int_full".to_string());
     for text in each_text(&mut terms) {
         text.translations =

@@ -11,9 +11,10 @@ use syneroym_roym_core::{
     transaction::{Answers, QuotePayload, RecordVerdict},
 };
 
-use super::{VerifiedQuote, persist_verified_quote};
+use super::{VerifiedQuote, demand, persist_verified_quote};
 use crate::app::{
     CardRow,
+    quote_ops::checks::{self, CategoryDiffers, QuoteChecks},
     sync::{FileCardResult, receipts::defer_or_refuse, refuse_card},
     want_bids::{
         MAX_AUTO_DECLINES_PER_DAY, MAX_OPEN_BIDS_PER_BIDDER, MAX_OPEN_BIDS_PER_WANT,
@@ -35,7 +36,8 @@ pub(crate) struct WantQuoteCard<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum BidCheck {
-    Take,
+    /// File the bid. It carries the category warning of its card, if any.
+    Take(Option<CategoryDiffers>),
     Decline(&'static str),
     Refuse(String),
     Defer(&'static str),
@@ -56,13 +58,13 @@ pub(crate) async fn file_want_quote<H: AppHost>(
         owner,
     } = card;
     let issuer = v.issuer.as_deref().unwrap_or_default();
-    let decline_code = match check_bid(host, payload, owner, issuer, now).await? {
+    let (decline_code, category) = match check_bid(host, payload, owner, issuer, now).await? {
         BidCheck::Refuse(reason) => return refuse_card(host, row, reason).await,
         BidCheck::Defer(reason) => {
             return defer_or_refuse(host, row, envelope, now, reason).await;
         }
-        BidCheck::Decline(code) => Some(code),
-        BidCheck::Take => None,
+        BidCheck::Decline(code) => (Some(code), None),
+        BidCheck::Take(category) => (None, category),
     };
     let persisted = persist_verified_quote(
         host,
@@ -89,6 +91,10 @@ pub(crate) async fn file_want_quote<H: AppHost>(
         let _ = waiting::queue_want_decline(host, intent_id, quote_record_id, issuer, code, now)
             .await?;
     }
+    if persisted.verified && category.is_some() {
+        let found = QuoteChecks { category, ..QuoteChecks::default() };
+        demand::store_results(host, &payload.quote_id, None, Some(found)).await?;
+    }
     super::finish_quote_filing(host, persisted, &payload.answers, now).await
 }
 
@@ -102,7 +108,7 @@ pub(crate) async fn check_bid<H: AppHost>(
     if payload.counterparty_did != owner {
         return Ok(BidCheck::Refuse("bid for another person".to_string()));
     }
-    let Answers::Want { intent_id, .. } = &payload.answers else {
+    let Answers::Want { intent_id, record_id: answers_record_id } = &payload.answers else {
         return Ok(BidCheck::Refuse("quote does not answer a want".to_string()));
     };
     let input = IntentKeyInput { intent_id: intent_id.clone() };
@@ -156,7 +162,12 @@ pub(crate) async fn check_bid<H: AppHost>(
             }
         }
     }
-    Ok(BidCheck::Take)
+    Ok(BidCheck::Take(checks::bid_category(
+        &found.record_id,
+        answers_record_id,
+        &want_payload.categories,
+        payload.terms.category.as_deref(),
+    )))
 }
 
 async fn capped_decline<H: AppHost>(

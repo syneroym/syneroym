@@ -203,6 +203,11 @@ test('Roym EEP demand story: Bob redeems a promise, and Alice answers with a quo
       await expect(quote).toBeVisible({ timeout: DELIVERY_WAIT_MS });
       await expect(quote.locator('.quote-answers-demand')).toHaveText('Answers your request');
       await expect(quote.locator('.quote-price-check')).toBeVisible();
+      // Bob got the promise in a deal through his exchange, and the quote
+      // names the same one.
+      await expect(quote.locator('.quote-exchange-check')).toContainText(
+        'You got this promise in a deal from the same exchange.',
+      );
     });
   } finally {
     await bobSession.close();

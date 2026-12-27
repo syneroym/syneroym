@@ -1,5 +1,7 @@
 //! Presentation methods for showing chosen hidden fields to third parties.
 
+mod later;
+
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
@@ -55,6 +57,10 @@ pub struct PresentInclude {
     pub progress: bool,
     #[serde(default)]
     pub settlement: bool,
+    #[serde(default)]
+    pub failures: bool,
+    #[serde(default)]
+    pub steps: bool,
 }
 
 fn default_true() -> bool {
@@ -63,7 +69,14 @@ fn default_true() -> bool {
 
 impl Default for PresentInclude {
     fn default() -> Self {
-        Self { quote: true, receipt: true, progress: false, settlement: false }
+        Self {
+            quote: true,
+            receipt: true,
+            progress: false,
+            settlement: false,
+            failures: false,
+            steps: false,
+        }
     }
 }
 
@@ -160,6 +173,12 @@ async fn collect_presentation_records<H: AppHost>(
     }
     if include.settlement && agr_opt.is_some() {
         collect_settlement_records(host, quote_record_id, signed_terms, &mut records).await?;
+    }
+    if include.failures && agr_opt.is_some() {
+        later::collect_failures(host, quote_record_id, signed_terms, &mut records).await?;
+    }
+    if include.steps && agr_opt.is_some() {
+        later::collect_steps(host, quote_record_id, &mut records).await?;
     }
     Ok(records)
 }

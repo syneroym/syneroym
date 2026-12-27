@@ -23,6 +23,7 @@
     "quote_expires_at_secs": "number",
     "quote_id": "string"
   },
+  "failures": [],
   "hidden": [
     "string"
   ],
@@ -40,6 +41,7 @@
     }
   ],
   "settlement": [],
+  "steps": [],
   "terms": {
     "commitments": [
       {

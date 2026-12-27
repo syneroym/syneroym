@@ -23,6 +23,7 @@ fn sample_terms_with_markers() -> DealTerms {
         currency: "INR".to_string(),
         quote_expires_at_secs: 1_800_000_000,
         home_exchange: None,
+        category: None,
         commitments: vec![
             Commitment {
                 commitment_id: "c1".to_string(),
@@ -406,4 +407,42 @@ fn a_digest_in_two_commitments_is_refused() {
     let disclosures = concealed.disclosures[..15].to_vec();
     let err_reveal = reveal_terms_strict(&bad, &disclosures).unwrap_err();
     assert_eq!(err_reveal.code(), "sd-shape");
+}
+
+#[test]
+fn a_category_stays_visible_through_conceal_and_reveal() {
+    let mut terms = sample_terms_with_markers();
+    terms.category = Some("home-repair".to_string());
+    let mut salts = (0..).map(|n| seeded_salt(19, n));
+    let concealed = terms.conceal(&mut salts).unwrap();
+
+    assert_eq!(concealed.signed.category.as_deref(), Some("home-repair"));
+    concealed.signed.validate_visible().unwrap();
+    let revealed = reveal_terms_strict(&concealed.signed, &concealed.disclosures).unwrap();
+    assert_eq!(revealed.category, terms.category);
+}
+
+#[test]
+fn a_category_of_the_wrong_form_is_refused_in_both_forms() {
+    let mut salts = (0..).map(|n| seeded_salt(20, n));
+    let concealed = sample_terms_with_markers().conceal(&mut salts).unwrap();
+
+    for bad in ["", "Home Repair", "a/b", &"a".repeat(65)] {
+        let mut terms = sample_terms_with_markers();
+        terms.category = Some(bad.to_string());
+        assert_eq!(terms.validate().unwrap_err(), DealError::CategoryInvalid, "{bad:?}");
+
+        let mut signed = concealed.signed.clone();
+        signed.category = Some(bad.to_string());
+        assert_eq!(signed.validate_visible().unwrap_err(), DealError::CategoryInvalid, "{bad:?}");
+    }
+}
+
+#[test]
+fn a_well_formed_category_that_this_build_does_not_know_is_accepted() {
+    let mut terms = sample_terms_with_markers();
+    terms.category = Some("space-mining".to_string());
+    terms.validate().unwrap();
+    let mut salts = (0..).map(|n| seeded_salt(21, n));
+    terms.conceal(&mut salts).unwrap().signed.validate_visible().unwrap();
 }

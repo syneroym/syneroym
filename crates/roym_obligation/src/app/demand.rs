@@ -29,6 +29,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
+    origin::{self, Side},
     receive, records,
     store::{
         self, DemandAnswer, HELD, HeldRow, HolderDemandRow, MailboxOfRow, OutRow, SendState,
@@ -279,6 +280,9 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<De
         None => None,
     };
     let (revocation, revocation_reason) = record_status(host, &row.envelope, now).await;
+    let issued_in = origin::issued_in(host, Side::Holder, &row.eep_id)
+        .await
+        .map_err(Response::internal_error)?;
 
     Ok(DemandGetOutput {
         record_id: input.record_id,
@@ -308,6 +312,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<De
         issuer_mailbox,
         answer,
         price_check: row.price_check,
+        issued_in,
     })
 }
 

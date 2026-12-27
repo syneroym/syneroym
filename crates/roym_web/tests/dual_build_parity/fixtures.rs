@@ -235,6 +235,16 @@ pub(crate) fn verify_and_strip_manifest_signature(val: &mut Value) {
     }
 }
 
+/// A copy of an answer by which the two builds can be compared, without the
+/// fields that hold a time of writing. An export's manifest signature covers
+/// rows with such fields, so it is verified against its own bundle and then
+/// left out.
+pub(crate) fn comparable(answer: &Value) -> Value {
+    let mut answer = answer.clone();
+    verify_and_strip_manifest_signature(&mut answer);
+    stripped(&answer)
+}
+
 /// `intent.set` on both stacks (asserting it succeeded), then `intent.get`
 /// -- returns the offering id and each build's get response, which is where
 /// the signed envelope lives (`intent.set` returns only ids and a count).

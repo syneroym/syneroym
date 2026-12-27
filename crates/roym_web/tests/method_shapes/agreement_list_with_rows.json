@@ -36,6 +36,7 @@
           "lang": "string",
           "text": "string"
         },
+        "category": "agriculture",
         "commitments": [
           {
             "after": [

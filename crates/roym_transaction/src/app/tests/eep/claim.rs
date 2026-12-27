@@ -102,6 +102,7 @@ fn return_terms(giver: DealRole, eep_id: &str, expires_at: u64) -> DealTerms {
         currency: "INR".to_string(),
         quote_expires_at_secs: expires_at,
         home_exchange: None,
+        category: None,
         commitments,
         intent_id: None,
         scope: LocalText::plain(lang(), "Redemption deal"),
@@ -250,6 +251,7 @@ async fn refused_confirm_of_another_hold_releases_claim_with_deal_ended() {
         currency: "INR".to_string(),
         quote_expires_at_secs: now + 3_600,
         home_exchange: None,
+        category: None,
         commitments: vec![
             eep_return_commitment("c1", DealRole::Counterparty, "eep_1", 5_000),
             slot_commitment("c2", DealRole::QuoteAuthor, 1_000_000, 1_003_600),

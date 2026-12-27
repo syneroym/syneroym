@@ -33,6 +33,7 @@ use crate::app::{
 fn sample_deal_terms() -> DealTerms {
     DealTerms {
         currency: "EUR".to_string(),
+        category: None,
         commitments: vec![
             Commitment {
                 commitment_id: "c1".to_string(),
@@ -570,6 +571,7 @@ fn make_test_quote_envelope(
             eep: None,
         }],
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("lang"), "Scope"),
         cancellation_terms: LocalText::plain(
@@ -641,6 +643,7 @@ async fn decline_of_older_quote_version_in_history_imports_successfully() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
 
     let decline_row = DeclineRow {

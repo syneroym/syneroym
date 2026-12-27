@@ -21,7 +21,7 @@ use syneroym_roym_transaction::api as transaction_api;
 use syneroym_roym_web::api as web_api;
 
 use super::{
-    fixtures::{enrol_signing, env, open_conv, peer_did},
+    fixtures::{comparable, enrol_signing, env, open_conv, peer_did},
     helpers::{Harness, HttpDriver, anon_wire_caller, caller, harness},
     trust_fixtures,
 };
@@ -335,7 +335,12 @@ pub(super) async fn post_rpc(h: &Harness, method: &str, params: Option<Value>) -
     let wasm_res: Value = serde_json::from_slice(&wasm_post.body).expect("parse wasm rpc response");
     let native_res: Value =
         serde_json::from_slice(&native_post.body).expect("parse native rpc response");
-    assert_eq!(wasm_res, native_res, "parity between wasm and native for {method}");
+    // The two builds write one after the other, so a time of writing can differ.
+    assert_eq!(
+        comparable(&wasm_res),
+        comparable(&native_res),
+        "parity between wasm and native for {method}"
+    );
     (wasm_res, native_res)
 }
 

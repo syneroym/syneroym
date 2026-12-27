@@ -120,7 +120,7 @@ async fn an_active_want_takes_a_bid_and_an_older_version_takes_it_with_a_notice(
     )
     .await
     .unwrap();
-    assert_eq!(result, BidCheck::Take);
+    assert_eq!(result, BidCheck::Take(None));
 
     let filed = file_bid(&f.host, &f.master_did, &bid, "msg_1", "conv_want", now).await;
     assert!(filed.filed && !filed.refused, "{filed:?}");
@@ -160,7 +160,7 @@ async fn an_active_want_takes_a_bid_and_an_older_version_takes_it_with_a_notice(
     )
     .await
     .unwrap();
-    assert_eq!(check, BidCheck::Take);
+    assert_eq!(check, BidCheck::Take(None));
 
     f.host.on_call("exchange", "exchange.published-to", |_| {
         Ok(json!({"result": {"rows": []}}).to_string())

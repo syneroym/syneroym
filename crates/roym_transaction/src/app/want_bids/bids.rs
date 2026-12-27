@@ -26,6 +26,7 @@ use crate::app::{
     AGREEMENTS, AgreementRow, LEDGER, QUOTES, RecordPointerRow,
     decide::{DecisionRow, DecisionState, decision_id},
     decline_ops, disclosures, ensure_collections, get_row,
+    quote_ops::checks,
 };
 
 #[derive(Debug, Deserialize)]
@@ -231,6 +232,7 @@ pub(crate) async fn bids_at<H: AppHost>(host: &H, input: BidsInput, now: u64) ->
             &want,
             answers_record_id,
             &terms.home_exchange,
+            terms.category.as_deref(),
             &gives,
             &published,
             &totals,
@@ -277,6 +279,7 @@ fn bid_notices(
     want: &OwnedWant,
     answers_record_id: &str,
     home_exchange: &Option<String>,
+    bid_category: Option<&str>,
     gives: &[Commitment],
     published: &[PublishedRow],
     totals: &SideTotals,
@@ -293,6 +296,16 @@ fn bid_notices(
     }
     if want.payload.status != IntentStatus::Withdrawn && want.record_id != answers_record_id {
         notices.push("answers-earlier-version".to_string());
+    }
+    if checks::bid_category(
+        &want.record_id,
+        answers_record_id,
+        &want.payload.categories,
+        bid_category,
+    )
+    .is_some()
+    {
+        notices.push("category-differs".to_string());
     }
     let home_published = home_exchange
         .as_ref()

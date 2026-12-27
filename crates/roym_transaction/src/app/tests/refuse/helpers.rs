@@ -215,6 +215,7 @@ pub(crate) fn build_and_sign_quote(
         currency: "EUR".to_string(),
         commitments: vec![sample_commitment("c1")],
         home_exchange: None,
+        category: None,
         intent_id: None,
         scope: LocalText::plain(LangTag::parse_canonical("en").expect("parse lang"), "Repair job"),
         cancellation_terms: LocalText::plain(

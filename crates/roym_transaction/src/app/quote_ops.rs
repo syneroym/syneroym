@@ -1,9 +1,13 @@
 //! Quote record operations: set, get, list, history, decline, store.
 
+pub(crate) mod checks;
 pub mod demand;
 pub mod home;
 pub mod input;
 pub(crate) mod issue;
+pub(crate) mod issuing_home;
+mod node_terms;
+mod received;
 #[cfg(test)]
 mod tests;
 pub mod want;
@@ -13,6 +17,7 @@ use std::cmp::Reverse;
 pub use demand::QuoteDemandRef;
 pub use input::{CommitmentInput, DealTermsInput, QuoteWantRef};
 pub(crate) use issue::{IssueQuote, issue_quote};
+pub(crate) use received::store_received_quote;
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::{
     AppHost, AppSigning,
@@ -34,17 +39,18 @@ use syneroym_roym_core::{
     record::{Envelope, RECORD_QUOTE},
     transaction::{
         self, Answers, DealRole, EnquiryPayload, MAX_QUOTE_LIFETIME_SECS, MIN_QUOTE_LIFETIME_SECS,
-        QUOTE_VERSION, QuotePayload, RecordVerdict,
+        QUOTE_VERSION, QuotePayload,
     },
 };
 
 use self::demand::{
-    DemandAnswerMeta, QuoteTarget, issuer_given_lines, load_verified_demand, notify_demand_answered,
+    CategoryFrom, DemandAnswerMeta, QuoteTarget, issuer_given_lines, load_verified_demand,
+    notify_demand_answered,
 };
 use super::{
     ENQUIRY_HISTORY, ListInput, QUOTE_HISTORY, QUOTES, RecordPointerRow, SendState,
     conversation_mine_filter, count_mine, decline_ops, disclosures, eep_issue, ensure_collections,
-    extension_rules, get_bytes, get_row, hooks, is_deal_ended, put_bytes, put_row,
+    extension_rules, get_bytes, get_row, hooks, is_deal_ended, put_bytes,
     resolve_principal_and_owner,
 };
 
@@ -193,51 +199,37 @@ pub(crate) async fn set_at<H: AppHost>(
     ensure_collections(host).await.map_err(Response::internal_error)?;
 
     let target = resolve_quote_target(host, &input, now, &owner).await?;
-    let conversation = target.conversation;
-    let counterparty_did = target.counterparty_did;
+    let conversation = &target.conversation;
+    let counterparty_did = &target.counterparty_did;
 
-    if matches!(target.answers, Answers::Enquiry { .. }) && input.terms.home_exchange.is_some() {
-        return Err(Response::invalid_params(
-            "this node sets home_exchange for a quote that answers an enquiry",
-        )
-        .with_data(serde_json::json!({ "code": "home-exchange-set-by-node" })));
+    let set_by_node = matches!(target.answers, Answers::Enquiry { .. } | Answers::Demand { .. });
+    if set_by_node && input.terms.home_exchange.is_some() {
+        return Err(Response::invalid_params("this node sets home_exchange for this quote")
+            .with_data(serde_json::json!({ "code": "home-exchange-set-by-node" })));
     }
 
     let (sequence, supersedes, next_count) =
-        resolve_quote_sequence(host, &input, &target.answers, &conversation, &owner, now).await?;
+        resolve_quote_sequence(host, &input, &target.answers, conversation, &owner, now).await?;
 
     let expires_at_secs = now + input.expires_in_secs;
     let quote_id = match input.quote_id.take() {
         Some(id) => id,
-        None => match transaction::derive_quote_id(&conversation, &owner, sequence) {
+        None => match transaction::derive_quote_id(conversation, &owner, sequence) {
             Ok(id) => id,
             Err(e) => return Err(Response::internal_error(e.to_string())),
         },
     };
 
+    let category = node_terms::settle_intent(host, &target.category_from, &mut input.terms).await?;
     let mut terms = prepare_terms(host, &input.terms, expires_at_secs).await?;
     let mut warnings = Vec::new();
-    match &target.answers {
-        Answers::Enquiry { .. } => {
-            terms.home_exchange = home::home_exchange_for(
-                host,
-                target.found_at.as_deref(),
-                terms.intent_id.as_deref(),
-                &mut warnings,
-            )
-            .await;
-        }
-        Answers::Demand { .. } => {
-            terms.home_exchange = None;
-        }
-        Answers::Want { .. } => {}
-    }
+    node_terms::fill(host, &target, &mut terms, category, &mut warnings).await?;
     Box::pin(eep_issue::require_eep_gates(
         host,
         &terms,
         DealRole::QuoteAuthor,
         &owner,
-        &counterparty_did,
+        counterparty_did,
     ))
     .await?;
     let demand_meta = target.demand_record_id.as_ref().map(|_| DemandAnswerMeta {
@@ -252,8 +244,8 @@ pub(crate) async fn set_at<H: AppHost>(
             owner: &owner,
             answers: target.answers,
             quote_id: &quote_id,
-            conversation: &conversation,
-            counterparty_did: &counterparty_did,
+            conversation,
+            counterparty_did,
             terms,
             sequence,
             supersedes,
@@ -288,6 +280,9 @@ async fn resolve_quote_target<H: AppHost>(
                 answers: Answers::Enquiry { record_id: eid.clone() },
                 demand_record_id: None,
                 found_at: req_payload.found_at,
+                issued_in: None,
+                eep_issuer_did: None,
+                category_from: CategoryFrom::Enquiry { asked: req_payload.intent_id },
             })
         }
         (None, Some(demand), None) => {
@@ -609,6 +604,7 @@ fn build_quote_pointer(
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     }
 }
 
@@ -722,66 +718,4 @@ pub(crate) async fn verify<H: AppHost>(
     Ok(method::verify_disclosed(verdict, &input.disclosures, |p, d| {
         method::reveal_disclosed_terms(&p.terms, d)
     }))
-}
-
-pub(crate) async fn store_received_quote<H: AppHost>(
-    host: &H,
-    envelope: &str,
-    v: &RecordVerdict<QuotePayload>,
-    payload: &QuotePayload,
-    now: u64,
-    owner: &str,
-) -> Result<u64, String> {
-    let record_id = v.record_id.as_deref().unwrap_or_default();
-    let prior: Option<RecordPointerRow> = get_row(host, QUOTES, &payload.quote_id).await?;
-    if let Some(existing) = &prior {
-        let prior_answers = pointer_answers(existing)
-            .ok_or_else(|| "the prior quote version does not read back".to_string())?;
-        if !prior_answers.same_request(&payload.answers) {
-            return Err("a new version of a quote answers the same request".to_string());
-        }
-    }
-    let incoming_issued = v.issued_at_secs.unwrap_or(now);
-    if let Some(existing) = &prior
-        && existing.record_id != record_id
-        && incoming_issued <= existing.issued_at_secs
-        && v.supersedes.as_deref() != Some(existing.record_id.as_str())
-    {
-        return Err("a newer or equal version of this quote is already held here".to_string());
-    }
-    put_bytes(host, QUOTE_HISTORY, record_id, envelope.as_bytes()).await?;
-    let (version_count, declined_at_secs, decline_note) = if let Some(existing) = &prior {
-        let count = if existing.record_id == record_id {
-            existing.version_count
-        } else {
-            existing.version_count + 1
-        };
-        (count, existing.declined_at_secs, existing.decline_note.clone())
-    } else {
-        (1, None, None)
-    };
-    let mine = !owner.is_empty() && v.issuer.as_deref() == Some(owner);
-    let (request_record_id, want_intent_id) = pointer_request_ids(&payload.answers);
-    let price_check = prior.as_ref().and_then(|e| e.price_check.clone());
-    let pointer = RecordPointerRow {
-        envelope: envelope.to_string(),
-        formed_as: None,
-        record_id: record_id.to_string(),
-        id: payload.quote_id.clone(),
-        conversation: payload.conversation.clone(),
-        sequence: payload.sequence,
-        issuer: v.issuer.clone().unwrap_or_default(),
-        mine,
-        updated_at_secs: now,
-        version_count,
-        issued_at_secs: incoming_issued,
-        request_record_id,
-        want_intent_id,
-        counterparty_did: Some(payload.counterparty_did.clone()),
-        declined_at_secs,
-        decline_note,
-        price_check,
-    };
-    put_row(host, QUOTES, &payload.quote_id, &pointer).await?;
-    Ok(version_count)
 }

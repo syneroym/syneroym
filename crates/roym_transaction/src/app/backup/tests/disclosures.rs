@@ -32,6 +32,7 @@ use crate::app::{
 fn sample_deal_terms(now: u64) -> DealTerms {
     DealTerms {
         currency: "EUR".to_string(),
+        category: None,
         commitments: vec![
             Commitment {
                 commitment_id: "c1".to_string(),
@@ -183,6 +184,7 @@ async fn export_import_keeps_disclosures() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     put_row(&f1.host, QUOTES, &q_payload.quote_id, &q_ptr).await.unwrap();
 
@@ -236,6 +238,7 @@ async fn import_rebuilds_card_data_from_disclosures() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     sections.insert(
         SECTION_QUOTES.to_string(),
@@ -329,6 +332,7 @@ async fn import_refuses_disclosures_that_match_no_digest() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     sections.insert(
         SECTION_QUOTES.to_string(),
@@ -401,6 +405,7 @@ async fn import_refuses_agreement_terms_that_differ_from_the_quote() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     sections.insert(
         SECTION_QUOTES.to_string(),
@@ -491,6 +496,7 @@ async fn import_refuses_a_quote_without_disclosures() {
         declined_at_secs: None,
         decline_note: None,
         price_check: None,
+        checks: None,
     };
     sections.insert(
         SECTION_QUOTES.to_string(),

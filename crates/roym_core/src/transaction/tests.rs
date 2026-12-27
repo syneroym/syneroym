@@ -20,6 +20,7 @@ pub(super) fn sample_terms() -> DealTerms {
         currency: "EUR".to_string(),
         quote_expires_at_secs: 15000,
         home_exchange: None,
+        category: None,
         commitments: vec![Commitment {
             commitment_id: "c1".to_string(),
             giver: DealRole::QuoteAuthor,

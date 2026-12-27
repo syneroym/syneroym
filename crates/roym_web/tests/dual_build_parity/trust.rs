@@ -459,9 +459,9 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     assert!(!tw1["result"]["authorities"].as_array().unwrap().is_empty(), "{tw1}");
 
     let (mxw, mxn) = both_rpc(&h, "membership.export", json!({})).await;
-    assert_eq!(stripped(&mxw), stripped(&mxn));
+    assert_eq!(comparable(&mxw), comparable(&mxn));
     let (dxw, dxn) = both_rpc(&h, "exchange.export", json!({})).await;
-    assert_eq!(stripped(&dxw), stripped(&dxn));
+    assert_eq!(comparable(&dxw), comparable(&dxn));
 
     // Import into a second, empty installation -- re-importing into the
     // same store it was exported from cannot tell an import that writes

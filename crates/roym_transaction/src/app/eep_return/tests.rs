@@ -122,6 +122,7 @@ fn terms(commitments: Vec<Commitment>, agreed_at: u64) -> DealTerms {
         currency: "EUR".to_string(),
         quote_expires_at_secs: agreed_at + 3_600,
         home_exchange: None,
+        category: None,
         commitments,
         intent_id: None,
         scope: LocalText::plain(lang(), "Lesson deal"),
