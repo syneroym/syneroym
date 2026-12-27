@@ -5,7 +5,16 @@ import { call } from "../rpc";
 
 /// The eight app-data bundles Roym can export today. Each service owns its
 /// own bundle; a single signed bundle that composes them comes later.
-const BUNDLES: Array<{ label: () => string; exportMethod: string; importMethod: string; file: string }> = [
+interface BundleSpec {
+  label: () => string;
+  exportMethod: string;
+  importMethod: string;
+  file: string;
+  /// What a person has to know about this file in particular.
+  note?: () => HTMLElement;
+}
+
+const BUNDLES: BundleSpec[] = [
   {
     label: () => t("backup-bundle-profile"),
     exportMethod: "profile.export",
@@ -47,6 +56,7 @@ const BUNDLES: Array<{ label: () => string; exportMethod: string; importMethod: 
     exportMethod: "exchange.export",
     importMethod: "exchange.import",
     file: "roym-exchange-bundle.json",
+    note: () => text("p", t("backup-evidence-note"), "backup-evidence-note"),
   },
   {
     label: () => t("backup-bundle-obligation"),
@@ -85,7 +95,6 @@ export async function renderBackup(container: HTMLElement) {
   box.appendChild(text("h2", t("backup-title")));
   box.appendChild(text("p", t("backup-intro")));
   box.appendChild(text("p", t("backup-separate-note"), "backup-separate-note"));
-  box.appendChild(text("p", t("backup-evidence-note"), "backup-evidence-note"));
 
   for (const b of BUNDLES) {
     box.appendChild(bundleRow(b));
@@ -94,11 +103,12 @@ export async function renderBackup(container: HTMLElement) {
   container.appendChild(box);
 }
 
-function bundleRow(b: (typeof BUNDLES)[number]): HTMLElement {
+function bundleRow(b: BundleSpec): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "bundle-row";
   wrap.dataset.export = b.exportMethod;
   wrap.appendChild(text("h3", b.label()));
+  if (b.note) wrap.appendChild(b.note());
 
   const status = text("p", "", "bundle-status");
 
