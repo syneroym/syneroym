@@ -7,7 +7,7 @@
 //! in `trust_sources.rs`; the member-standing decision cap has its own
 //! scenarios in `trust_evidence_cap.rs`.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_roym_core::{browse::MAX_PAGE_SIZE, membership::MAX_EVIDENCE_CREDENTIALS, services};
 use syneroym_rpc::framing::MAX_FRAME_SIZE;
 use syneroym_signed_record::Envelope;
@@ -434,6 +434,16 @@ async fn check_status_answer_is_not_replaced_by_a_find_through_a_stale_source_pa
     assert_eq!(mem_w["result"]["memberships"][0]["verdict"]["state"], "revoked", "{mem_w}");
 }
 
+/// Compares the exports of the two builds. A manifest signature covers digests
+/// of rows that hold the time of writing, so each one is verified against its
+/// own bundle and then left out.
+fn assert_same_export(wasm: &Value, native: &Value) {
+    let (mut wasm, mut native) = (wasm.clone(), native.clone());
+    verify_and_strip_manifest_signature(&mut wasm);
+    verify_and_strip_manifest_signature(&mut native);
+    assert_eq!(stripped(&wasm), stripped(&native));
+}
+
 #[tokio::test]
 async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     let h = harness().await;
@@ -459,9 +469,9 @@ async fn scenario_188_trust_state_round_trips_through_a_signed_export_parity() {
     assert!(!tw1["result"]["authorities"].as_array().unwrap().is_empty(), "{tw1}");
 
     let (mxw, mxn) = both_rpc(&h, "membership.export", json!({})).await;
-    assert_eq!(stripped(&mxw), stripped(&mxn));
+    assert_same_export(&mxw, &mxn);
     let (dxw, dxn) = both_rpc(&h, "exchange.export", json!({})).await;
-    assert_eq!(stripped(&dxw), stripped(&dxn));
+    assert_same_export(&dxw, &dxn);
 
     // Import into a second, empty installation -- re-importing into the
     // same store it was exported from cannot tell an import that writes
