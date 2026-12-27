@@ -148,7 +148,7 @@ async fn a_publisher_the_owner_removed_keeps_its_place_and_loses_its_text() {
     let response = deal.response(DealRole::Counterparty, ResponseOptions::default());
     exchange.publish(&by_writer(&deal, 1)).await.unwrap();
     exchange.respond(&response).await.unwrap();
-    let marker = RemovedSigner { removed_at_secs: 7 };
+    let marker = RemovedSigner { removed_at_secs: 7, pending: 1 };
     exchange.host.set_storage_row(REMOVED_SIGNERS, &deal.author.did, &marker);
 
     let answer = page(&exchange, ask(&deal.counterparty.did)).await;

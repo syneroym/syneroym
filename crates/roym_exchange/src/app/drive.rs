@@ -9,7 +9,10 @@ use syneroym_roym_core::{
     wire_slot,
 };
 
-use super::{WIRE_SLOT_STORE, forward_search, friends::wants, status_cache::DRIVE_WORK_MS, synorg};
+use super::{
+    WIRE_SLOT_STORE, evidence::retention, forward_search, friends::wants,
+    status_cache::DRIVE_WORK_MS, synorg,
+};
 
 pub(in crate::app) mod allow_list;
 mod feed;
@@ -85,6 +88,7 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
         }
         Err(e) => return Err(Response::internal_error(e)),
     };
+    again |= retention::run(host, &settings, deadline_ms, &mut warnings).await;
     let feed_deadline =
         work_queues::feed_deadline(host, deadline_ms, clock::now_secs(), &mut warnings).await;
     let feed_out = feed::run(host, &settings, feed_deadline).await;

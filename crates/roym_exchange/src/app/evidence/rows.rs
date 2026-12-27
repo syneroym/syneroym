@@ -31,7 +31,7 @@ pub(in crate::app) async fn ensure<H: AppHost>(host: &H) -> Result<(), String> {
     ensure_coll(host, ROWS, &listed).await?;
     ensure_coll(host, TEXTS, &by_key).await?;
     ensure_coll(host, REPLACED, &by_key).await?;
-    ensure_coll(host, REMOVED_SIGNERS, &[]).await
+    ensure_coll(host, REMOVED_SIGNERS, &[idx("pending", IndexType::Numeric)]).await
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,12 +55,7 @@ impl DealRecord {
     }
 
     pub(super) fn key_row_id(&self, kind: Kind) -> String {
-        let suffix = match kind {
-            Kind::Evidence => "",
-            Kind::Response => ":response",
-            Kind::Withdrawal => ":withdrawal",
-        };
-        format!("{}{suffix}", self.key())
+        key_row_id(&self.key(), kind)
     }
 
     /// The id of the row in [`ROWS`]. The first receive time is inverted, so
@@ -71,6 +66,17 @@ impl DealRecord {
         let publisher = sha256_hex(self.publisher_did.as_bytes());
         format!("{inverted:020}:{deal}:{}", publisher.get(..16).unwrap_or(&publisher))
     }
+}
+
+/// The id in [`KEYS`] of one kind of record about the deal and publisher of
+/// `key`.
+pub(super) fn key_row_id(key: &str, kind: Kind) -> String {
+    let suffix = match kind {
+        Kind::Evidence => "",
+        Kind::Response => ":response",
+        Kind::Withdrawal => ":withdrawal",
+    };
+    format!("{key}{suffix}")
 }
 
 /// Which record counts. A text that no key row names is not shown.
@@ -96,6 +102,9 @@ pub(in crate::app) struct TextRow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::app) struct RemovedSigner {
     pub removed_at_secs: u64,
+    /// 1 while records of the signer still hold their text.
+    #[serde(default)]
+    pub pending: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

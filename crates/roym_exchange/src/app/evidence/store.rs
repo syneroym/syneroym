@@ -160,7 +160,7 @@ async fn read<H: AppHost, T: DeserializeOwned>(
     get_json(host, collection, id).await.map_err(Response::internal_error)
 }
 
-async fn patch<H: AppHost>(
+pub(super) async fn patch<H: AppHost>(
     host: &H,
     collection: &str,
     id: &str,
@@ -176,14 +176,19 @@ async fn patch<H: AppHost>(
     .map_err(|e| Response::internal_error(e.to_string()))
 }
 
-async fn delete_text<H: AppHost>(host: &H, record_id: &str) -> Result<(), Response> {
-    AppDataLayer::delete(host, TEXTS.to_string(), record_id.to_string())
+/// Deleting a row that is not there is not an error.
+pub(super) async fn delete<H: AppHost>(
+    host: &H,
+    collection: &str,
+    id: &str,
+) -> Result<(), Response> {
+    AppDataLayer::delete(host, collection.to_string(), id.to_string())
         .await
         .map_err(|e| Response::internal_error(e.to_string()))
 }
 
 /// Creates the row, or answers `false` when the id is taken.
-async fn create<H: AppHost, T: Serialize>(
+pub(super) async fn create<H: AppHost, T: Serialize>(
     host: &H,
     collection: &str,
     id: &str,
@@ -342,7 +347,7 @@ async fn claim<H: AppHost>(host: &H, write: &Write<'_>, row_id: &str) -> Result<
     if winner.as_deref() == Some(record_id) {
         return Ok(());
     }
-    delete_text(host, record_id).await?;
+    delete(host, TEXTS, record_id).await?;
     Err(retry_later("retry-later"))
 }
 
@@ -377,7 +382,7 @@ pub(super) async fn commit<H: AppHost>(host: &H, write: Write<'_>) -> Result<Str
     if let Some(old) = &write.replaces {
         let key_row_id = write.deal.key_row_id(write.fields.kind());
         patch(host, KEYS, &key_row_id, &json!({ "record_id": record_id })).await?;
-        delete_text(host, old).await?;
+        delete(host, TEXTS, old).await?;
     }
     Ok(text.receipt)
 }
@@ -454,7 +459,7 @@ pub(super) async fn repair<H: AppHost>(
     if last != key_row.record_id {
         patch(host, KEYS, &key_row_id, &json!({ "record_id": last })).await?;
         for id in older {
-            delete_text(host, &id).await?;
+            delete(host, TEXTS, &id).await?;
         }
         key_row.record_id = last;
     }

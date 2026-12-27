@@ -1,0 +1,138 @@
+//! `exchange.remove-signer`: the owner takes away everything that a signer
+//! wrote here. The marker hides it at once; the texts are deleted in steps.
+
+use std::collections::BTreeSet;
+
+use serde::de::DeserializeOwned;
+use serde_json::json;
+use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::QueryOptions};
+use syneroym_roym_core::{
+    clock,
+    envelope::Response,
+    method::{
+        Reply,
+        exchange::reputation::{MAX_REMOVED_SIGNERS, RemoveSignerInput, RemoveSignerOutput},
+    },
+};
+
+use super::{
+    refused,
+    rows::{self, EvidenceRow, REMOVED_SIGNERS, ROWS, RemovedSigner, TEXTS},
+    settings, store,
+};
+use crate::app::{put_json, warning_log};
+
+/// The most rows that one step clears.
+pub(super) const ROWS_PER_STEP: u32 = 200;
+
+pub(crate) async fn remove_signer<H: AppHost>(
+    host: &H,
+    input: RemoveSignerInput,
+) -> Reply<RemoveSignerOutput> {
+    if input.signer_dids.len() > MAX_REMOVED_SIGNERS {
+        return Err(refused("too-many-dids"));
+    }
+    if input.signer_dids.iter().any(String::is_empty) {
+        return Err(Response::invalid_params("signer_dids holds an empty DID"));
+    }
+    settings(host).await?;
+    rows::ensure(host).await.map_err(Response::internal_error)?;
+    let now = clock::now_secs();
+    let mut marked = 0;
+    for did in input.signer_dids.iter().collect::<BTreeSet<_>>() {
+        marked += u64::from(mark(host, did, now).await?);
+    }
+    let (cleared, more) = clear_pending(host, ROWS_PER_STEP).await?;
+    Ok(RemoveSignerOutput { marked, cleared, more })
+}
+
+/// Creates the marker. A signer keeps the time of the first call.
+async fn mark<H: AppHost>(host: &H, did: &str, now: u64) -> Result<bool, Response> {
+    let marker = RemovedSigner { removed_at_secs: now, pending: 1 };
+    store::create(host, REMOVED_SIGNERS, did, &marker).await
+}
+
+/// Deletes the texts of removed signers, at most `budget` rows. Answers the
+/// number of rows cleared and whether any are left.
+pub(super) async fn clear_pending<H: AppHost>(
+    host: &H,
+    budget: u32,
+) -> Result<(u64, bool), Response> {
+    let (pending, mut more) =
+        query::<H, RemovedSigner>(host, REMOVED_SIGNERS, &json!({ "pending": 1 }), 100).await?;
+    let mut left = budget;
+    for (did, marker) in pending {
+        if left == 0 {
+            more = true;
+            break;
+        }
+        let done = clear_signer(host, &did, &mut left).await?;
+        if done {
+            let marker = RemovedSigner { pending: 0, ..marker };
+            put_json(host, REMOVED_SIGNERS, &did, &marker)
+                .await
+                .map_err(Response::internal_error)?;
+        } else {
+            more = true;
+        }
+    }
+    Ok((u64::from(budget - left), more))
+}
+
+/// Clears the records that the signer published, then its responses on the
+/// records of others. `true` when none are left.
+async fn clear_signer<H: AppHost>(host: &H, did: &str, left: &mut u32) -> Result<bool, Response> {
+    let published = json!({ "publisher_did": did, "removed": 0 });
+    let (found, more) = query::<H, EvidenceRow>(host, ROWS, &published, *left).await?;
+    for (row_id, row) in found {
+        store::delete(host, TEXTS, &row.record_id).await?;
+        if let Some(withdrawal) = &row.withdrawal_record_id {
+            store::delete(host, TEXTS, withdrawal).await?;
+        }
+        store::patch(host, ROWS, &row_id, &json!({ "removed": 1 })).await?;
+        *left -= 1;
+    }
+    if more || *left == 0 {
+        return Ok(false);
+    }
+    let answered = json!({ "subject_did": did, "response_received_at_secs": { "$gt": 0 } });
+    let (found, more) = query::<H, EvidenceRow>(host, ROWS, &answered, *left).await?;
+    for (row_id, row) in found {
+        if let Some(response) = &row.response_record_id {
+            store::delete(host, TEXTS, response).await?;
+        }
+        let empty = json!({
+            "response_record_id": null,
+            "response_received_at_secs": null,
+            "response_for_record_id": null,
+            "response_snapshot_seq": null,
+        });
+        store::patch(host, ROWS, &row_id, &empty).await?;
+        *left -= 1;
+    }
+    Ok(!more)
+}
+
+/// The rows that match, at most `limit`, and whether there are more.
+pub(super) async fn query<H: AppHost, T: DeserializeOwned>(
+    host: &H,
+    collection: &str,
+    filter: &serde_json::Value,
+    limit: u32,
+) -> Result<(Vec<(String, T)>, bool), Response> {
+    let options =
+        QueryOptions { filter: Some(filter.to_string()), limit: Some(limit), cursor: None };
+    let page = AppDataLayer::query(host, collection.to_string(), options)
+        .await
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let mut rows = Vec::with_capacity(page.records.len());
+    for record in page.records {
+        match serde_json::from_slice(&record.payload) {
+            Ok(row) => rows.push((record.id, row)),
+            Err(e) => {
+                warning_log::record(host, format!("unreadable row in {collection}: {e}")).await
+            }
+        }
+    }
+    Ok((rows, page.next_cursor.is_some()))
+}

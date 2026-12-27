@@ -4,6 +4,7 @@
 mod limits;
 mod publish;
 mod read;
+mod remove;
 mod replace;
 mod respond;
 mod sets;

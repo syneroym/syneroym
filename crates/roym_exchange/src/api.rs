@@ -15,7 +15,7 @@ use syneroym_roym_core::{
             friends::{ForwardWantInput, ForwardedMatchInput},
             reputation::{
                 CounterpartySetsInput, CounterpartySetsOutput, EvidenceInput, EvidenceOutput,
-                ReceiptOutput, WriteRecordInput,
+                ReceiptOutput, RemoveSignerInput, RemoveSignerOutput, WriteRecordInput,
             },
         },
         inbox::OkOutput,
@@ -36,7 +36,7 @@ use syneroym_roym_core::{
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
     drive,
-    evidence::{publish, read, respond, sets, withdraw},
+    evidence::{publish, read, remove, respond, sets, withdraw},
     forward_search,
     friends::{matches, wants},
     held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
@@ -96,6 +96,7 @@ syneroym_roym_core::service_methods! {
     "exchange.publish-evidence": publish::publish [WriteRecordInput => ReceiptOutput],
     "exchange.respond": respond::respond [WriteRecordInput => ReceiptOutput],
     "exchange.withdraw": withdraw::withdraw [WriteRecordInput => ReceiptOutput],
+    "exchange.remove-signer": remove::remove_signer [RemoveSignerInput => RemoveSignerOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "exchange.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],
