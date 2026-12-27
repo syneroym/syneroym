@@ -210,3 +210,70 @@ Code reviewed: `git diff origin/main...HEAD` at `89ed167c` (base `5408b5e4`), [P
 *Fix.* Add `use std::slice;` and call `slice::from_ref`.
 
 *Status:* Fixed (36ced7ca)
+
+## Code review round 2 — Claude Opus 5.6 (Claude Code), 2026-12-27
+
+Reviewed at `584208a3`. The base is `main` at `5408b5e4`. This round checked the four fixes of round 1. Then it read the whole slice again, to find what round 1 missed.
+
+**Counts: 0 blockers, 0 major, 3 minor. 3 open.**
+
+### The four fixes
+
+- **R1: fixed.** The error table has the row for `category-invalid`.
+- **R2: fixed.** The new test sends an `eep-return` failure through the verifier. With the signer rule changed to "the giver", the test fails. So it proves the rule.
+- **R3: fixed.** The thread card and `transaction.bids` use one shared check (`checks::bid_category`). The card shows a warning that names the want. With the store step switched off, the new test fails.
+- **R4: fixed.** The test imports `slice`.
+
+### What was checked and found correct
+
+- **Production code.** All changed code in `roym_core`, `roym_transaction`, `roym_obligation` and the Hub was read again against D-G1a-1 to D-G1a-14. Apart from the findings below, it does what the plan says.
+- **Tests.** The tests for the category, the home exchange, the walk to the issuing deal, the presentation, the proof, "not received" and the windows test what their names say. The parity scenario and the two-node test use real signed records.
+- **Numbers.** The size test prints 48 491 bytes, and 59 994 bytes with 8 EEP versions, as the reputation change doc says. The four Roym crates list 2202 tests and 1 ignored. The Hub has 1183 passing tests. Both match `status.md`. This round ran the tests of `roym_core`, `roym_transaction` and `roym_obligation` (1570 passed) and the Hub tests.
+- **Docs.** The three change docs, the living docs and the two backlog rows match the code, except for R7.
+
+### CI
+
+CI on `584208a3` is **red**: Test 1/6 and Test 6/6 fail, with one failed test each. All other required jobs pass. This slice changes neither test, nor the code that they test. Both passed in the run on `ac1a8697`.
+
+- `test_chunked_upload_decline_and_round_trip_meets_performance_budget` took 464 to 489 ms in three tries. Its limit is 450 ms. A slow CI machine is the likely cause.
+- `the_drive_polls_the_oldest_read_first` ([tests.rs](../../../../crates/roym_obligation/src/app/drive/tests.rs#L282)) reads the clock, and then `drive::drive` reads it again. When a second passes between the two reads, the values differ by one.
+
+CI must be green before the merge. These two tests are not findings of this slice.
+
+### New findings
+
+#### R5 — minor — A new quote version keeps the price result of the old version
+
+*Where:* [received.rs:49](../../../../crates/roym_transaction/src/app/quote_ops/received.rs#L49), and [demand.rs:119 and 171](../../../../crates/roym_transaction/src/app/sync/cards/demand.rs#L119).
+
+*Problem.* When a new version of a quote is filed, `checks` starts empty, but `price_check` is copied from the old version. The new result replaces it only when `demand.answered` works. If that call fails, the old result stays. `transaction.thread` then shows it on the card of the new version. The copy was there before this slice. But the slice says that `price_check` is only on the card of the newest version (B15), so a reader now takes it as the result of that version.
+
+*Failure case.* Version 1 costs 50.00, and the price check says it is not above the listed price. The issuer sends version 2 for 90.00. The `obligation` service of the holder answers with an error. The card of version 2 still shows the good result of version 1. A temporary test proved that the old result stays on the new card.
+
+*Fix.* In `received.rs`, keep `price_check` only when the prior row has the same `record_id`, as the code already does for `checks`. Add a test: version 1 has a price result, `demand.answered` fails for version 2, and the card of version 2 has no `price_check`.
+
+*Status:* Open
+
+#### R6 — minor — A publisher can list as "not received" a return that it refused itself
+
+*Where:* [not_received.rs](../../../../crates/roym_core/src/reputation/not_received.rs), `publisher_confirmed` and the `Failed` case of `state_allows`. The rule is RP-12 (d) in the [reputation change doc](../../changes/roym-reputation/change.md).
+
+*Problem.* RP-12 (d) accepts every `failed` commitment when the publisher is not the writer. It does not look at who caused the failure. RP-32 says that a failed `eep-return` with reason `eep-claimed` counts against the EEP's issuer. The issuer is also the receiver of that return. So one record can hold the issuer's own signed failure, and also its statement "I did not receive this" against the holder. The code follows RP-12 as written. The gap is in the rule.
+
+*Failure case.* The counterparty of a deal issued the EEP. It signs `eep-claimed` for the return. Then it publishes evidence with that commitment in `not_received`. `fault_of` names the issuer, but `check_not_received` accepts the id, and readers see a dispute against the holder. A temporary test proved both results on one view.
+
+*Fix.* Refuse the id when `proof::fault_of(view, commitment_id)` is the publisher. Add this to RP-12, and add a test. The publisher can still leave its failure record out of the evidence. Then the subject's response must show it, so say in RP-12 that the check covers only what the record holds. G1b uses this rule in the exchange, so fix it before G1b.
+
+*Status:* Open
+
+#### R7 — minor — The category warning does not name the expected category, and the doc gives a wrong reason
+
+*Where:* [quote_checks.ts:21](../../../../crates/roym_web/ui/src/cards/templates/quote_checks.ts#L21), and the [Deviations](../../changes/roym-reputation/change.md#L687) of the reputation change doc.
+
+*Problem.* The plan (S8) asked for the category name from `categoryLabel`. The doc says that "the line has no category name to show". But the node sends `checks.category.expected`, and the Hub type has the field. The Hub does not use it.
+
+*Failure case.* A person reads "the category of this quote is not the category of the offering you chose". The person cannot see which category was expected, although the node knows it.
+
+*Fix.* Show the label of `expected` when it is present, and remove the deviation. Or keep the short line, and write the real reason in the deviation.
+
+*Status:* Open
