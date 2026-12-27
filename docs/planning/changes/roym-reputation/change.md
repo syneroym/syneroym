@@ -120,7 +120,7 @@ M08C made deals signed and showable. M08E added EEPs. M08F added the exchange an
 - **A revealed opinion can be copied.** After the reveal, each party holds the other's signed opinion. The Hub offers no action to forward it, but a changed client can. Readers should check the home exchange for a withdrawal.
 - **A contact question is signed.** Cards carry signed envelopes, so a contact can show anyone who asked about which hash, and test the hash later.
 - **An EEP holder with no deal cannot publish.** A holder who got an EEP by a split has no agreement with the issuer, so it has no evidence record to publish a refused demand in.
-- **A subject cannot show its own decline.** A response carries EEP versions, and no `eep-decline`. An honest publisher's node never shows a demand without its decline. A changed node can. Then the subject can answer only in words. So a view may say "this record shows no answer". It must not say "the issuer did not answer".
+- **A decline with a reason cannot be shown.** An `eep-decline` with a free text is carried in no record (ADR-0032, decision 5). An honest publisher's node then leaves the demand out too. A changed node can show the demand alone, and the subject can answer only in words. So a view may say "this record shows no answer". It must not say "the issuer did not answer".
 - **Evidence does not follow an exchange to a new node.** Every record names the routing id of the deal's home exchange, and a new node has a new id. After a restore from the Roym archive onto a new node, the exchange still holds the records, but readers refuse them (`not-home-exchange`). Moving the whole node keeps the id.
 - **A stolen key is not handled.** `exchange` does not check key revocations. A thief with a party's old key can withdraw that party's records.
 - **A false claim of delivery still closes an EEP.** The holder's "not received" shows the dispute, but does not give the EEP back ([D-RP-7](#decisions)).
@@ -142,7 +142,7 @@ Kinds of test, as in the obligations document: **Unit** (a pure function in `roy
 | RP-5 | An exchange keeps at most one evidence record per publisher per agreement. The same envelope again is a no-op that returns the stored exchange receipt, and it uses no daily budget. A replacement must name the stored record id in `supersedes` (`not-latest`). A replaced record id is refused for ever (`superseded`). A record whose snapshot has a lower `seq` than the stored one is refused (`older-record`). When the `not_received` list changed, readers see "changed on <date>". After a withdrawal, a replacement is refused (`withdrawn`). The same rules hold for responses, withdrawals and opinions. A Service test sends an older envelope again and checks that nothing changes. | VX-37, VX-40 | Service |
 | RP-6 | A presentation can carry `commitment-failure` and `step` records, each checked against the deal. The evidence record's `eep_records` can carry EEP versions, and `eep-demand` and `eep-decline` records with no `note` or `reason`, each checked against the deal or an EEP it names (`eep-record-unrelated`, `eep-record-has-text`). Mailbox `stored` receipts and deposit proofs are not carried in v1. | VX-38 | Unit: `crates/roym_core/src/presentation/tests/later.rs`. Service: `crates/roym_transaction/src/app/tests/present_later.rs`. Parity: `dual_build_parity/disclosure.rs` (`scenario_346_a_presentation_with_a_failure_and_a_step_parity`). These cover the presentation. G1b adds the checks of `eep_records`. |
 | RP-7 | Every evidence record and opinion that a reader fetches carries the publisher's `memberships` from the exchange's listed authorities. The Hub labels it against the reader's trusted authorities: trusted, unknown authority, or no credential. | VX-39 | Service, Hub |
-| RP-8 | The subject can attach one signed response to each evidence record, kept by agreement and publisher. A response may carry the subject's own settlement records of that agreement, the signed `commitment-failure` records of that agreement (at most one for each commitment), and the EEP versions of the subject's commitments of that agreement, with no disclosures. A new response replaces the old one. When the evidence record is replaced, the response stays, labelled "written for an earlier version". | VX-40 | Service |
+| RP-8 | The subject can attach one signed response to each evidence record, kept by agreement and publisher. A response may carry the subject's own settlement records of that agreement, the signed `commitment-failure` records of that agreement (at most one for each commitment), the EEP versions of the subject's commitments of that agreement, and the subject's own `eep-decline` with no `reason`, together with the demand it answers, with no disclosures. A new response replaces the old one. When the evidence record is replaced, the response stays, labelled "written for an earlier version". | VX-40 | Service |
 | RP-9 | The publisher can withdraw its evidence record only with a signed withdrawal with one label: `settled-otherwise`, `forgiven` or `complaint-withdrawn`. The withdrawn record stays visible with its label. | VX-40 | Service |
 | RP-10 | `exchange.evidence` returns, for one subject, the evidence records with their responses and withdrawals, newest first, 20 a page by default and at most 50, within 768 KiB. Every answer also gives the totals for that subject: evidence records, how many are withdrawn, how many list `not_received`, and published opinions by rating. The Hub shows these numbers, and can show disputed records first and low ratings first. | VX-41 | Service, Parity |
 | RP-11 | `exchange.counterparty-sets` (`VerifiedOnly`) returns, for at most 20 DIDs, the distinct counterparties that the exchange's evidence records name for each: at most 100 for one DID, with the total count and `truncated`. | Cartel label | Service |
@@ -260,7 +260,8 @@ response {                          // signed by the subject
                                     // snapshot, or a commitment-failure (one per commitment);
                                     // no step, no disclosures
   supersedes:     record_id?        // a replacement names the stored response
-  eep_records:    [EepVersion]      // 0..=8; the subject's EEP versions of this agreement
+  eep_records:    [envelope]        // 0..=8; the subject's EEP versions of this agreement, and the
+                                    // subject's declines with no text, each with its demand
 }
 final-proof {                       // signed by a party; sent only when the exchange already knows the deal (RP-46)
   agreement, home_exchange:  did:key
@@ -387,7 +388,7 @@ Local methods, each with a row in the router's `exchange.*` or `transaction.*` t
 | --- | --- | --- |
 | `transaction.publish-outcome { agreement, not_received? }` | `transaction`, owner | builds and signs the evidence record, then queues it |
 | `transaction.write-opinion { agreement, rating, text, step? }` | `transaction`, owner | signs an opinion or a revision, then queues it |
-| `transaction.respond { agreement, target, author_did, text, records? }` | `transaction`, owner | signs a response, then queues it |
+| `transaction.respond { agreement, target, author_did, text, records?, declines? }` | `transaction`, owner | signs a response, then queues it |
 | `transaction.withdraw { agreement, target, label }` | `transaction`, owner | signs a withdrawal, then queues it |
 | `transaction.opinion-state { agreement }` | `transaction`, owner | signs an `opinion-state-request` and reads the state through `exchange.read-opinion-state` |
 | `exchange.send-reputation { envelope, home_exchange }` | `exchange` client half, sibling only (`Caller::Internal`) | adds the envelope to a `reputation_sends` queue |
@@ -509,7 +510,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 | Resolution window | 7 days after the reveal, never earlier than 7 days after final |
 | Opinion and response text | ≤ 2 000 bytes |
 | Records in one evidence record | both receipt halves, the snapshot, ≤ 1 settlement record and ≤ 1 `commitment-failure` per commitment, ≤ 8 EEP records |
-| Records in one response | ≤ 16 |
+| Records in one response | ≤ 16, and ≤ 8 EEP records |
 | Evidence record size | the envelope payload limit, 64 KiB ([open question 1](#open-questions)) |
 | Records accepted | ≤ 20 a day from one person; ≤ 2 000 a day in all |
 | Store | ≤ 50 000 evidence records and ≤ 50 000 opinions |
@@ -687,6 +688,7 @@ Each row is a rule of the overview or a sibling document that this design change
 - **`exchange.read-evidence` checks 560 signed records, not 70 envelopes.** One record of a deal with 16 commitments holds up to 28 signed records, so 70 covered two deals (owner, 2026-12-27).
 - **Evidence records have their own export.** The first text put them in `exchange.export`, which would then pass the router's limit of 1 MiB (owner, 2026-12-27).
 - **The signed text of a record that the owner wrote is in no export.** The first text put `reputation_sends` in `exchange.export` and the records in the export of `transaction`. One record can be 60 KB, so some tens of them would stop both exports, and with them the whole backup (plan review, 2026-12-27).
+- **RP-8: a response may carry the subject's own `eep-decline`.** The first text allowed only EEP versions. A changed node could publish a demand without its decline, and the subject could answer only in words. The response also carries the demand, so the decline can be checked when the publisher later replaces its record (owner, 2026-12-27).
 - **RP-6: an EEP record is related only when the right party signed it.** The first text tied a version to the deal by its `cause` alone, and a demand or a decline by the `eep_id` alone. The signer chooses both, so one party could show a "decline" that the other party never signed (plan review, 2026-12-27).
 - **Evidence and responses may carry `commitment-failure`, and no `step`.** RP-12 says that the subject's response must show a failure that the publisher left out, but the record lists did not allow it (owner, 2026-12-27).
 

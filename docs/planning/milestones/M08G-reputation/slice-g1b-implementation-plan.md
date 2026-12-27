@@ -84,7 +84,8 @@ A developer can see it work:
 
 ### 2.1 Questions
 
-All five are answered. The owner accepted each recommendation on 2026-12-27.
+All six are answered. The owner accepted the recommendations of Q1 to Q5 on 2026-12-27. Q6 came from the
+plan review and was answered the same day.
 
 **Q1. What is the new size limit of the `exchange` WASM for G1b and G2 together?**
 
@@ -194,6 +195,20 @@ Recommendation: **(a)**.
 
 **Decided 2026-12-27, owner:** (a).
 
+**Q6. May a response carry the subject's own EEP decline?** (New, from plan review item P17.)
+
+An honest node never publishes a demand without its decline. A changed node can. Readers then think
+that the subject did not answer.
+
+- (a) Yes: the subject can show its `eep-decline`, when it has no `reason`.
+- (b) No: state it as a known limit. The subject can answer only in words.
+
+**Owner answer: (a), 2026-12-27.**
+
+The response also carries the demand that the decline answers. So a reader can check the decline from
+the response alone. If the check needed the demand in the evidence record, the publisher could replace
+its record without the demand, and the honest response would then fail (D-G1b-11, S3).
+
 ### 2.2 Points found while reading
 
 1. **G1a is on `main`.** [PR #463](https://github.com/syneroym/syneroym/pull/463) was merged on
@@ -230,7 +245,7 @@ All in the RP doc, "Deviations", because that doc defines each rule:
 
 - `withdrawal` has `subject_did`. `supersedes` is the envelope's own field in all three records.
 - `transaction` asks for the receipt; `exchange` does not send it.
-- Already in the RP doc, do not write them again: the owner's answers to Q1 to Q5 (in its text, in
+- Already in the RP doc, do not write them again: the owner's answers to Q1 to Q6 (in its text, in
   open question 6 and in its deviations); the stronger rule for EEP records (D-G1b-15); where the
   signed text of a send is kept (D-G1b-3); the limits of a response and of a restored exchange.
 - The daily limits are counted last, after `members-only`. A refused record then uses no budget.
@@ -384,13 +399,14 @@ as a repeat. Else the loser deletes its own text and answers `retry-later`. Its 
 **Repair.** After a crash, all that is needed to finish is stored. So every write first repairs its
 key: follow `evidence_replaced` from the id in the key row to the last id, then write that id to the
 `evidence` row and to the key row when they differ, and delete the older texts. Write the `evidence`
-row from the text when it is missing. When the crash came before step 3, no row names the text. The author has no receipt and
-sends again, and all checks run again.
+row from the text when it is missing. When the crash came before step 3, no row
+names the text. The author has no receipt and sends again, and all checks run again.
 
 **D-G1b-5. No receipt, no record.** The receipt needs the exchange owner's signing certificate. When
 it is missing or expired, the write answers `retry-later` and stores nothing. S7 changes **every**
 error of `sign_synorg_record` to `retry-later` with a `data.code`: today a missing certificate has no
-`data.code`, and an expired one is an internal error. The drive warning says why, through [warning_log.rs](../../../../crates/roym_exchange/src/app/warning_log.rs#L10).
+`data.code`, and an expired one is an internal error. The drive warning says why, through
+[warning_log.rs](../../../../crates/roym_exchange/src/app/warning_log.rs#L10).
 
 **D-G1b-6. The order of the publish checks.** The numbers are the RP doc's.
 
@@ -473,9 +489,18 @@ is still over 64 KiB, answer `outcome-too-large` and sign nothing.
 
 *A response* with no `records` input takes the signed failures first, then the publisher's
 confirmations, then the subject's own claims, each in the order of the commitments, and stops at 16
-records. Then it takes the EEP versions of the subject's commitments, at most 8. Over 64 KiB, leave out
-from the end: first the EEP versions, then the claims, then the confirmations. Failures come first, because RP-12 says that the response must show one that the
-publisher left out. When the input names more than 16 records, answer `too-many-records`.
+records. Then it takes EEP records, at most 8: first the groups of the declines that the person chose
+to show, then the EEP versions of the subject's commitments. Over 64 KiB, leave out from the end: first
+the EEP versions, then the claims, then the confirmations. Failures come first, because RP-12
+says that the response must show one that the publisher left out. When the input names more than 16 records, answer `too-many-records`.
+
+*A decline in a response* (Q6) goes in as one group: the demand, the subject's decline, and the version
+of this deal with the same `eep_id`. The node adds one only when the person names the demand in
+`declines`, because the response is public and the publisher may not have shown this demand. A named
+decline that cannot go in is refused before signing, and never left out in silence: `no-such-record`
+when this node holds no such demand or no decline of it, `eep-record-has-text` when the demand has a
+`note` or the decline has a `reason`, `too-many-records` when the groups need more than 8 EEP records,
+and `outcome-too-large` when they do not fit in 64 KiB.
 
 **D-G1b-12. The send states.** `waiting`, `accepted`, `stopped`. One step of a send is one call:
 
@@ -661,8 +686,11 @@ pub fn check_receipt(envelope: &str, expect: &ExpectedReceipt<'_>, now: u64)
   terms, and `check_proof` refuses a quote, a snapshot that the writer did not sign and a snapshot that
   leaves a commitment out. The signer and `author_did` are the two parties of the deal
   (`not-a-party`). Allowed: the subject's own settlement records; a confirmation signed by the
-  publisher; one writer snapshot; one failure for each commitment (Q5). The EEP records pass S2 and
-  are versions only, and the commitments they name are given by the subject.
+  publisher; one writer snapshot; one failure for each commitment (Q5). The EEP records pass S2, and
+  the commitments that the versions name are given by the subject. A demand and a decline are allowed
+  only as a pair (Q6): the subject signed the decline, and the decline answers that demand. A demand
+  with no decline, or a decline that the publisher signed, is `record-not-allowed`. S2 checks the pair
+  inside the response, so neither the exchange nor the reader needs the demand in the evidence record.
 - `check_response`: the signer is the evidence's subject (`not-the-subject`); the agreement is the
   record's, the target is `evidence` and `author_did` is the publisher (`no-such-record`). Then
   `check_response_records` with the evidence's two halves.
@@ -826,7 +854,8 @@ authorities. An item whose publisher or subject in the envelope differs from wha
 `failed`. The reader runs `check_response` and `check_withdrawal` on the attached items against the
 checked record. An exchange can attach any signed record, also one of another deal; such an item is
 `failed` and gives no label. When the record itself is `failed`, its attached items are too. When the
-record has no text (after `remove-signer`), its attached items are `not-checked`. When the exchange is this node, read in the process.
+record has no text (after `remove-signer`), its attached items are `not-checked`. When the exchange
+is this node, read in the process.
 `exchange.read-counterparty-sets` is the same without checks: the answer is the exchange's word, and
 the field `source` says so.
 
@@ -840,10 +869,12 @@ the field `source` says so.
 - `transaction.publish-outcome { agreement, not_received? }` → `{ record_id, left_out, state }`.
   Refusals before signing: `deal-not-formed`, `no-home-exchange`, `outcome-in-progress`,
   `outcome-too-large`, and every code of the pure checks (D-G1b-2).
-- `transaction.respond { agreement, target, author_did, text, records? }` →
+- `transaction.respond { agreement, target, author_did, text, records?, declines? }` →
   `{ record_id, left_out, state }`. `records` are record ids. When absent, the node takes the signed
   failures and, for each commitment, the publisher's confirmation, else its own claim, in the order of
-  D-G1b-11. It runs `check_response_records` before it signs.
+  D-G1b-11. `declines` are the record ids of demands whose decline the person wants to show. The demand
+  and the decline come from `obligation` with `demand.get`, and the version from `eep_history`. It runs
+  `check_response_records` before it signs.
 - `transaction.withdraw { agreement, target, label }`.
 - Sign with [resolve_principal_and_owner](../../../../crates/roym_core/src/signing.rs#L220)
   and `sign_record`, as the other deal records are. Then `exchange.send-reputation`. When the sibling
@@ -879,7 +910,7 @@ both crates.
 | --- | --- | --- | --- |
 | T1 | each refusal of `open_evidence`, `check_deal` and `check_contents`, one case for each code, also `snapshot-missing` and the code of a presentation that does not verify; the first failing check gives the code | Unit | RP-1, RP-4 |
 | T2 | EEP records: each cause; a demand with and without its version; a note; a reason; 9 records; the order in the list. One case for each line of D-G1b-15: a version with another holder or issuer; the wrong commitment kind; the wrong giver; a demand signed by a person who is not the holder; a decline signed by a second key; a decline that answers a demand that is not in the list | Unit | RP-6 |
-| T3 | responses: each allowed and refused record; a claim signed by the wrong party; a snapshot that the writer did not sign; an incomplete snapshot; a quote; another agreement, target or author; the `seq` rule on a write and not on a read | Unit | RP-8 |
+| T3 | responses: each allowed and refused record; a claim signed by the wrong party; a snapshot that the writer did not sign; an incomplete snapshot; a quote; another agreement, target or author; a demand with the subject's decline is accepted, also when the evidence record does not hold the demand; a demand alone, a decline alone, a decline by the publisher and a decline with a reason are refused; the `seq` rule on a write and not on a read | Unit | RP-8 |
 | T4 | withdrawal: three labels; an unknown label; a wrong subject, signer, agreement and target | Unit | RP-9 |
 | T5 | receipt: wrong record id, exchange, issuer, type and signature | Unit | RP-41 |
 | T6 | the size test of G1a, now with the real payload type, and with 1, 4 and 16 failures beside the 16 confirmations; write the sizes in section 7.4 | Unit | RP-4 |
@@ -899,7 +930,7 @@ both crates.
 | T20 | scenario 347: publish, publish again, refusals, "not received" | Parity | RP-1, RP-4, RP-12 |
 | T21 | scenario 348: response, withdrawal, `exchange.evidence`, `counterparty-sets`, `remove-signer`; scenario 349: `read-evidence` and `reputation-sends` | Parity | RP-7, RP-10, RP-11 |
 | T22 | two nodes: a customer on node B buys from node A, whose exchange is the home exchange; publishes; node A answers; B withdraws; B reads and checks. In a second test, A's node starts after the first try. | Two-node | RP-4, RP-41 |
-| T23 | `transaction`: the record chosen for each commitment; what is left out: a decline with a reason takes its demand out too, a demand that is open or got a quote stays out, 9 EEP records, the size with failures, `outcome-too-large`; a response with 17 records; each refusal before signing; the receipt arrives by the drive; `not-latest` recovers; a send that `exchange` does not know is queued again, and is `send-lost` with no text | Service | RP-4, RP-5 |
+| T23 | `transaction`: the record chosen for each commitment; what is left out: a decline with a reason takes its demand out too, a demand that is open or got a quote stays out, 9 EEP records, the size with failures, `outcome-too-large`; a response with 17 records; a response with a chosen decline, and each refusal of `declines`; each refusal before signing; the receipt arrives by the drive; `not-latest` recovers; a send that `exchange` does not know is queued again, and is `send-lost` with no text | Service | RP-4, RP-5 |
 | T24 | the export in parts: 3 parts, import, the same read; a damaged part; the same part twice; a key over two parts; after the import, a removed key and a replaced id are still refused. With 100 sends of 16-commitment records, half of them `waiting`: `exchange.export` holds no send, and the `outcomes` section holds no signed text and is under 300 KiB. An imported `waiting` row is `send-lost`. | Service | RP-5, RP-42, RP doc, "Storage" |
 | T25 | the settings: absent `evidence_members_only` keeps the value; on: a member passes, a stranger does not, a stale authority admits nobody | Service | RP-4 |
 | T26 | `roym backup create` on a node whose exchange holds evidence, then `restore-data` on a clean node of the same owner: `exchange.evidence` there gives the same records. An archive without `evidence_parts` restores too. | Two-node | RP doc, "Storage" |
@@ -971,7 +1002,6 @@ Add to [deferred-backlog.md](../../deferred-backlog.md):
 | **Many free identities can use up an exchange's daily records** | 100 signers with 20 records each fill the 2 000 of a day. Honest writers wait and try again. A share for members first would help. | TBD |
 | **The Hub's Backup screen does not hold evidence records** | The Hub saves one file for each service. Evidence has many parts. The screen says so and names `roymctl roym backup create`. | TBD |
 | **Evidence restored on a new node names the old exchange** | Every record holds the routing id of the deal's home exchange. A new node has a new one, so readers show the restored records as `failed` (`not-home-exchange`), and open deals can publish nothing. Moving the whole node keeps the id. | TBD |
-| **The subject cannot show its own decline** | A response carries EEP versions only. A changed node can publish a demand and leave the decline out; the subject can then answer only in words. | TBD |
 | **Evidence is not checked against retired or stolen signing keys** | The checks use no revocation list, as for listings. | TBD |
 
 Keep the rows about grants, mailbox receipts, split EEPs and "No Hub screen shows a deal to a third
@@ -992,8 +1022,8 @@ party". All stay true.
 Living docs cite no change doc and no slice.
 
 - **RP doc:** the Test cells of section 3.1; for a criterion that G1c or G2 finishes, say what is left.
-  Tick the G1b task after PR 2. The deviations of section 2.3. If S4a lowers Q3's number, change it in "First values". The
-  status stays `draft`.
+  Tick the G1b task after PR 2. The deviations of section 2.3. If S4a lowers Q3's number, change it in
+  "First values". The status stays `draft`.
 - **EM doc:** the line under EM-19. The status does not change.
 - **VX and OB docs:** no change.
 - **`status.md`:** the G1b row, with both PRs and the measured sizes.
