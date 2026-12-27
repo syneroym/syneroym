@@ -46,9 +46,10 @@ pub(crate) async fn store_received_quote<H: AppHost>(
     };
     let mine = !owner.is_empty() && v.issuer.as_deref() == Some(owner);
     let (request_record_id, want_intent_id) = pointer_request_ids(&payload.answers);
-    let price_check = prior.as_ref().and_then(|e| e.price_check.clone());
     // An old result never stands beside a new quote.
-    let checks = prior.as_ref().filter(|e| e.record_id == record_id).and_then(|e| e.checks.clone());
+    let same_version = prior.as_ref().filter(|e| e.record_id == record_id);
+    let price_check = same_version.and_then(|e| e.price_check.clone());
+    let checks = same_version.and_then(|e| e.checks.clone());
     let pointer = RecordPointerRow {
         envelope: envelope.to_string(),
         formed_as: None,

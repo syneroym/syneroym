@@ -192,6 +192,19 @@ async fn hold_issuing_deal(f: &TestFixture, issuer_did: &str, home_exchange: Opt
     put_row(&f.host, AGREEMENTS, AGREEMENT, &row).await.unwrap();
 }
 
+/// The card body and record id of one version of the issuer's quote.
+fn issuer_version(
+    f: &TestFixture,
+    issuer: &Identity,
+    issuer_did: &str,
+    issued_at: u64,
+) -> (String, String) {
+    let (_, envelope, disclosures, record_id) =
+        sign_demand_quote(issuer, issuer_did, &f.master_did, "rec_dmd_1", 5_000, issued_at);
+    let body = card::card_body(RECORD_QUOTE, QUOTE_VERSION, &envelope, &disclosures).unwrap();
+    (body, record_id)
+}
+
 /// Files the conversation and answers the data of each card by record id.
 async fn filed_cards(f: &TestFixture) -> HashMap<String, Value> {
     let conversation = "conv_demand_1".to_string();
@@ -214,14 +227,8 @@ async fn the_holder_sees_the_checks_on_the_newest_version_only() {
     let issuer_did = substrate::derive_did_key(&issuer.public_key());
     hold_sent_demand(&f, &issuer_did).await;
     hold_issuing_deal(&f, &issuer_did, Some(ISSUING_EXCHANGE)).await;
-    let version = |issued_at: u64| {
-        let (_, envelope, disclosures, record_id) =
-            sign_demand_quote(&issuer, &issuer_did, &f.master_did, "rec_dmd_1", 5_000, issued_at);
-        let body = card::card_body(RECORD_QUOTE, QUOTE_VERSION, &envelope, &disclosures).unwrap();
-        (body, record_id)
-    };
-    let (first_body, first_id) = version(now);
-    let (second_body, second_id) = version(now + 1);
+    let (first_body, first_id) = issuer_version(&f, &issuer, &issuer_did, now);
+    let (second_body, second_id) = issuer_version(&f, &issuer, &issuer_did, now + 1);
 
     mock_cards(&f.host, "conv_demand_1", &issuer_did, "incoming", vec![first_body.clone()], now);
     let cards = filed_cards(&f).await;
@@ -244,6 +251,29 @@ async fn the_holder_sees_the_checks_on_the_newest_version_only() {
     assert!(cards[&second_id].get("price_check").is_some());
     assert!(cards[&first_id].get("checks").is_none());
     assert!(cards[&first_id].get("price_check").is_none());
+}
+
+#[tokio::test]
+async fn a_new_version_does_not_keep_the_old_price_result() {
+    let f = fixture();
+    let now = f.host.now();
+    let issuer = Identity::generate().unwrap();
+    let issuer_did = substrate::derive_did_key(&issuer.public_key());
+    hold_sent_demand(&f, &issuer_did).await;
+    let (first_body, first_id) = issuer_version(&f, &issuer, &issuer_did, now);
+    let (second_body, second_id) = issuer_version(&f, &issuer, &issuer_did, now + 1);
+    mock_cards(&f.host, "conv_demand_1", &issuer_did, "incoming", vec![first_body.clone()], now);
+    let cards = filed_cards(&f).await;
+    assert!(cards[&first_id].get("price_check").is_some());
+
+    f.host.on_call("obligation", "demand.answered", |_params| {
+        Ok(json!({ "error": { "code": -32602, "message": "no answer" } }).to_string())
+    });
+    let bodies = vec![first_body, second_body];
+    mock_cards(&f.host, "conv_demand_1", &issuer_did, "incoming", bodies, now);
+    let cards = filed_cards(&f).await;
+
+    assert!(cards[&second_id].get("price_check").is_none());
 }
 
 #[tokio::test]
