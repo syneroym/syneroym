@@ -51,7 +51,7 @@ pub fn check_not_received(
     Ok(())
 }
 
-fn giver_did<'a>(view: &'a PresentationView, commitment: &CommitmentOutcome) -> &'a str {
+pub(super) fn giver_did<'a>(view: &'a PresentationView, commitment: &CommitmentOutcome) -> &'a str {
     match commitment.giver {
         DealRole::QuoteAuthor => &view.deal.quote_author_did,
         DealRole::Counterparty => &view.deal.counterparty_did,
@@ -94,7 +94,7 @@ fn signed_version_of(input: &NotReceivedInput<'_>, commitment_id: &str, issuer_d
     })
 }
 
-fn names(cause: &Cause, agreement: &str, commitment_id: &str) -> bool {
+pub(super) fn names(cause: &Cause, agreement: &str, commitment_id: &str) -> bool {
     match cause {
         Cause::Issued { agreement: a, commitment_id: c }
         | Cause::Returned { agreement: a, commitment_id: c }
