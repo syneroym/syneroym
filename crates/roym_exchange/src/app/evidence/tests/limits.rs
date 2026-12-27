@@ -6,6 +6,7 @@ use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
     deal::transition::CommitmentState,
+    exchange::STATUS_STALE_SECS,
     membership::{self, MembershipEvidence},
     reputation::records::deal_key,
     testing::deal::{DealFixture, record_id_of},
@@ -22,9 +23,9 @@ use super::{
     support::{Exchange, by_writer, report},
 };
 use crate::app::{
-    STATUS_CACHE, WIRE_SLOTS,
+    AUTHORITY_STATE, STATUS_CACHE, WIRE_SLOTS,
     status_cache::{
-        CacheRow, cache_key,
+        AuthorityState, CacheRow, cache_key,
         tests::{member_did, signed_credential},
     },
 };
@@ -188,4 +189,21 @@ async fn with_members_only_a_member_publishes_and_a_stranger_does_not() {
 
     seed_member(&exchange, &authority, &deal.author.did);
     exchange.publish(&envelope).await.expect("a member");
+}
+
+#[tokio::test]
+async fn a_member_of_an_authority_that_stopped_answering_does_not_publish() {
+    let exchange = Exchange::new();
+    let authority = Identity::generate().unwrap();
+    let issuer = member_did(&authority);
+    exchange.set_settings(members_only(&issuer));
+    let deal = exchange.deal().await;
+    seed_member(&exchange, &authority, &deal.author.did);
+    let mut state = AuthorityState::new(&issuer, 0);
+    state.first_seen_secs = None;
+    state.last_ok_secs = Some(clock::now_secs() - STATUS_STALE_SECS - 1);
+    exchange.host.set_storage_row(AUTHORITY_STATE, &issuer, &state);
+
+    let envelope = by_writer(&deal, 1);
+    assert_eq!(exchange.publish(&envelope).await.unwrap_err(), "members-only");
 }
