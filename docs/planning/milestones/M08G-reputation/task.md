@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: planned. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0 is merged. No other slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0 and G1a are done. No other slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -97,6 +97,8 @@ Change docs: roym-reputation, roym-value-exchange.
 - Demo: the plan decides. `RP-45` adds a notice on the holder's screen.
 
 Change docs: roym-reputation, roym-agreements, roym-obligations.
+
+**G1a result (2026-12-27):** done in [PR #463](https://github.com/syneroym/syneroym/pull/463). `roym_core` has the proof checks, the "not received" rule, the failure rule and the window times. A deal carries a visible category. A demand quote carries the home exchange of the deal that issued the EEP, and the holder sees one line about it. A presentation carries failures and steps. `RP-3`, `RP-14`, `RP-32` and `RP-45` are met, and `RP-6` and `RP-12` in part. Nothing is published yet. Demo: story 81 shows the new line. The counterparty bug of section 2 was fixed before this slice, in [PR #461](https://github.com/syneroym/syneroym/pull/461).
 
 ### G1b: Evidence at the home exchange (L)
 
