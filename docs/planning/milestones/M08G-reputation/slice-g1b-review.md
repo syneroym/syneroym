@@ -1,0 +1,267 @@
+# M08G slice G1b — review
+
+*Reader: the developer who fixes the G1b implementation plan, the developers who build G1b, and the project owner. This file holds the review findings for slice G1b. Plan review findings are P1, P2, …. Code review findings will be R1, R2, ….*
+
+## Plan review round 1 — Claude Sonnet 5.6 (Claude Code), 2026-12-27
+
+Plan reviewed: [slice-g1b-implementation-plan.md](slice-g1b-implementation-plan.md), written by Claude Opus 5.6, at `b66006aa`. The branch `feat/m08g-g1b-evidence-records` adds only planning docs to `main` (base `d4a3a165`).
+
+**Change docs.** [task.md](task.md) names the same four docs as the review prompt: `roym-reputation` (**RP doc**), `roym-value-exchange` (**VX doc**), `roym-exchange-membership` (**EM doc**) and `roym-obligations` (**OB doc**). There is no other doc to read.
+
+**Words used here.** *Home exchange:* the exchange a deal belongs to. *Evidence record:* the signed record in which one party (the *publisher*) shows how a deal ended. The other party is the *subject*. *Writer:* the party that wrote the quote. Only the writer signs the progress report (the *snapshot*). *EEP:* a signed promise with a face value. A holder asks for it with a *demand*, and the issuer can *decline*.
+
+**Summary:** 0 blockers, 6 major (P1 to P6), 12 minor (P7 to P18). 18 open.
+
+### What was checked and found correct
+
+- **The code links.** All 51 line links in the plan point at the named code. No linked file is missing.
+- **Base.** G1a is on `main` as `d4a3a165`.
+- **The wire surface today (B1, B2).** `exchange` answers 5 methods on the wire. A verified caller takes one wire slot. An anonymous caller takes none.
+- **B3, B4.** There are 23 record types. `ExchangeSettings` has 12 fields, and an absent `max_hops` keeps the stored value, so the new field can do the same.
+- **Q4 facts.** The router refuses a request body and a response body over 1 MiB.
+- **Sibling edges.** `transaction` depends on `exchange` and on `obligation`. `exchange` does not depend on `transaction`. So the direction in S18 is right.
+- **Reach of `exchange.send-reputation`.** The router lists `exchange` methods one by one, so a method with no row cannot be called from the web.
+- **Both builds.** `aggregate` exists for the WASM build and for the native build. Only the test host lacks it, as D-G1b-8 says.
+- **Counters.** `wire_slot::bump` with `Window::Day` and a key that holds a DID works with the pruning of old counters.
+- **Size rules.** The line counts in section 7.4 are right.
+- **Change docs.** Each criterion of section 3.1 is in the doc that the plan names. Each deviation of section 2.3 is in the doc that owns the rule. The new deviations that P1 and P3 need belong to the RP doc.
+- **"How this is shown to an end user"** has the one sentence, names G1c, and has 3 developer bullets.
+- **Small gaps, no finding.** S13 to S19 name no router rows for `exchange.read-evidence`, `.read-counterparty-sets` and `.reputation-sends` (section 7.4 counts them). Two lists in [trust_fixtures.rs](../../../../crates/roym_web/tests/dual_build_parity/trust_fixtures.rs#L123) must change: the wire verbs and the export sections. The gates will show both.
+
+I did not check the WASM size numbers, and I ran no build or test.
+
+### Owner questions: reviewer view
+
+All five are answered. I raise no new owner question. P17 may need one.
+
+- **Q1 (a).** Agree. The room is small. The Linux base 2 813 438 plus the top estimate 740 000 is 3 553 438, which is 6 562 bytes under the stop of 3 560 000. The estimate comes from macOS builds, and the fixes below add code. S0 should expect to ask the owner.
+- **Q2 (b).** Agree. One direct call gives the reply and needs one state. P7 and P10 are about its time and its errors.
+- **Q3 (b).** Agree, when the measurement covers the whole check path (P18).
+- **Q4 (b).** Agree, but it works only with P1 and P2. Without P2, the owner gets the result of option (c).
+- **Q5 (a).** Agree. The size rules must count the failures too (P16).
+
+### Findings
+
+#### P1 — major — Signed records in `reputation_sends` and `outcomes` make both exports too large
+
+*Where:* [the plan](slice-g1b-implementation-plan.md) D-G1b-3 (`reputation_sends` holds "the signed text"), S11, S13 ("Rows that ended are kept 30 days"), S18, B9 and B10. RP doc, "Storage, backup and schema": it calls `reputation_sends` a small collection. Code: [backup.rs](../../../../apps/roymctl/src/commands/roym/backup.rs#L240).
+
+*Problem.* A send row holds a whole signed record. One record is about 15 KB for 4 commitments and about 48 KB for 16. These rows go into `exchange.export`. `outcomes` goes into `transaction.export`. Each export is one answer of at most 1 MiB. Ended sends stay 30 days. The plan sets no end at all for `outcomes`.
+
+*Failure case.* A shop publishes 70 outcomes of 4-commitment deals in 30 days. The `reputation_sends` section is now over 1 MiB, and `exchange.export` fails. `roymctl roym backup create` stops at the first export that fails. So the owner gets no backup at all: no identity, no deals, no listings. For `transaction`, the same happens after enough publications in the whole life of the node.
+
+*Fix.*
+
+1. Remove the signed text from a send row when it becomes `accepted` or `stopped`. Keep the ids, the state, the code, the receipt and the `issuer_did`.
+2. Keep `reputation_sends` out of `exchange.export`, or limit the number of `waiting` rows so that the section cannot pass the limit. With P12, `transaction` can queue a lost send again.
+3. Say what an `outcomes` row holds. It should hold no signed text after the record is accepted. If the owner must keep the text (RP doc), export it in parts, as the evidence is.
+4. Add a Service test: after 100 sends, both exports are under 1 MiB.
+5. Write the deviation in the RP doc.
+
+*Status:* Open
+
+#### P2 — major — Nothing calls the new evidence export, so a backup loses all evidence
+
+*Where:* Q4, S11, section 4 ("Callers checked"), sections 8 and 9. Code: [roymctl backup.rs](../../../../apps/roymctl/src/commands/roym/backup.rs#L37), [the Hub's Backup screen](../../../../crates/roym_web/ui/src/screens/backup.ts#L8), [developer-guide.md](../../../developer-guide.md#L332).
+
+*Problem.* Two callers use `exchange.export` and `exchange.import`: `roymctl roym backup` and the Hub's Backup screen. Neither will call `exchange.export-evidence`. The plan changes neither of them, and it has no backlog row.
+
+*Failure case.* An exchange owner makes the normal backup, moves to a new node and restores. The settings and listings come back. All the evidence that the members earned is gone, with no message. This is the result of option (c), which the owner did not choose.
+
+*Fix.* Add a step: `roym backup create` calls `export-evidence` until there is no cursor and keeps the parts in the archive. `restore-data` imports each part. Extend [roym_restore_e2e.rs](../../../../crates/substrate/tests/roym_restore_e2e.rs). Do the same in the Hub's Backup screen, or show one line there ("this backup does not hold evidence records") and write a backlog row. Update the developer guide.
+
+*Status:* Open
+
+#### P3 — major — An EEP version, demand or decline from any key counts as related
+
+*Where:* S2, D-G1b-11, T2. RP doc, RP-6 and "Presentations that carry more records". Code: [eep.rs](../../../../crates/roym_core/src/eep.rs#L289) (`check_payload` compares only the issuer with the signer, and requires a different holder), [requests.rs](../../../../crates/roym_core/src/eep/requests.rs#L120) (`check_demand` and `check_decline` compare the signer only with the other DID in the same record).
+
+*Problem.* S2 ties a version to the deal only by the agreement id and the commitment id in its `cause`. The signer of the version writes the `cause`. Nothing compares the version's issuer and holder with the two parties of the deal. A demand and a decline are tied only by the `eep_id`.
+
+*Failure case.* Bala gives Asha an EEP in their deal. Asha publishes. Asha adds her demand, and a "decline" that a second key of Asha signed, with the same `eep_id` and `holder_did` = Asha. Every check passes, and the exchange signs a receipt. A reader sees that Bala declined. Bala signed nothing.
+
+*Fix.* Give S2 the two party DIDs and the commitments from the view.
+
+- A version is related only when its `issuer_did` and `holder_did` are the two parties. For `issued`, the commitment kind is `eep-issue` and the issuer is the giver. For `returned` and `reinstated`, the kind is `eep-return` and the holder is the giver. These are the roles of [owner_is_holder_for](../../../../crates/roym_transaction/src/app/eep_issue.rs#L552).
+- A demand is related only when its signer is that version's holder and its `issuer_did` is that version's issuer.
+- A decline is related only when its signer is the issuer, its `holder_did` is the holder, and `answers` names a demand in the same record.
+
+Refuse the rest with `eep-record-unrelated`. Add one T2 case for each line. RP-6 ties a record to the deal by `cause` only, so write the stronger rule as a deviation in the RP doc.
+
+*Status:* Open
+
+#### P4 — major — The builder has no safe rule for which EEP records to leave out
+
+*Where:* D-G1b-11, S17, T23. Criteria RP-6 and RP-33.
+
+*Problem.* (1) A demand and a decline go in "when they have no free text". A decline with a reason stays out, and the text does not say that its demand stays out too. (2) "The node removes EEP records from the end" can remove a decline and keep its demand, or remove a version and keep its demand. (3) The only reason to remove is the 64 KiB size. There is no rule for more than 8 EEP records.
+
+*Failure case.* Bala declines Asha's demand and writes why. Asha publishes. The record holds the version and the demand, and no decline. Readers think that Bala did not answer. Second case: a deal has 10 EEP records. `check_contents` refuses the record before it is signed, so this deal can never be published.
+
+*Fix.* Treat one EEP as one group: its versions, its demand and its decline. A demand goes in only when it has no decline, or when the decline goes in too. Remove whole groups, in a fixed order, until the record has at most 8 EEP records and at most 64 KiB. Name them in `left_out`. T23 covers a decline with a reason, 9 records, and the size case.
+
+*Status:* Open
+
+#### P5 — major — The exchange can confirm a record that it does not list
+
+*Where:* D-G1b-4 and D-G1b-6 step 1, S7, T9, T10.
+
+*Problem.* The signed text is stored (step 2) before the key row is made (step 3). Step 1 says "the same record is stored, so return its receipt". The plan adds only one check: that the `evidence` row exists.
+
+*Failure cases.*
+
+1. A crash between steps 2 and 3. The author sends again. The text is there, so the key row is never made. A later, different record of the same publisher for the same deal then passes `create`. The deal now has two listings (RP-5).
+2. Two different first records arrive at the same time. The loser's text stays in `evidence_records`, and it gets `retry-later`. On the next try, step 1 finds the text, and the `evidence` row exists (the winner's). The loser gets a receipt. Its node shows `accepted`. No reader ever sees the record.
+
+*Fix.* The key row decides. Return the stored receipt only when the key row names this record id. Make the key row before the other writes, so a repeat can finish them. A text row that no key row names is an orphan: run all checks again for it. T9 adds a crash after step 2. T10 checks that the loser of two first writes never gets a receipt.
+
+*Status:* Open
+
+#### P6 — major — A reader does not check that a response or a withdrawal belongs to the record
+
+*Where:* S3 (`open_withdrawal` only), S15, D-G1b-14, S8 (`AttachedItem` has no fields).
+
+*Problem.* The reader compares only the publisher and the subject of the record with what the exchange says. It has no rule for a withdrawal: the agreement, the subject and the signer. It does not say that it runs `check_response`. An exchange, also one that a party runs, can attach any signed withdrawal to any record. Anyone can read old withdrawals, because `exchange.evidence` is `Open`.
+
+*Failure case.* Bala runs the home exchange. Asha publishes a complaint about Bala. Asha once withdrew another record with the label "complaint withdrawn". Bala's changed exchange attaches that withdrawal to the new complaint. The signature is good, so readers see "complaint withdrawn".
+
+*Fix.* Add one pure check, used by the exchange on a write and by the reader on a read:
+
+- A response: the signer is the subject; the agreement is the record's; the target is `evidence`; `author_did` is the publisher.
+- A withdrawal: the signer is the publisher; the agreement and `subject_did` are the record's; the target is `evidence`.
+
+The reader marks an item that fails as `failed`, also for a withdrawal. Define the fields of `AttachedItem`, with its checked state. T18 covers a withdrawal and a response moved from another deal.
+
+*Status:* Open
+
+#### P7 — minor — The sends get no time when the parts before them are busy
+
+*Where:* S14, B7, D-G1b-12. Code: [drive.rs](../../../../crates/roym_exchange/src/app/drive.rs#L96), [work_queues.rs](../../../../crates/roym_exchange/src/app/drive/work_queues.rs#L100).
+
+*Problem.* A send starts only when 2 100 ms of 3 000 ms are left, and it runs after all other parts. The feed keeps time only for match jobs and notifications. S14 gives the reason "as `friend_sends` does". That reason does not hold: a friend send is a queued call that needs 500 ms, and a reputation send is a direct call that waits for the reply.
+
+*Failure case.* An exchange owner also sells on another exchange. Their own exchange has notifications or match jobs for a long time. Each drive ends with less than 2 100 ms, so their outcome stays `waiting`.
+
+*Fix.* Keep time for a send that is due, as `MATCH_RESERVE_MS` does for matching. Say that `exchange.info` and the write can run in two different drives. T17 adds a case with a busy drive.
+
+*Status:* Open
+
+#### P8 — minor — The response check names no function for the snapshot
+
+*Where:* S3 (`check_response`), D-G1b-2, S17, T3. Code: [verify.rs](../../../../crates/roym_core/src/presentation/verify.rs#L700), [proof.rs](../../../../crates/roym_core/src/reputation/proof.rs#L42).
+
+*Problem.* S3 allows "one writer snapshot". `verify_presentation` also accepts a snapshot that the other party signed, a snapshot that leaves commitments out, and a quote. `check_proof` refuses all three. The plan does not say that `check_response` runs it. Also, D-G1b-2 says the author's node runs the same checks, but that node does not hold the evidence record that it answers.
+
+*Failure case.* A subject that is not the writer signs its own progress report with a higher `seq`, which says that all is done. A reader sees it as the writer's report.
+
+*Fix.* `check_response` runs `check_proof` on the view of the two halves and the response's records. T3 adds: a snapshot that the writer did not sign, an incomplete one, and a quote. Say what `transaction.respond` checks before it signs, and whether it reads the record first.
+
+*Status:* Open
+
+#### P9 — minor — `snapshot-missing` and the verify errors have no place
+
+*Where:* S3 (`check_deal`, `CheckError`), T1, exit criteria. RP doc, publish check 3.
+
+*Problem.* A publisher that is the writer must include its snapshot (`snapshot-missing`). `check_proof` does not check this, because it does not know the publisher. S3 does not name the code. S3 says that `CheckError` wraps `ProofError`. It says nothing about the errors of `verify_presentation`, so a failed check there has no named `data.code`.
+
+*Fix.* `check_deal` compares the signer of the outer record with the writer and answers `snapshot-missing`. Map the code of a `PresentationError` to `data.code`. T1 and the developer guide list these codes.
+
+*Status:* Open
+
+#### P10 — minor — Some errors stop a send that should try again
+
+*Where:* D-G1b-5, D-G1b-12, S7. Code: [signing.rs](../../../../crates/roym_core/src/signing.rs#L258).
+
+*Problem.* `sign_synorg_record` answers `signing-not-enrolled` with no `data.code`, and an expired certificate as an internal error. D-G1b-12 says that every other code stops the send. So these two stop it, and so does a short database error at the exchange.
+
+*Fix.* S7 changes every signing error to `retry-later` with `data.code`. D-G1b-12 tries an internal error (`-32603`) again. T8 covers no certificate and an expired one.
+
+*Status:* Open
+
+#### P11 — minor — The stored record id of `not-latest` does not reach `transaction`
+
+*Where:* D-G1b-13, S13, S14, S18.
+
+*Problem.* `transaction` keeps the id from `data.record_id`. It learns about the send only from `exchange.reputation-sends`. The send row, that answer and the list in S18 hold the code and not the id.
+
+*Fix.* Add `stored_record_id?` to the send row and to the answer of `reputation-sends`, and store it in `outcomes`. T23 already asks for the recovery.
+
+*Status:* Open
+
+#### P12 — minor — A `waiting` outcome with no send row blocks the deal
+
+*Where:* S17, S18, D-G1b-13.
+
+*Problem.* Only a `not-queued` row is sent again. When `reputation-sends` does not know an id that `outcomes` calls `waiting`, nothing happens. This can occur after a restore where one bundle is imported and the other is not.
+
+*Failure case.* The owner restores `transaction` and the `exchange` import fails. The outcome stays `waiting` for ever, and `publish-outcome` answers `outcome-in-progress` for that deal.
+
+*Fix.* When the answer lacks an id, `transaction` queues the record again. The same record is a no-op at the exchange. If it no longer holds the signed text, it marks the row `stopped`. Add a T23 case.
+
+*Status:* Open
+
+#### P13 — minor — A replacement, a response and a withdrawal have no write order
+
+*Where:* D-G1b-4 (the first record only), S7, T9, T11.
+
+*Problem.* These writes change rows that exist. The plan gives no order and no rule for two calls at the same time. Two replacements with the same `supersedes` can both pass and both get a receipt. A `put` of the whole `evidence` row can remove a response that another call just wrote. A crash after the old id is marked `replaced` can leave no current record.
+
+*Fix.* Write the new text first. Use `create` of one fence row for each (key, replaced id), so only one replacement wins. Change the `evidence` row with `patch`, only the fields of that write. Mark the old text `replaced` last.
+
+*Status:* Open
+
+#### P14 — minor — Totals and counterparties still count a removed signer
+
+*Where:* D-G1b-8, D-G1b-9, S9, S10.
+
+*Problem.* The markers are written first, and the rows are cleared later, 200 in the call and the rest by the drive. Totals and counterparty sets use `aggregate` on the `evidence` rows, which cannot see the markers. The plan does not say what "clear" does to a row, and does not say whether a removed record counts in the totals.
+
+*Failure case.* The owner removes a flood of 2 000 records. The totals and the counterparty sets still count most of them for many drives.
+
+*Fix.* Say what clearing changes (for example, the three total numbers become 0 and a `removed` field is set), and filter it in both reads. Either mark all rows of the signer in the call, or say that the numbers are late until `more` is false. T15 checks the totals and the sets.
+
+*Status:* Open
+
+#### P15 — minor — The export parts must walk the key rows
+
+*Where:* S11, D-G1b-10, T24.
+
+*Problem.* A record that retention removed has a key row and no `evidence` row. A replaced id stays only in `evidence_records`. S11 says "the key row, the `evidence` row and its texts". An export that walks `evidence` loses both.
+
+*Failure case.* After a restore, the exchange accepts a removed record or a replaced record again (RP-42, RP-5).
+
+*Fix.* The export walks `evidence_keys` and takes every `evidence_records` row of the key, also the `replaced` ones. A key with very many replaced ids must be able to use more than one part. T24 restores a removed key and a replaced id.
+
+*Status:* Open
+
+#### P16 — minor — Two size limits are too small for Q5
+
+*Where:* S1 (`MAX_RESPONSE_RECORDS`), S17 (`transaction.respond`), D-G1b-11, T6.
+
+*Problem.* (a) The default response takes one record for each commitment, and also the failures. With 16 commitments that all have a record, and one failure, that is 17, over the limit of 16. (b) The RP doc measured 48 491 bytes for 16 confirmations, before Q5. A failure record adds to that. With many failures the payload can pass 64 KiB with no EEP record, and D-G1b-11 removes only EEP records.
+
+*Fix.* Say in which order the node leaves records out of a response and out of an evidence record, and report them in `left_out`, or name a refusal. T6 measures a payload with failures.
+
+*Status:* Open
+
+#### P17 — minor — The subject cannot show its own decline
+
+*Where:* S1 (`ResponsePayload.eep_records`), S3. RP doc, "Records".
+
+*Problem.* A response can carry EEP versions only. A publisher with a changed node can leave the decline out and keep the demand. The subject can then answer only with free text. This is the same problem that Q5 solves for failures.
+
+*Fix.* Choose one. (a) A response can carry the subject's `eep-decline` with no reason, which answers a demand in the record. This changes the RP doc, so ask the owner. (b) Write it as a known limit in the RP doc and the backlog.
+
+*Status:* Open
+
+#### P18 — minor — The measurement does not cover the whole read
+
+*Where:* Q3, S0 step 4, D-G1b-14, S15, T19.
+
+*Problem.* S0 measures `verify_presentation` alone. The read also checks EEP records, "not received", the response (which checks the two halves again), the withdrawal and the memberships. S15 does not say if the records of a response and a withdrawal count in the 560.
+
+*Failure case.* S0 confirms 560. T19, at the end of the slice, is over 70 %, and the limit changes late.
+
+*Fix.* Say what counts as one signed record, also halves that are checked twice. T19's page holds responses, withdrawals and EEP records. Measure again when stage 1 is ready.
+
+*Status:* Open
