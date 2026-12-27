@@ -1,0 +1,5 @@
+{
+  "cleared": "number",
+  "marked": "number",
+  "more": "boolean"
+}

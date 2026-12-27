@@ -13,6 +13,9 @@ pub(crate) mod browse_canned;
 #[path = "dual_build_parity/deal_fixtures.rs"]
 pub(crate) mod deal_fixtures;
 #[allow(dead_code)]
+#[path = "dual_build_parity/evidence_fixtures.rs"]
+pub(crate) mod evidence_fixtures;
+#[allow(dead_code)]
 #[path = "dual_build_parity/fixtures.rs"]
 pub(crate) mod fixtures;
 #[allow(dead_code)]
@@ -69,6 +72,8 @@ mod contract_variants;
 mod shapes;
 #[path = "method_contract/shapes_catalog.rs"]
 mod shapes_catalog;
+#[path = "method_contract/shapes_evidence.rs"]
+mod shapes_evidence;
 #[path = "method_contract/shapes_exchange.rs"]
 mod shapes_exchange;
 #[path = "method_contract/shapes_obligation.rs"]

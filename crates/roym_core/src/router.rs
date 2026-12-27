@@ -97,6 +97,12 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("exchange.reindex", EXCHANGE, MethodAuth::Owner),
     ("exchange.export", EXCHANGE, MethodAuth::Owner),
     ("exchange.import", EXCHANGE, MethodAuth::Owner),
+    // The three writes and `counterparty-sets` have no row: the owner reaches
+    // them through the methods that call another exchange.
+    ("exchange.evidence", EXCHANGE, MethodAuth::Owner),
+    ("exchange.remove-signer", EXCHANGE, MethodAuth::Owner),
+    ("exchange.export-evidence", EXCHANGE, MethodAuth::Owner),
+    ("exchange.import-evidence", EXCHANGE, MethodAuth::Owner),
     ("exchange.add-source", EXCHANGE, MethodAuth::Owner),
     ("exchange.probe-info", EXCHANGE, MethodAuth::Owner),
     ("exchange.remove-source", EXCHANGE, MethodAuth::Owner),

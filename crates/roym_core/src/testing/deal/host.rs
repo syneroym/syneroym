@@ -1,15 +1,53 @@
-//! A party as the recorded owner of a test host, so that the host can sign.
+//! A party as a user of an installation: the owner of a test host, which can
+//! then sign, and the issuer of a publication at an exchange.
 
+use serde_json::json;
 use syneroym_app_host::types::signing::{Principal, SigningIdentity};
 use syneroym_identity::{delegation::DelegationCertificate, substrate::derive_did_key};
 use syneroym_signed_record::RecordDraft;
 
 use crate::{
+    clock,
+    intent::{self, IntentKind},
+    record,
     signing::{CERTIFICATE_ID, CERTIFICATES, StoredCertificate},
     testing::{TestHost, deal::Party},
 };
 
 impl Party {
+    /// A signed offering of this party. An exchange takes evidence of a deal
+    /// only when one of its parties has a publication there.
+    ///
+    /// # Panics
+    /// When the intent id cannot be derived from the slug.
+    #[must_use]
+    pub fn offering(&self, slug: &str) -> String {
+        let intent_id = intent::derive_intent_id(&self.did, IntentKind::Offer, slug).unwrap();
+        self.sign_draft_at(
+            RecordDraft {
+                version: intent::INTENT_VERSION,
+                record_type: record::RECORD_INTENT.to_string(),
+                subject: intent_id.clone(),
+                payload: json!({
+                    "intent_id": intent_id,
+                    "kind": "offer",
+                    "slug": slug,
+                    "title": "Work",
+                    "summary": "Fixes doors",
+                    "lang": "en",
+                    "categories": ["gardening"],
+                    "conversation_address": "did:key:zConv",
+                    "status": "active",
+                    "accepts": [{ "kind": "eep" }],
+                    "location": { "where": "remote", "address_disclosure": "on-agreement" },
+                }),
+                expires_at_secs: None,
+                supersedes: None,
+            },
+            clock::now_secs(),
+        )
+    }
+
     /// Makes this party the owner of `host`. The host then signs with the
     /// party's delegated key, stamped with the clock of the host.
     ///

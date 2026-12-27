@@ -1,0 +1,29 @@
+{
+  "memberships": [],
+  "records": [
+    {
+      "envelope": "string",
+      "first_received_at_secs": "number",
+      "publisher_did": "string",
+      "received_at_secs": "number",
+      "record_id": "string",
+      "response": {
+        "envelope": "string",
+        "for_record_id": "string",
+        "received_at_secs": "number",
+        "record_id": "string"
+      },
+      "withdrawal": {
+        "envelope": "string",
+        "for_record_id": "string",
+        "received_at_secs": "number",
+        "record_id": "string"
+      }
+    }
+  ],
+  "totals": {
+    "records": "number",
+    "with_not_received": "number",
+    "withdrawn": "number"
+  }
+}

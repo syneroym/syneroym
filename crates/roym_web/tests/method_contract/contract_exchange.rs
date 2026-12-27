@@ -320,7 +320,7 @@ async fn exchange_policy_requires_mode_and_ignores_unknown_info_policy_fields() 
 #[test]
 fn every_exchange_method_has_typed_input_and_output() {
     let table = exchange_api::method_table();
-    assert_eq!(table.len(), 43);
+    assert_eq!(table.len(), 48);
     let wire: Vec<&str> = exchange_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
     let mut sorted_wire = wire.clone();
     sorted_wire.sort();
@@ -335,7 +335,8 @@ fn every_exchange_method_has_typed_input_and_output() {
             "exchange.drive",
             "exchange.forward-want",
             "exchange.forwarded-match",
-            // Writes from another node, which the Hub does not send.
+            // Calls from another node, which the Hub does not send.
+            "exchange.counterparty-sets",
             "exchange.publish-evidence",
             "exchange.respond",
             "exchange.withdraw",

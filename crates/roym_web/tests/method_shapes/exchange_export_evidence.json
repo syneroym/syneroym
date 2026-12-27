@@ -1,0 +1,82 @@
+{
+  "bundle": {
+    "manifest": {
+      "bundle_version": "number",
+      "sections": {
+        "evidence": {
+          "digest": "string",
+          "record_count": "number",
+          "schema_version": "number"
+        },
+        "evidence_keys": {
+          "digest": "string",
+          "record_count": "number",
+          "schema_version": "number"
+        },
+        "evidence_records": {
+          "digest": "string",
+          "record_count": "number",
+          "schema_version": "number"
+        },
+        "evidence_replaced": {
+          "digest": "string",
+          "record_count": "number",
+          "schema_version": "number"
+        }
+      },
+      "subject_did": "string"
+    },
+    "manifest_signature": "string",
+    "sections": {
+      "evidence": [
+        {
+          "id": "string",
+          "payload": {
+            "agreement": "string",
+            "counted": "number",
+            "first_received_at_secs": "number",
+            "key": "string",
+            "not_received": [],
+            "not_received_changed_at_secs": "null",
+            "publisher_did": "string",
+            "received_at_secs": "number",
+            "record_id": "string",
+            "removed": "number",
+            "response_for_record_id": "string",
+            "response_received_at_secs": "number",
+            "response_record_id": "string",
+            "response_snapshot_seq": "null",
+            "snapshot_seq": "null",
+            "subject_did": "string",
+            "with_not_received": "number",
+            "withdrawal_for_record_id": "string",
+            "withdrawal_received_at_secs": "number",
+            "withdrawal_record_id": "string",
+            "withdrawn": "number"
+          }
+        }
+      ],
+      "evidence_keys": [
+        {
+          "id": "string",
+          "payload": {
+            "key": "string",
+            "record_id": "string",
+            "row_id": "string"
+          }
+        }
+      ],
+      "evidence_records": [
+        {
+          "id": "string",
+          "payload": {
+            "envelope": "string",
+            "key": "string",
+            "receipt": "string"
+          }
+        }
+      ],
+      "evidence_replaced": []
+    }
+  }
+}
