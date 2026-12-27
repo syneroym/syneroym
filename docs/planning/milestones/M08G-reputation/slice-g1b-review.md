@@ -10,7 +10,7 @@ Plan reviewed: [slice-g1b-implementation-plan.md](slice-g1b-implementation-plan.
 
 **Words used here.** *Home exchange:* the exchange a deal belongs to. *Evidence record:* the signed record in which one party (the *publisher*) shows how a deal ended. The other party is the *subject*. *Writer:* the party that wrote the quote. Only the writer signs the progress report (the *snapshot*). *EEP:* a signed promise with a face value. A holder asks for it with a *demand*, and the issuer can *decline*.
 
-**Summary:** 0 blockers, 6 major (P1 to P6), 12 minor (P7 to P18). All 18 are fixed in `15181c87`; 0 open.
+**Summary:** 0 blockers, 6 major (P1 to P6), 12 minor (P7 to P18). All 18 are fixed (P17 in `fa4c272e`, the rest in `15181c87`); 0 open.
 
 ### What was checked and found correct
 
@@ -252,7 +252,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* Choose one. (a) A response can carry the subject's `eep-decline` with no reason, which answers a demand in the record. This changes the RP doc, so ask the owner. (b) Write it as a known limit in the RP doc and the backlog.
 
-*Status:* Fixed (15181c87): choice (b): a known limit in the RP doc and a backlog row.
+*Status:* Fixed (fa4c272e): choice (a), owner, 2026-12-27. A response carries the subject's decline with its demand (Q6, D-G1b-11, S3, S17; T3, T23). `15181c87` first had choice (b).
 
 #### P18 — minor — The measurement does not cover the whole read
 
