@@ -44,6 +44,7 @@ use syneroym_wit_interfaces::control_plane::exports::syneroym::control_plane::or
 #[path = "native_wiring.rs"]
 mod native_wiring;
 
+pub(crate) use super::volatile::{strip_volatile, stripped};
 use super::{fixtures::*, trust_fixtures, trust_harness};
 
 pub(crate) fn did_for_service(name: &str) -> String {
@@ -56,150 +57,6 @@ pub(crate) fn owner_identity() -> Identity {
 
 pub(crate) fn owner_did() -> String {
     derive_did_key(&owner_identity().public_key())
-}
-
-/// `exchange.publish`'s ledger row id is `<published_by>:<now_secs>:
-/// <record_id>` -- `now_secs` is the one clock the two builds cannot share
-/// a reading of, unlike the signed envelope's own pinned `issued_at_secs`.
-/// A same-named field would already be caught by the removals below, but
-/// here the volatile value is folded into a composite string used as a
-/// bundle row's `id`, so it needs picking out by shape instead: the first
-/// run of digits sandwiched between two colons. Returns `None` when the id
-/// has no such run (every other collection's id -- a DID or a
-/// content-derived record id -- never does).
-pub(crate) fn normalize_ledger_row_id(id: &str) -> Option<String> {
-    let colons: Vec<usize> = id.match_indices(':').map(|(i, _)| i).collect();
-    for pair in colons.windows(2) {
-        let (start, end) = (pair[0] + 1, pair[1]);
-        if start < end && id.as_bytes()[start..end].iter().all(u8::is_ascii_digit) {
-            return Some(format!("{}:TS:{}", &id[..pair[0]], &id[pair[1] + 1..]));
-        }
-    }
-    None
-}
-
-/// The rate limiter's `retry_after_secs` (see the removal below) is a
-/// difference of two unpinned wall-clock reads, and `exchange.publish`
-/// folds the same number into this human-readable error `message`, not
-/// just the named field. Picks out `retry in <digits>s` and blanks the
-/// digits; returns `None` for every other message, which is untouched.
-pub(crate) fn normalize_retry_message(msg: &str) -> Option<String> {
-    let marker = "retry in ";
-    let start = msg.find(marker)? + marker.len();
-    let digits_end = start + msg[start..].bytes().take_while(u8::is_ascii_digit).count();
-    if digits_end == start || !msg[digits_end..].starts_with('s') {
-        return None;
-    }
-    Some(format!("{}N{}", &msg[..start], &msg[digits_end..]))
-}
-
-pub(crate) fn strip_volatile(val: &mut Value) {
-    match val {
-        Value::Object(map) => {
-            if let Some(normalized) =
-                map.get("id").and_then(Value::as_str).and_then(normalize_ledger_row_id)
-            {
-                map.insert("id".to_string(), Value::String(normalized));
-            }
-            if let Some(normalized) =
-                map.get("message").and_then(Value::as_str).and_then(normalize_retry_message)
-            {
-                map.insert("message".to_string(), Value::String(normalized));
-            }
-            map.remove("verified_at_secs");
-            map.remove("added_at_secs");
-            map.remove("at_secs");
-            map.remove("since_secs");
-            map.remove("produced_at_secs");
-            // Rows Roym writes carry the host's own wall clock at write
-            // time (stored/opened/updated/deleted seconds) and the host's
-            // millisecond clock at send time (activity / sender timestamp),
-            // neither of which is the pinned signing clock. The signed
-            // offering envelope stays compared byte for byte -- its
-            // timestamp is the pinned `RecordClock`.
-            for k in [
-                "stored_at_secs",
-                "opened_at_secs",
-                "updated_at_secs",
-                "created_at_secs",
-                "observed_at_secs",
-                "deleted_at_secs",
-                "declined_at_secs",
-                "last_activity_ms",
-                "track_window_ends_at_secs",
-                "progress_record_id",
-                "visible_seq",
-            ] {
-                map.remove(k);
-            }
-            if map.contains_key("seq") && map.contains_key("snapshot") {
-                map.remove("message_id");
-            }
-            // A section digest folds in every row's bytes, including the
-            // wall-clock fields removed above, so it is volatile too. The
-            // raw bundle's own `check_integrity` runs before any strip.
-            map.remove("digest");
-            map.remove("sender_timestamp_ms");
-            // The exchange's own clock (`received_at_secs`,
-            // `answered_at_secs`) and anything computed from a difference
-            // of two wall-clock reads across the two builds
-            // (`retry_after_secs`, `age_secs`) -- neither build's clock is
-            // pinned, only the signed offering envelope's `issued_at_secs`
-            // is, so these can legitimately differ by the odd second.
-            //
-            // `age_secs` could in principle be value-asserted (it must be
-            // `searcher_now - issued_at_secs`, never the exchange's own
-            // `received_at_secs`), but not in this harness: the signing
-            // clock is pinned 240 s in the *future* (for certificate
-            // freshness), so `now - issued_at` saturates to 0 on both
-            // builds and a refactor to `received_at` would also read ~0.
-            // A past-clock signer fixture would be needed; tracked in the
-            // deferred backlog.
-            map.remove("received_at_secs");
-            map.remove("answered_at_secs");
-            map.remove("retry_after_secs");
-            map.remove("age_secs");
-            map.remove("last_ok_secs");
-            // A membership verdict's own "as of" clock read:
-            // `membership.status`/`exchange.search`/`exchange.
-            // memberships` all stamp it with `clock::now_secs()` at
-            // request time, which the two builds read a beat apart.
-            map.remove("as_of_secs");
-            map.remove("revocations_checked_as_of_secs");
-            for (k, v) in map.iter_mut() {
-                if k != "envelope" && k != "delegation" {
-                    strip_volatile(v);
-                }
-            }
-        }
-        Value::Array(arr) => {
-            for v in arr {
-                strip_volatile(v);
-            }
-        }
-        Value::String(s) => {
-            if let Ok(mut parsed) = serde_json::from_str::<Value>(s)
-                && (parsed.is_object() || parsed.is_array())
-            {
-                strip_volatile(&mut parsed);
-                *s = parsed.to_string();
-            }
-        }
-        _ => {}
-    }
-}
-
-/// `strip_volatile` as a value-returning helper over a borrow, for a
-/// comparison written as `assert_eq!(stripped(&w), stripped(&n))` without
-/// giving up the original value for later use in the same test --
-/// exchange responses carry each build's own unsynchronized wall clock
-/// (`received_at_secs`, `answered_at_secs`, `age_secs`) or a value derived
-/// from two such reads (`retry_after_secs`), any of which can legitimately
-/// differ by the odd second between the two builds' calls.
-pub(crate) fn stripped(v: &Value) -> Value {
-    let mut c = v.clone();
-    strip_volatile(&mut c);
-    c
 }
 
 pub(crate) fn caller() -> CallerContext {
@@ -687,7 +544,7 @@ pub(crate) async fn harness() -> Harness {
 /// can expire inside a test.
 #[allow(dead_code)]
 pub(crate) async fn harness_with_system_clock() -> Harness {
-    Box::pin(harness_with_unbound_offset(None, None)).await
+    Box::pin(harness_with_unbound_offset(None, None, DEFAULT_INSTRUCTIONS)).await
 }
 
 async fn configure_service_registry(
@@ -717,13 +574,23 @@ async fn configure_service_registry(
 }
 
 pub(crate) async fn harness_with_unbound(skip: Option<&'static str>) -> Harness {
-    harness_with_unbound_offset(skip, Some(240)).await
+    harness_with_unbound_offset(skip, Some(240), DEFAULT_INSTRUCTIONS).await
+}
+
+/// The budget a node gives one call.
+const DEFAULT_INSTRUCTIONS: u64 = 10_000_000_000;
+
+/// A harness whose guests have `instructions` for each call.
+#[allow(dead_code)]
+pub(crate) async fn harness_with_instruction_limit(instructions: u64) -> Harness {
+    Box::pin(harness_with_unbound_offset(None, Some(240), instructions)).await
 }
 
 #[expect(clippy::too_many_lines, reason = "complex dual-build harness builder")]
 async fn harness_with_unbound_offset(
     skip: Option<&'static str>,
     signing_offset_secs: Option<u64>,
+    instructions: u64,
 ) -> Harness {
     let mut wasm_binaries = Vec::new();
     for row in native_wiring::SERVICE_ROWS {
@@ -759,6 +626,7 @@ async fn harness_with_unbound_offset(
     config.roles.app_sandbox = Some(AppSandboxRole {
         dispatch_epoch_timeout_secs: 120,
         lifecycle_hook_epoch_timeout_secs: 120,
+        default_max_instructions: Some(instructions),
         ..AppSandboxRole::default()
     });
 

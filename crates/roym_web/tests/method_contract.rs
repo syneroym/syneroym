@@ -39,6 +39,9 @@ mod trust_fixtures;
 mod trust_harness;
 #[path = "dual_build_parity/trust_hostile.rs"]
 pub(crate) mod trust_hostile;
+#[allow(dead_code)]
+#[path = "dual_build_parity/volatile.rs"]
+mod volatile;
 
 #[path = "method_contract/contract.rs"]
 mod contract;
