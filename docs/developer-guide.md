@@ -2022,6 +2022,76 @@ The client half stores each successful publish in `published_to`: one row per in
 
 A **record link** is `roym:<owner-did>/<record-type>/<record-id>`, at most 256 bytes. The record id is the stable id: an `intent_id`, or `main` for a person's one storefront. It is not the id of one signed version. The grammar lives in `roym_core::link`, and one vectors file (`crates/roym_core/src/link/vectors.json`) drives the Rust parser and the Hub's parser. A client resolves a link at the owner's `catalog`, through its own `exchange.shop-call` with the method `shop.resolve`, then verifies the answer and checks its issuer and id. In the Hub, `records/link.ts` parses and formats the link from the same vectors file, `records/resolve.ts` resolves and checks one, the "Your shop" panel saves a storefront with `storefront.set`, and the listing editor's "Related listings" part links to the owner's own offerings.
 
+##### Evidence at the home exchange
+
+A deal can name one exchange as its **home exchange** (`terms.home_exchange`, the routing id of an `exchange` service). After the deal formed, each party can publish there what the deal shows about the other party. This published record is an **evidence record**. The other party can add a **response** to it, and the publisher or the responder a **withdrawal**. All are signed records of the person, and the exchange owner signs an **exchange receipt** for each one the exchange accepts. See [TERMINOLOGY.md](TERMINOLOGY.md).
+
+**Methods.** The Hub's `/rpc` route reaches the owner of the node for `exchange.evidence`, `exchange.remove-signer`, `exchange.export-evidence` and `exchange.import-evidence`. The other methods are calls from another node.
+
+| Method | Who may call | Input | Answer |
+| --- | --- | --- | --- |
+| `exchange.publish-evidence` | a verified caller | `{ envelope }`, an evidence record | `{ receipt }` |
+| `exchange.respond` | a verified caller | `{ envelope }`, a response signed by the subject | `{ receipt }` |
+| `exchange.withdraw` | a verified caller | `{ envelope }`, a withdrawal signed by the publisher | `{ receipt }` |
+| `exchange.evidence` | any caller | `{ subject_did, cursor?, limit? }` | `{ records, totals, memberships, next_cursor? }` |
+| `exchange.counterparty-sets` | a verified caller | `{ dids }` | `{ sets: [{ did, counterparties, total, truncated }] }` |
+| `exchange.remove-signer` | the owner | `{ signer_dids }` | `{ marked, cleared, more }` |
+| `exchange.export-evidence` | the owner | `{ cursor? }` | `{ bundle, next_cursor? }` |
+| `exchange.import-evidence` | the owner | `{ bundle }` | `{ imported, skipped }` |
+
+**The receipt comes on a later send.** The exchange stores a new record at once, and readers can see it. The first answer is still the refusal `retry-later` with `data.code` `receipt-pending`, because a node does not sign in its owner's name while it answers another person. The exchange's timed work (`exchange.drive`) signs the receipt, normally within seconds and at most 20 in one run. Send the same envelope again to get it.
+
+The person named by a write is the issuer of the envelope, not the caller. Sending the same envelope again changes nothing and returns the stored receipt, so a write is safe to repeat. A new version of a record names the stored one in the envelope's `supersedes`.
+
+**What an evidence record needs.**
+
+- It proves the deal with both receipt halves. It shows no hidden field (no disclosure) and no quote.
+- This exchange is the deal's home exchange, and the two people named are the two parties.
+- One of the two parties holds, or held in the last 5 years, a publication at this exchange.
+- The person who wrote the deal's quote includes their progress report.
+- It holds at most one settlement record and one `commitment-failure` for each commitment, and no `step`. EEP records in `eep_records` must belong to the deal and hold no free text.
+- Each commitment id in `not_received` must be one that the publisher can truthfully say they did not receive.
+- With the exchange setting `evidence_members_only` on (default off), the publisher must be a member of one of the exchange's authorities. `exchange.set-settings` keeps the stored value when the field is left out.
+
+**Reading.** `exchange.evidence` answers 20 records by default and at most 50, newest first by the time the exchange first received each record, and at most 768 KiB. A new version of a record does not move it. Each item has the record, its response and its withdrawal. `totals` counts the subject's records, the withdrawn ones and the ones with a `not_received` entry. `memberships` has the publishers' membership status from the exchange's authorities; a reader judges it against its own trusted authorities. The exchange does not say that a record is true: a reader checks every signed part. `exchange.counterparty-sets` takes at most 20 DIDs and answers at most 100 counterparties for each.
+
+**Limits.** One signer can write 20 records a day, and an exchange takes 2 000 a day in all. It holds at most 50 000 evidence records. A record is removed `retention_secs` after the exchange first received it, together with its response and withdrawal; the same deal and publisher cannot publish there again. Every verified call from another node also counts in the caller's limit of 600 an hour.
+
+**Removing a flood.** `exchange.remove-signer` takes at most 100 DIDs. It removes every record that each signer wrote at this exchange, and that signer cannot write there again. The read still shows the record's place, with `removed_at_secs` and no text, so a reader sees that the owner removed it. One call clears at most 200 records; while `more` is true, the exchange's timed work (`exchange.drive`) clears the rest. `totals` can count a removed record until it is cleared. There is no undo.
+
+**Backup.** Evidence records are not part of `exchange.export`. `exchange.export-evidence` answers signed parts of at most 512 KiB; call it again with `cursor` set to `next_cursor` until there is none. `exchange.import-evidence` takes one part, and skips records whose deal and publisher this node already holds in another state. `roymctl roym backup create` and `restore-data` do both. The Hub's Backup screen does not hold evidence records. Records restored on a new node still name the old home exchange, so a reader does not accept them as belonging to the new one.
+
+**Refusals.** A refusal is JSON-RPC error `-32602` with `data.code`.
+
+| `data.code` | Meaning |
+| --- | --- |
+| `no-exchange` | this node has no exchange settings |
+| `record-refused` | the envelope does not verify, or a record in it does not |
+| `disclosure-not-allowed`, `quote-not-allowed` | the record shows a hidden field or a quote |
+| `agreement-not-proved` | the receipt halves do not prove the deal |
+| `snapshot-missing`, `snapshot-not-writer`, `snapshot-incomplete` | the progress report is missing, is not the writer's, or does not cover every commitment |
+| `unsupported-version`, `unsupported-record-type`, `record-count`, `multiple-deals`, `duplicate-record`, `halves-disagree`, `terms-mismatch`, `party-mismatch`, `commitment-mismatch`, `missing-terms`, `field-invalid` | the records do not make one consistent deal |
+| `not-home-exchange` | the deal names another exchange |
+| `not-a-party` | the two people named are not the two parties |
+| `no-publication-here` | neither party has a publication at this exchange |
+| `too-many-records`, `record-not-allowed` | more settlement or failure records than allowed, or a record type that is not allowed here |
+| `eep-record-unrelated`, `eep-record-has-text` | an EEP record does not belong to the deal, or holds free text |
+| `not-received-invalid` | a `not_received` id that the publisher cannot claim |
+| `no-such-record` | a response or withdrawal with no evidence record to be about |
+| `not-the-subject` | a response that is not from the subject of the record |
+| `not-latest` | a new version that does not name the stored one; `data.record_id` is the stored one |
+| `superseded` | a version that was already replaced |
+| `older-record` | the progress report is older than the stored one |
+| `withdrawn` | a new version of a withdrawn record |
+| `already-removed` | the record was removed, by retention or by the owner |
+| `signer-removed` | the owner removed this signer |
+| `members-only` | `evidence_members_only` is on and the publisher is not a member |
+| `rate-limited`, `store-full` | a daily limit, or the 50 000 records, is reached |
+| `too-many-dids` | more than 20 DIDs in `counterparty-sets`, or more than 100 in `remove-signer` |
+| `receipt-pending` | the record is stored and its receipt is not signed yet; send the same envelope again |
+| `signing-not-enrolled`, `signing-certificate-expired`, `signing-certificate-stale`, `receipt-not-signed` | the exchange cannot sign a receipt, so it stored nothing; send again later |
+| `retry-later` | another write got in between; send the same envelope again |
+
 ##### Bad input and parameter validation
 
 When a client sends invalid parameters to a Roym method:
