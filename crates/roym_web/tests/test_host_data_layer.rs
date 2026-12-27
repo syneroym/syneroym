@@ -62,6 +62,11 @@ fn pipelines() -> Vec<Value> {
         totals("did:nobody"),
         others("subject_did", "publisher_did"),
         others("publisher_did", "subject_did"),
+        {
+            let mut first = others("subject_did", "publisher_did");
+            first["$limit"] = json!(1);
+            first
+        },
     ]
 }
 

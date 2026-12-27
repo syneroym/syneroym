@@ -6,4 +6,5 @@ mod publish;
 mod read;
 mod replace;
 mod respond;
+mod sets;
 mod support;

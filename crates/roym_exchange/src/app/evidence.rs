@@ -8,6 +8,7 @@ pub mod publishers;
 pub mod read;
 pub mod respond;
 mod rows;
+pub mod sets;
 mod store;
 #[cfg(test)]
 mod tests;

@@ -79,7 +79,9 @@ pub(crate) fn aggregate<'a>(
 ) -> Result<RawQueryResult, DataLayerError> {
     let document: Map<String, Value> =
         serde_json::from_str(pipeline).map_err(|e| unsupported(&e.to_string()))?;
-    if let Some(stage) = document.keys().find(|k| !matches!(k.as_str(), "$match" | "$group")) {
+    if let Some(stage) =
+        document.keys().find(|k| !matches!(k.as_str(), "$match" | "$group" | "$limit"))
+    {
         return Err(unsupported(stage));
     }
     let spec = document
@@ -100,6 +102,10 @@ pub(crate) fn aggregate<'a>(
             row.push(sum(&group_rows, argument)?);
         }
         out.push(row);
+    }
+    if let Some(limit) = document.get("$limit") {
+        let limit = limit.as_u64().ok_or_else(|| unsupported("this $limit"))?;
+        out.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
     }
     Ok(RawQueryResult { columns, rows: out })
 }
