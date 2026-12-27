@@ -6,8 +6,10 @@ import type { QuoteChecks } from "./quote_checks";
 const ADDRESS = "did:key:z6MkExchangeAddress1234567890";
 const SHORT = "did:key:z…34567890";
 
-const exchangeText = (card: HTMLElement) =>
-  card.querySelector(".quote-exchange-check")?.textContent?.replace(/[\u2068\u2069]/g, "");
+const lineText = (card: HTMLElement, selector: string) =>
+  card.querySelector(selector)?.textContent?.replace(/[\u2068\u2069]/g, "");
+const exchangeText = (card: HTMLElement) => lineText(card, ".quote-exchange-check");
+const categoryText = (card: HTMLElement) => lineText(card, ".quote-category-check");
 
 describe("the checks of a received quote", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -57,23 +59,28 @@ describe("the checks of a received quote", () => {
     expect(exchangeText(card)).toContain(`Exchange: ${SHORT}.`);
   });
 
-  it("names the want when a bid has another category", () => {
+  it("names the want and its category when a bid has another category", () => {
     stubRpc({});
     const bid = renderQuote({
       answers: { kind: "want" },
       checks: { category: { expected: "agriculture" } },
     });
-    expect(bid.querySelector(".quote-category-check")?.textContent).toBe(
-      "Check before you accept: the category of this quote is not the category of your want.",
+    expect(categoryText(bid)).toBe(
+      "Check before you accept: the category of this quote is not Agriculture, the category of your want.",
     );
   });
 
   it("warns about another category, and draws nothing without checks", () => {
     const differs = renderQuote({ checks: { category: { expected: "agriculture" } } });
-    expect(differs.querySelector(".quote-category-check")?.textContent).toBe(
-      "Check before you accept: the category of this quote is not the category of the offering you chose.",
+    expect(categoryText(differs)).toBe(
+      "Check before you accept: the category of this quote is not Agriculture, the category of the offering you chose.",
     );
     expect(differs.querySelector(".quote-exchange-check")).toBeNull();
+
+    const unnamed = renderQuote({ checks: { category: {} } });
+    expect(categoryText(unnamed)).toBe(
+      "Check before you accept: the category of this quote is not the category of the offering you chose.",
+    );
 
     const plain = renderQuote({});
     expect(plain.querySelector(".quote-exchange-check")).toBeNull();

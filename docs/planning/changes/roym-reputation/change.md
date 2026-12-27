@@ -685,7 +685,6 @@ Each row is a rule of the overview or a sibling document that this design change
 - **The category of a quote for a plain enquiry is not compared** by the receiving node. That node does not keep the offering.
 - **The size rule is only a test so far.** The code that builds an evidence record comes in G1b.
 - **The quote card of a bid warns about another category too.** The plan asked only for the notice in the bid list. A person can also accept the bid on its card in Messages, so the card has the same check.
-- **The Hub line about another category does not name the category.** The plan asked for `categoryLabel`, but the line has no category name to show.
 - **The two-node test lists an offering priced in EUR.** The plan's helper lists a price in INR, and the deals of this test are in EUR, so the issuer could not issue the EEP.
 
 ## Close-out

@@ -5,6 +5,7 @@ import { text } from "../../dom";
 import { shortAddress } from "../../groups/words";
 import { t } from "../../i18n/i18n";
 import { call } from "../../rpc";
+import { categoryLabel } from "../../taxonomy/taxonomy";
 
 export interface QuoteChecks {
   home_exchange?: { kind?: string; address?: string; issuing?: string };
@@ -19,11 +20,20 @@ export function appendQuoteChecks(
   const exchange = exchangeLine(checks?.home_exchange);
   if (exchange) card.appendChild(exchange);
   if (checks?.category) {
-    const message = answersWant
-      ? t("quote-category-differs-want")
-      : t("quote-category-differs");
+    const message = categoryMessage(checks.category.expected, answersWant);
     card.appendChild(text("p", message, "quote-category-check"));
   }
+}
+
+/// Names the expected category when the node sent one.
+function categoryMessage(expected: string | undefined, answersWant: boolean): string {
+  if (!expected) {
+    return answersWant ? t("quote-category-differs-want") : t("quote-category-differs");
+  }
+  const category = categoryLabel(expected);
+  return answersWant
+    ? t("quote-category-differs-want-named", { category })
+    : t("quote-category-differs-named", { category });
 }
 
 function exchangeLine(found: QuoteChecks["home_exchange"]): HTMLElement | null {
