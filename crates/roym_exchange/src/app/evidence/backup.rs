@@ -21,7 +21,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    removed_at,
+    refused_because, removed_at,
     rows::{
         self, EvidenceRow, KEYS, KeyRow, Kind, REMOVED_SIGNERS, REPLACED, ROWS, ReplacedRow, TEXTS,
         TextRow, key_row_id,
@@ -53,7 +53,7 @@ pub(crate) async fn export_evidence<H: AppHost>(
     let cursor = match &input.cursor {
         Some(text) => Some(
             serde_json::from_str::<Cursor>(text)
-                .map_err(|_| Response::invalid_params("cursor is not from this exchange"))?,
+                .map_err(|_| refused_because("bad-cursor", "cursor is not from this exchange"))?,
         ),
         None => None,
     };
@@ -245,7 +245,7 @@ pub(crate) async fn import_evidence<H: AppHost>(
 ) -> Reply<ImportEvidenceOutput> {
     let owner = owner_did_or_node(host).await;
     backup::check_signed_bundle(&input.bundle, &owner, clock::now_secs())
-        .map_err(|e| Response::invalid_params(e.to_string()))?;
+        .map_err(|e| bad_part(e.to_string()))?;
     let keys = parse_part(&input.bundle)?;
     rows::ensure(host).await.map_err(Response::internal_error)?;
     let mut output = ImportEvidenceOutput { imported: 0, skipped: 0 };
@@ -281,13 +281,14 @@ impl KeyPart {
 fn parse_part(bundle: &Bundle) -> Result<BTreeMap<String, KeyPart>, Response> {
     for (name, digest) in &bundle.manifest.sections {
         if ![KEYS, ROWS, TEXTS, REPLACED].contains(&name.as_str()) {
-            return Err(Response::invalid_params(format!("unknown section '{name}'")));
+            return Err(bad_part(format!("unknown section '{name}'")));
         }
         if digest.schema_version != SCHEMA_VERSION {
-            return Err(Response::invalid_params(format!(
+            let why = format!(
                 "section '{name}' has schema version {}, this node requires {SCHEMA_VERSION}",
                 digest.schema_version
-            )));
+            );
+            return Err(refused_because("bundle-version", why));
         }
     }
     let mut parts: BTreeMap<String, KeyPart> = BTreeMap::new();
@@ -318,17 +319,21 @@ fn parse_part(bundle: &Bundle) -> Result<BTreeMap<String, KeyPart>, Response> {
     Ok(parts)
 }
 
+/// A part that cannot be taken as it is.
+fn bad_part(why: impl Into<String>) -> Response {
+    refused_because("bundle-refused", why)
+}
+
 fn wrong_id(id: &str) -> Response {
-    Response::invalid_params(format!("row '{id}' does not belong to its part"))
+    bad_part(format!("row '{id}' does not belong to its part"))
 }
 
 fn section<T: DeserializeOwned>(bundle: &Bundle, name: &str) -> Result<Vec<(String, T)>, Response> {
     let mut rows = Vec::new();
     for document in bundle.sections.get(name).into_iter().flatten() {
-        let id =
-            document["id"].as_str().ok_or_else(|| Response::invalid_params("record missing id"))?;
+        let id = document["id"].as_str().ok_or_else(|| bad_part("record missing id"))?;
         let row = T::deserialize(&document["payload"])
-            .map_err(|_| Response::invalid_params(format!("row '{id}' cannot be read")))?;
+            .map_err(|_| bad_part(format!("row '{id}' cannot be read")))?;
         rows.push((id.to_string(), row));
     }
     Ok(rows)

@@ -161,6 +161,9 @@ async fn a_publisher_the_owner_removed_keeps_its_place_and_loses_its_text() {
 
 #[tokio::test]
 async fn a_subject_with_nothing_and_a_node_with_no_settings() {
+    let refused = read::evidence(&Exchange::new().host, ask("")).await.unwrap_err();
+    assert_eq!(code(&refused), "subject-required");
+
     let exchange = Exchange::new();
 
     let answer = page(&exchange, ask("did:key:zNobody")).await;

@@ -18,7 +18,7 @@ use super::{
         rows::{EvidenceRow, KEYS, KeyRow, PUBLISHERS, ROWS, TEXTS},
         sets,
     },
-    support::{Exchange, by_writer, text_row},
+    support::{Exchange, by_writer, code, text_row},
 };
 use crate::app::synorg;
 
@@ -133,6 +133,33 @@ async fn many_records_are_cleared_over_several_drives() {
     assert!(rows.values().all(|row| row.removed == 1) && rows.len() == 450);
     let after = sets::counterparty_sets(&exchange.host, ask).await.unwrap();
     assert_eq!(after.sets[0].total, 0);
+}
+
+#[tokio::test]
+async fn clearing_starts_no_row_after_the_time_limit() {
+    let exchange = Exchange::new();
+    for n in 0..250 {
+        seed(&exchange, n, clock::now_secs());
+    }
+    remove_signers(&exchange, &["did:key:zFlood"]).await;
+    let settings = synorg::load_settings(&exchange.host).await.unwrap().unwrap();
+    let mut warnings = Vec::new();
+
+    assert!(retention::run(&exchange.host, &settings, 0, &mut warnings).await);
+
+    assert_eq!(exchange.count(TEXTS).await, 50);
+    assert!(!drive(&exchange).await);
+    assert_eq!(exchange.count(TEXTS).await, 0);
+}
+
+#[tokio::test]
+async fn an_empty_did_is_refused_with_its_code() {
+    let exchange = Exchange::new();
+    let ask = RemoveSignerInput { signer_dids: vec![String::new()] };
+
+    let refused = remove::remove_signer(&exchange.host, ask).await.unwrap_err();
+
+    assert_eq!(code(&refused), "empty-did");
 }
 
 /// Makes the one list row as old as `age`.

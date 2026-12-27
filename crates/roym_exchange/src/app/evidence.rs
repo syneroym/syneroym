@@ -22,6 +22,7 @@ use rows::{REMOVED_SIGNERS, RemovedSigner};
 use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    clock,
     envelope::Response,
     method::exchange::ExchangeSettings,
     reputation::{
@@ -35,7 +36,16 @@ use super::{get_json, no_exchange, synorg};
 
 /// A refusal of a write or a read, with the code in `data.code` too.
 pub(in crate::app) fn refused(code: &str) -> Response {
-    Response::invalid_params(code).with_data(json!({ "code": code }))
+    refused_because(code, code)
+}
+
+/// A refusal whose message says more than its code does.
+fn refused_because(code: &str, why: impl Into<String>) -> Response {
+    Response::invalid_params(why).with_data(json!({ "code": code }))
+}
+
+fn now_ms() -> u64 {
+    clock::now_ms().max(0) as u64
 }
 
 pub(in crate::app) fn check_refusal(error: CheckError) -> Response {

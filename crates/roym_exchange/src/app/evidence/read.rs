@@ -27,14 +27,14 @@ use syneroym_roym_core::{
 
 use super::{
     super::status_cache::{self, AuthorityView, CacheRowMap},
-    removed_at,
+    refused_because, removed_at,
     rows::{self, EvidenceRow, ROWS},
     settings, store,
 };
 
 pub(crate) async fn evidence<H: AppHost>(host: &H, input: EvidenceInput) -> Reply<EvidenceOutput> {
     if input.subject_did.is_empty() {
-        return Err(Response::invalid_params("subject_did is required"));
+        return Err(refused_because("subject-required", "subject_did is required"));
     }
     let settings = settings(host).await?;
     rows::ensure(host).await.map_err(Response::internal_error)?;

@@ -2057,7 +2057,7 @@ The person named by a write is the issuer of the envelope, not the caller. Sendi
 
 **Limits.** One signer can write 20 records a day, and an exchange takes 2 000 a day in all. It holds at most 50 000 evidence records. A record is removed `retention_secs` after the exchange first received it, together with its response and withdrawal; the same deal and publisher cannot publish there again. Every verified call from another node also counts in the caller's limit of 600 an hour.
 
-**Removing a flood.** `exchange.remove-signer` takes at most 100 DIDs. It removes every record that each signer wrote at this exchange, and that signer cannot write there again. The read still shows the place of each removed record and response, with `removed_at_secs` and no text, so a reader sees that the owner removed it. One call clears at most 200 records; while `more` is true, the exchange's timed work (`exchange.drive`) clears the rest. `totals` can count a removed record until it is cleared. There is no undo.
+**Removing a flood.** `exchange.remove-signer` takes at most 100 DIDs. It removes every record that each signer wrote at this exchange, and that signer cannot write there again. The read still shows the place of each removed record and response, with `removed_at_secs` and no text, so a reader sees that the owner removed it. One call clears at most 200 records and starts no record after 2 seconds; while `more` is true, the exchange's timed work (`exchange.drive`) clears the rest. `totals` can count a removed record until it is cleared. There is no undo.
 
 **Backup.** Evidence records are not part of `exchange.export`. `exchange.export-evidence` answers signed parts of at most 512 KiB; call it again with `cursor` set to `next_cursor` until there is none. `exchange.import-evidence` takes one part, and skips records whose deal and publisher this node already holds in another state. `roymctl roym backup create` and `restore-data` do both. The Hub's Backup screen does not hold evidence records. Records restored on a new node still name the old home exchange, so a reader does not accept them as belonging to the new one.
 
@@ -2088,6 +2088,11 @@ The person named by a write is the issuer of the envelope, not the caller. Sendi
 | `members-only` | `evidence_members_only` is on and the publisher is not a member |
 | `rate-limited`, `store-full` | a daily limit, or the 50 000 records, is reached |
 | `too-many-dids` | more than 20 DIDs in `counterparty-sets`, or more than 100 in `remove-signer` |
+| `subject-required` | `evidence` with an empty `subject_did` |
+| `empty-did` | `remove-signer` with an empty DID |
+| `bad-cursor` | `export-evidence` with a `cursor` that this exchange did not give |
+| `bundle-refused` | `import-evidence` with a part that is damaged, belongs to another owner, or does not hold evidence rows that fit together |
+| `bundle-version` | `import-evidence` with a part of another schema version |
 | `receipt-pending` | the record is stored and its receipt is not signed yet; send the same envelope again |
 | `signing-not-enrolled`, `signing-certificate-expired`, `signing-certificate-stale`, `receipt-not-signed` | the exchange cannot sign a receipt, so it stored nothing; send again later |
 | `retry-later` | another write got in between; send the same envelope again |

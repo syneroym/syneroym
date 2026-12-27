@@ -8,6 +8,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
+    now_ms,
     remove::{self, ROWS_PER_STEP},
     rows::{self, EvidenceRow, KEYS, KeyRow, Kind, PUBLISHERS, REPLACED, ROWS, TEXTS, key_row_id},
     store,
@@ -37,17 +38,13 @@ pub(in crate::app) async fn run<H: AppHost>(
     }
 }
 
-fn now_ms() -> u64 {
-    clock::now_ms().max(0) as u64
-}
-
 async fn step<H: AppHost>(
     host: &H,
     settings: &ExchangeSettings,
     deadline_ms: u64,
 ) -> Result<bool, Response> {
     rows::ensure(host).await.map_err(Response::internal_error)?;
-    let (_, mut more) = remove::clear_pending(host, ROWS_PER_STEP).await?;
+    let (_, mut more) = remove::clear_pending(host, ROWS_PER_STEP, deadline_ms).await?;
     let now = clock::now_secs();
     let floor = now.saturating_sub(settings.retention_secs);
     let expired = json!({ "first_received_at_secs": { "$lte": floor } });

@@ -135,10 +135,22 @@ async fn a_damaged_part_and_a_part_of_another_owner_are_refused() {
     ];
     for (bundle, target, why) in cases {
         let refused = backup::import_evidence(&target.host, ImportEvidenceInput { bundle }).await;
-        let message = code(&refused.unwrap_err());
+        let refused = refused.unwrap_err();
+        assert_eq!(code(&refused), "bundle-refused");
+        let message = refused.error.expect("an error").message;
         assert!(message.contains(why), "{message}");
         assert_eq!(target.count(TEXTS).await, 0);
     }
+}
+
+#[tokio::test]
+async fn a_cursor_from_somewhere_else_is_refused() {
+    let exchange = Exchange::new();
+    let input = ExportEvidenceInput { cursor: Some("x".to_string()) };
+
+    let refused = backup::export_evidence(&exchange.host, input).await.unwrap_err();
+
+    assert_eq!(code(&refused), "bad-cursor");
 }
 
 #[tokio::test]

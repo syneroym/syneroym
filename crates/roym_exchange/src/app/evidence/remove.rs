@@ -16,7 +16,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    refused,
+    now_ms, refused, refused_because,
     rows::{self, EvidenceRow, REMOVED_SIGNERS, ROWS, RemovedSigner, TEXTS},
     settings, store,
 };
@@ -24,6 +24,9 @@ use crate::app::{put_json, warning_log};
 
 /// The most rows that one step clears.
 pub(super) const ROWS_PER_STEP: u32 = 200;
+/// The most time the call of the owner spends clearing. The drive does the
+/// rest.
+const CALL_BUDGET_MS: u64 = 2_000;
 
 pub(crate) async fn remove_signer<H: AppHost>(
     host: &H,
@@ -33,7 +36,7 @@ pub(crate) async fn remove_signer<H: AppHost>(
         return Err(refused("too-many-dids"));
     }
     if input.signer_dids.iter().any(String::is_empty) {
-        return Err(Response::invalid_params("signer_dids holds an empty DID"));
+        return Err(refused_because("empty-did", "signer_dids holds an empty DID"));
     }
     settings(host).await?;
     rows::ensure(host).await.map_err(Response::internal_error)?;
@@ -42,7 +45,8 @@ pub(crate) async fn remove_signer<H: AppHost>(
     for did in input.signer_dids.iter().collect::<BTreeSet<_>>() {
         marked += u64::from(mark(host, did, now).await?);
     }
-    let (cleared, more) = clear_pending(host, ROWS_PER_STEP).await?;
+    let deadline_ms = now_ms().saturating_add(CALL_BUDGET_MS);
+    let (cleared, more) = clear_pending(host, ROWS_PER_STEP, deadline_ms).await?;
     Ok(RemoveSignerOutput { marked, cleared, more })
 }
 
@@ -52,11 +56,13 @@ async fn mark<H: AppHost>(host: &H, did: &str, now: u64) -> Result<bool, Respons
     store::create(host, REMOVED_SIGNERS, did, &marker).await
 }
 
-/// Deletes the texts of removed signers, at most `budget` rows. Answers the
-/// number of rows cleared and whether any are left.
+/// Deletes the texts of removed signers, at most `budget` rows, and starts no
+/// row after `deadline_ms`. Answers the number of rows cleared and whether any
+/// are left.
 pub(super) async fn clear_pending<H: AppHost>(
     host: &H,
     budget: u32,
+    deadline_ms: u64,
 ) -> Result<(u64, bool), Response> {
     let (pending, mut more) =
         query::<H, RemovedSigner>(host, REMOVED_SIGNERS, &json!({ "pending": 1 }), 100).await?;
@@ -66,25 +72,31 @@ pub(super) async fn clear_pending<H: AppHost>(
             more = true;
             break;
         }
-        let done = clear_signer(host, &did, &mut left).await?;
-        if done {
-            let marker = RemovedSigner { pending: 0, ..marker };
-            put_json(host, REMOVED_SIGNERS, &did, &marker)
-                .await
-                .map_err(Response::internal_error)?;
-        } else {
+        // Not done means that the rows or the time of this step ran out.
+        if !clear_signer(host, &did, &mut left, deadline_ms).await? {
             more = true;
+            break;
         }
+        let marker = RemovedSigner { pending: 0, ..marker };
+        put_json(host, REMOVED_SIGNERS, &did, &marker).await.map_err(Response::internal_error)?;
     }
     Ok((u64::from(budget - left), more))
 }
 
 /// Clears the records that the signer published, then its responses on the
 /// records of others. `true` when none are left.
-async fn clear_signer<H: AppHost>(host: &H, did: &str, left: &mut u32) -> Result<bool, Response> {
+async fn clear_signer<H: AppHost>(
+    host: &H,
+    did: &str,
+    left: &mut u32,
+    deadline_ms: u64,
+) -> Result<bool, Response> {
     let published = json!({ "publisher_did": did, "removed": 0 });
     let (found, more) = query::<H, EvidenceRow>(host, ROWS, &published, *left).await?;
     for (row_id, row) in found {
+        if now_ms() >= deadline_ms {
+            return Ok(false);
+        }
         store::delete(host, TEXTS, &row.record_id).await?;
         if let Some(withdrawal) = &row.withdrawal_record_id {
             store::delete(host, TEXTS, withdrawal).await?;
@@ -102,6 +114,9 @@ async fn clear_signer<H: AppHost>(host: &H, did: &str, left: &mut u32) -> Result
     });
     let (found, more) = query::<H, EvidenceRow>(host, ROWS, &answered, *left).await?;
     for (row_id, row) in found {
+        if now_ms() >= deadline_ms {
+            return Ok(false);
+        }
         if let Some(response) = &row.response_record_id {
             store::delete(host, TEXTS, response).await?;
         }
