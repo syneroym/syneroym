@@ -277,3 +277,30 @@ CI must be green before the merge. These two tests are not findings of this slic
 *Fix.* Show the label of `expected` when it is present, and remove the deviation. Or keep the short line, and write the real reason in the deviation.
 
 *Status:* Fixed (6be2b435). The first of the two fixes: the line shows the label of `expected`, and the deviation is removed. The short line stays for a quote with no expected category. Proof: when the card ignores `expected`, 2 tests of `quote_checks.test.ts` fail.
+
+## Code review round 3 — Claude Opus 5.6 (Claude Code), 2026-12-27
+
+Reviewed at `77ec1204`. The base is `main` at `5408b5e4`. This round checked the fixes of R5 to R7, and read every other commit since round 2 for new problems.
+
+**Counts: 0 blockers, 0 major, 0 minor. 0 open.**
+
+### The three fixes
+
+- **R5: fixed.** `price_check` and `checks` now follow one rule: they stay only when the prior row holds the same record. With the old copy put back, `a_new_version_does_not_keep_the_old_price_result` fails.
+- **R6: fixed.** The rule refuses the id when the record holds the publisher's own signed failure of that commitment, in every state. This is better than the fix that round 2 proposed: `fault_of` gives no answer when the snapshot state is not `failed`. RP-12 and the deviations say the same as the code. With the check removed, `the_publishers_own_failure_refuses_every_state` fails.
+- **R7: fixed.** The warning names the expected category, for an offering and for a want, in English and Hindi. The short line stays when the node sends no category. The wrong deviation is gone.
+
+### The other commits
+
+- **The upload test runs alone.** The new nextest rule names one test. The test passed in CI on `77ec1204`, on a machine of the slow kind (see below).
+- **The obligation drive tests** read the clock once and give that time to `drive_at`. The checks are the same or stricter.
+- **The parity and contract tests** leave out only fields that hold a time of writing, with the helper that the parity suite already uses. `scenario_188` still verifies each manifest signature against its own bundle.
+- **Numbers.** `roym_core`, `roym_transaction` and `roym_obligation`: 1572 passed. Hub: 1183 passed. The four Roym crates list 2204 tests and 1 ignored, which matches `status.md`.
+
+### CI
+
+CI on `77ec1204` is **red**. In Test 3/6, `shop_browse_of_the_read_limit_of_large_offerings_answers_inside_the_call_limit` ([roym_browse_e2e.rs](../../../../crates/substrate/tests/roym_browse_e2e.rs#L320)) failed three times. The call took 1.07, 1.16 and 1.41 s, and the limit is 1 s. All other required jobs pass.
+
+This is not a finding of the slice. The slice does not change the browse code or this test. The last CI runs show two kinds of machine: the whole test takes 40 to 44 s on a fast one, and 60 to 74 s on a slow one. Slow runs also happen on branches without this slice (`15e78f22`: 68 s, `9213add6`: 71 s). A retry runs on the same machine, so it does not help.
+
+CI must be green before the merge. The test needs a fix like the one for the upload test, or a backlog row.
