@@ -140,7 +140,7 @@ Kinds of test, as in the obligations document: **Unit** (a pure function in `roy
 | RP-5 | An exchange keeps at most one evidence record per publisher per agreement. The same envelope again is a no-op that returns the stored exchange receipt, and it uses no daily budget. A replacement must name the stored record id in `supersedes` (`not-latest`). A replaced record id is refused for ever (`superseded`). A record whose snapshot has a lower `seq` than the stored one is refused (`older-record`). When the `not_received` list changed, readers see "changed on <date>". After a withdrawal, a replacement is refused (`withdrawn`). The same rules hold for responses, withdrawals and opinions. A Service test sends an older envelope again and checks that nothing changes. | VX-37, VX-40 | Service |
 | RP-6 | A presentation can carry `commitment-failure` and `step` records, each checked against the deal. The evidence record's `eep_records` can carry EEP versions, and `eep-demand` and `eep-decline` records with no `note` or `reason`, each checked against the deal or an EEP it names (`eep-record-unrelated`, `eep-record-has-text`). Mailbox `stored` receipts and deposit proofs are not carried in v1. | VX-38 | Unit: `crates/roym_core/src/presentation/tests/later.rs`. Service: `crates/roym_transaction/src/app/tests/present_later.rs`. Parity: `dual_build_parity/disclosure.rs` (`scenario_346_a_presentation_with_a_failure_and_a_step_parity`). These cover the presentation. G1b adds the checks of `eep_records`. |
 | RP-7 | Every evidence record and opinion that a reader fetches carries the publisher's `memberships` from the exchange's listed authorities. The Hub labels it against the reader's trusted authorities: trusted, unknown authority, or no credential. | VX-39 | Service, Hub |
-| RP-8 | The subject can attach one signed response to each evidence record, kept by agreement and publisher. A response may carry the subject's own settlement records of that agreement, and the EEP versions of the subject's commitments of that agreement, with no disclosures. A new response replaces the old one. When the evidence record is replaced, the response stays, labelled "written for an earlier version". | VX-40 | Service |
+| RP-8 | The subject can attach one signed response to each evidence record, kept by agreement and publisher. A response may carry the subject's own settlement records of that agreement, the signed `commitment-failure` records of that agreement (at most one for each commitment), and the EEP versions of the subject's commitments of that agreement, with no disclosures. A new response replaces the old one. When the evidence record is replaced, the response stays, labelled "written for an earlier version". | VX-40 | Service |
 | RP-9 | The publisher can withdraw its evidence record only with a signed withdrawal with one label: `settled-otherwise`, `forgiven` or `complaint-withdrawn`. The withdrawn record stays visible with its label. | VX-40 | Service |
 | RP-10 | `exchange.evidence` returns, for one subject, the evidence records with their responses and withdrawals, newest first, 20 a page by default and at most 50, within 768 KiB. Every answer also gives the totals for that subject: evidence records, how many are withdrawn, how many list `not_received`, and published opinions by rating. The Hub shows these numbers, and can show disputed records first and low ratings first. | VX-41 | Service, Parity |
 | RP-11 | `exchange.counterparty-sets` (`VerifiedOnly`) returns, for at most 20 DIDs, the distinct counterparties that the exchange's evidence records name for each: at most 100 for one DID, with the total count and `truncated`. | Cartel label | Service |
@@ -234,7 +234,8 @@ evidence {                          // signed by the publisher
   subject_did:    did:key
   home_exchange:  did:key           // must equal the deal's
   presentation:   Presentation      // both receipt halves, the snapshot, at most one
-                                    // settlement record per commitment; no quote, no disclosures
+                                    // settlement record and one commitment-failure per
+                                    // commitment; no step, no quote, no disclosures
   eep_records:    [envelope]        // 0..=8; EEP versions, and demands and declines with no text
   not_received:   [commitment_id]   // 0..=16; the subject's commitments the publisher did not get
   supersedes:     record_id?        // a replacement names the stored record
@@ -254,7 +255,8 @@ response {                          // signed by the subject
   text:           LocalText         // ≤ 2 000 bytes
   records:        [envelope]        // 0..=16; the subject's own settlement records of this agreement,
                                     // or the author's signed confirmation, or a later writer
-                                    // snapshot; no disclosures
+                                    // snapshot, or a commitment-failure (one per commitment);
+                                    // no step, no disclosures
   supersedes:     record_id?        // a replacement names the stored response
   eep_records:    [EepVersion]      // 0..=8; the subject's EEP versions of this agreement
 }
@@ -359,7 +361,7 @@ This answers agreements open question 15 and obligations open question 3. Option
 4. The deal's `home_exchange` is this exchange's routing id (`not-home-exchange`).
 5. The issuer is one party of the deal and `subject_did` is the other (`not-a-party`).
 6. One of the two parties holds, or held within the last `MAX_RETENTION_SECS` (5 years), a publication at this exchange (`no-listing-here`). The exchange keeps a small `publishers` collection (issuer DID, last publication time) for this, for that time, so an EEP redeemed long after its issuer stopped listing still passes. `publication_log` cannot serve, because it is keyed by the calling service and is pruned.
-7. At most one settlement record for each commitment (`too-many-records`), and `eep_records` each verify and relate to the deal (`eep-record-unrelated`, `eep-record-has-text`).
+7. At most one settlement record and one `commitment-failure` for each commitment (`too-many-records`), no `step` (`record-not-allowed`), and `eep_records` each verify and relate to the deal (`eep-record-unrelated`, `eep-record-has-text`).
 8. Each `not_received` id meets RP-12 (`not-received-invalid`).
 9. The replacement rules of RP-5 (`not-latest`, `superseded`, `older-record`, `withdrawn`) and the removal marker of RP-42 (`already-removed`).
 10. The limits of RP-40 (`rate-limited`, `store-full`).
@@ -395,9 +397,9 @@ Local methods, each with a row in the router's `exchange.*` or `transaction.*` t
 
 **Automatic final proof.** When a deal with a home exchange becomes final (every commitment final), the party's node asks `opinion-state`. **The one schedule:** the first ask comes after a random delay of up to one day, so that the two parties' asks do not start at the same moment. On an exchange with few asks, the times can still suggest a pair; this is a known limit. Then it asks once a day for 14 days, then once a week until the cap. After its own final proof, it asks once a day until its window ends. The request does not carry the agreement id. It carries `agreement_key`, a hash of the agreement id and the asker's DID. For every agreement it stores, the exchange keeps this value for both parties, so it can answer. The two parties' requests about one deal carry different values, so the exchange cannot pair them by their content without already holding the deal. When the answer shows that the exchange already holds a write about the deal from the other party, the node signs a `final-proof` with the complete final snapshot and queues it, and the Hub says: "<name> wrote about this deal at <exchange>. Roym told the exchange that the deal ended. Your window to write ends on <date>." The exchange then already holds the two DIDs and the category from that write; the final proof adds only the final states. When the exchange holds nothing, the node sends nothing, so a deal nobody writes about never reaches the exchange (RP-46). A changed exchange can log the requests: it then learns that a DID asks about some deal, and how many. This is stated.
 
-**The send queue.** `exchange.drive` sends queued envelopes with the tracked queue (`proxy.enqueue-tracked`), as it sends want withdrawals: at most 2 sends in one drive. The four writes and `exchange.report-final` are added to `QUEUED_WIRE` ([api.rs:58](../../../../crates/roym_exchange/src/api.rs#L58)), so that a wire error comes back as `rejected`, not as `delivered`. The queue's status carries no reply body, so after `delivered` or `rejected` the drive makes one direct call with the same envelope. Every write answers the same envelope with its stored exchange receipt, or with its refusal code. The drive stores the receipt or the `data.code`, and gives the receipt back to `transaction` with a sibling call. Only the refusals `rate-limited` and `retry-later` are tried again, as the queue does today; every other code stops the send, and `window-closed` stops it at once. When the home exchange is this node, the write is applied in the process with a sibling call, as withdrawals are. The Hub shows "waiting to send" for a queued record and the refusal code for a stopped one. A `given-up` send is stopped and shown with its last code. When the direct reply call fails, the next drive tries it again, at most 5 times, and then the Hub shows "sent, no receipt".
+**The send queue.** `reputation_sends` keeps each signed envelope. `exchange.drive` sends it with one direct call to the home exchange, at most 2 calls in one drive. Every write answers the same envelope with its stored exchange receipt, or with its refusal code, so the call can be repeated safely. No write is in `QUEUED_WIRE`, and `exchange.report-final` goes the same way. A failed call and the refusals `rate-limited` and `retry-later` are tried again, after 1 minute and then with growing pauses up to 6 hours, for 30 days. Every other code stops the send, and `window-closed` stops it at once. The drive stores the receipt or the `data.code`, and `transaction` reads it with a sibling call to `exchange.reputation-sends`. When the home exchange is this node, the write is applied in the process. The Hub shows "waiting to send" for a waiting record and the refusal code for a stopped one.
 
-**Checking what is read.** One `exchange.read-evidence` call checks at most 70 envelopes, as one `exchange.find` does (EM-19). Records past that show as "not checked yet". Opening one calls `exchange.read-evidence` again with its `record_ids`, which checks those records. A worst-case test on the WASM build reads a full page of 16-commitment records, as EM-19 has.
+**Checking what is read.** One `exchange.read-evidence` call checks at most 560 signed records, membership records included. This is about the work of the 70 results that one `exchange.find` checks (EM-19). The G1b build measures it, and lowers the number if a full page uses more than 70% of the instruction limit of one WASM call. Records past that show as "not checked yet". Opening one calls `exchange.read-evidence` again with its `record_ids`, which checks those records. A worst-case test on the WASM build reads a full page of 16-commitment records, as EM-19 has.
 
 ### Opinions (G2)
 
@@ -504,7 +506,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 | Writing window | 14 days after that party's final proof; never after the earlier of `seen_at` and `formed_at` + 365 days ([open question 8](#open-questions)) |
 | Resolution window | 7 days after the reveal, never earlier than 7 days after final |
 | Opinion and response text | ≤ 2 000 bytes |
-| Records in one evidence record | both receipt halves, the snapshot, ≤ 1 settlement record per commitment, ≤ 8 EEP records |
+| Records in one evidence record | both receipt halves, the snapshot, ≤ 1 settlement record and ≤ 1 `commitment-failure` per commitment, ≤ 8 EEP records |
 | Records in one response | ≤ 16 |
 | Evidence record size | the envelope payload limit, 64 KiB ([open question 1](#open-questions)) |
 | Records accepted | ≤ 20 a day from one person; ≤ 2 000 a day in all |
@@ -512,9 +514,9 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 | Evidence read page | 20 by default, ≤ 50, ≤ 768 KiB |
 | DIDs in one `counterparty-sets` call | ≤ 20, ≤ 100 counterparties each |
 | `opinion-state-request` life | 5 minutes |
-| Send queue | ≤ 2 sends in one drive, 5 tries |
+| Send queue | ≤ 2 calls in one drive; tries for 30 days, with pauses from 1 minute to 6 hours |
 | Forwarded evidence reads | ≤ 60 a minute from one forwarding exchange; ≤ 10 a minute for one verified caller; one permit shared with forwarded search |
-| Envelopes checked by one `read-evidence` | ≤ 70 |
+| Signed records checked by one `read-evidence` | ≤ 560, membership records included |
 | Contacts asked by one question | ≤ 20 |
 | Questions from one asker | ≤ 10 a day |
 | Counterparties searched by a contact | the 500 newest formed agreements |
@@ -523,7 +525,7 @@ The Hub gets a reputation view, opened from a profile, an offering page and a de
 
 ### Storage, backup and schema
 
-- The exchange gets collections for evidence, opinions, responses, withdrawals, final proofs, replaced record ids, removal markers and `publishers`, indexed by subject and by the agreement's key, and the client half gets `reputation_sends`. They are in `exchange.export` and `exchange.import`.
+- The exchange gets collections for evidence, opinions, responses, withdrawals, final proofs, replaced record ids, removal markers and `publishers`, indexed by subject and by the agreement's key, and the client half gets `reputation_sends`. The small collections (`publishers`, removed signers, `reputation_sends`) are in `exchange.export` and `exchange.import`. The records with their keys are not, because the router refuses an answer over 1 MiB. They have their own export in signed parts of at most 512 KiB: `exchange.export-evidence { cursor? }` and `exchange.import-evidence { bundle }`, both for the owner only.
 - `transaction` keeps the records its owner wrote, their exchange receipts and the questions it sent, in its own export.
 - The product is unreleased: the new terms field, the new record types and the new collections change in place, with no migration.
 
@@ -587,6 +589,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    Recommendation: (a). Put the record checks in `roym_core`, so `transaction` and `exchange` share them.
    Reason: the home exchange is the `exchange` service's routing id, and forwarded reads use `exchange`'s friends and `call-all`. A separate service would need its own address, its own friend list and its own limits, which is much more code than it saves.
    **Decided 2026-12-26, owner:** as recommended.
+   **The limit, decided 2026-12-27, owner:** 3 800 000 bytes on the Linux build after G2, with a stop at 3 560 000 bytes after G1b. A rough build of G1b added 641 131 bytes.
 
 7. **The opinion relay through a friend exchange.** (New, because F5 merged.)
    The overview (VX-52) lets a party send its opinion to its own exchange, which forwards it to the home exchange if the two are friends.
@@ -634,7 +637,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
 
 - [x] G0: ADR-0032 and this document; every open question decided.
 - [x] G1a: the record checks in `roym_core`. The `category` field and its one function on all four term paths; the demand quote's home exchange (RP-45); the presentation extensions (`commitment-failure`, `step`); the proof checks (both halves, the writer's complete snapshot, no quote); the "not received" rule; the window times as a pure function; the size rule with the 16-commitment test (RP-3, RP-6 presentation part, RP-12, RP-14, RP-32, RP-45).
-- [ ] G1b: evidence at the home exchange. Its plan first estimates the `exchange` WASM growth of G1b and G2 together, and the owner sets one new size limit for both ([open question 6](#open-questions)). The `evidence`, `response`, `withdrawal` and `exchange-receipt` records; the five wire methods and their checks; the `publishers` gate, the limits, `exchange.remove-signer`, retention and removal markers; credential labels; the local methods, the client read methods with their check limit, and the send queue with its reply call (RP-1, RP-4 to RP-11, RP-40 to RP-42).
+- [ ] G1b: evidence at the home exchange. Its plan first estimates the `exchange` WASM growth of G1b and G2 together, and the owner sets one new size limit for both ([open question 6](#open-questions)). The `evidence`, `response`, `withdrawal` and `exchange-receipt` records; the five wire methods and their checks; the `publishers` gate, the limits, `exchange.remove-signer`, retention and removal markers; credential labels; the local methods, the client read methods with their check limit, and the send queue (RP-1, RP-4 to RP-11, RP-40 to RP-42).
 - [ ] G1c: the Hub. The "Publish the outcome" form with its "I did not receive this" checkboxes, responses and withdrawals, the labels on records, and the notice before Accept (RP-2, RP-7 Hub part, RP-13, RP-44).
 - [ ] G2: opinions. The `opinion`, `final-proof` and `opinion-state-request` records, `exchange.write-opinion`, `.report-final` and `.opinion-state`, the automatic final proof, the times and windows, the state table, the Hub's write, reveal and revise screens, the translation hook point (RP-15 to RP-22, RP-35, RP-37 to RP-39, RP-43). Needs G1b.
 - [ ] G3 (needs the `counterparties` fix merged): contact questions over Conversation, one level. The question and answer cards, the `transaction` to `profile` edge, `counterparties { formed_only }`, the limits and the `answer_contacts` setting (RP-23 to RP-25, RP-36). Needs G1a and G2, because an answer carries deals and published opinions.
@@ -678,6 +681,10 @@ Each row is a rule of the overview or a sibling document that this design change
 - **RP-12: "not received" beside the publisher's own confirmation.** The first text refused this only in case (b). It is now refused in every case, because one person cannot sign both statements (owner, 2026-12-26).
 - **RP-12: "not received" beside the publisher's own failure.** Also refused. A failure counts against its signer (RP-32), so an issuer that refused a return could else list the holder as not delivering it (code review, 2026-12-27).
 - **RP-45: the holder sees one line about the exchange, not yet the RP-44 notice.** The line says that the quote names the same exchange, another one or none, or that the node cannot check. The words about opinions, the owner of the exchange and the general notice before Accept come with RP-44 (owner, 2026-12-26).
+- **The send queue uses direct calls.** The first text used the host's tracked queue and one more call for the reply. `exchange` has no mailbox, and the send row already keeps the envelope, so the queue added a second delivery and no gain (owner, 2026-12-27).
+- **`exchange.read-evidence` checks 560 signed records, not 70 envelopes.** One record of a deal with 16 commitments holds up to 28 signed records, so 70 covered two deals (owner, 2026-12-27).
+- **Evidence records have their own export.** The first text put them in `exchange.export`, which would then pass the router's limit of 1 MiB (owner, 2026-12-27).
+- **Evidence and responses may carry `commitment-failure`, and no `step`.** RP-12 says that the subject's response must show a failure that the publisher left out, but the record lists did not allow it (owner, 2026-12-27).
 
 ### Different from the plan
 

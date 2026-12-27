@@ -6,9 +6,8 @@
 deal belongs to. The other party can answer it, the author can withdraw it, and anyone can read it
 and check every signature on their own node.
 
-Base: `main` at `5408b5e4` plus the G1a commits of
-[PR #463](https://github.com/syneroym/syneroym/pull/463), at `8f34bd21`. The line numbers below are
-from `8f34bd21`. Branches: section 5, D-G1b-1. Written 2026-12-27 by Claude Opus 5.6.
+Base: `main` at `d4a3a165`, which has G1a. The line numbers below are from that commit. Branch:
+`feat/m08g-g1b-evidence-records` (section 5, D-G1b-1). Written 2026-12-27 by Claude Opus 5.6.
 
 ## 0. Read first, and the rules
 
@@ -84,6 +83,8 @@ A developer can see it work:
 
 ### 2.1 Questions
 
+All five are answered. The owner accepted each recommendation on 2026-12-27.
+
 **Q1. What is the new size limit of the `exchange` WASM for G1b and G2 together?**
 
 I built a rough version of this slice in a copy of the repository, outside the checkout, and compared
@@ -92,7 +93,7 @@ used further.
 
 | Build | Bytes | Growth |
 | --- | --- | --- |
-| `exchange` at `8f34bd21` | 2 833 975 | |
+| `exchange` with G1a, before this slice | 2 833 975 | |
 | + the record checks only | 3 240 935 | +406 960 |
 | + the whole server half | 3 366 694 | +532 719 |
 | + the client half | 3 475 106 | +641 131 |
@@ -114,6 +115,8 @@ circle ([roym.toml](../../../../crates/roym_core/app/roym.toml#L87)).
 Recommendation: **(a)**. No code has a hard size limit. The cost is a longer first compile at start
 and more memory. S0 measures both before the code starts.
 
+**Decided 2026-12-27, owner:** (a).
+
 **Q2. How does a signed record travel to the home exchange?**
 
 The RP doc uses the host's tracked queue: queue the call, wait for `delivered` or `rejected`, then
@@ -133,6 +136,8 @@ refusal as `-32602` with its `data.code`: for a queued method, the wire layer ch
 tries for 30 days with growing pauses, in place of 5 tries, so an exchange that is off for a weekend
 still gets the record.
 
+**Decided 2026-12-27, owner:** (b).
+
 **Q3. How much does one `exchange.read-evidence` call check?**
 
 The RP doc says 70 envelopes, "as one `exchange.find` does". For `find`, one result is one listing
@@ -150,6 +155,8 @@ record is about 1 250 bytes, so a page holds at most about 600 of them. So almos
 checked whole. My estimate is about half of the WASM call limit of 10 billion instructions. It comes
 from the F1a numbers (80 results used 7.3 billion), not from a run of this code. If S0 measures more
 than 70 % of the limit, lower the number and tell the owner.
+
+**Decided 2026-12-27, owner:** (b).
 
 **Q4. How are evidence records backed up?**
 
@@ -169,6 +176,8 @@ no longer export its settings and its listings either.
 Recommendation: **(b)**. It reuses the signed bundle code. It is two more owner methods and about 150
 lines.
 
+**Decided 2026-12-27, owner:** (b).
+
 **Q5. Which deal records may an evidence record and a response carry?**
 
 RP-12 says: when a publisher leaves its own failure record out, "the subject's response must show
@@ -182,10 +191,12 @@ and RP-32 can only blame somebody when a signed failure record is there.
 
 Recommendation: **(a)**.
 
+**Decided 2026-12-27, owner:** (a).
+
 ### 2.2 Points found while reading
 
-1. **G1a is not merged yet.** `status.md` says "Merged", but PR #463 is open. Start the code of G1b
-   only after it is on `main`.
+1. **G1a is on `main`.** [PR #463](https://github.com/syneroym/syneroym/pull/463) was merged on
+   2026-12-27 as `d4a3a165`, so nothing blocks this slice.
 2. **A withdrawal cannot be matched as designed.** It names the agreement and, by its signer, the
    publisher. The state key also needs the subject. The RP doc itself says that two free keys can
    sign halves with any agreement id, so one publisher can have two records with one id. The
@@ -218,7 +229,8 @@ All in the RP doc, "Deviations", because that doc defines each rule:
 
 - `withdrawal` has `subject_did`. `supersedes` is the envelope's own field in all three records.
 - `transaction` asks for the receipt; `exchange` does not send it.
-- The owner's answers to Q2, Q3, Q4 and Q5 where they change the text.
+- The owner's answers to Q1 to Q5 are already in the RP doc: in its text, in open question 6 and in
+  its deviations. Do not write them again.
 - The daily limits are counted last, after `members-only`. A refused record then uses no budget.
 - New codes: `record-refused`, `record-not-allowed`, `no-such-record`, `not-the-subject`,
   `too-many-dids`.
@@ -294,8 +306,8 @@ it leaves the new field out and the stored value stays.
 **D-G1b-1. Two pull requests.** The checks and the server half are one change that can be reviewed
 alone. The client half and `transaction` are the second.
 
-- **PR 1**, branch `feat/m08g-g1b-evidence-server`: stages 1 to 3.
-- **PR 2**, branch `feat/m08g-g1b-evidence-client`: stages 4 to 6, after PR 1 is merged.
+- **PR 1**, branch `feat/m08g-g1b-evidence-records`: this plan, and stages 1 to 3.
+- **PR 2**, a new branch from `main` after PR 1 is merged: stages 4 to 6.
 
 **D-G1b-2. One place checks, and three use it.** `roym_core::reputation` gets the pure checks. The
 exchange uses them on a write, the reader's node on a read, and the author's node before it signs. So
@@ -411,8 +423,8 @@ Each step builds and its tests pass. Run `cargo nextest run -p <crate>` after ea
 
 ### S0. Checks before code
 
-1. PR #463 is merged. Branch from `main`. Run the anchors of this plan again; line numbers may move.
-2. The owner's answers to Q1 to Q5 are in section 2.1.
+1. If `main` moved after `d4a3a165`, rebase and check the line numbers of this plan again.
+2. Read the owner's answers in section 2.1.
 3. `mise run build:roym` on the base. Write the sizes of all components in section 7.4. Also write the
    time of the first call to a fresh `exchange` instance.
 4. Write the worst-case page of T19 first, as a fixture: a full 768 KiB page of 16-commitment records.
@@ -781,7 +793,7 @@ party". All stay true.
 Living docs cite no change doc and no slice.
 
 - **RP doc:** the Test cells of section 3.1; for a criterion that G1c or G2 finishes, say what is left.
-  Tick the G1b task after PR 2. The deviations of section 2.3. Q3's number in "First values". The
+  Tick the G1b task after PR 2. The deviations of section 2.3. If S0 lowers Q3's number, change it in "First values". The
   status stays `draft`.
 - **EM doc:** the line under EM-19. The status does not change.
 - **VX and OB docs:** no change.
