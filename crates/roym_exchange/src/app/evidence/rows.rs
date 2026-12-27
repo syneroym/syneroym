@@ -120,8 +120,8 @@ pub(in crate::app) struct ReplacedRow {
     pub by: String,
 }
 
-/// What lists and counts read. The three numbers are 0 or 1, so the data
-/// layer can add them.
+/// What lists and counts read. The flags are 0 or 1, so the data layer can
+/// add and match them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(in crate::app) struct EvidenceRow {
     pub subject_did: String,
@@ -154,7 +154,6 @@ pub(in crate::app) struct EvidenceRow {
     pub withdrawal_received_at_secs: Option<u64>,
     #[serde(default)]
     pub withdrawal_for_record_id: Option<String>,
-    pub counted: u8,
     pub withdrawn: u8,
     pub with_not_received: u8,
     /// 1 after the owner removed the publisher's records.

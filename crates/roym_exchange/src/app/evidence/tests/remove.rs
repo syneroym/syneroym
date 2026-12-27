@@ -106,7 +106,6 @@ fn seed(exchange: &Exchange, n: u32, first_received_at_secs: u64) {
         key: format!("key{n:04}"),
         record_id: record_id.clone(),
         first_received_at_secs,
-        counted: 1,
         ..EvidenceRow::default()
     };
     exchange.host.set_storage_row(ROWS, &format!("row{n:04}"), &row);

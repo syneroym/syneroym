@@ -35,7 +35,7 @@ async fn each_party_publishes_one_record() {
     let own = &rows[&record_id_of(&writers)];
     assert_eq!(own.subject_did, deal.counterparty.did);
     assert_eq!(own.publisher_did, deal.author.did);
-    assert_eq!((own.counted, own.withdrawn, own.removed), (1, 0, 0));
+    assert_eq!((own.withdrawn, own.removed), (0, 0));
     assert_eq!(own.snapshot_seq, Some(1));
     assert_eq!(rows[&record_id_of(&others)].snapshot_seq, None);
 }

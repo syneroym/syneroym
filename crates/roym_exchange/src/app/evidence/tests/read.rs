@@ -47,7 +47,6 @@ fn seed(exchange: &Exchange, age: u64, text_len: usize, change: impl FnOnce(&mut
         record_id: record_id.clone(),
         received_at_secs: received,
         first_received_at_secs: received,
-        counted: 1,
         ..EvidenceRow::default()
     };
     change(&mut row);

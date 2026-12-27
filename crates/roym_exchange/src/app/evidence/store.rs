@@ -105,7 +105,6 @@ impl Fields {
             snapshot_seq: *snapshot_seq,
             with_not_received: u8::from(!not_received.is_empty()),
             not_received: not_received.clone(),
-            counted: 1,
             ..EvidenceRow::default()
         })
     }

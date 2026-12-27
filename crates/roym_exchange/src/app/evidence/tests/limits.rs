@@ -60,7 +60,7 @@ async fn the_writes_of_one_day_are_limited() {
 
 fn fill_store(exchange: &Exchange, held: u64) {
     for n in 0..held {
-        let row = EvidenceRow { counted: 1, ..EvidenceRow::default() };
+        let row = EvidenceRow::default();
         exchange.host.set_storage_row(ROWS, &format!("row-{n:06}"), &row);
     }
 }
