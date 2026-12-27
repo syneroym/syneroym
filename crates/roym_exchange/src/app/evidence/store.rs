@@ -315,7 +315,6 @@ async fn write_row<H: AppHost>(
 pub(super) async fn commit<H: AppHost>(host: &H, write: Write<'_>) -> Result<String, Response> {
     let record_id = write.fields.record_id().to_string();
     let now = clock::now_secs();
-    receipts::require_signing(host, now).await?;
     let about = ExchangeReceiptPayload {
         record_id: record_id.clone(),
         subject_did: write.subject_did.clone(),

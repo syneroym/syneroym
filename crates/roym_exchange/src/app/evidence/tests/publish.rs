@@ -131,6 +131,7 @@ async fn with_no_way_to_sign_nothing_is_stored() {
         let error = reply.error.unwrap();
         assert_eq!(error.message, "retry-later");
         let expected = if expired { "signing-certificate-expired" } else { "signing-not-enrolled" };
+        assert_eq!(exchange.count(WIRE_SLOTS).await, 0, "no day's write is used up");
         assert_eq!(error.data.unwrap(), json!({ "code": expected }));
         for collection in [ROWS, KEYS, TEXTS] {
             assert_eq!(exchange.count(collection).await, 0, "{collection}");

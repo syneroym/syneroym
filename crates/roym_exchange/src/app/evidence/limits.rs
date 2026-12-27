@@ -14,7 +14,7 @@ use super::{
         WIRE_SLOT_STORE,
         status_cache::{self, CacheRowMap},
     },
-    refused,
+    receipts, refused,
     rows::ROWS,
 };
 
@@ -42,13 +42,16 @@ pub(super) async fn require_room<H: AppHost>(host: &H) -> Result<(), Response> {
     Ok(())
 }
 
-/// Counts one accepted write of `signer` against the day. The keys carry the
-/// DID itself: a shared slot would let one writer use up another's day.
+/// Counts one accepted write of `signer` against the day. An exchange that
+/// cannot sign refuses before it counts, so a sender who tries again keeps its
+/// day. The keys carry the DID itself: a shared slot would let one writer use
+/// up another's day.
 pub(super) async fn take_daily<H: AppHost>(
     host: &H,
     signer: &str,
     now: u64,
 ) -> Result<(), Response> {
+    receipts::require_signing(host, now).await?;
     let own = format!("day:evidence:{signer}");
     for (key, limit) in [(own.as_str(), DAILY_PER_SIGNER), ("day:evidence-all", DAILY_ALL)] {
         wire_slot::bump(host, WIRE_SLOT_STORE, key, now, limit, Window::Day).await.map_err(
