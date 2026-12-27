@@ -10,7 +10,7 @@ Plan reviewed: [slice-g1b-implementation-plan.md](slice-g1b-implementation-plan.
 
 **Words used here.** *Home exchange:* the exchange a deal belongs to. *Evidence record:* the signed record in which one party (the *publisher*) shows how a deal ended. The other party is the *subject*. *Writer:* the party that wrote the quote. Only the writer signs the progress report (the *snapshot*). *EEP:* a signed promise with a face value. A holder asks for it with a *demand*, and the issuer can *decline*.
 
-**Summary:** 0 blockers, 6 major (P1 to P6), 12 minor (P7 to P18). 18 open.
+**Summary:** 0 blockers, 6 major (P1 to P6), 12 minor (P7 to P18). All 18 are fixed in `15181c87`; 0 open.
 
 ### What was checked and found correct
 
@@ -58,7 +58,7 @@ All five are answered. I raise no new owner question. P17 may need one.
 4. Add a Service test: after 100 sends, both exports are under 1 MiB.
 5. Write the deviation in the RP doc.
 
-*Status:* Open
+*Status:* Fixed (15181c87): no export holds the signed text (D-G1b-3, S11, S13, S18; T24).
 
 #### P2 — major — Nothing calls the new evidence export, so a backup loses all evidence
 
@@ -70,7 +70,7 @@ All five are answered. I raise no new owner question. P17 may need one.
 
 *Fix.* Add a step: `roym backup create` calls `export-evidence` until there is no cursor and keeps the parts in the archive. `restore-data` imports each part. Extend [roym_restore_e2e.rs](../../../../crates/substrate/tests/roym_restore_e2e.rs). Do the same in the Hub's Backup screen, or show one line there ("this backup does not hold evidence records") and write a backlog row. Update the developer guide.
 
-*Status:* Open
+*Status:* Fixed (15181c87): `roym backup` carries the parts; the Hub shows one line and has a backlog row (B11, B12, S11; T26).
 
 #### P3 — major — An EEP version, demand or decline from any key counts as related
 
@@ -88,7 +88,7 @@ All five are answered. I raise no new owner question. P17 may need one.
 
 Refuse the rest with `eep-record-unrelated`. Add one T2 case for each line. RP-6 ties a record to the deal by `cause` only, so write the stronger rule as a deviation in the RP doc.
 
-*Status:* Open
+*Status:* Fixed (15181c87): new D-G1b-15, S2, T2; deviation in the RP doc.
 
 #### P4 — major — The builder has no safe rule for which EEP records to leave out
 
@@ -100,7 +100,7 @@ Refuse the rest with `eep-record-unrelated`. Add one T2 case for each line. RP-6
 
 *Fix.* Treat one EEP as one group: its versions, its demand and its decline. A demand goes in only when it has no decline, or when the decline goes in too. Remove whole groups, in a fixed order, until the record has at most 8 EEP records and at most 64 KiB. Name them in `left_out`. T23 covers a decline with a reason, 9 records, and the size case.
 
-*Status:* Open
+*Status:* Fixed (15181c87): whole groups, a fixed order, and `outcome-too-large` (D-G1b-11; T23).
 
 #### P5 — major — The exchange can confirm a record that it does not list
 
@@ -115,7 +115,7 @@ Refuse the rest with `eep-record-unrelated`. Add one T2 case for each line. RP-6
 
 *Fix.* The key row decides. Return the stored receipt only when the key row names this record id. Make the key row before the other writes, so a repeat can finish them. A text row that no key row names is an orphan: run all checks again for it. T9 adds a crash after step 2. T10 checks that the loser of two first writes never gets a receipt.
 
-*Status:* Open
+*Status:* Fixed (15181c87): the key row decides. The text stays first, and a repair step finishes a write (D-G1b-4, D-G1b-6; T9, T10).
 
 #### P6 — major — A reader does not check that a response or a withdrawal belongs to the record
 
@@ -132,7 +132,7 @@ Refuse the rest with `eep-record-unrelated`. Add one T2 case for each line. RP-6
 
 The reader marks an item that fails as `failed`, also for a withdrawal. Define the fields of `AttachedItem`, with its checked state. T18 covers a withdrawal and a response moved from another deal.
 
-*Status:* Open
+*Status:* Fixed (15181c87): `check_response` and `check_withdrawal`, used by both sides; `AttachedItem` has fields (S3, S8, S15; T18). The `seq` rule is now only for a write, else an honest older response fails at the reader.
 
 #### P7 — minor — The sends get no time when the parts before them are busy
 
@@ -144,7 +144,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* Keep time for a send that is due, as `MATCH_RESERVE_MS` does for matching. Say that `exchange.info` and the write can run in two different drives. T17 adds a case with a busy drive.
 
-*Status:* Open
+*Status:* Fixed (15181c87): a send that got no time makes one call first in the next drive. A fixed reserve would stop the feed (S14; T17).
 
 #### P8 — minor — The response check names no function for the snapshot
 
@@ -156,7 +156,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* `check_response` runs `check_proof` on the view of the two halves and the response's records. T3 adds: a snapshot that the writer did not sign, an incomplete one, and a quote. Say what `transaction.respond` checks before it signs, and whether it reads the record first.
 
-*Status:* Open
+*Status:* Fixed (15181c87): `check_response_records` runs `check_proof`; the subject's node does not read the record first (D-G1b-2, S3; T3).
 
 #### P9 — minor — `snapshot-missing` and the verify errors have no place
 
@@ -166,7 +166,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* `check_deal` compares the signer of the outer record with the writer and answers `snapshot-missing`. Map the code of a `PresentationError` to `data.code`. T1 and the developer guide list these codes.
 
-*Status:* Open
+*Status:* Fixed (15181c87): S3, T1, section 9.
 
 #### P10 — minor — Some errors stop a send that should try again
 
@@ -176,7 +176,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* S7 changes every signing error to `retry-later` with `data.code`. D-G1b-12 tries an internal error (`-32603`) again. T8 covers no certificate and an expired one.
 
-*Status:* Open
+*Status:* Fixed (15181c87): D-G1b-5, D-G1b-12, S7; T8, T17.
 
 #### P11 — minor — The stored record id of `not-latest` does not reach `transaction`
 
@@ -186,7 +186,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* Add `stored_record_id?` to the send row and to the answer of `reputation-sends`, and store it in `outcomes`. T23 already asks for the recovery.
 
-*Status:* Open
+*Status:* Fixed (15181c87): `stored_record_id` (D-G1b-13, S13, S18).
 
 #### P12 — minor — A `waiting` outcome with no send row blocks the deal
 
@@ -198,7 +198,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* When the answer lacks an id, `transaction` queues the record again. The same record is a no-op at the exchange. If it no longer holds the signed text, it marks the row `stopped`. Add a T23 case.
 
-*Status:* Open
+*Status:* Fixed (15181c87): queued again, or `send-lost` with no text (S18; T23).
 
 #### P13 — minor — A replacement, a response and a withdrawal have no write order
 
@@ -208,7 +208,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* Write the new text first. Use `create` of one fence row for each (key, replaced id), so only one replacement wins. Change the `evidence` row with `patch`, only the fields of that write. Mark the old text `replaced` last.
 
-*Status:* Open
+*Status:* Fixed (15181c87): one write order for all three kinds, with the fence `evidence_replaced` (D-G1b-4; T9 to T11).
 
 #### P14 — minor — Totals and counterparties still count a removed signer
 
@@ -220,7 +220,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* Say what clearing changes (for example, the three total numbers become 0 and a `removed` field is set), and filter it in both reads. Either mark all rows of the signer in the call, or say that the numbers are late until `more` is false. T15 checks the totals and the sets.
 
-*Status:* Open
+*Status:* Fixed (15181c87): a `removed` field that both reads match; the numbers are late until the work is done (D-G1b-9; T15).
 
 #### P15 — minor — The export parts must walk the key rows
 
@@ -232,7 +232,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* The export walks `evidence_keys` and takes every `evidence_records` row of the key, also the `replaced` ones. A key with very many replaced ids must be able to use more than one part. T24 restores a removed key and a replaced id.
 
-*Status:* Open
+*Status:* Fixed (15181c87): the export walks `evidence_keys` (S11; T24).
 
 #### P16 — minor — Two size limits are too small for Q5
 
@@ -242,7 +242,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* Say in which order the node leaves records out of a response and out of an evidence record, and report them in `left_out`, or name a refusal. T6 measures a payload with failures.
 
-*Status:* Open
+*Status:* Fixed (15181c87): the order for leaving out (D-G1b-11; T6, T23).
 
 #### P17 — minor — The subject cannot show its own decline
 
@@ -252,7 +252,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* Choose one. (a) A response can carry the subject's `eep-decline` with no reason, which answers a demand in the record. This changes the RP doc, so ask the owner. (b) Write it as a known limit in the RP doc and the backlog.
 
-*Status:* Open
+*Status:* Fixed (15181c87): choice (b): a known limit in the RP doc and a backlog row.
 
 #### P18 — minor — The measurement does not cover the whole read
 
@@ -264,4 +264,4 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 *Fix.* Say what counts as one signed record, also halves that are checked twice. T19's page holds responses, withdrawals and EEP records. Measure again when stage 1 is ready.
 
-*Status:* Open
+*Status:* Fixed (15181c87): what counts is stated (D-G1b-14); new step S4a measures the whole path; T19.
