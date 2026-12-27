@@ -1,5 +1,5 @@
-//! The in-memory data layer of the unit tests answers `patch` and `aggregate`
-//! as the real one does, for the forms that Roym uses.
+//! The in-memory data layer of the unit tests answers `patch`, `aggregate` and
+//! paged `query` as the real one does, for the forms that Roym uses.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use syneroym_app_host::{
     AppDataLayer,
-    types::data_layer::{CollectionSchema, RecordWriteValue, SqlValue},
+    types::data_layer::{CollectionSchema, QueryOptions, RecordWriteValue, SqlValue},
 };
 use syneroym_data_db::{
     ServiceStore, SqliteStorageProvider, StorageProvider,
@@ -148,5 +148,32 @@ async fn patch_and_aggregate_answer_as_the_real_data_layer_does() {
             test.rows.iter().map(|row| row.iter().map(test_value).collect()).collect();
         assert_eq!(test.columns, real.columns, "{text}");
         assert_eq!(test_rows, real_rows, "{text}");
+    }
+}
+
+/// A cursor is the id of the last row of a page, so a reader that stops in the
+/// middle of a page can go on from the last row it took.
+#[tokio::test]
+async fn a_cursor_is_the_id_of_the_last_row_on_both() {
+    let real = real_store().await;
+    let host = test_host().await;
+    let filter = r#"{"subject_did":"did:s"}"#.to_string();
+
+    for (limit, cursor) in [(1, None), (1, Some("a")), (2, Some("a")), (5, Some("c"))] {
+        let cursor = cursor.map(str::to_string);
+        let options = host_store::QueryOptions {
+            filter: Some(filter.clone()),
+            limit: Some(limit),
+            cursor: cursor.clone(),
+        };
+        let real = real.query(COLLECTION, &options, None).await.unwrap().value;
+        let options = QueryOptions { filter: Some(filter.clone()), limit: Some(limit), cursor };
+        let test = host.query(COLLECTION.to_string(), options).await.unwrap();
+        let real_ids: Vec<&str> = real.records.iter().map(|r| r.id.as_str()).collect();
+        let test_ids: Vec<&str> = test.records.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(test_ids, real_ids);
+        if let Some(next) = &real.next_cursor {
+            assert_eq!(Some(next.as_str()), real_ids.last().copied());
+        }
     }
 }

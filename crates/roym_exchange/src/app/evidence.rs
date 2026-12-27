@@ -5,6 +5,7 @@
 pub mod limits;
 pub mod publish;
 pub mod publishers;
+pub mod read;
 pub mod respond;
 mod rows;
 mod store;

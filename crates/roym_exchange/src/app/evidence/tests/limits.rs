@@ -143,7 +143,7 @@ async fn of_two_replacements_at_once_one_wins() {
     assert!(exchange.rows().await.contains_key(&record_id_of(&winner)));
 }
 
-fn members_only(issuer: &str) -> serde_json::Value {
+pub(super) fn members_only(issuer: &str) -> serde_json::Value {
     json!({
         "evidence_members_only": true,
         "policy": {
@@ -153,7 +153,7 @@ fn members_only(issuer: &str) -> serde_json::Value {
     })
 }
 
-fn seed_member(exchange: &Exchange, authority: &Identity, member: &str) {
+pub(super) fn seed_member(exchange: &Exchange, authority: &Identity, member: &str) {
     let issuer = member_did(authority);
     let now = clock::now_secs();
     let evidence = MembershipEvidence {
