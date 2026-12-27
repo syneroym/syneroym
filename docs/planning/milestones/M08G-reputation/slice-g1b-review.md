@@ -270,7 +270,7 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 
 Reviewed at `3e21d033`. The base is `main` at `d4a3a165`. This is PR 1 of 2: steps S0 to S12. The client half and the `transaction` part (PR 2) are not in the diff and were not reviewed. Line numbers are at `3e21d033`.
 
-**Counts: 0 blockers, 4 major, 7 minor. 11 open.**
+**Counts: 0 blockers, 4 major, 7 minor. 0 open.**
 
 ### What was checked and found correct
 
@@ -304,7 +304,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Teach the gate one exception: a dependency of `roym_core` that is `optional = true` and that only the feature `test-host` turns on. Do not add the two names to the shared list, because then every Roym service could use them. Correct the PR text.
 
-*Status:* Open
+*Status:* Fixed (9697a5a4): the gate allows what only `test-host` turns on, and fails when a shipped build turns it on. Proof: with `features = ["test-host"]` in a `[dependencies]` of `roym_exchange` the gate failed, and with `z32` there it failed too. The PR text is corrected.
 
 #### R2 — major — The new backup line breaks a Hub end-to-end test
 
@@ -316,7 +316,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Give the line its own class, and put it in the row of the exchange bundle. Check its text in the same test.
 
-*Status:* Open
+*Status:* Fixed (f8452caa, 69c43b8e): the line has its own class, is in the row of the exchange bundle, and the test checks its text. Proof: with the line back above the bundles, “8. backup tab” failed.
 
 #### R3 — major — A subject can lose the right to replace its response
 
@@ -328,7 +328,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Skip the `is_older` check when the evidence record's `snapshot_seq` is at least the stored `response_snapshot_seq`. The evidence then shows that report already. Add a test with this order of calls, and write the rule in RP-8.
 
-*Status:* Open
+*Status:* Fixed (d0cde3a7): the `older-record` check is skipped when the evidence record already shows the report; RP-8 says so. Proof: without the fix, `a_response_may_drop_a_report_that_the_record_shows` failed.
 
 #### R4 — major — A response that the owner removed leaves no marker
 
@@ -340,7 +340,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Delete only the text, and keep the response fields. Mark the row, for example with `response_removed: 1`, so that the clearing step does not find it again. `item` then shows the response with `removed_at_secs` and no text, as it does for a withdrawal. Change `removing_the_subject_takes_only_its_response`, which expects the empty fields now, and read the record in it. Correct D-G1b-9.
 
-*Status:* Open
+*Status:* Fixed (ef43a166): only the text is deleted, and the row has `response_removed`; D-G1b-9 is corrected. Proof: without the fix, `removing_the_subject_takes_only_its_response` failed.
 
 #### R5 — minor — A backup test fails when a second passes
 
@@ -352,7 +352,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Return the published envelope from the helper and use its id. Or let the fixture read the time once for each deal.
 
-*Status:* Open
+*Status:* Fixed (f5b59ff7): each fixture party signs at one time. Proof: with a second signing 1.1 s later, the test passes; with the old signing time back, it fails with `not-latest`.
 
 #### R6 — minor — An exchange that cannot sign uses up the daily limits
 
@@ -364,7 +364,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Call `require_signing` before the counters. Let `with_no_way_to_sign_nothing_is_stored` also check that `WIRE_SLOTS` is empty.
 
-*Status:* Open
+*Status:* Fixed (26f0308e): the signing check is the first thing of `take_daily`. Proof: with the check back in `commit`, `with_no_way_to_sign_nothing_is_stored` failed on 2 counter rows.
 
 #### R7 — minor — The clearing of removed signers ignores the time limit
 
@@ -376,7 +376,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Give `clear_pending` the deadline, and stop between two rows. `exchange.remove-signer` can pass its own limit.
 
-*Status:* Open
+*Status:* Fixed (a1bd1201): no row starts after the time limit; `remove-signer` gives itself 2 seconds. Proof: without the two row checks, `clearing_starts_no_row_after_the_time_limit` failed.
 
 #### R8 — minor — The living docs say that the responder can withdraw
 
@@ -388,7 +388,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Say in the three places that the publisher can withdraw its evidence record, and that a response can only be replaced.
 
-*Status:* Open
+*Status:* Fixed (4cbcb05c): the guide and the architecture say that only the publisher withdraws. The PR text is corrected.
 
 #### R9 — minor — Some refusals have no `data.code`
 
@@ -400,7 +400,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Use `refused` with a code, at least for `exchange.evidence`, which is on the wire. Then add the codes to the guide. Or limit the exit criterion, and the sentence in the guide, to the refusals of a record.
 
-*Status:* Open
+*Status:* Fixed (a1bd1201): every refusal of the new methods has a `data.code`, listed in the guide.
 
 #### R10 — minor — The change doc has old size numbers
 
@@ -412,7 +412,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Write the three new numbers in the doc.
 
-*Status:* Open
+*Status:* Fixed (4cbcb05c): the three numbers, as the size test prints them.
 
 #### R11 — minor — The field `counted` is stored and never read
 
@@ -424,4 +424,4 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 *Fix.* Remove the field.
 
-*Status:* Open
+*Status:* Fixed (9c54a4da): the field is removed.
