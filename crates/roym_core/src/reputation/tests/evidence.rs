@@ -2,10 +2,11 @@
 //! which the checks give their codes.
 
 use serde_json::json;
+use syneroym_signed_record::Envelope;
 
 use super::support::{EXCHANGE, check_all, code_of, eep_deal, resign, work_deal};
 use crate::{
-    deal::{CommitmentKind, transition::CommitmentState},
+    deal::{CommitmentKind, ExtensionRef, transition::CommitmentState},
     reputation::{check, records::EvidencePayload},
     testing::deal::{DealFixture, EvidenceOptions, Party},
     transaction::DealRole,
@@ -38,7 +39,7 @@ fn an_envelope_that_is_not_an_evidence_record_is_refused() {
     let other_type = deal.half(DealRole::QuoteAuthor);
     let changed = good.replace("my side", "their side").replace("agriculture", "culture");
     let expiring = {
-        let mut envelope = syneroym_signed_record::Envelope::from_json(&good).unwrap();
+        let mut envelope = Envelope::from_json(&good).unwrap();
         envelope.expires_at_secs = Some(now + 100);
         envelope.to_json().unwrap()
     };
@@ -161,7 +162,7 @@ fn a_step_is_not_part_of_evidence() {
         1,
         |terms| {
             terms.commitments[0].extension =
-                Some(crate::deal::ExtensionRef { id: "future".to_string(), version: 1 });
+                Some(ExtensionRef { id: "future".to_string(), version: 1 });
         },
     );
     let mut options = writer_report(&deal);
@@ -202,9 +203,7 @@ fn the_payload_refuses_a_field_it_does_not_know() {
     let extra = resign(&deal.author, &good, |p| p["quote"] = json!("x"));
 
     assert!(
-        serde_json::from_value::<EvidencePayload>(
-            syneroym_signed_record::Envelope::from_json(&extra).unwrap().payload
-        )
-        .is_err()
+        serde_json::from_value::<EvidencePayload>(Envelope::from_json(&extra).unwrap().payload)
+            .is_err()
     );
 }

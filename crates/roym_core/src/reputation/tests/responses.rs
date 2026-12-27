@@ -1,9 +1,11 @@
 //! What a response may carry, and what ties it to the record it answers.
 
 use serde_json::json;
+use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::support::{EXCHANGE, check_all, eep_deal, resign, work_deal};
 use crate::{
+    commitment_failure::FailureReason,
     deal::transition::CommitmentState,
     presentation::PresentationView,
     reputation::check::{self, OpenedEvidence},
@@ -60,11 +62,7 @@ fn a_response_may_carry_the_subjects_records_and_the_publishers_confirmation() {
 fn a_response_may_carry_a_failure() {
     let deal = eep_deal();
     let against = evidence(&deal, Vec::new());
-    let failure = deal.failure(
-        1,
-        DealRole::QuoteAuthor,
-        crate::commitment_failure::FailureReason::EepClaimed,
-    );
+    let failure = deal.failure(1, DealRole::QuoteAuthor, FailureReason::EepClaimed);
 
     assert_eq!(code_of(&deal, &against, records(vec![failure])), None);
 }
@@ -130,9 +128,9 @@ fn only_the_subject_answers() {
     let stranger = Party::new();
     let good = deal.response(DealRole::Counterparty, ResponseOptions::default());
     let by_stranger = {
-        let mut envelope = syneroym_signed_record::Envelope::from_json(&good).unwrap();
+        let mut envelope = Envelope::from_json(&good).unwrap();
         envelope.subject = stranger.did.clone();
-        stranger.sign_draft(syneroym_signed_record::RecordDraft {
+        stranger.sign_draft(RecordDraft {
             version: envelope.version,
             record_type: envelope.record_type,
             subject: envelope.subject,

@@ -1,7 +1,7 @@
 //! Withdrawals, receipts and the key of a deal.
 
 use serde_json::json;
-use syneroym_signed_record::RecordDraft;
+use syneroym_signed_record::{Envelope, RecordDraft};
 
 use super::support::{check_all, resign, work_deal};
 use crate::{
@@ -59,7 +59,7 @@ fn a_withdrawal_that_does_not_fit_is_refused() {
     let other_agreement = change(|p| p["agreement"] = json!("rec_other"));
     let by_counterparty = resign(&deal.counterparty, &good, |_| {});
     let other_subject = {
-        let envelope = syneroym_signed_record::Envelope::from_json(&good).unwrap();
+        let envelope = Envelope::from_json(&good).unwrap();
         let mut payload = envelope.payload.clone();
         payload["subject_did"] = json!("did:key:zOther");
         deal.author.sign_draft(RecordDraft {

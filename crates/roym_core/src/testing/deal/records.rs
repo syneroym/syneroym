@@ -2,6 +2,7 @@
 //! claims, confirmations, failures, and EEP records.
 
 use serde_json::json;
+use syneroym_signed_record::Envelope;
 
 use super::{CONVERSATION, DealFixture, FACE_VALUE_MINOR, Party, record_id_of, signed_at};
 use crate::{
@@ -184,10 +185,8 @@ impl DealFixture {
     /// When `version` is not an EEP version.
     #[must_use]
     pub fn demand(&self, holder: &Party, version: &str, note: Option<&str>) -> String {
-        let payload_of: EepPayload = serde_json::from_value(
-            syneroym_signed_record::Envelope::from_json(version).unwrap().payload,
-        )
-        .unwrap();
+        let payload_of: EepPayload =
+            serde_json::from_value(Envelope::from_json(version).unwrap().payload).unwrap();
         let answer_by = signed_at() + REDEMPTION_NOTICE_SECS;
         let payload = EepDemandPayload {
             eep_id: payload_of.eep_id.clone(),
@@ -218,7 +217,7 @@ impl DealFixture {
     /// When `demand` is not a demand.
     #[must_use]
     pub fn decline(&self, issuer: &Party, demand: &str, reason: Option<&str>) -> String {
-        let envelope = syneroym_signed_record::Envelope::from_json(demand).unwrap();
+        let envelope = Envelope::from_json(demand).unwrap();
         let demanded: EepDemandPayload = serde_json::from_value(envelope.payload.clone()).unwrap();
         let payload = EepDeclinePayload {
             answers: record_id_of(demand),
