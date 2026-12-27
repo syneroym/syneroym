@@ -714,6 +714,11 @@ Each row is a rule of the overview or a sibling document that this design change
 - **New refusal codes** that the text above does not name: `record-refused`, `record-not-allowed`, `no-such-record`, `not-the-subject`, `too-many-dids`, `receipt-pending`, and the codes of a presentation that does not verify. All are listed in the developer guide.
 - **`exchange.evidence` takes no `hops`, `budget_ms` or `visited` yet,** and it has no totals of opinions. A wire input ignores a field that it does not know, so they can be added later.
 - **The `exchange` component is over its size stop.** A local build is 3 586 340 bytes, 752 365 over the base of 2 833 975. The stop for this part was 620 000 over the base. The owner accepted it and sets the total limit before the client half is added.
+- **The dependency check of Roym crates has one exception** (owner, 2026-12-27). The plan puts the
+  test signer in `roym_core`'s test host, and a signer needs `syneroym-identity` and `z32`.
+  `cargo xtask check-roym-deps` now allows a dependency of `roym_core` that only the feature
+  `test-host` turns on. It fails when a manifest turns that feature on outside
+  `[dev-dependencies]`, so no build that ships gets those libraries.
 
 ## Close-out
 

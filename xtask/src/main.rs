@@ -19,6 +19,7 @@ mod file_lengths;
 mod lint_suppressions;
 mod module_layout;
 mod outbound_calls;
+mod roym_deps;
 mod verify;
 mod workspace_lints;
 
@@ -69,13 +70,16 @@ fn check_crate_manifest_dependencies(
         .unwrap_or_else(|| dir.to_str().unwrap_or("unknown"));
 
     // 1. Check target-independent [dependencies]
+    let test_only = roym_deps::test_only_dependencies(&manifest);
     if let Some(deps) = manifest.get("dependencies").and_then(|d| d.as_table()) {
         for dep in deps.keys() {
             if allowed.siblings.contains(&dep.as_str()) {
                 violations.push(format!(
                     "{this_pkg}: [dependencies] contains sibling crate dependency '{dep}'"
                 ));
-            } else if !allowed.target_independent.contains(&dep.as_str()) {
+            } else if !allowed.target_independent.contains(&dep.as_str())
+                && !test_only.contains(dep.as_str())
+            {
                 violations.push(format!(
                     "{this_pkg}: [dependencies] contains unallowed dependency '{dep}'"
                 ));
@@ -209,6 +213,7 @@ fn check_roym_deps() -> Result<()> {
     for dir in &crate_dirs {
         check_crate_manifest_dependencies(dir, &allowed, &mut violations)?;
     }
+    roym_deps::check_test_host_is_dev_only(&workspace_root, &mut violations)?;
 
     if !violations.is_empty() {
         for v in &violations {
