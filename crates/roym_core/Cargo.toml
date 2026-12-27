@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [features]
-test-host = []
+test-host = ["dep:syneroym-identity", "dep:z32"]
 
 [dependencies]
 syneroym-app-host.workspace = true
@@ -20,6 +20,9 @@ serde_json.workspace = true
 serde_path_to_error.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
+# Only for the signed test records of `testing`.
+syneroym-identity = { workspace = true, optional = true }
+z32 = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

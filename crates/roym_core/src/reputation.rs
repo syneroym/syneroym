@@ -3,6 +3,7 @@
 //! Pure functions over records that the caller has already verified, so that
 //! every node that stores or reads them decides the same way.
 
+pub mod check;
 pub mod eep_records;
 pub mod error;
 pub mod not_received;

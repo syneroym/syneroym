@@ -26,6 +26,7 @@ use syneroym_app_host::{
 use syneroym_signed_record::disclosure;
 
 pub mod data_layer;
+pub mod deal;
 pub mod sd;
 pub mod stubs;
 #[cfg(test)]
