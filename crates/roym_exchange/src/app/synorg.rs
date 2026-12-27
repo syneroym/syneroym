@@ -57,6 +57,9 @@ pub(crate) struct ExchangeSettingsInput {
     /// Absent keeps the stored value.
     #[serde(default)]
     pub max_hops: Option<u8>,
+    /// Absent keeps the stored value.
+    #[serde(default)]
+    pub evidence_members_only: Option<bool>,
 }
 
 fn default_status_cache_secs() -> u64 {
@@ -78,6 +81,7 @@ impl ExchangeSettingsInput {
             status_cache_secs: self.status_cache_secs,
             friends: self.friends,
             max_hops: self.max_hops.unwrap_or(MAX_HOPS),
+            evidence_members_only: self.evidence_members_only.unwrap_or(false),
         }
     }
 }
@@ -118,6 +122,7 @@ pub(crate) async fn set_settings<H: AppHost>(
     input: ExchangeSettingsInput,
 ) -> Reply<ExchangeSettings> {
     let keeps_max_hops = input.max_hops.is_none();
+    let keeps_members_only = input.evidence_members_only.is_none();
     let mut settings = input.into_settings();
     if let Some(issuer_did) = authorities::duplicate_issuer(&settings.policy) {
         return Err(Response::invalid_params(format!(
@@ -142,8 +147,13 @@ pub(crate) async fn set_settings<H: AppHost>(
         Ok(v) => v,
         Err(e) => return Err(Response::internal_error(e)),
     };
-    if keeps_max_hops && let Some(old) = &existing {
-        settings.max_hops = old.max_hops;
+    if let Some(old) = &existing {
+        if keeps_max_hops {
+            settings.max_hops = old.max_hops;
+        }
+        if keeps_members_only {
+            settings.evidence_members_only = old.evidence_members_only;
+        }
     }
     let own_issuer = issuer_did(host).await;
     authorities::check_policy_authorities(
@@ -210,5 +220,6 @@ pub(crate) async fn info<H: AppHost>(
         authorities: authority_views::status_views(&states),
         matching,
         friends: settings.friends,
+        evidence_members_only: settings.evidence_members_only,
     }))
 }
