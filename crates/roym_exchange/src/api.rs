@@ -15,7 +15,9 @@ use syneroym_roym_core::{
             friends::{ForwardWantInput, ForwardedMatchInput},
             reputation::{
                 CounterpartySetsInput, CounterpartySetsOutput, EvidenceInput, EvidenceOutput,
-                ReceiptOutput, RemoveSignerInput, RemoveSignerOutput, WriteRecordInput,
+                ExportEvidenceInput, ExportEvidenceOutput, ImportEvidenceInput,
+                ImportEvidenceOutput, ReceiptOutput, RemoveSignerInput, RemoveSignerOutput,
+                WriteRecordInput,
             },
         },
         inbox::OkOutput,
@@ -36,7 +38,7 @@ use syneroym_roym_core::{
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
     drive,
-    evidence::{publish, read, remove, respond, sets, withdraw},
+    evidence::{backup as evidence_backup, publish, read, remove, respond, sets, withdraw},
     forward_search,
     friends::{matches, wants},
     held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
@@ -105,6 +107,8 @@ syneroym_roym_core::service_methods! {
     "exchange.reindex": search_ops::reindex [NoParams => search_ops::ReindexOutput],
     "exchange.export": backup::export [NoParams => Bundle],
     "exchange.import": backup::import [ImportInput => backup::ExchangeImportOutput],
+    "exchange.export-evidence": evidence_backup::export_evidence [ExportEvidenceInput => ExportEvidenceOutput],
+    "exchange.import-evidence": evidence_backup::import_evidence [ImportEvidenceInput => ImportEvidenceOutput],
 
     "exchange.add-source": client_sources::add_source [client_sources::AddSourceInput => client_sources::AddSourceOutput],
     "exchange.probe-info": client_sources::probe_info_verb [app::DidInput => Option<ExchangeInfoOutput>],

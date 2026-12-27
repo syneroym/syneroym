@@ -2,6 +2,7 @@
 //! records, the responses to them and their withdrawals. A party writes one
 //! at the exchange that its deal names, and gets a signed receipt.
 
+pub mod backup;
 pub mod limits;
 pub mod publish;
 pub mod publishers;
@@ -9,7 +10,7 @@ pub mod read;
 pub mod remove;
 pub mod respond;
 pub mod retention;
-mod rows;
+pub(in crate::app) mod rows;
 pub mod sets;
 mod store;
 #[cfg(test)]

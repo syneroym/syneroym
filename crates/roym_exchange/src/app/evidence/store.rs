@@ -152,7 +152,7 @@ fn retry_later(code: &str) -> Response {
     Response::invalid_params("retry-later").with_data(json!({ "code": code }))
 }
 
-async fn read<H: AppHost, T: DeserializeOwned>(
+pub(super) async fn read<H: AppHost, T: DeserializeOwned>(
     host: &H,
     collection: &str,
     id: &str,

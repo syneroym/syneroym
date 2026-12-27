@@ -85,6 +85,7 @@ export async function renderBackup(container: HTMLElement) {
   box.appendChild(text("h2", t("backup-title")));
   box.appendChild(text("p", t("backup-intro")));
   box.appendChild(text("p", t("backup-separate-note"), "backup-separate-note"));
+  box.appendChild(text("p", t("backup-evidence-note"), "backup-separate-note"));
 
   for (const b of BUNDLES) {
     box.appendChild(bundleRow(b));

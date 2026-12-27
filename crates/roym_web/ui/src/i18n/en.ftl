@@ -352,6 +352,7 @@ setup-check-again = Check again
 backup-title = App Data Backup & Restore
 backup-intro = This exports and imports application data. It never exports or touches your identity secret key.
 backup-separate-note = Each bundle below is signed by you when it is exported, and is refused on import if it was changed. An encrypted backup of everything, including your identity, is made with `roymctl roym backup create`.
+backup-evidence-note = The exchange's evidence records are not in these files; `roymctl roym backup create` saves them.
 backup-bundle-profile = Profile, contacts, and safety records
 backup-bundle-conversation = Conversations and messages
 backup-bundle-catalog = Listings
