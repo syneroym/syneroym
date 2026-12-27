@@ -265,3 +265,163 @@ The reader marks an item that fails as `failed`, also for a withdrawal. Define t
 *Fix.* Say what counts as one signed record, also halves that are checked twice. T19's page holds responses, withdrawals and EEP records. Measure again when stage 1 is ready.
 
 *Status:* Fixed (15181c87): what counts is stated (D-G1b-14); new step S4a measures the whole path; T19.
+
+## Code review round 1 — Claude Opus 5.6 (Claude Code), 2026-12-27
+
+Reviewed at `3e21d033`. The base is `main` at `d4a3a165`. This is PR 1 of 2: steps S0 to S12. The client half and the `transaction` part (PR 2) are not in the diff and were not reviewed. Line numbers are at `3e21d033`.
+
+**Counts: 0 blockers, 4 major, 7 minor. 11 open.**
+
+### What was checked and found correct
+
+- **Wire surface.** The five new methods have the planned rules: `exchange.evidence` is `Open`, the other four are `VerifiedOnly`. None of them can be queued. Four methods have an owner-only row in the router.
+- **Order of the publish checks.** It is the order of D-G1b-6. The first failing check gives the code.
+- **Writes and repair (D-G1b-4).** The order is text, key row, list row. Of two writes at once, one wins, and the loser gets no receipt. The next write repairs a write that a crash stopped.
+- **EEP records (D-G1b-15).** The parties, the roles and the signers are compared for a version, a demand and a decline. A test covers each line.
+- **Responses and withdrawals.** Only the subject answers, and only the publisher withdraws. A second withdrawal is a no-op.
+- **Settings.** An absent `evidence_members_only` keeps the stored value.
+- **Retention, export and import.** The export walks the key rows. A removed key and a replaced id are still refused after an import.
+- **Reads.** The totals and the counterparty sets leave out removed records. The page limit, the cursor and the 768 KiB cap are right.
+- **Test host.** `patch`, `aggregate` and a paged `query` give the same answers as the real data layer. A test compares them.
+- **Code that existed before.** `giver_did` and `names` in `not_received.rs` changed only their visibility. The code that moved from `helpers.rs` to `volatile.rs` is the same.
+- **Change docs.** The three other change docs do not change in this part. That is right: the EM-19 line is about `exchange.read-evidence`, which is PR 2. The deviations are in the RP doc, which owns the rules.
+- **Numbers.** `roym_core` and `roym_exchange` run 1318 tests (1061 and 257), and all passed here. The size test prints 47 094, 58 845 and 61 245 bytes. Both match `status.md`. The web, Hub and two-node counts were not run again.
+- **Gates run here.** File lengths, lint suppressions, duplication, module layout, dependency versions and planning references pass.
+
+### CI
+
+CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/runs/52124608163)). `Lints, licenses & checks` fails (R1), `Playwright E2E` fails (R2), and `Test 1/6` fails (R5). `Test 2/6` to `Test 6/6` pass. All three failures come from this branch.
+
+### New findings
+
+#### R1 — major — The dependency gate fails
+
+*Where:* [Cargo.toml:24](../../../../crates/roym_core/Cargo.toml#L24) and the gate in [main.rs:187](../../../../xtask/src/main.rs#L187).
+
+*Problem.* `syneroym-roym-core` now has `syneroym-identity` and `z32` in `[dependencies]`. They are optional, and only the feature `test-host` uses them. `cargo xtask check-roym-deps` reads the names only, and refuses both.
+
+*Failure case.* The gate prints "contains unallowed dependency" for both names, in CI and on a local run. So `mise run verify` cannot pass. The PR text says that the checks are clean.
+
+*Fix.* Teach the gate one exception: a dependency of `roym_core` that is `optional = true` and that only the feature `test-host` turns on. Do not add the two names to the shared list, because then every Roym service could use them. Correct the PR text.
+
+*Status:* Open
+
+#### R2 — major — The new backup line breaks a Hub end-to-end test
+
+*Where:* [backup.ts:88](../../../../crates/roym_web/ui/src/screens/backup.ts#L88).
+
+*Problem.* The new line uses the class `backup-separate-note`, which the line above it has already. The Playwright test finds the first note by this class, and now it finds two elements.
+
+*Failure case.* "8. backup tab" in `roym-hub.spec.ts` fails in 3 of 3 tries. Also, the plan (B12) puts the line under the exchange bundle. It is above all bundles now, so a reader does not see which file it is about.
+
+*Fix.* Give the line its own class, and put it in the row of the exchange bundle. Check its text in the same test.
+
+*Status:* Open
+
+#### R3 — major — A subject can lose the right to replace its response
+
+*Where:* [respond.rs:47-52](../../../../crates/roym_exchange/src/app/evidence/respond.rs#L47).
+
+*Problem.* Two rules work against each other. The snapshot in a new response must be newer than the one in the evidence record. And a new response with no snapshot is "older" when the stored response had one. After the publisher adds the same snapshot to its own record, no response can pass both rules.
+
+*Failure case.* The evidence has a snapshot with `seq` 4. The subject answers with `seq` 5. The publisher replaces its record with `seq` 5. Now the subject wants to correct its text. No snapshot, `seq` 4 and `seq` 5 all give `older-record`. Only `seq` 6 passes, and only the writer can sign it. When the publisher is the writer and the deal has ended, there is no `seq` 6. The old response stays for ever, against RP-8 ("a new response replaces the old one"). A temporary test showed all four results.
+
+*Fix.* Skip the `is_older` check when the evidence record's `snapshot_seq` is at least the stored `response_snapshot_seq`. The evidence then shows that report already. Add a test with this order of calls, and write the rule in RP-8.
+
+*Status:* Open
+
+#### R4 — major — A response that the owner removed leaves no marker
+
+*Where:* [remove.rs:104-110](../../../../crates/roym_exchange/src/app/evidence/remove.rs#L104) and [read.rs:203](../../../../crates/roym_exchange/src/app/evidence/read.rs#L203).
+
+*Problem.* To clear a removed subject's response, the code sets all four response fields to `null`. The read then shows `response: null`, as if the subject never answered. RP-40 says that the marker is visible "in every read". The developer guide says that the read still shows the record's place. D-G1b-9 of the plan says to clear the fields, so the plan and the RP doc disagree. No deviation says so.
+
+*Failure case.* An owner removes a subject who answered a bad record. `exchange.remove-signer` clears up to 200 rows in the same call, so the response is gone at once. Readers see an unanswered record, and nothing shows what the owner did. A temporary test showed `response: null` right after the call.
+
+*Fix.* Delete only the text, and keep the response fields. Mark the row, for example with `response_removed: 1`, so that the clearing step does not find it again. `item` then shows the response with `removed_at_secs` and no text, as it does for a withdrawal. Change `removing_the_subject_takes_only_its_response`, which expects the empty fields now, and read the record in it. Correct D-G1b-9.
+
+*Status:* Open
+
+#### R5 — minor — A backup test fails when a second passes
+
+*Where:* [backup.rs:176](../../../../crates/roym_exchange/src/app/evidence/tests/backup.rs#L176) (test).
+
+*Problem.* `an_import_brings_back_nothing_that_was_removed_or_replaced` publishes a record inside `work_deal_with_record`. Then it signs the record again to learn its id. The fixture signs with the current time, so the second record has another id when a second has passed.
+
+*Failure case.* CI `Test 1/6` failed with `not-latest` at line 179. The product code is right.
+
+*Fix.* Return the published envelope from the helper and use its id. Or let the fixture read the time once for each deal.
+
+*Status:* Open
+
+#### R6 — minor — An exchange that cannot sign uses up the daily limits
+
+*Where:* [publish.rs:52](../../../../crates/roym_exchange/src/app/evidence/publish.rs#L52), [respond.rs:53](../../../../crates/roym_exchange/src/app/evidence/respond.rs#L53) and [withdraw.rs:46](../../../../crates/roym_exchange/src/app/evidence/withdraw.rs#L46), before [store.rs:319](../../../../crates/roym_exchange/src/app/evidence/store.rs#L319).
+
+*Problem.* The daily counters go up before `require_signing` runs. The Deviations and test T8 say that a refused record uses no budget.
+
+*Failure case.* The certificate of the exchange has expired. A sender gets `retry-later` and tries again, as it should. After 20 tries it gets `rate-limited`. When the owner renews the certificate, the sender must still wait for the next day. The tries also count in the 2 000 a day for all signers. A temporary test showed `rate-limited` on try 21, with nothing stored.
+
+*Fix.* Call `require_signing` before the counters. Let `with_no_way_to_sign_nothing_is_stored` also check that `WIRE_SLOTS` is empty.
+
+*Status:* Open
+
+#### R7 — minor — The clearing of removed signers ignores the time limit
+
+*Where:* [retention.rs:50](../../../../crates/roym_exchange/src/app/evidence/retention.rs#L50) and [remove.rs:57](../../../../crates/roym_exchange/src/app/evidence/remove.rs#L57).
+
+*Problem.* The Deviations say that retention has 500 ms of each drive. `clear_pending` gets no deadline. It can clear 200 rows, with up to 3 writes for each. The feed and the matching run after it, in the same call of 5 s.
+
+*Failure case.* The owner removes a flood of some thousand records on a slow device. Each drive then spends its time here, and the feed gets less time or none. This was not measured.
+
+*Fix.* Give `clear_pending` the deadline, and stop between two rows. `exchange.remove-signer` can pass its own limit.
+
+*Status:* Open
+
+#### R8 — minor — The living docs say that the responder can withdraw
+
+*Where:* [developer-guide.md:2027](../../../developer-guide.md#L2027) ("the publisher or the responder a **withdrawal**") and [system-architecture.md:1048](../../../system-architecture.md#L1048) ("each writer a **withdrawal**"). The PR text says the same.
+
+*Problem.* Only the publisher can withdraw, and only its evidence record (RP-9). The code does this, and `only_the_publisher_withdraws` proves it.
+
+*Failure case.* A developer builds a "withdraw my response" button from the guide. The exchange answers `no-such-record`.
+
+*Fix.* Say in the three places that the publisher can withdraw its evidence record, and that a response can only be replaced.
+
+*Status:* Open
+
+#### R9 — minor — Some refusals have no `data.code`
+
+*Where:* [read.rs:37](../../../../crates/roym_exchange/src/app/evidence/read.rs#L37), [remove.rs:36](../../../../crates/roym_exchange/src/app/evidence/remove.rs#L36), and [backup.rs:56, 248, 284, 287, 322, 329 and 331](../../../../crates/roym_exchange/src/app/evidence/backup.rs#L56).
+
+*Problem.* The exit criteria of the plan say that every refusal of the new methods has a `data.code`, and that the developer guide lists it. These refusals have a message only.
+
+*Failure case.* Another node calls `exchange.evidence` with an empty `subject_did`. It gets a sentence and no code to act on.
+
+*Fix.* Use `refused` with a code, at least for `exchange.evidence`, which is on the wire. Then add the codes to the guide. Or limit the exit criterion, and the sentence in the guide, to the refusals of a record.
+
+*Status:* Open
+
+#### R10 — minor — The change doc has old size numbers
+
+*Where:* [change.md:316](../../changes/roym-reputation/change.md#L316).
+
+*Problem.* The doc says that the size test measured 48 491 bytes, and 59 994 bytes with 8 EEP versions. This branch wrote the test again. It now prints 47 094 and 58 845, and also 61 245 with 16 failures.
+
+*Failure case.* A reader who plans the limits of PR 2 uses numbers that no test gives, and does not see the largest case. That case leaves about 4 300 bytes.
+
+*Fix.* Write the three new numbers in the doc.
+
+*Status:* Open
+
+#### R11 — minor — The field `counted` is stored and never read
+
+*Where:* [rows.rs:154](../../../../crates/roym_exchange/src/app/evidence/rows.rs#L154) and [store.rs:108](../../../../crates/roym_exchange/src/app/evidence/store.rs#L108).
+
+*Problem.* `counted` is always 1. The totals count rows with `"$sum": 1`, and only tests read the field. The comment above the struct speaks of three numbers, and there are four.
+
+*Failure case.* A developer sets `counted` to 0 to leave a record out of the totals. Nothing changes.
+
+*Fix.* Remove the field.
+
+*Status:* Open
