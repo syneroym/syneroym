@@ -132,7 +132,11 @@ fn resolve_recovery_key(
     anyhow::bail!("either --recovery-key or --recovery-key-file must be provided")
 }
 
-pub(super) async fn handle_backup(
+/// Runs one `roym backup` command.
+///
+/// # Errors
+/// When a file, the archive or a call to the node fails.
+pub async fn handle_backup(
     cmd: &BackupCommands,
     dir: &Path,
     run_as: Option<&str>,
