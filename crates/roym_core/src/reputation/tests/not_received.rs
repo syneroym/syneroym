@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    commitment_failure::FailureReason,
     deal::{
         Commitment, DealTerms, LocalText,
         transition::{CommitmentState as State, TRACK_WINDOW_SECS},
@@ -9,6 +10,7 @@ use crate::{
         resolve::{self, Resolution},
     },
     lang::LangTag,
+    presentation::FailureView,
     progress::CommitmentProgress,
     record::{RECORD_PAYMENT_ACKNOWLEDGEMENT, RECORD_PAYMENT_REQUEST},
     reputation::{
@@ -144,6 +146,30 @@ fn the_publishers_own_confirmation_refuses_every_state() {
         let view = view_with_snapshot(state);
         assert!(check(&view, &[own], COUNTERPARTY, OVERDUE, "c1").is_err(), "{state:?}");
     }
+}
+
+fn failed_by(state: State, signer: &str) -> PresentationView {
+    let mut view = view_with_snapshot(state);
+    view.failures.push(FailureView {
+        record_id: "rec_failure".to_string(),
+        issuer: signer.to_string(),
+        commitment_id: "c1".to_string(),
+        reason: FailureReason::EepClaimed,
+        issued_at_secs: 2_900,
+    });
+    view
+}
+
+/// The receiver signs the failure of a return. A snapshot of another state
+/// does not remove that signature.
+#[test]
+fn the_publishers_own_failure_refuses_every_state() {
+    for state in ALL_STATES.iter().copied().chain([State::Reinstated]) {
+        let own = failed_by(state, COUNTERPARTY);
+        assert!(check(&own, &[], COUNTERPARTY, OVERDUE, "c1").is_err(), "{state:?}");
+    }
+    let theirs = failed_by(State::Failed, AUTHOR);
+    assert_eq!(check(&theirs, &[], COUNTERPARTY, OVERDUE, "c1"), Ok(()));
 }
 
 #[test]

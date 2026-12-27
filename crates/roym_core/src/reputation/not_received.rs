@@ -43,6 +43,7 @@ pub fn check_not_received(
         .ok_or(ProofError::NotReceivedInvalid)?;
     if giver_did(input.view, commitment) == input.publisher_did
         || publisher_confirmed(input, commitment_id)
+        || publisher_signed_failure(input, commitment_id)
         || !state_allows(input, commitment, subject)
     {
         return Err(ProofError::NotReceivedInvalid);
@@ -68,6 +69,17 @@ fn publisher_confirmed(input: &NotReceivedInput<'_>, commitment_id: &str) -> boo
             && !is_payment_request(input.view, &s.record_id)
     });
     receiver_half || signed_version_of(input, commitment_id, input.publisher_did)
+}
+
+/// Whether the record holds the publisher's own signed failure of the
+/// commitment. A failure counts against its signer, so the signer cannot also
+/// say that the other party did not deliver.
+fn publisher_signed_failure(input: &NotReceivedInput<'_>, commitment_id: &str) -> bool {
+    input
+        .view
+        .failures
+        .iter()
+        .any(|f| f.commitment_id == commitment_id && f.issuer == input.publisher_did)
 }
 
 fn is_payment_request(view: &PresentationView, record_id: &str) -> bool {
