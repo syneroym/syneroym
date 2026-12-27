@@ -273,7 +273,7 @@ async fn the_drive_polls_the_oldest_read_first() {
         );
     }
 
-    let out = drive::drive(&host, NoParams {}).await.unwrap();
+    let out = drive::drive_at(&host, at).await.unwrap();
     assert_eq!(out.polled, 50);
     assert!(out.again, "the run bound stopped it");
     for n in 0..50u64 {
