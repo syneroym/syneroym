@@ -337,3 +337,84 @@ Plan reviewed: at `041231d4`. The fixes are in `64567f49`. This round checks P2 
 
 No change. All six are answered, and I raise no new one.
 
+
+## Code review round 1 — Claude Opus 5.6 (Claude Code), 2026-12-28
+
+Reviewed at `e6b6d3c8`. The base is `main` at `15951cea`. This is PR 1 of 2: steps S0 to S5 (stages 1 and 2). The outcome form, the records and the story (stages 3 to 5) are not in the diff and were not reviewed. Line numbers are at `e6b6d3c8`.
+
+**Counts: 0 blockers, 1 major, 3 minor. 4 open.**
+
+### What was checked and found correct
+
+- **The as-listed rule (D-G1c-3, B1).** One line in `same_terms`. The reason stays `terms-differ`. The test covers the five rows, and a quote that is shown can still be accepted by hand.
+- **`transaction.outcome` (D-G1c-2, B2).** The answer has the planned fields and no signed text. It takes the owner from `owner_did`, so it works with an expired certificate. It writes no row. Off the node it answers `-32013`, on both builds.
+- **`may_list`.** It runs the exchange's own checks. The change of `check_as_the_exchange_does` only moves code: same checks, same order, same errors. I also tried an EEP promise in a copy of the code: with the signed version the list is empty and `publish-outcome` refuses; without it the id is listed and `publish-outcome` takes it.
+- **The notice (D-G1c-4, B3, B4).** It stands in the three Accept places, and only when the person can accept. All six rows of the table are there. The person's own label comes first, from the module's own read. A failed answer is asked again. Accept is never blocked.
+- **The notice cannot be fed a false value from inside the quote.** The node drops unknown fields of a quote before it stores the card, so a quote cannot bring its own `quote_author_did`. A hidden field with the name `home_exchange` is refused when the card is filed. The owner's DID is still the exchange's own statement, as the RP doc says.
+- **`foundAt` (D-G1c-9, B8).** All five places in `screens/shop.ts`, both buttons of the hit card, the exchange's own list, **Matches** and the offering page carry it. There is no other place that builds a `ShopTabState` or an `OfferingState`.
+- **No Forward on a quote card (B7).** The two other forward places accept only `intent` and `profile`, by type. A received quote is still drawn. No code or text of the old warning is left.
+- **Nothing outside the plan** in the changed function bodies. No file under `crates/roym_exchange/src` changed. No wire method changed.
+- **Change docs.** The RP doc has the deviations of section 2.3 that belong to this part. The EM and VX docs have the new test names, and the EM sentence about an absent `home_exchange` is corrected. Each one is in the doc that owns the rule.
+- **Living docs and backlog.** The changed sentences are true for this part. "No Hub screen shows these records yet" stays, and it is still true.
+- **Numbers.** `roym-transaction` runs 450 tests, all passed, and Hub `npm test` runs 1 210 tests in 127 files, all passed. Both match `status.md`. The one skipped test of `roym-web` is an ignored measurement that was there before. I did not run the `roym-web` tests, the demo or the size builds again.
+
+### CI
+
+CI on `e6b6d3c8` ([run](https://github.com/syneroym/syneroym/actions/runs/52290635812)) was not finished when this round was written. `Lints, licenses & checks` and `Playwright E2E` passed. `Test 1/6` to `Test 6/6` were still running, so **CI does not yet prove the Rust suite**. The push of this review stops that run and starts a new one on the same code. The next round must read the result of the new run.
+
+### New findings
+
+#### R1 — major — A test that has nothing to do with Forward was deleted
+
+*Where:* [messages_feed.test.ts:315](../../../../crates/roym_web/ui/src/screens/messages_feed.test.ts#L315), the end of "a feed redraw keeps the other open work". Commit `2cab475d`.
+
+*Problem.* The commit removes three tests. Two are about the forward of a quote, and that is right. The third is "does not drop the feed listener when an event arrives during the initial load". It uses no quote and no Forward. It came with the as-listed work (`aa25961b`), and the behaviour it protects is still in [messages.ts:309](../../../../crates/roym_web/ui/src/screens/messages.ts#L309). No other test in the file sends an event during the first load. The commit message, the PR text and the change docs do not say that it is gone.
+
+*Failure case.* A later change makes the Messages screen drop its feed listener when an event arrives while the list loads. New messages then do not show until the person opens the screen again, and no test fails. Part 2 of this slice changes the redraw of the same screen.
+
+*Proof.* I ran the old test on this branch from a temporary file. It passes with no change.
+
+*Fix.* Put the test back, word for word, from `main`.
+
+*Status:* Open
+
+#### R2 — minor — The notice shows nothing while it waits, and nothing at all when its script does not load
+
+*Where:* [home_notice_slot.ts:9](../../../../crates/roym_web/ui/src/reputation/home_notice_slot.ts#L9), [home_notice.ts:78](../../../../crates/roym_web/ui/src/reputation/home_notice.ts#L78).
+
+*Problem.* Two cases leave the place above **Accept** empty, with no sign that something is missing:
+
+1. The exchange has not answered yet. The node waits up to 2 seconds for it. The deal's exchange is known from the start, but the Hub does not name it.
+2. The lazy script does not load. The `import()` has no `catch`, so the place stays empty for as long as the screen is open.
+
+*Failure case.* The node gets a new Hub version while a person has the page open. The old script file is gone. The person opens a chat with an offer, sees no notice, and accepts. RP-44 says that the Hub shows where opinions go before Accept. In case 1, a quick person also accepts with no notice, and the late text moves the **Accept** button down.
+
+*Proof.* Two temporary tests: the box has no text while `exchange.probe-info` waits, and the slot stays empty with an unhandled rejection when the import fails.
+
+*Fix.* The slot draws one line at once, and the notice replaces it: "Opinions about this deal will be published at <short address>. Checking who runs it…", or the "names no exchange" line when there is none. When the import fails, the slot shows `home-notice-unchecked` with the short address. Test both cases.
+
+*Status:* Open
+
+#### R3 — minor — No test fails when `may_list` ignores the EEP versions
+
+*Where:* [status.rs:243](../../../../crates/roym_transaction/src/app/tests/outcome/status.rs#L243) (`cases`), [evidence.rs:130](../../../../crates/roym_transaction/src/app/outcome_ops/evidence.rs#L130).
+
+*Problem.* T3 asks for "every case of RP-12". Case (b) also looks at EEP versions. Every case of the test has a `fulfilment` commitment and no EEP, also the ones with the states `issued`, `closed` and `reinstated`.
+
+*Failure case.* I gave the rule an empty list in place of `&eeps.versions`, in a copy of the code. All 450 tests of the crate still pass. With such a mistake the form of part 2 shows "I did not receive this" for a promise that the other person signed, and **Publish** is then refused with `not-received-invalid`.
+
+*Fix.* Add two cases with an `eep-issue` commitment that the other party gives and a snapshot that says `issued`. With the signed version held, `may_list` is empty and `publish-outcome` refuses. Without it, the id is listed and `publish-outcome` takes it. `rig_with_issue` in `tests/outcome/eeps.rs` already builds the first one.
+
+*Status:* Open
+
+#### R4 — minor — The parity test and the shape files only see an empty `may_list`
+
+*Where:* [dual_build_parity/evidence.rs:237](../../../../crates/roym_web/tests/dual_build_parity/evidence.rs#L237), [transaction_outcome.json:3](../../../../crates/roym_web/tests/method_shapes/transaction_outcome.json#L3).
+
+*Problem.* `hold_formed_deal` makes a new deal with no claim, so nothing may be listed. Scenario 351 compares an empty list with an empty list. The shape file has `"may_list": []`, which does not say what an item is.
+
+*Failure case.* A change turns the items from ids into objects. The Hub of part 2 reads ids and draws no box, or a wrong one. The shape file still matches. The parity run also never shows that the WASM build can list an id.
+
+*Fix.* Let the deal of scenario 351 and of `outcome_shapes` have one commitment that may be listed, for example a deal whose halves were signed more than 30 days ago. Check in scenario 351 that both builds answer that id. The shape file then has `["string"]`.
+
+*Status:* Open
