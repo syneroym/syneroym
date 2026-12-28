@@ -1,0 +1,239 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readDemoEnv } from '../demo-nodes';
+import {
+  closeEverything,
+  conversationWith,
+  ensureOwnSynOrg,
+  fetchAgreement,
+  findListingHit,
+  hubMessage,
+  loginWithDelegatedKey,
+  openAgreementPanel,
+  openConversation,
+  openMessages,
+  publishListing,
+  rpcCall,
+  sendQuote,
+  sendRequestFromForm,
+  threadMessage,
+} from '../hub-helpers';
+import { DELIVERY_WAIT_MS, newSession, requireEnv, step } from './steps';
+
+const SCRIPT = '20-roym-setup.sh';
+
+/**
+ * How long a signed record takes to be accepted. The home exchange signs its
+ * receipt on a timer, and the sender asks again on a timer, so it is a few
+ * minutes.
+ */
+const SEND_WAIT_MS = 240_000;
+
+test.describe.configure({ mode: 'serial' });
+
+/** Press "Check again" in a deal panel until it shows what is expected. */
+async function checkUntil(panel: Locator, expected: () => Promise<void>) {
+  await expect(async () => {
+    const check = panel.locator('.outcome-actions .outcome-check');
+    await expect(check).toBeEnabled({ timeout: 30_000 });
+    await check.click();
+    await expect(panel.locator('.outcome-reading')).toHaveCount(0, { timeout: 30_000 });
+    await expected();
+  }).toPass({ timeout: SEND_WAIT_MS, intervals: [10_000] });
+}
+
+/** Open the outcome part of a deal panel and wait until it was read. */
+async function openOutcome(page: Page, quoteRecordId: string): Promise<Locator> {
+  await page.bringToFront();
+  const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
+  await panel.locator('.outcome-open').click();
+  await expect(panel.locator('.outcome-actions')).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+  await expect(panel.locator('.outcome-reading')).toHaveCount(0, { timeout: DELIVERY_WAIT_MS });
+  return panel;
+}
+
+/** Search no exchange yet, so that the one added next is where an offering is found. */
+async function forgetExchanges(page: Page) {
+  const listed = await rpcCall(page, 'exchange.sources', {});
+  for (const source of (listed.result?.sources ?? []) as Array<{ did: string }>) {
+    await rpcCall(page, 'exchange.remove-source', { did: source.did });
+  }
+  await page.reload();
+}
+
+test('Roym evidence story: Alice publishes how a deal ended and Bob answers', async ({ browser, page }, testInfo) => {
+  // Three records each wait for the timers of both nodes.
+  test.setTimeout(900_000);
+  const env = readDemoEnv();
+  const need = (key: string) => requireEnv(env, key, SCRIPT);
+  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), addr: need('ALICE_ADDR') };
+  const bob = {
+    hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
+    exchangeDid: need('BOB_EXCHANGE_DID'), shopAddr: need('BOB_SHOP_ADDR'),
+  };
+
+  const runTag = Date.now().toString(36);
+  const category = 'language-lessons';
+  const listingTitle = `Tamil lessons (${runTag})`;
+  const enquiryText = `Tamil lessons for my daughter (${runTag})`;
+  const quoteScope = `Tamil lessons (${runTag})`;
+  const answerText = `I gave the lesson on Sunday (${runTag})`;
+  let listingId = '';
+  let quoteRecordId = '';
+
+  const bobSession = await newSession(browser, testInfo);
+  const bobPage = await bobSession.newPage();
+
+  try {
+    await step(bobPage, "Bob's screen: publish an offering at his exchange", async () => {
+      await bobPage.goto(bob.hub);
+      await bobPage.waitForLoadState('networkidle');
+      await loginWithDelegatedKey(bobPage, bob.key);
+      await ensureOwnSynOrg(bobPage, bob.exchangeDid, category, 'en');
+      listingId = await publishListing(
+        bobPage, listingTitle, category, bob.exchangeDid, 'en', undefined, bob.addr,
+        undefined, bob.shopAddr,
+      );
+    });
+
+    await step(page, "Alice's screen: find it, open its page and ask", async () => {
+      await page.goto(alice.hub);
+      await page.waitForLoadState('networkidle');
+      await loginWithDelegatedKey(page, alice.key);
+      await forgetExchanges(page);
+      const hit = await findListingHit(page, bob.exchangeDid, category, listingId, listingTitle, 'en');
+      await hit.locator('.hit-open').click();
+      await expect(page.locator('.shop-offering-title')).toContainText(listingTitle, {
+        timeout: DELIVERY_WAIT_MS,
+      });
+      await page.locator('.shop-offering-ask').click();
+      await expect(page.locator('.request-form')).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await sendRequestFromForm(page, enquiryText);
+    });
+
+    await step(bobPage, "Bob's screen: quote one lesson for 100 INR", async () => {
+      await bobPage.bringToFront();
+      await openMessages(bobPage);
+      await openConversation(bobPage, alice.addr);
+      await expect(threadMessage(bobPage, enquiryText)).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await sendQuote(bobPage, enquiryText, {
+        scope: quoteScope,
+        give: 'One lesson, one hour',
+        currency: 'INR',
+        amount: '100',
+        payee: bob.did,
+      });
+    });
+
+    await step(page, "Alice's screen: see where opinions will go, then accept", async () => {
+      await page.bringToFront();
+      const quote = threadMessage(page, quoteScope);
+      await expect(quote).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await expect(quote.locator('.home-notice-warning')).toHaveText(
+        hubMessage('en', 'home-notice-other-runs'),
+        { timeout: DELIVERY_WAIT_MS },
+      );
+      await quote.locator('.accept-quote-button').click();
+      const aliceConversation = await conversationWith(page, bob.addr);
+      await expect
+        .poll(
+          async () => {
+            quoteRecordId = (await fetchAgreement(page, aliceConversation, runTag))?.quote_record_id ?? '';
+            return quoteRecordId;
+          },
+          { timeout: DELIVERY_WAIT_MS },
+        )
+        .not.toBe('');
+    });
+
+    await step(bobPage, "Bob's screen: say that he gave everything", async () => {
+      await bobPage.bringToFront();
+      const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
+      await closeEverything(panel, 'giver', DELIVERY_WAIT_MS);
+      const aliceConversation = await conversationWith(page, bob.addr);
+      await expect
+        .poll(
+          async () => {
+            await rpcCall(page, 'transaction.sync', { conversation: aliceConversation });
+            const agreement = await fetchAgreement(page, aliceConversation, runTag);
+            return agreement?.commitments.map((c) => c.state);
+          },
+          { timeout: DELIVERY_WAIT_MS },
+        )
+        .toContain('claimed');
+    });
+
+    await step(page, "Alice's screen: publish that the lesson did not arrive", async () => {
+      const panel = await openOutcome(page, quoteRecordId);
+      await panel.locator('.outcome-publish').click();
+      const form = panel.locator('.outcome-publish-form');
+      await expect(form.locator('.outcome-owner-warning')).toContainText(
+        hubMessage('en', 'home-notice-other-runs'),
+        { timeout: DELIVERY_WAIT_MS },
+      );
+      const boxes = form.locator('.outcome-boxes input');
+      await expect(boxes).toHaveCount(1);
+      await boxes.check();
+      await form.locator('.outcome-send').click();
+      await expect(form).toHaveCount(0, { timeout: 30_000 });
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.outcome-row-evidence .outcome-state').first()).toHaveText(
+          hubMessage('en', 'outcome-published'),
+          { timeout: 2_000 },
+        );
+      });
+    });
+
+    await step(bobPage, "Bob's screen: read Alice's record and answer it", async () => {
+      const panel = await openOutcome(bobPage, quoteRecordId);
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.evidence-record-line-disputed')).toBeVisible({ timeout: 2_000 });
+      });
+      await panel.locator('.outcome-answer').click();
+      const form = panel.locator('.outcome-response-form');
+      await form.locator('.outcome-response-text').fill(answerText);
+      await form.locator('.outcome-send').click();
+      await expect(form).toHaveCount(0, { timeout: 30_000 });
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.outcome-row-response .outcome-state').first()).toHaveText(
+          hubMessage('en', 'outcome-answer-published'),
+          { timeout: 2_000 },
+        );
+      });
+    });
+
+    await step(page, "Alice's screen: see the answer and take her record back", async () => {
+      await page.bringToFront();
+      const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.evidence-record-answer-text')).toContainText(answerText, {
+          timeout: 2_000,
+        });
+      });
+      await panel.locator('.outcome-withdraw').click();
+      const form = panel.locator('.outcome-withdraw-form');
+      await form.locator('.outcome-withdraw-label').selectOption('settled-otherwise');
+      await form.locator('.outcome-send').click();
+      await expect(form).toHaveCount(0, { timeout: 30_000 });
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.outcome-row-withdrawal .outcome-state').first()).toHaveText(
+          hubMessage('en', 'outcome-taken-back'),
+          { timeout: 2_000 },
+        );
+      });
+    });
+
+    await step(bobPage, "Bob's screen: the record shows that Alice took it back", async () => {
+      await bobPage.bringToFront();
+      const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
+      const label = hubMessage('en', 'record-label-settled-otherwise');
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.evidence-record')).toContainText(
+          `${hubMessage('en', 'outcome-taken-back')}: ${label}`,
+          { timeout: 2_000 },
+        );
+      });
+    });
+  } finally {
+    await bobSession.close();
+  }
+});
