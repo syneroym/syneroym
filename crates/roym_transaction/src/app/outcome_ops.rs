@@ -94,6 +94,9 @@ pub(crate) async fn withdraw<H: AppHost>(host: &H, input: WithdrawInput) -> Repl
     if input.target != Target::Evidence {
         return Err(refusal("record-not-allowed"));
     }
+    // A withdrawal that arrives before its evidence record is refused for good,
+    // and the record would then be public without it.
+    state::ready(host, &deal.agreement, OutcomeKind::Evidence).await?;
     let prior = state::ready(host, &deal.agreement, OutcomeKind::Withdrawal).await?;
     sign_withdrawal(host, &deal, input.label, prior, principal).await
 }

@@ -101,6 +101,27 @@ async fn a_record_the_service_did_not_take_is_queued_by_the_drive() {
 }
 
 #[tokio::test]
+async fn a_withdrawal_waits_until_the_exchange_has_the_evidence_record() {
+    let rig = rig().await;
+    *rig.exchange_down.lock().unwrap() = true;
+    let evidence = rig.publish(&[]).await.unwrap();
+    assert_eq!(evidence.state, OutcomeState::NotQueued);
+    assert_eq!(rig.withdraw(Target::Evidence).await.unwrap_err(), "outcome-in-progress");
+
+    *rig.exchange_down.lock().unwrap() = false;
+    drive(&rig).await;
+    assert_eq!(row(&rig, OutcomeKind::Evidence).await.state, OutcomeState::Waiting);
+    assert_eq!(rig.withdraw(Target::Evidence).await.unwrap_err(), "outcome-in-progress");
+    assert_eq!(rig.sent.lock().unwrap().len(), 1, "only the evidence record was handed on");
+
+    rig.answer_about(&evidence.record_id, |send| send.state = SendState::Accepted);
+    drive(&rig).await;
+    let withdrawal = rig.withdraw(Target::Evidence).await.unwrap();
+    assert_eq!(rig.sent.lock().unwrap().len(), 2);
+    assert_eq!(record_id_of(&rig.last_sent()), withdrawal.record_id);
+}
+
+#[tokio::test]
 async fn a_send_that_the_service_lost_is_queued_again_or_stopped_without_a_text() {
     let rig = rig().await;
     let out = rig.withdraw(Target::Evidence).await.unwrap();

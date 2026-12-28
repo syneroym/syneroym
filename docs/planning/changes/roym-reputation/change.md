@@ -734,6 +734,11 @@ Each row is a rule of the overview or a sibling document that this design change
 - **The reader takes a receive time in the future as now.** The exchange chooses that time.
 - **The builder reads commitment failures from the ledger rows,** because it needs the record ids.
 - **The rule "one open record for a deal and kind" also holds for responses and withdrawals.**
+- **A withdrawal also waits for the evidence record of its deal.** While that record is
+  `not-queued` or `waiting`, `transaction.withdraw` answers `outcome-in-progress`. Without this, a
+  withdrawal could reach the home exchange first. It would be refused for good, and the record that
+  arrived later would be public without it. So a person cannot take back a record that is still on
+  its way, and cannot withdraw an accepted one while its replacement is on its way.
 - **A `-32602` answer of `exchange.send-reputation` stops the record.** Any other failure leaves it
   `not-queued`, and `transaction.drive` queues it again.
 - **An EEP record that does not pass its own check is left out** and named in `left_out`. It does

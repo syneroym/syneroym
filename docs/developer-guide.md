@@ -2069,7 +2069,7 @@ The person named by a write is the issuer of the envelope, not the caller. Sendi
 | `transaction.respond` | `{ agreement, target, author_did, text, records?, declines? }` | a response to what `author_did` published about this deal |
 | `transaction.withdraw` | `{ agreement, target, label }` | a withdrawal of what this node published about this deal |
 
-`target` is `evidence`; `opinion` is refused until opinions exist. `label` is `settled-otherwise`, `forgiven` or `complaint-withdrawn`. Each answers `{ record_id, left_out, state }`. `state` is `not-queued`, `waiting`, `accepted` or `stopped`. One record of each kind for one deal can be open (`not-queued` or `waiting`) at a time.
+`target` is `evidence`; `opinion` is refused until opinions exist. `label` is `settled-otherwise`, `forgiven` or `complaint-withdrawn`. Each answers `{ record_id, left_out, state }`. `state` is `not-queued`, `waiting`, `accepted` or `stopped`. One record of each kind for one deal can be open (`not-queued` or `waiting`) at a time. `transaction.withdraw` also waits for the evidence record of the deal: while that one is open it answers `outcome-in-progress`, because a withdrawal that reached the exchange first would be refused for good.
 
 The node chooses the records that go in. For each commitment this is the receiver's confirmation, or else the giver's claim, and the signed failure when there is one. `publish-outcome` adds the progress report when this node wrote the deal's quote. It also adds the EEP versions of the deal, with each demand and its decline. A demand with no decline goes in only for the EEP holder, and only while it is unanswered. `respond` takes `records` (at most 16 record ids) in place of the node's own choice, and `declines` names demands whose decline goes in. `left_out` names every record that did not go in. When a record would be too large (64 KiB) or hold more than 8 EEP records, EEP records leave first, then claims, then confirmations. The node runs the same checks as the exchange before it signs.
 
@@ -2099,7 +2099,7 @@ The outcome methods can be refused with these codes, with a `-32602` error, and 
 | --- | --- |
 | `deal-not-formed` | both halves of the agreement are not here |
 | `no-home-exchange` | the deal names no home exchange |
-| `outcome-in-progress` | a record of this kind for this deal is still on its way |
+| `outcome-in-progress` | a record of this kind for this deal is still on its way; for `transaction.withdraw`, also while the evidence record is |
 | `outcome-too-large` | too large, also with everything left out that can be left out |
 | `too-many-records` | more named records than a response holds |
 | `record-not-allowed` | `target` is `opinion` |
