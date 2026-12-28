@@ -762,6 +762,7 @@ Each row is a rule of the overview or a sibling document that this design change
   with 16 commitments stays under 64 KiB, so no such deal reaches them.
 - **The second two-node test stops the home exchange after the deal formed** and starts it again.
   The two nodes must both run for the deal to form.
+- **Demo story 50 also checks the notice before Accept.** The plan put every new story step in the second part of the Hub work. A person can see the notice now, so the story that accepts a quote shows it now.
 
 ## Close-out
 
