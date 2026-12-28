@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use syneroym_app_host::{AppHost, types::proxy::ProxyError};
 use syneroym_roym_core::{
-    admit, clock,
+    clock,
     envelope::Response,
     intent::MAX_SHOP_ADDRESS_LEN,
     method::{
@@ -24,10 +24,13 @@ use syneroym_roym_core::{
     person, services,
 };
 
-use super::super::{
-    client_sources,
-    evidence::{read, refused, sets},
-    remote_call, trust,
+use super::{
+    super::{
+        client_sources,
+        evidence::{read, refused, sets},
+        remote_call, trust,
+    },
+    is_this_node,
 };
 
 mod check;
@@ -60,10 +63,6 @@ fn check_address(exchange: &str) -> Result<(), Response> {
         return Err(Response::invalid_params("exchange must be a did:key within the length limit"));
     }
     Ok(())
-}
-
-async fn is_this_node<H: AppHost>(host: &H, exchange: &str) -> bool {
-    admit::service_id(host).await == exchange
 }
 
 /// The page that the exchange holds, not yet checked.

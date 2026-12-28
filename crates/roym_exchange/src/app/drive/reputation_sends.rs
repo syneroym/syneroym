@@ -9,7 +9,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::QueryOptions};
 use syneroym_roym_core::{
-    admit, clock,
+    clock,
     envelope::Response,
     method::{
         Reply, WireNoParams,
@@ -25,7 +25,10 @@ use super::super::{
     NODE_STATE, REPUTATION_SENDS, client_sources, ensure_coll,
     evidence::{publish, respond, withdraw},
     get_json, put_json, remote_call,
-    reputation_client::sends::{self, SendKind, SendRow},
+    reputation_client::{
+        is_this_node,
+        sends::{self, SendKind, SendRow},
+    },
     synorg,
 };
 
@@ -268,10 +271,6 @@ async fn write<H: AppHost>(host: &H, row: &mut SendRow, issuer: &str) -> Result<
     Ok(())
 }
 
-async fn is_this_node<H: AppHost>(host: &H, exchange: &str) -> bool {
-    admit::service_id(host).await == exchange
-}
-
 async fn write_here<H: AppHost>(
     host: &H,
     kind: SendKind,
@@ -292,7 +291,9 @@ async fn call<H: AppHost, O: DeserializeOwned>(
     params: &Value,
 ) -> Reply<O> {
     let frame = json!({ "method": method, "params": params }).to_string();
-    let raw = remote_call::call_remote(host, exchange, services::EXCHANGE, &frame, true)
+    // One attempt. Attempts that the router repeats can last longer than a
+    // drive may, and then nothing records the try. The send has its own pauses.
+    let raw = remote_call::call_remote(host, exchange, services::EXCHANGE, &frame, false)
         .await
         .map_err(|e| Response::internal_error(remote_call::unreachable_reason(&e)))?;
     if raw.len() > MAX_ANSWER_BYTES {
