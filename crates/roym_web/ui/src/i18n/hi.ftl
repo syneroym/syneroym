@@ -1588,7 +1588,7 @@ record-failed =
         [giver] देने वाले
        *[receiver] पाने वाले
     } ने हस्ताक्षर किए कि यह विफल रहा: { $reason }, { $date }
-record-report = { $state }. यह लिखने वाले की { $date } की रिपोर्ट है
+record-report = { $state }। यह लिखने वाले की { $date } की रिपोर्ट है
 record-nobody-signed = इस पर किसी ने कुछ हस्ताक्षर नहीं किए
 record-disputed = विवादित
 record-not-received = पाने वाला कहता है कि नहीं मिला
