@@ -9,7 +9,10 @@ use syneroym_app_host::{
     },
 };
 
-use crate::testing::TestHost;
+use crate::testing::{
+    TestHost,
+    aggregate::{self, apply_merge_patch},
+};
 
 impl AppDataLayer for TestHost {
     async fn create_collection(&self, schema: CollectionSchema) -> Result<(), DataLayerError> {
@@ -33,11 +36,21 @@ impl AppDataLayer for TestHost {
 
     async fn patch(
         &self,
-        _col: String,
-        _id: String,
-        _patch: Vec<u8>,
+        collection: String,
+        id: String,
+        patch: Vec<u8>,
     ) -> Result<(), DataLayerError> {
-        unimplemented!()
+        self.check_write_fault(&collection, &id)?;
+        let invalid = |e: serde_json::Error| DataLayerError::SchemaViolation(e.to_string());
+        let patch: serde_json::Value = serde_json::from_slice(&patch).map_err(invalid)?;
+        let mut store = self.storage.lock().unwrap();
+        let Some(payload) = store.get_mut(&collection).and_then(|col| col.get_mut(&id)) else {
+            return Err(DataLayerError::SchemaViolation(format!("record not found: {id}")));
+        };
+        let mut row: serde_json::Value = serde_json::from_slice(payload).map_err(invalid)?;
+        apply_merge_patch(&mut row, &patch);
+        *payload = serde_json::to_vec(&row).map_err(invalid)?;
+        Ok(())
     }
 
     async fn get(
@@ -151,10 +164,13 @@ impl AppDataLayer for TestHost {
 
     async fn aggregate(
         &self,
-        _col: String,
-        _pipe: String,
+        collection: String,
+        pipeline: String,
     ) -> Result<RawQueryResult, DataLayerError> {
-        unimplemented!()
+        self.check_read_fault(&collection, "*")?;
+        let store = self.storage.lock().unwrap();
+        let rows = store.get(&collection).into_iter().flat_map(|col| col.values());
+        aggregate::aggregate(rows, &pipeline)
     }
 
     async fn delete(&self, collection: String, id: String) -> Result<(), DataLayerError> {

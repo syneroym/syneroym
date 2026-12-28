@@ -262,6 +262,21 @@ neighbourhood.
   answering an enquiry it is the enquiry's `found_at` exchange, and only when
   the quote author's node published that offering there; otherwise the field
   is absent. It must be a `did:key`.
+- **Proof of formation:** the two receipt halves of a deal, one signed by each
+  party. They show that the deal formed.
+- **Evidence record:** a signed record that one party of a deal publishes at the
+  deal's home exchange about the other party. It holds the proof of formation and
+  what the deal shows about each commitment, with no hidden field.
+- **Not received:** the list in an evidence record of commitments that the other
+  party owed and the publisher says they did not get. It changes no deal state.
+- **Response:** the signed answer of the person an evidence record is about. It
+  is shown with that record.
+- **Withdrawal:** a signed record by which a writer takes back an evidence
+  record. The record and the withdrawal both stay visible.
+- **Exchange receipt:** the record that an exchange signs for each evidence
+  record, response or withdrawal that it accepts. It says when the exchange
+  received it. The writer gets it by sending the same record again, after the
+  exchange has signed it.
 - **`published_to`:** the client-half record of each exchange an intent was
   published to: one row per exchange with the published record id, publish
   time, whether it was withdrawn, and any pending or stopped withdrawal

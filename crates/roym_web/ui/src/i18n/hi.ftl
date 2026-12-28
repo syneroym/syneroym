@@ -341,6 +341,7 @@ setup-check-again = फिर जाँचें
 backup-title = ऐप डेटा का बैकअप और बहाली
 backup-intro = यह ऐप का डेटा एक्सपोर्ट और इम्पोर्ट करता है। यह आपकी पहचान की गुप्त कुंजी को कभी एक्सपोर्ट नहीं करता और न छूता है।
 backup-separate-note = नीचे हर बंडल एक्सपोर्ट के समय आपके हस्ताक्षर से बंद होता है, और बदला गया हो तो इम्पोर्ट पर मना कर दिया जाता है। आपकी पहचान समेत सब कुछ का एन्क्रिप्टेड बैकअप `roymctl roym backup create` से बनता है।
+backup-evidence-note = एक्सचेंज के साक्ष्य रिकॉर्ड इस फ़ाइल में नहीं हैं; `roymctl roym backup create` उन्हें सहेजता है।
 backup-bundle-profile = प्रोफ़ाइल, संपर्क और सुरक्षा के रिकॉर्ड
 backup-bundle-conversation = बातचीत और संदेश
 backup-bundle-catalog = लिस्टिंग

@@ -40,6 +40,10 @@ pub const RECORD_TYPES: &[(&str, u32)] = &[
     ("eep-decline", 1),
     ("eep-split-request", 1),
     ("eep-holdings-request", 1),
+    ("evidence", 1),
+    ("response", 1),
+    ("withdrawal", 1),
+    ("exchange-receipt", 1),
 ];
 
 pub const RECORD_PROFILE: &str = "profile";
@@ -65,6 +69,11 @@ pub const RECORD_EEP_DEMAND: &str = "eep-demand";
 pub const RECORD_EEP_DECLINE: &str = "eep-decline";
 pub const RECORD_EEP_SPLIT_REQUEST: &str = "eep-split-request";
 pub const RECORD_EEP_HOLDINGS_REQUEST: &str = "eep-holdings-request";
+pub const RECORD_EVIDENCE: &str = "evidence";
+pub const RECORD_RESPONSE: &str = "response";
+pub const RECORD_WITHDRAWAL: &str = "withdrawal";
+/// Signed by the home exchange's owner when it accepts a write.
+pub const RECORD_EXCHANGE_RECEIPT: &str = "exchange-receipt";
 /// Signed by the quote author's transaction service, not by a person, and
 /// deliberately absent from `RECORD_TYPES`: it is derived state that
 /// names its writer, never evidence of anything.

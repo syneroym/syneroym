@@ -5,6 +5,8 @@
     "publication_log": "number",
     "publications": "number",
     "published_to": "number",
+    "publishers": "number",
+    "removed_signers": "number",
     "settings": "number",
     "sources": "number",
     "trusted_authorities": "number",

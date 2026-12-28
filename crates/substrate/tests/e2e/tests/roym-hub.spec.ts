@@ -364,6 +364,9 @@ test.describe('Roym Hub', () => {
     await expect(page.locator('.backup-separate-note')).toContainText(
       'Each bundle below is signed by you when it is exported',
     );
+    await expect(
+      page.locator('.bundle-row[data-export="exchange.export"] .backup-evidence-note'),
+    ).toContainText("The exchange's evidence records are not in this file");
 
     // Each bundle exports on its own.
     const downloadPromise = page.waitForEvent('download');

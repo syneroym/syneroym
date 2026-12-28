@@ -57,7 +57,7 @@ Where the reputation change doc differs from the overview, its `## Deviations` s
 
 **Component size limits.** Each slice that changes a `roym_*` crate reports the size of every Roym component for `wasm32-wasip2`, before and after, from one build folder. Each slice plan states its size stops.
 
-- `exchange` is 2 813 438 bytes. The accepted limit is 2 816 120 bytes. G1b and G2 will pass it. The G1b plan estimates the growth of both slices, and the owner sets one new limit (reputation doc, open question 6).
+- `exchange` is 2 813 438 bytes. The accepted limit was 2 816 120 bytes. On 2026-12-27 the owner set one new limit for G1b and G2: 3 800 000 bytes on the Linux build after G2, with a stop at 3 560 000 bytes after G1b (reputation doc, open question 6). On 2026-12-28 the owner raised both: 4 200 000 bytes after G2, with a stop at 3 800 000 bytes after G1b.
 - The Hub main script stop is 112 640 bytes (`gzip -9`). The last value in M08F was 103 952.
 
 **Parity runs need a fresh WASM build.** Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
@@ -106,9 +106,9 @@ Change docs: roym-reputation, roym-agreements, roym-obligations.
 - The five wire methods and their checks. The exchange takes a record only when one party has, or had, a publication there.
 - The limits, retention, `exchange.remove-signer` and removal markers (W3).
 - Credential labels on records.
-- The local methods, the client read methods with their check limit, and the send queue with its reply call (W4).
-- The plan first estimates the `exchange` size growth of G1b and G2, and asks the owner for one new limit.
-- The plan decides if this is two PRs (server half, then client half).
+- The local methods, the client read methods with their check limit, and the send queue (W4).
+- The `exchange` size stays under the limits of section 1.
+- Two PRs: the server half, then the client half with `transaction`.
 - Criteria: `RP-1`, `RP-4`, `RP-5`; `RP-6` (EEP records part); `RP-7` (service part); `RP-8` to `RP-11`, `RP-40` to `RP-42`.
 - Needs: G1a.
 - Demo: none expected. G1c shows it.

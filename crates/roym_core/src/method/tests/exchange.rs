@@ -207,6 +207,7 @@ fn exchange_settings() -> ExchangeSettings {
         status_cache_secs: 900,
         friends: Vec::new(),
         max_hops: 1,
+        evidence_members_only: false,
     }
 }
 

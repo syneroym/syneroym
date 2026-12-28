@@ -78,6 +78,7 @@ fn exchange_settings_input_matches_settings_fields() {
         status_cache_secs: 900,
         friends: Vec::new(),
         max_hops: Some(1),
+        evidence_members_only: Some(true),
     };
     let input_json = serde_json::to_value(&input).unwrap();
     let settings = input.into_settings();
@@ -116,6 +117,22 @@ async fn saving_without_max_hops_keeps_the_stored_value() {
         friends,
         vec![FriendRef { address: "did:key:zFriend".to_string(), label: String::new() }]
     );
+}
+
+#[tokio::test]
+async fn saving_without_the_members_only_rule_keeps_the_stored_value() {
+    let host = TestHost::default();
+    let shown = async || info(&host, WireNoParams {}).await.unwrap().unwrap().evidence_members_only;
+    set_settings(&host, settings_input(&[], None)).await.unwrap();
+    assert!(!shown().await);
+
+    let mut members_only = settings_input(&[], None);
+    members_only.evidence_members_only = Some(true);
+    set_settings(&host, members_only).await.unwrap();
+    assert!(shown().await);
+
+    let kept = set_settings(&host, settings_input(&[], None)).await.unwrap();
+    assert!(kept.evidence_members_only);
 }
 
 #[tokio::test]

@@ -132,7 +132,11 @@ fn resolve_recovery_key(
     anyhow::bail!("either --recovery-key or --recovery-key-file must be provided")
 }
 
-pub(super) async fn handle_backup(
+/// Runs one `roym backup` command.
+///
+/// # Errors
+/// When a file, the archive or a call to the node fails.
+pub async fn handle_backup(
     cmd: &BackupCommands,
     dir: &Path,
     run_as: Option<&str>,
@@ -191,7 +195,9 @@ async fn handle_create(
     let identity_backup = backup::export(&identity, &recovery_key)?;
 
     let bundles = fetch_service_bundles(gateway_url, host, dir, run_as, ucan_path).await?;
-    let payload = serde_json::to_vec(&json!({ "bundles": bundles }))?;
+    let evidence_parts = fetch_evidence_parts(gateway_url, host, dir, run_as, ucan_path).await?;
+    let payload =
+        serde_json::to_vec(&json!({ "bundles": bundles, "evidence_parts": evidence_parts }))?;
     let now_secs = clock::now_secs();
     let aad = data_aad_bytes(ARCHIVE_VERSION, &subject_did, now_secs);
     let sealed_data = backup::seal(&payload, &recovery_key, ARCHIVE_INFO, &aad)?;
@@ -242,6 +248,63 @@ async fn fetch_service_bundles(
         bundles.insert((*svc).to_string(), bundle);
     }
     Ok(bundles)
+}
+
+/// The evidence records of an exchange do not fit one answer, so they are
+/// exported apart, in parts.
+async fn fetch_evidence_parts(
+    gateway_url: &str,
+    host: Option<&str>,
+    dir: &Path,
+    run_as: Option<&str>,
+    ucan_path: Option<&Path>,
+) -> Result<Vec<Value>> {
+    let mut parts = Vec::new();
+    let mut params = json!({});
+    loop {
+        let resp = session::rpc_call(
+            gateway_url,
+            host,
+            run_as,
+            ucan_path,
+            dir,
+            "exchange.export-evidence",
+            params,
+        )
+        .await
+        .context("failed to export the evidence records")?;
+        parts.push(resp.get("bundle").cloned().context("an evidence part has no bundle")?);
+        let Some(cursor) = resp.get("next_cursor").and_then(Value::as_str) else {
+            return Ok(parts);
+        };
+        params = json!({ "cursor": cursor });
+    }
+}
+
+/// An archive with no evidence parts restores as it is.
+async fn import_evidence_parts(
+    parts: &[Value],
+    gateway_url: &str,
+    host: Option<&str>,
+    dir: &Path,
+    run_as: Option<&str>,
+    ucan_path: Option<&Path>,
+) -> Result<()> {
+    for (at, bundle) in parts.iter().enumerate() {
+        let res = session::rpc_call(
+            gateway_url,
+            host,
+            run_as,
+            ucan_path,
+            dir,
+            "exchange.import-evidence",
+            json!({ "bundle": bundle }),
+        )
+        .await
+        .with_context(|| format!("failed to import evidence part {}", at + 1))?;
+        println!("exchange evidence import: {}", serde_json::to_string(&res).unwrap_or_default());
+    }
+    Ok(())
 }
 
 fn handle_restore_identity(in_path: &Path, recovery_key_str: &str, out: &Path) -> Result<()> {
@@ -312,6 +375,10 @@ async fn handle_restore_data(
             println!("{svc} import: {}", serde_json::to_string(&res).unwrap_or_default());
         }
     }
+
+    let parts = data_val.get("evidence_parts").and_then(Value::as_array);
+    let parts = parts.map(Vec::as_slice).unwrap_or_default();
+    import_evidence_parts(parts, gateway_url, host, dir, run_as, ucan_path).await?;
 
     println!("{RESTORE_DATA_SUCCESS_NOTICE}");
     Ok(())

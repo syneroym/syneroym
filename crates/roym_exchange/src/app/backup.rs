@@ -21,7 +21,8 @@ use syneroym_roym_core::{
 use super::{
     AUTHORITY_STATE, DECISIONS, HELD_MEMBERSHIPS, PUBLICATION_LOG, PUBLICATIONS, PUBLISHED_TO,
     SCHEMA_VERSION, SETTINGS, SOURCES, TRUSTED_AUTHORITIES, WITHDRAWALS, drive, ensure_coll,
-    owner_did_or_node, published_to, search_ops, status_cache, synorg, thumbnail_ops,
+    evidence::rows, owner_did_or_node, published_to, search_ops, status_cache, synorg,
+    thumbnail_ops,
 };
 
 pub(crate) const SECTION_EXCHANGE_SETTINGS: &str = "exchange_settings";
@@ -33,6 +34,8 @@ pub(crate) const SECTION_TRUSTED_AUTHORITIES: &str = "trusted_authorities";
 pub(crate) const SECTION_HIDE_DECISIONS: &str = "hide_decisions";
 pub(crate) const SECTION_PUBLISHED_TO: &str = "published_to";
 pub(crate) const SECTION_WITHDRAWALS: &str = "withdrawals";
+pub(crate) const SECTION_PUBLISHERS: &str = "publishers";
+pub(crate) const SECTION_REMOVED_SIGNERS: &str = "removed_signers";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ExchangeImportOutput {
@@ -43,8 +46,8 @@ pub(crate) struct ExchangeImportOutput {
 /// Each bundle section and the collection it is read from and restored
 /// into. `search_index`, `status_cache`, `authority_state`, `node_state`,
 /// `thumbnails`, `search_runs` and `runs` are derived or transient, so none
-/// is here.
-const SECTIONS: [(&str, &str); 9] = [
+/// is here. The evidence records are exported apart, in parts.
+const SECTIONS: [(&str, &str); 11] = [
     (SECTION_EXCHANGE_SETTINGS, SETTINGS),
     (SECTION_PUBLICATIONS, PUBLICATIONS),
     (SECTION_PUBLICATION_LOG, PUBLICATION_LOG),
@@ -54,6 +57,8 @@ const SECTIONS: [(&str, &str); 9] = [
     (SECTION_HIDE_DECISIONS, DECISIONS),
     (SECTION_PUBLISHED_TO, PUBLISHED_TO),
     (SECTION_WITHDRAWALS, WITHDRAWALS),
+    (SECTION_PUBLISHERS, rows::PUBLISHERS),
+    (SECTION_REMOVED_SIGNERS, rows::REMOVED_SIGNERS),
 ];
 
 fn collection_for(section: &str) -> Option<&'static str> {
@@ -63,6 +68,10 @@ fn collection_for(section: &str) -> Option<&'static str> {
 pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bundle> {
     let subject = owner_did_or_node(host).await;
     let now = clock::now_secs();
+    // First, so that the evidence collections get their indexes.
+    if let Err(e) = rows::ensure(host).await {
+        return Err(Response::internal_error(e));
+    }
     for (_, collection) in SECTIONS {
         if let Err(e) = ensure_coll(host, collection, &[]).await {
             return Err(Response::internal_error(e));
@@ -105,6 +114,9 @@ pub(crate) async fn import<H: AppHost>(
 
     let prepared = prepare_sections(&bundle, now)?;
 
+    if let Err(e) = rows::ensure(host).await {
+        return Err(Response::internal_error(e));
+    }
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for (collection, muts) in prepared {
         if let Err(e) = ensure_coll(host, collection, &[]).await {

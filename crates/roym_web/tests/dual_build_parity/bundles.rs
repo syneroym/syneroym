@@ -364,6 +364,8 @@ async fn membership_and_exchange_bundles_carry_their_own_sections_and_restore_pa
             "publication_log",
             "publications",
             "published_to",
+            "publishers",
+            "removed_signers",
             "sources",
             "trusted_authorities",
             "withdrawals"

@@ -32,6 +32,16 @@
         "record_count": "number",
         "schema_version": "number"
       },
+      "publishers": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
+      "removed_signers": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
       "sources": {
         "digest": "string",
         "record_count": "number",
@@ -61,6 +71,7 @@
             "string"
           ],
           "dispute_path": "string",
+          "evidence_members_only": "boolean",
           "friends": [],
           "max_hops": "number",
           "name": "string",
@@ -98,6 +109,15 @@
     ],
     "publications": [],
     "published_to": [],
+    "publishers": [
+      {
+        "id": "string",
+        "payload": {
+          "last_published_at_secs": "number"
+        }
+      }
+    ],
+    "removed_signers": [],
     "sources": [],
     "trusted_authorities": [],
     "withdrawals": []

@@ -41,6 +41,7 @@ fn settings_input(policy: PublishingPolicy) -> ExchangeSettingsInput {
         status_cache_secs: 900,
         friends: Vec::new(),
         max_hops: None,
+        evidence_members_only: None,
     }
 }
 

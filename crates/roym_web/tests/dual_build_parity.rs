@@ -30,6 +30,9 @@ pub(crate) mod trust_ceiling;
 pub(crate) mod trust_fixtures;
 #[path = "dual_build_parity/trust_harness.rs"]
 pub(crate) mod trust_harness;
+#[allow(dead_code)]
+#[path = "dual_build_parity/volatile.rs"]
+mod volatile;
 
 #[path = "dual_build_parity/admission.rs"]
 mod admission;
@@ -65,6 +68,12 @@ mod eep_log;
 mod eep_return;
 #[path = "dual_build_parity/events.rs"]
 mod events;
+#[path = "dual_build_parity/evidence.rs"]
+mod evidence;
+#[path = "dual_build_parity/evidence_ceiling.rs"]
+mod evidence_ceiling;
+#[path = "dual_build_parity/evidence_fixtures.rs"]
+mod evidence_fixtures;
 #[path = "dual_build_parity/exchange.rs"]
 mod exchange;
 #[path = "dual_build_parity/exchange_compat.rs"]

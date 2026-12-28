@@ -22,6 +22,7 @@ use crate::{
 };
 
 pub mod friends;
+pub mod reputation;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishInput {
@@ -77,6 +78,8 @@ pub struct ExchangeInfoOutput {
     pub matching: MatchingCounts,
     #[serde(default)]
     pub friends: Vec<FriendRef>,
+    #[serde(default)]
+    pub evidence_members_only: bool,
 }
 
 /// Matching counts since the node started counting. Every field defaults to
@@ -257,6 +260,9 @@ pub struct ExchangeSettings {
     /// friend.
     #[serde(default = "default_max_hops")]
     pub max_hops: u8,
+    /// True when only a member of a listed authority may publish evidence.
+    #[serde(default)]
+    pub evidence_members_only: bool,
 }
 
 impl ExchangeSettings {

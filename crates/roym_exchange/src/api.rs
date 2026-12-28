@@ -13,6 +13,12 @@ use syneroym_roym_core::{
             ExchangeSettings, HideDecisionsInput, HideInput, PublishInput, PublishOutput,
             SearchInput, ShopBrowseInput, UnhideInput,
             friends::{ForwardWantInput, ForwardedMatchInput},
+            reputation::{
+                CounterpartySetsInput, CounterpartySetsOutput, EvidenceInput, EvidenceOutput,
+                ExportEvidenceInput, ExportEvidenceOutput, ImportEvidenceInput,
+                ImportEvidenceOutput, ReceiptOutput, RemoveSignerInput, RemoveSignerOutput,
+                WriteRecordInput,
+            },
         },
         inbox::OkOutput,
         shop::{ShopAnswer, ShopCallInput},
@@ -31,7 +37,9 @@ use syneroym_roym_core::{
 
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
-    drive, forward_search,
+    drive,
+    evidence::{backup as evidence_backup, publish, read, remove, respond, sets, withdraw},
+    forward_search,
     friends::{matches, wants},
     held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
 };
@@ -51,6 +59,11 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("exchange.publish", WireRule::VerifiedOnly),
     ("exchange.forward-want", WireRule::VerifiedOnly),
     ("exchange.forwarded-match", WireRule::VerifiedOnly),
+    ("exchange.evidence", WireRule::Open),
+    ("exchange.counterparty-sets", WireRule::VerifiedOnly),
+    ("exchange.publish-evidence", WireRule::VerifiedOnly),
+    ("exchange.respond", WireRule::VerifiedOnly),
+    ("exchange.withdraw", WireRule::VerifiedOnly),
 ];
 
 /// The wire methods a friend exchange calls through its queue. A refusal must
@@ -80,6 +93,12 @@ syneroym_roym_core::service_methods! {
     "exchange.forward-want": wants::forward_want [ForwardWantInput => OkOutput],
     "exchange.forwarded-match": matches::forwarded_match [ForwardedMatchInput => OkOutput],
     "exchange.search": forward_search::search [SearchInput => BrowseOutput],
+    "exchange.evidence": read::evidence [EvidenceInput => EvidenceOutput],
+    "exchange.counterparty-sets": sets::counterparty_sets [CounterpartySetsInput => CounterpartySetsOutput],
+    "exchange.publish-evidence": publish::publish [WriteRecordInput => ReceiptOutput],
+    "exchange.respond": respond::respond [WriteRecordInput => ReceiptOutput],
+    "exchange.withdraw": withdraw::withdraw [WriteRecordInput => ReceiptOutput],
+    "exchange.remove-signer": remove::remove_signer [RemoveSignerInput => RemoveSignerOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "exchange.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],
@@ -88,6 +107,8 @@ syneroym_roym_core::service_methods! {
     "exchange.reindex": search_ops::reindex [NoParams => search_ops::ReindexOutput],
     "exchange.export": backup::export [NoParams => Bundle],
     "exchange.import": backup::import [ImportInput => backup::ExchangeImportOutput],
+    "exchange.export-evidence": evidence_backup::export_evidence [ExportEvidenceInput => ExportEvidenceOutput],
+    "exchange.import-evidence": evidence_backup::import_evidence [ImportEvidenceInput => ImportEvidenceOutput],
 
     "exchange.add-source": client_sources::add_source [client_sources::AddSourceInput => client_sources::AddSourceOutput],
     "exchange.probe-info": client_sources::probe_info_verb [app::DidInput => Option<ExchangeInfoOutput>],

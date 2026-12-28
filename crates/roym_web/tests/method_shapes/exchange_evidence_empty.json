@@ -1,0 +1,9 @@
+{
+  "memberships": [],
+  "records": [],
+  "totals": {
+    "records": "number",
+    "with_not_received": "number",
+    "withdrawn": "number"
+  }
+}
