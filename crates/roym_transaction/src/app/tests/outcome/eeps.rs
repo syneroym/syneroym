@@ -15,10 +15,10 @@ use syneroym_roym_core::{
 use super::{Rig, payload_of};
 use crate::app::{EEP_HISTORY, put_bytes};
 
-const ISSUE: CommitmentKind = CommitmentKind::EepIssue;
+pub(super) const ISSUE: CommitmentKind = CommitmentKind::EepIssue;
 
 /// A demand as the obligation service tells of it.
-struct Demand {
+pub(super) struct Demand {
     holder_is_owner: bool,
     state: &'static str,
     envelope: String,
@@ -58,7 +58,7 @@ impl Demand {
     }
 }
 
-fn answer_demand_calls(rig: &Rig, demands: &[Demand]) {
+pub(super) fn answer_demand_calls(rig: &Rig, demands: &[Demand]) {
     let views: HashMap<String, Value> =
         demands.iter().map(|d| (record_id_of(&d.envelope), d.view())).collect();
     let views = Arc::new(views);
@@ -96,7 +96,7 @@ async fn hold_version(rig: &Rig, index: usize) -> String {
 }
 
 /// The EEP the other party issues to the owner, or the owner issues.
-async fn rig_with_issue(giver: DealRole) -> (Rig, String) {
+pub(super) async fn rig_with_issue(giver: DealRole) -> (Rig, String) {
     let rig = Rig::new(DealRole::Counterparty, &[(giver, ISSUE)]).await;
     let version = hold_version(&rig, 0).await;
     (rig, version)

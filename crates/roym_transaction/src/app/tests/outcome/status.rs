@@ -17,7 +17,10 @@ use syneroym_roym_core::{
     transaction::DealRole,
 };
 
-use super::{DONE, Rig, code_of};
+use super::{
+    DONE, Rig, code_of,
+    eeps::{ISSUE, answer_demand_calls, rig_with_issue},
+};
 use crate::app::{
     OUTCOMES, get_row,
     outcome_ops::{
@@ -299,6 +302,24 @@ async fn the_listed_ids_are_those_that_publishing_takes_one_by_one() {
             }
         }
     }
+}
+
+/// A signed version of a promise says that its giver issued it, so the other
+/// party cannot also say that it did not receive it.
+#[tokio::test]
+async fn a_promise_may_be_listed_only_without_the_givers_signed_version() {
+    let (signed, _) = rig_with_issue(DealRole::QuoteAuthor).await;
+    let unsigned = Rig::new(DealRole::Counterparty, &[(DealRole::QuoteAuthor, ISSUE)]).await;
+    for rig in [&signed, &unsigned] {
+        answer_demand_calls(rig, &[]);
+        rig.snapshot_of(&[CommitmentState::Issued]).await;
+    }
+
+    assert!(read(&signed).await.unwrap().may_list.is_empty());
+    assert_eq!(signed.publish(&["c1"]).await.unwrap_err(), "not-received-invalid");
+
+    assert_eq!(read(&unsigned).await.unwrap().may_list, ["c1"]);
+    unsigned.publish(&["c1"]).await.unwrap();
 }
 
 #[tokio::test]
