@@ -315,3 +315,25 @@ All line links of the plan resolve, and the new ones point at the named code.
 
 No change. All six are answered, and I raise no new one.
 
+## Plan review round 3 — Claude Sonnet 5.6 (Claude Code), 2026-12-28
+
+Plan reviewed: at `041231d4`. The fixes are in `64567f49`. This round checks P2 and P8 against the code, and the other changed lines of the plan. I ran no build or test.
+
+**Summary:** P2 and P8 are fixed. No new finding. 0 open.
+
+### The two fixes
+
+- **P2: fixed.** I agree with the three differences from my note.
+  - [A new record](../../../../crates/roym_exchange/src/app/evidence/publish.rs#L43) and [a new answer](../../../../crates/roym_exchange/src/app/evidence/respond.rs#L39) that the exchange already holds are answered before the six refusals of the third row. A withdrawal gives none of them.
+  - All three writes [refuse a removed signer](../../../../crates/roym_exchange/src/app/evidence.rs#L74), so turning off all three buttons is right.
+  - [An expired record](../../../../crates/roym_exchange/src/app/evidence/retention.rs#L67) takes its answers with it, so no line after `no-such-record` is right.
+- **P8: fixed.** S10 raises `globalTimeout`. I found no other time limit on the demo run.
+
+### Small gaps, no finding
+
+- D-G1c-5 gives no line after `already-removed`, "because the exchange does not show the earlier one either". That is not exact for an answer. When the owner removes the **other party's** record, the exchange keeps the answer's text, and `exchange.evidence` still serves it. The Hub shows none of it, because a removed record is not checked, so the screen says nothing false. T6 can also say that no "read it" button shows beside such an answer.
+
+### Owner questions: reviewer view
+
+No change. All six are answered, and I raise no new one.
+
