@@ -13,7 +13,7 @@ use syneroym_roym_core::{
             ReputationSendsOutput, SendReputationInput, SendState,
         },
     },
-    paging,
+    paging::Pages,
     record::{Envelope, RECORD_EVIDENCE, RECORD_RESPONSE, RECORD_WITHDRAWAL},
     reputation::check,
 };
@@ -222,7 +222,7 @@ async fn named<H: AppHost>(host: &H, ids: &[String]) -> Result<Vec<ReputationSen
 /// One row more than an answer holds, so that the answer can say it is short.
 async fn all<H: AppHost>(host: &H) -> Result<Vec<ReputationSend>, String> {
     let mut sends = Vec::new();
-    let mut pages = paging::Pages::new(host, REPUTATION_SENDS, None).with_page_size(PAGE);
+    let mut pages = Pages::new(host, REPUTATION_SENDS, None).with_page_size(PAGE);
     while let Some(records) = pages.next_page().await? {
         for record in records {
             let row: SendRow =

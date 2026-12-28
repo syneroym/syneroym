@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0 and G1a are done. No other slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a and G1b are done. No later slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -114,6 +114,8 @@ Change docs: roym-reputation, roym-agreements, roym-obligations.
 - Demo: none expected. G1c shows it.
 
 Change docs: roym-reputation, roym-value-exchange, roym-exchange-membership, roym-obligations.
+
+**G1b result (2026-12-28):** done in [PR #464](https://github.com/syneroym/syneroym/pull/464) and [PR #465](https://github.com/syneroym/syneroym/pull/465). A party can publish, answer and withdraw evidence about a deal at its home exchange, and a reader's node checks it. No Hub screen shows it yet. `RP-6`, `RP-9`, `RP-11` and `RP-12` are met. `RP-4` and `RP-8` are met except the label words, which the Hub writes. `RP-1`, `RP-5`, `RP-10` and `RP-40` to `RP-42` are met for evidence; their opinion and Hub parts come later. `RP-7` is met in its service part. Demo: none, because there is no screen yet.
 
 ### G1c: Evidence in the Hub (M)
 

@@ -15,7 +15,7 @@ use syneroym_roym_core::{
         Reply, WireNoParams,
         exchange::reputation::{ReceiptOutput, SendState, WriteRecordInput},
     },
-    paging,
+    paging::Pages,
     record::Envelope,
     reputation::check::{self, ExpectedReceipt},
     services,
@@ -181,8 +181,7 @@ async fn next_due<H: AppHost>(host: &H, now: u64) -> Result<Option<SendRow>, Str
         { "next_try_secs": { "$lte": now } },
     ] })
     .to_string();
-    let mut pages =
-        paging::Pages::new(host, REPUTATION_SENDS, Some(filter)).with_page_size(DUE_PAGE);
+    let mut pages = Pages::new(host, REPUTATION_SENDS, Some(filter)).with_page_size(DUE_PAGE);
     let mut oldest: Option<SendRow> = None;
     let mut examined = 0;
     while examined < MAX_DUE_EXAMINED

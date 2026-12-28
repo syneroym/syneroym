@@ -982,15 +982,26 @@ in Service tests. Do not sleep.
 | `roymctl/src/commands/roym/backup.rs` | 348 | the evidence parts |
 | `substrate/tests/roym_restore_e2e.rs` | 791 | nothing; T26 is in the new file |
 
-| Component | Before (S0) | Stop |
-| --- | --- | --- |
-| `exchange` WASM, Linux | 2 813 438 | 3 800 000 after G1b (raised by the owner on 2026-12-28; Q1 had 3 560 000) |
-| `exchange` WASM, local, PR 1 | fill in S0 | baseline + 620 000 |
-| `transaction` WASM | 3 573 627 | 3 850 000 (raised by the owner on 2026-12-28 from the base plus 5 %). Measured after G1b, local build: 3 780 240 |
-| `obligation`, `web`, `conversation`, `profile`, `catalog`, `scheduling`, `membership`, `inbox` | fill in S0 | baseline plus 1 % |
-| Hub main script, `gzip -9` | fill in S0 | baseline + 300: one text line on the Backup screen |
+| Component | Before (S0) | After G1b | Stop |
+| --- | --- | --- | --- |
+| `exchange` WASM, Linux | 2 813 438 | not measured | 3 800 000 after G1b (raised by the owner on 2026-12-28; Q1 had 3 560 000) |
+| `exchange` WASM, local | 2 833 975 | 3 787 257 | PR 1: baseline + 620 000. PR 1 was at 3 586 340, over it, and the owner accepted that. |
+| `transaction` WASM | 3 573 627 | 3 780 523 | 3 850 000 (raised by the owner on 2026-12-28 from the base plus 5 %) |
+| `obligation` | 2 138 527 | 2 138 511 | baseline plus 1 % |
+| `web` | 319 818 | 320 178 | baseline plus 1 % |
+| `conversation` | 1 084 455 | 1 084 455 | baseline plus 1 % |
+| `profile` | 791 632 | 791 632 | baseline plus 1 % |
+| `catalog` | 1 679 223 | 1 679 223 | baseline plus 1 % |
+| `scheduling` | 720 588 | 720 588 | baseline plus 1 % |
+| `membership` | 959 363 | 959 363 | baseline plus 1 % |
+| `inbox` | 819 841 | 819 841 | baseline plus 1 % |
+| Hub main script, `gzip -9` | 104 782 | 104 836 | baseline + 300: one text line on the Backup screen |
 
 Compare only builds from one folder. If a component passes its stop, stop and ask the owner.
+
+The WASM sizes were measured at the close of the slice, on macOS: `main` at `d4a3a165` and the branch,
+built one after the other in one folder. The time of the first call to a fresh `exchange` instance
+was not measured.
 
 ## 8. Deferred backlog
 
@@ -1031,16 +1042,27 @@ Living docs cite no change doc and no slice.
 
 ## 10. Exit criteria
 
-- [ ] Every test of section 7.1 exists and passes, and each Test cell names a test that proves it.
+- [x] Every test of section 7.1 exists and passes, and each Test cell names a test that proves it.
+      Proof: T1 to T26 are in the files that section 7.1 names; CI passed on `a22653cb`
+      ([run](https://github.com/syneroym/syneroym/actions/runs/52243100296)); code review rounds 1
+      and 2 checked the Test cells.
 - [ ] `mise run verify` passes with no `--skip`, after a fresh `mise run build:roym`, for each PR.
-- [ ] Every row of section 4 is true, and the diff has no other behaviour change.
-- [ ] `deal/transition.rs`, `progress.rs` and `eep/resolve.rs` are not changed.
-- [ ] Every refusal of the new methods has a `data.code`, and the developer guide lists it.
+      Not met as written: neither PR 1 nor PR 2 recorded a full local run. The CI of both passed.
+- [x] Every row of section 4 is true, and the diff has no other behaviour change. Proof: code review
+      rounds 1 and 2; the differences from this plan are listed in the RP doc.
+- [x] `deal/transition.rs`, `progress.rs` and `eep/resolve.rs` are not changed. Proof:
+      `git diff d4a3a165..` lists none of them.
+- [x] Every refusal of the new methods has a `data.code`, and the developer guide lists it. Proof:
+      review finding R9, fixed, and a comparison of the codes in the code with the guide.
 - [ ] S4a was measured before stage 2 started. The worst-case read (T19) is under 70 % of the
-      instruction limit, and the number is recorded.
-- [ ] The size table is filled, and no stop is passed without the owner's answer.
-- [ ] The owner's answers are recorded in section 2.1, and in the RP doc where they change a rule.
-- [ ] Sections 8 and 9 are done.
+      instruction limit, and the number is recorded. Met except the order: no record shows that
+      the measurement came before stage 2. The worst read is about 30 % of the limit
+      ([status.md](status.md)).
+- [x] The size table is filled, and no stop is passed without the owner's answer. Proof: section
+      7.4. The Linux size of `exchange` is not measured.
+- [x] The owner's answers are recorded in section 2.1, and in the RP doc where they change a rule.
+- [x] Sections 8 and 9 are done. Proof: the rows are in the deferred backlog; the living docs and
+      change docs are updated.
 
 ## 11. What G1b does not do
 
