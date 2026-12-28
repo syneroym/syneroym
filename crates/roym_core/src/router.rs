@@ -101,6 +101,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     // them through the methods that call another exchange.
     ("exchange.evidence", EXCHANGE, MethodAuth::Owner),
     ("exchange.remove-signer", EXCHANGE, MethodAuth::Owner),
+    ("exchange.reputation-sends", EXCHANGE, MethodAuth::Owner),
     ("exchange.export-evidence", EXCHANGE, MethodAuth::Owner),
     ("exchange.import-evidence", EXCHANGE, MethodAuth::Owner),
     ("exchange.add-source", EXCHANGE, MethodAuth::Owner),

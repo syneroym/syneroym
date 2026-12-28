@@ -320,7 +320,7 @@ async fn exchange_policy_requires_mode_and_ignores_unknown_info_policy_fields() 
 #[test]
 fn every_exchange_method_has_typed_input_and_output() {
     let table = exchange_api::method_table();
-    assert_eq!(table.len(), 48);
+    assert_eq!(table.len(), 50);
     let wire: Vec<&str> = exchange_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
     let mut sorted_wire = wire.clone();
     sorted_wire.sort();
@@ -340,6 +340,8 @@ fn every_exchange_method_has_typed_input_and_output() {
             "exchange.publish-evidence",
             "exchange.respond",
             "exchange.withdraw",
+            // `transaction` sends this, after a person action of its own.
+            "exchange.send-reputation",
         ],
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_exchange/src"),
     );

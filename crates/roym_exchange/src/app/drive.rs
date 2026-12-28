@@ -23,6 +23,7 @@ mod feed;
 pub(in crate::app) mod friend_sends;
 pub(in crate::app) mod notify_queue;
 pub(in crate::app) mod queued;
+mod reputation_sends;
 mod rounds;
 #[cfg(test)]
 mod tests;
@@ -75,6 +76,7 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
 ) -> Reply<DriveOutput> {
     let mut warnings = Vec::new();
     prune_wire_slot_counters(host, deadline_ms, &mut warnings).await;
+    let sent = reputation_sends::run_owed(host, deadline_ms, &mut warnings).await;
     let mut again = match withdrawals::run(host, deadline_ms).await {
         Ok(more) => more,
         Err(e) => {
@@ -88,6 +90,8 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
             let (more, mut queue_warnings) = work_queues::run(host, deadline_ms, None).await;
             again |= more;
             warnings.append(&mut queue_warnings);
+            // Most people who send records run no exchange of their own.
+            again |= reputation_sends::run(host, deadline_ms, sent, &mut warnings).await;
             return Ok(DriveOutput { rounds: 0, again, warnings });
         }
         Err(e) => return Err(Response::internal_error(e)),
@@ -102,10 +106,12 @@ pub(in crate::app) async fn drive_until<H: AppHost>(
     let (more, mut queue_warnings) = work_queues::run(host, deadline_ms, Some(&settings)).await;
     again |= more;
     warnings.append(&mut queue_warnings);
-    // Last, so that a friend that is off cannot take time from the rest.
+    // The sends are last, so that a node that is off cannot take time from the
+    // rest.
     match friend_sends::run(host, &settings, deadline_ms, &mut warnings).await {
         Ok(more) => again |= more,
         Err(e) => warnings.push(format!("friend-sends: {e}")),
     }
+    again |= reputation_sends::run(host, deadline_ms, sent, &mut warnings).await;
     Ok(DriveOutput { rounds: feed_out.rounds, again, warnings })
 }

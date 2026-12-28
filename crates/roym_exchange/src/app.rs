@@ -29,6 +29,7 @@ pub mod publication_ops;
 pub mod published_to;
 pub mod reach;
 mod remote_call;
+pub mod reputation_client;
 pub mod search_ops;
 pub mod shop_browse;
 pub mod shop_call;
@@ -90,6 +91,9 @@ pub const NOTIFY_STOPS: &str = "notify_stops";
 pub const FORWARDED_WANTS: &str = "forwarded_wants";
 /// One row for each call kept for a friend exchange; node-local.
 pub const FRIEND_SENDS: &str = "friend_sends";
+/// The records this node sends to home exchanges, one row each. In no export:
+/// `transaction` keeps the record and sends it again when it is not known here.
+pub const REPUTATION_SENDS: &str = "reputation_sends";
 
 pub(in crate::app) const SETTINGS_KEY: &str = "synorg";
 

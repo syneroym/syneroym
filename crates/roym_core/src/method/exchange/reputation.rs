@@ -102,6 +102,68 @@ pub struct CounterpartySetsOutput {
     pub sets: Vec<CounterpartySet>,
 }
 
+/// The most records that one question about kept sends may name, and the most
+/// sends listed in one answer.
+pub const MAX_SEND_IDS: usize = 100;
+pub const MAX_LISTED_SENDS: usize = 200;
+
+/// A signed record of this node, to be sent to its deal's home exchange.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SendReputationInput {
+    pub envelope: String,
+    pub home_exchange: String,
+}
+
+/// Where a kept send stands. `accepted` needs a receipt that was checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SendState {
+    Waiting,
+    Accepted,
+    Stopped,
+}
+
+/// One kept send, without the signed record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReputationSend {
+    pub record_id: String,
+    pub home_exchange: String,
+    pub state: SendState,
+    /// Why the send stopped, or why it waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The id of the record that the exchange holds, when it refused this one
+    /// as not the latest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_record_id: Option<String>,
+    /// The signer that the exchange names for its receipts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issuer_did: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub receipt: Option<String>,
+    /// The record was withdrawn before, and the receipt is for that
+    /// withdrawal.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub already_withdrawn: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReputationSendsInput {
+    /// Only these sends. All kept sends when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReputationSendsOutput {
+    pub sends: Vec<ReputationSend>,
+    /// True when more sends are kept than the answer holds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
 /// Who the exchange's records name beside `did`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CounterpartySet {
