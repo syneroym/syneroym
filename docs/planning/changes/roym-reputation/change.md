@@ -402,7 +402,7 @@ Local methods, each with a row in the router's `exchange.*` or `transaction.*` t
 
 **The send queue.** `reputation_sends` keeps each signed envelope until the exchange accepts or refuses it. `exchange.drive` sends it with one direct call to the home exchange, at most 2 calls in one drive. Every write answers the same envelope with its stored exchange receipt, or with its refusal code, so the call can be repeated safely. No write is in `QUEUED_WIRE`, and `exchange.report-final` goes the same way. A failed call and the refusals `rate-limited` and `retry-later` are tried again, after 1 minute and then with growing pauses up to 6 hours, for 30 days. Every other code stops the send, and `window-closed` stops it at once. The drive stores the receipt or the `data.code`, and `transaction` reads it with a sibling call to `exchange.reputation-sends`. When the home exchange is this node, the write is applied in the process. The Hub shows "waiting to send" for a waiting record and the refusal code for a stopped one.
 
-**Checking what is read.** One `exchange.read-evidence` call checks at most 560 signed records, membership records included. This is about the work of the 70 results that one `exchange.find` checks (EM-19). The G1b build measures it, and lowers the number if a full page uses more than 70% of the instruction limit of one WASM call. Records past that show as "not checked yet". Opening one calls `exchange.read-evidence` again with its `record_ids`, which checks those records. A worst-case test on the WASM build reads a full page of 16-commitment records, as EM-19 has.
+**Checking what is read.** One `exchange.read-evidence` call checks at most 560 signed records, membership records included. This is about the work of the 70 results that one `exchange.find` checks (EM-19). The G1b build measures it, and lowers the number if a full page uses more than 70% of the instruction limit of one WASM call. Records past that show as "not checked yet". Opening one calls `exchange.read-evidence` again with its `record_ids`, which checks those records. A worst-case test on the WASM build reads a full page of 16-commitment records, as EM-19 has. Measured on 2026-12-28: the largest page that an exchange serves (7 records, 399 signatures) needs about 3.0 billion instructions, of the 10 billion that one WASM call has. A page of about 500 signatures needed between 3.0 and 3.5 billion, so 560 use about 40%.
 
 ### Opinions (G2)
 
@@ -740,6 +740,9 @@ Each row is a rule of the overview or a sibling document that this design change
   home exchange must not choose its size.
 - **The builder reads commitment failures from the ledger rows,** because it needs the record ids.
 - **The rule "one open record for a deal and kind" also holds for responses and withdrawals.**
+- **Each try of a send is one attempt.** The plan asked for an idempotent call to the home
+  exchange. The router repeats an idempotent call, and the repeats to an exchange that is off can
+  last longer than a drive may. Then nothing records the try. The send has its own pauses.
 - **A withdrawal also waits for the evidence record of its deal.** While that record is
   `not-queued` or `waiting`, `transaction.withdraw` answers `outcome-in-progress`. Without this, a
   withdrawal could reach the home exchange first. It would be refused for good, and the record that
