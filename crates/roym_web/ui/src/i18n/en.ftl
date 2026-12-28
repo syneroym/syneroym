@@ -1634,6 +1634,7 @@ record-list-changed = The list of things not received changed on { $date }
 record-withdrawn = Taken back: { $label }, { $date }
 record-answer-earlier = Written for an earlier version of this record
 record-no-answer = This record shows no answer
+record-answer-heading = Answer
 record-removed =
     The owner of the exchange removed { $what ->
         [answer] the answer
@@ -1647,6 +1648,7 @@ record-failed-check =
        *[record] This record
     } did not pass our check: { $code }
 record-not-checked = Not checked yet
+record-read-button = Check this record
 want-bid-notice-home = The bid names an exchange where the want was not published.
 want-bid-notice-overflow = The totals overflow and are not shown in full.
 want-bid-notice-category = This bid names another category than your want.

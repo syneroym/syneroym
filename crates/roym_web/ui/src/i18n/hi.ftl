@@ -1604,6 +1604,7 @@ record-list-changed = न मिली चीज़ों की सूची { 
 record-withdrawn = वापस लिया गया: { $label }, { $date }
 record-answer-earlier = इस रिकॉर्ड के पुराने संस्करण के लिए लिखा गया
 record-no-answer = इस रिकॉर्ड में कोई जवाब नहीं है
+record-answer-heading = जवाब
 record-removed =
     एक्सचेंज के मालिक ने { $date } को { $what ->
         [answer] जवाब
@@ -1617,6 +1618,7 @@ record-failed-check =
        *[record] यह रिकॉर्ड
     } हमारी जाँच में पास नहीं हुआ: { $code }
 record-not-checked = अभी जाँचा नहीं गया
+record-read-button = यह रिकॉर्ड जाँचें
 want-bid-notice-home = बोली उस एक्सचेंज का नाम लेती है जहाँ चाहत प्रकाशित नहीं थी।
 want-bid-notice-overflow = योग बहुत बड़े हो गए और पूरे नहीं दिखाए गए।
 want-bid-notice-category = इस बोली में आपकी चाहत से अलग श्रेणी लिखी है।
