@@ -1,0 +1,260 @@
+# M08G slice G1c — review
+
+*Reader: the developer who fixes the G1c implementation plan, the developers who build G1c, and the project owner. This file holds the review findings for slice G1c. Plan review findings are P1, P2, …. Code review findings will be R1, R2, ….*
+
+## Plan review round 1 — Claude Sonnet 5.6 (Claude Code), 2026-12-28
+
+Plan reviewed: [slice-g1c-implementation-plan.md](slice-g1c-implementation-plan.md), written by Claude Opus 5.6, at `ec18cf8e`. The plan's base is `main` at `15951cea`.
+
+**Change docs.** [task.md](task.md) names the same three docs as the review prompt for G1c: `roym-reputation` (**RP doc**), `roym-value-exchange` (**VX doc**) and `roym-exchange-membership` (**EM doc**). There is no other doc to read.
+
+**Words used here.** *Home exchange:* the exchange where opinions and records about one deal are kept. *Evidence record:* the signed record in which one party (the *publisher*) shows how a deal ended. The other party is the *subject*. *Writer:* the party that wrote the quote. *Settlement half:* one party's signed statement, for example "I did it" or "I got it". *EEP:* a signed promise. Its *issuer* signs every version of it. Its *holder* is the person who has it.
+
+**Summary:** 0 blockers, 5 major (P1 to P5), 12 minor (P6 to P17). 17 open.
+
+### What was checked and found correct
+
+- **The code links.** All 27 line links in the plan point at the named code.
+- **B1.** `same_terms` has one caller, `auto_accept`. `found_at` comes from the held enquiry.
+- **B2.** `transaction.` is an owner prefix in the router, so `transaction.outcome` is refused off the node. No wire method changes.
+- **The three Accept places** of D-G1c-4 are all the places in the Hub where a person consents.
+- **`foundAt` in Messages.** A quote has `answers.record_id`, and the enquiry card has `found_at`. `home_exchange` is a term that the Hub can read. A bid row already carries it.
+- **B7, T12.** The three forward places are right. Story 50 forwards the quote in the lines that the plan names.
+- **S0.** The code supports publish-to-source to the node's own exchange, so the check should pass.
+- **D-G1c-7, first call.** `record_ids: []` checks nothing and answers the ids and publishers.
+- **Change docs.** Each criterion of section 3.1 is in the RP doc. The test names that section 2.3 renames are in the EM and VX docs.
+- **Test numbers and commands.** Parity scenario 351 is the next free number. `roym <method> <json>` is the shell helper of the developer guide, so the developer command works.
+- **"How this is shown to an end user"** has 6 bullets and 3 developer bullets, in the same place as in G1a and G1b.
+
+I did not check the WASM size numbers, and I ran no build or test.
+
+### Owner questions: reviewer view
+
+All six are answered. I raise no new owner question.
+
+- **Q1 (a).** Agree.
+- **Q2 (a).** Agree. P1, P2 and P4 are about the two records.
+- **Q3 (a).** Agree. S4 misses two paths (P5).
+- **Q4 (a).** Agree. Tell the owner the fact in P17, which the question did not say.
+- **Q5 (a).** Agree. The time limit needs more room (P8).
+- **Q6 (b).** Agree.
+
+### Findings
+
+#### P1 — major — "Publish again" silently removes what the person listed as not received
+
+*Where:* [the plan](slice-g1c-implementation-plan.md) D-G1c-2 (`OutcomeStatus` has no list), D-G1c-5 ("**Publish again** replaces the record"), T9. Code: [publish_outcome](../../../../crates/roym_transaction/src/app/outcome_ops.rs#L88) sends exactly the ids of this call. The exchange [records a changed list](../../../../crates/roym_exchange/src/app/evidence/store.rs#L125).
+
+*Problem.* A new evidence record replaces the whole old one. Its "not received" list is only what the person ticks this time. The plan does not say that the form starts with the earlier ticks. The node's outcome row holds no list, so `transaction.outcome` cannot give it.
+
+*Failure case.* Alice publishes with "I did not receive this" on one item. A week later she presses **Publish again** to add the seller's newer report. All boxes are empty. She presses **Publish**. Her claim is gone from the public record. Readers see only "The list of things not received changed on <date>". Nobody asked her.
+
+*Fix.*
+
+1. The form starts with the ticks of the record that is public now. The Hub takes them from `record.not_received` of its own record (D-G1c-7).
+2. When that record cannot be read (not found, removed, or not checked), the form says so: "We could not read what you listed before. Tick again each thing that you did not receive."
+3. When an earlier id is not in `may_list` any more, show it and say that it cannot be kept.
+4. T9: publish with one tick, publish again without touching the boxes, and the same id is sent.
+
+*Status:* Open
+
+#### P2 — major — The read hides that an earlier version is still public
+
+*Where:* D-G1c-2 (`OutcomeStatus`), D-G1c-5 (states). Code: [OutcomeRow.latest_record_id](../../../../crates/roym_transaction/src/app/outcome_ops/state.rs#L79), [apply](../../../../crates/roym_transaction/src/app/outcome_ops/state.rs#L103).
+
+*Problem.* The row keeps `latest_record_id`: the record that the exchange holds, as far as this node knows. `OutcomeStatus` drops it. `stored_record_id` is set only after a `not-latest` refusal. So when a replacement waits or stops, the answer has only the new id and the new state.
+
+*Failure case.* Alice's first record is "Published". She publishes again. The exchange now takes records from members only, and she is not a member any more. The part says "Not published". Her first record is still public, with her earlier claims. She thinks that nothing is public, so she does not take it back.
+
+*Fix.* Add `published_record_id: Option<String>` (the row's `latest_record_id`) to `OutcomeStatus`. When it is not `record_id`, the part also says "An earlier version is still published", and **Withdraw** stays. Add the case to T2, T9 and the shape file.
+
+*Status:* Open
+
+#### P3 — major — The rules for EEP versions name the wrong signer
+
+*Where:* D-G1c-6, the row "state `issued`, `closed` or `reinstated`" and the row "listed, and the response holds the publisher's own receiver half"; T5. Code: [eep_records.rs](../../../../crates/roym_core/src/reputation/eep_records.rs#L86), [eep.rs](../../../../crates/roym_core/src/eep.rs#L308), [publisher_confirmed](../../../../crates/roym_core/src/reputation/not_received.rs#L63).
+
+*Problem.* The issuer signs every EEP version. For a new EEP the issuer is the giver. For a return or a reinstatement the giver is the holder, so the **receiver** signs.
+
+1. For `closed` and `reinstated`, no version "signed by the giver" exists. The line falls to "writer's report".
+2. The disputed row looks only for the publisher's receiver half. The Rust rule also counts the publisher's own EEP version as a confirmation.
+
+*Failure case.* The receiver of a return signed that the promise came back. The reader sees "closed. This is the writer's report of <date>". RP-13 is not met, because a signed version supports this state. T5 is built from the table, so it passes.
+
+*Fix.* Split the row: `issued` with a version signed by the giver gives "The giver signed this promise". `closed` and `reinstated` with a version signed by the receiver get their own words, which name the receiver. In the disputed rows, also count an EEP version that the publisher signed, in the record and in the response. Add each case to T5.
+
+*Status:* Open
+
+#### P4 — major — A removed record shows as "Not found" or "Not checked yet"
+
+*Where:* D-G1c-6, the rows `removed_at_secs` and `state: not-checked`; D-G1c-7; T6, T9. Code: [the exchange answers removed records without text](../../../../crates/roym_exchange/src/app/evidence/read.rs#L197), [the client leaves them unchecked](../../../../crates/roym_exchange/src/app/reputation_client/read/check.rs#L76).
+
+*Problem.* The exchange owner can remove a signer. The read still lists each record, with `removed_at_secs` and no text. The client then answers `state: not-checked` and no record. Two things go wrong:
+
+1. Both table rows match. The "read it" button can never work.
+2. D-G1c-7 ties a record to a deal by `view.deal.agreement`. A removed record has no view, so it is never found.
+
+*Failure case.* Bob is the other party and runs the home exchange. He removes Alice as a signer. Alice opens the outcome part. Her row says "Published". Under it, the part says "Not found among the newest records". She never learns that Bob removed it. This is the risk that RP-44 warns about.
+
+*Fix.*
+
+1. `removed_at_secs` wins: show the removal line and no button.
+2. For this node's own record, also match by record id (the published id of P2), and show the removal line.
+3. A removed record of the other party cannot be tied to a deal. Say "The owner of the exchange removed records of this person on <date>".
+4. Add the cases to T6 and T9.
+
+*Status:* Open
+
+#### P5 — major — Two paths in the Shop tab still lose `foundAt`
+
+*Where:* D-G1c-9, S4, T11. Code: `screens/shop.ts` at [line 100](../../../../crates/roym_web/ui/src/screens/shop.ts#L100), [line 298](../../../../crates/roym_web/ui/src/screens/shop.ts#L298) and [line 376](../../../../crates/roym_web/ui/src/screens/shop.ts#L376); [results_list.ts](../../../../crates/roym_web/ui/src/shop/results_list.ts#L25) takes `actions.foundAt` already.
+
+*Problem.* S4 says "`results_list.ts` for results inside the shop". That file is ready. Its two callers in `screens/shop.ts` pass no `foundAt`: the shop sections (line 100) and all offerings (line 298). Also, **Back** on an offering page that was opened from a search builds a new `ShopTabState` with no `foundAt` (line 376).
+
+*Failure case.* Alice finds Bob through Garden Guild, opens Bob's shop, and presses **Ask** on a result card. The enquiry has no `found_at`. Bob's quote names no home exchange. No outcome and no opinion can ever be published for this deal. The same happens after **Back**.
+
+*Fix.* In S4, name the three places in `screens/shop.ts`. Pass `initial.foundAt` into both `renderResults` calls, and keep it in the **Back** state. T11: **Ask** and the tap from a result card inside the shop, and after **Back**.
+
+*Status:* Open
+
+#### P6 — minor — A picked record can come back "not checked"
+
+*Where:* D-G1c-7, T9. Code: [read/check.rs](../../../../crates/roym_exchange/src/app/reputation_client/read/check.rs#L81): one call checks at most 560 signatures and answers at most 900 KiB.
+
+*Problem.* D-G1c-7 reads the picked ids (at most 20) once. When a limit is reached, the other items come back `not-checked` with no view. The Hub cannot tie them to the deal.
+
+*Failure case.* A person has many records from one publisher on one page, with large EEP parts. The record of this deal is after the limit. The part says "Not found", and **Answer** is hidden.
+
+*Fix.* Read again with the picked ids that are still not checked and not removed. Stop when a call checks nothing new. Add the case to T9.
+
+*Status:* Open
+
+#### P7 — minor — No words for the codes that the person will see
+
+*Where:* D-G1c-5 ("with the code's words when there is a code"), D-G1c-10, section 10. Code: [receipt-pending](../../../../crates/roym_exchange/src/app/evidence/receipts.rs#L46), [the send codes](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L313), [codeWord](../../../../crates/roym_web/ui/src/i18n/i18n.ts#L209) shows an unknown code as it is.
+
+*Problem.* The plan lists no codes, and the Hub has no words for these codes today. `receipt-pending` is the normal first answer, so most people see "Waiting to send: receipt-pending". A stop code is any text from the other node, up to 64 characters. The exit criterion asks for Hindi only for D-G1c-4 and D-G1c-6.
+
+*Fix.* List in D-G1c-5 the codes that get words. For sends: `receipt-pending`, `retry-later`, `rate-limited`, `exchange-unreachable`, `no-receipt-signer`, `no-exchange`, `receipt-not-valid`, `send-lost`, `not-latest`, `withdrawn`, `superseded`, `older-record`, `store-full`, `members-only`, `no-publication-here`, `signer-removed`, `already-removed`. Also the refusals of the three writes. Show an unknown code as "The exchange answered: <code>". Add D-G1c-5 and D-G1c-8 to the exit criterion for Hindi.
+
+*Status:* Open
+
+#### P8 — minor — The 420 s limit of story 96 has little room
+
+*Where:* S10, section 10 ("passes three times in a row"). Code: [exchange.drive runs every 60 s](../../../../crates/roym_core/app/roym.toml#L127), [the first retry is after 60 s](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L42), [the node test allows 360 s for one send](../../../../crates/substrate/tests/roym_evidence_e2e.rs#L44).
+
+*Problem.* "Published" needs two runs of the sender's drive, and one run on the home node that signs the receipt. That is about 1 to 3 minutes. **Check again** calls `transaction.drive`, which does not make the exchange send. The answer and the withdrawal each wait for one more run. The Hub cannot call `exchange.drive`. The setup of two nodes adds more time.
+
+*Failure case.* The story passes on a fast machine and fails in CI.
+
+*Fix.* Give the story a longer limit (for example 900 s), or let the story call `exchange.drive` with `roymctl`. Say which in S10. Also add to the Hub's waiting line that sending can take a few minutes.
+
+*Status:* Open
+
+#### P9 — minor — "Publish again" works while a withdrawal is on its way
+
+*Where:* D-G1c-5. Code: [publish_outcome](../../../../crates/roym_transaction/src/app/outcome_ops.rs#L88) checks only the evidence row. [withdraw](../../../../crates/roym_transaction/src/app/outcome_ops.rs#L111) checks both rows.
+
+*Problem.* The node refuses a withdrawal while a record is on its way. It does not refuse the other direction. The plan turns **Publish again** off only for an open evidence row and after an accepted withdrawal. It also does not say when **Withdraw** shows.
+
+*Failure case.* Alice presses **Withdraw**, then **Publish again** while the withdrawal waits. If the withdrawal arrives first, the exchange refuses the new record with `withdrawn`, and Alice sees "Not published" with no clear reason.
+
+*Fix.* Turn **Publish again** off while the withdrawal row is `waiting` or `not-queued`. Say that **Withdraw** shows when some version is public (`published_record_id` of P2) and no send is open. Add both cases to T9.
+
+*Status:* Open
+
+#### P10 — minor — The read must not need a signing certificate
+
+*Where:* D-G1c-2. Code: [resolve_principal_and_owner](../../../../crates/roym_core/src/signing.rs#L220), [owner_did](../../../../crates/roym_core/src/signing.rs#L328).
+
+*Problem.* The three writes start with `resolve_principal_and_owner`. It refuses when signing is not set up, or when the certificate is expired. The plan says that the read signs nothing, but not how it gets the owner.
+
+*Failure case.* The certificate expired. The outcome part shows only an error, but all states and published records could be read.
+
+*Fix.* Use `signing::owner_did` in `status.rs`. T2: the read works with an expired certificate.
+
+*Status:* Open
+
+#### P11 — minor — The person's own name for the exchange is missing in Messages and Wants
+
+*Where:* D-G1c-4 (`<name>`). Code: [sourceLabels](../../../../crates/roym_web/ui/src/exchanges/hit_card.ts#L35) is filled only by [the Exchanges tab](../../../../crates/roym_web/ui/src/screens/exchanges.ts#L92).
+
+*Problem.* The map is empty until the person opens the Exchanges tab.
+
+*Failure case.* After a page load, Messages shows the name that the exchange gives itself. The other party can run that exchange and can copy the name of the person's own group.
+
+*Fix.* The notice module reads `exchange.sources` itself, once, as [matches/screen.ts](../../../../crates/roym_web/ui/src/matches/screen.ts#L316) does. T7 must not fill the map by hand.
+
+*Status:* Open
+
+#### P12 — minor — The answer form needs a language
+
+*Where:* D-G1c-5 ("It has one text field"). Code: [LocalText](../../../../crates/roym_core/src/deal.rs#L41) has `lang` and `text`.
+
+*Problem.* `lang` is required, and the form has only a text field.
+
+*Failure case.* The implementer sends the language of the Hub. A person writes Hindi with the Hub in English. The public text is labelled as English.
+
+*Fix.* Add the language select `textLangSelect` (`i18n/text_lang.ts`), as the listing form does. Add it to T9.
+
+*Status:* Open
+
+#### P13 — minor — A new chat message closes the outcome part
+
+*Where:* D-G1c-5, point 5 of section 2.2. Code: [waitingRedraw](../../../../crates/roym_web/ui/src/screens/thread_redraw.ts#L21), [OPEN_WORK](../../../../crates/roym_web/ui/src/screens/messages.ts#L63).
+
+*Problem.* `OPEN_WORK` protects only open forms. A redraw loses the open part, the records, the loaded pages of the list and the results.
+
+*Failure case.* Alice reads page 3 of the list. A chat message arrives. The part is closed again. She must open it and wait for the remote reads again.
+
+*Fix.* Keep which deals are open, and their loaded answers, in a `Map` outside the DOM, and draw from it after a redraw. Do not put the whole part in `OPEN_WORK`, because that holds back new messages. Add it to T9.
+
+*Status:* Open
+
+#### P14 — minor — "A half that does not match" and "signer's role" are not defined
+
+*Where:* D-G1c-6, the rows `failed` and "a half that does not match the state"; T5.
+
+*Problem.* No rule says which half fits which state. So two developers can write two different rules, and T5 cannot decide. A failure in the view has an `issuer` and no role.
+
+*Fix.* Add a small table: for each state, the halves that fit it, and the halves that are a mismatch. A giver's half under `fulfilled` is not a mismatch, because it came first. Get the role from the issuer and the giver of that commitment. Add the cases to T5.
+
+*Status:* Open
+
+#### P15 — minor — The card has no words that name each commitment
+
+*Where:* S7, D-G1c-6. Code: [a published record hides descriptions](../../../../crates/roym_core/src/disclosure.rs#L60); a commitment has only its id, giver, resource kind and kind.
+
+*Problem.* Lines such as "The giver says done" belong to one commitment, but nothing says which one.
+
+*Failure case.* A deal has two commitments. The card shows "The giver says done, 3 May" and "Disputed" with no heading. The reader cannot see which thing was not received.
+
+*Fix.* Give each group of lines a heading with the words for resource kind and kind, and who gives (publisher or subject). In the person's own deal panel, the Hub can use the local descriptions. Add it to T5.
+
+*Status:* Open
+
+#### P16 — minor — Three more texts become false
+
+*Where:* sections 2.3, 8 and 9.
+
+*Problem.*
+
+1. The backlog row ["A received record forward cannot be forwarded again from the chat row"](../../deferred-backlog.md#L325) says that a quote card offers **Forward**.
+2. The row ["More demo stories"](../../deferred-backlog.md#L843) names story 50 with a quote forward.
+3. The EM doc, [Deviations](../../changes/roym-exchange-membership/change.md#L970), says that the automatic acceptance accepts an absent `home_exchange`. Section 2.3 adds a new line and says "No other change there". Then the doc says two opposite things.
+
+*Fix.* Add both backlog rows to section 8. In section 2.3, also change the line at 970.
+
+*Status:* Open
+
+#### P17 — minor — The other party can choose the address that this node calls
+
+*Where:* section 2.1 Q4, section 4 B4. Code: [probe_info](../../../../crates/roym_exchange/src/app/client_sources.rs#L86).
+
+*Problem.* Q4 says "That exchange sees that this node asked. It does not see why." The quote's author writes `home_exchange`. An honest node writes the exchange where the offering or want was found, but a changed node can write any address. An author who runs that exchange learns that the person opened the chat, and when. Q4 did not say this.
+
+*Failure case.* A seller puts their own exchange in a quote and reads its log. Each page load of the buyer makes one call.
+
+*Fix.* Say this in B4, and tell the owner. No code change is needed if the owner keeps (a).
+
+*Status:* Open
