@@ -19,6 +19,7 @@ mod extension_rules;
 pub mod fulfilment_ops;
 pub mod hooks;
 pub mod ledger;
+pub mod outcome_ops;
 pub mod parties;
 pub mod payment_ops;
 pub mod present_ops;
@@ -70,8 +71,9 @@ use crate::{api, app::quote_ops::checks::QuoteChecks};
 // adds deal_defaults and derives the event log on import. Version 10
 // stores `intent_id` in enquiries, quotes and as-listed rows. Version 11
 // stores offering versions with the intent record's kind and in-return terms.
-// Version 12 stores the chosen variant of an as-listed tap.
-pub const SCHEMA_VERSION: u32 = 13;
+// Version 12 stores the chosen variant of an as-listed tap. Version 14 adds
+// the outcomes rows to the bundle.
+pub const SCHEMA_VERSION: u32 = 14;
 
 pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";
@@ -94,6 +96,7 @@ pub(crate) const DEAL_DEFAULTS: &str = "deal_defaults";
 pub(crate) const DRIVE_STATE: &str = "drive_state";
 pub(crate) const DRIVE_PENDING: &str = "drive_pending";
 pub(crate) const AS_LISTED: &str = "as_listed";
+pub(crate) const OUTCOMES: &str = "outcomes";
 pub(crate) mod as_listed_ops;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -434,6 +437,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
     ensure_coll(host, EVENT_LOG_STATE, &[]).await?;
     ensure_coll(host, DEAL_DEFAULTS, &[]).await?;
     ensure_coll(host, CARD_CLAIMS, &[]).await?;
+    ensure_coll(host, OUTCOMES, &[idx("state", IndexType::String)]).await?;
     Ok(())
 }
 

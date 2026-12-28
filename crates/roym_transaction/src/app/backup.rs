@@ -27,7 +27,8 @@ use syneroym_roym_core::{
         self, Bundle, ImportInput, SECTION_AGREEMENT_PROGRESS, SECTION_AGREEMENTS,
         SECTION_AS_LISTED, SECTION_CARDS, SECTION_DEAL_DEFAULTS, SECTION_DISCLOSURES,
         SECTION_EEP_HISTORY, SECTION_ENQUIRIES, SECTION_ENQUIRY_HISTORY, SECTION_FULFILMENTS,
-        SECTION_LEDGER, SECTION_PAYMENTS, SECTION_QUOTE_HISTORY, SECTION_QUOTES, SECTION_STEPS,
+        SECTION_LEDGER, SECTION_OUTCOMES, SECTION_PAYMENTS, SECTION_QUOTE_HISTORY, SECTION_QUOTES,
+        SECTION_STEPS,
     },
     clock, commitment_failure,
     deal::DealTerms,
@@ -42,7 +43,7 @@ use super::{
     AGREEMENT_PROGRESS, AGREEMENTS, AS_LISTED, AgreementRow, CARDS, CardRow, DEAL_DEFAULTS,
     DISCLOSURES, EEP_HISTORY, ENQUIRIES, ENQUIRY_HISTORY, FULFILMENTS, LEDGER, PAYMENTS,
     QUOTE_HISTORY, QUOTES, RecordPointerRow, SCHEMA_VERSION, STEPS, ensure_collections,
-    eventlog_ops, get_bytes, put_bytes, put_row,
+    eventlog_ops, get_bytes, outcome_ops::backup as outcomes_backup, put_bytes, put_row,
 };
 
 #[derive(Debug, Serialize)]
@@ -100,6 +101,8 @@ pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bund
             Err(e) => return Err(Response::internal_error(e)),
         }
     }
+    let outcomes = outcomes_backup::export_rows(host).await.map_err(Response::internal_error)?;
+    sections.insert(SECTION_OUTCOMES.to_string(), outcomes);
     backup::export_signed_bundle(host, owner, SCHEMA_VERSION, sections, now).await
 }
 
@@ -129,6 +132,9 @@ pub(crate) async fn import<H: AppHost>(
     let card_rows = bundle.sections.get(SECTION_CARDS).cloned().unwrap_or_default();
     let defaults_rows = bundle.sections.get(SECTION_DEAL_DEFAULTS).cloned().unwrap_or_default();
     let validated_defaults = defaults::validate_defaults_section(&defaults_rows)?;
+
+    let outcome_rows = bundle.sections.get(SECTION_OUTCOMES).map_or(&[][..], Vec::as_slice);
+    let validated_outcomes = outcomes_backup::validate_section(outcome_rows)?;
 
     let verified_requests = match verify_imported_enquiries(req_rows, &owner, now) {
         Ok(v) => v,
@@ -196,6 +202,7 @@ pub(crate) async fn import<H: AppHost>(
     .await?;
 
     defaults::write_defaults_section(host, validated_defaults.as_ref()).await?;
+    outcomes_backup::write_rows(host, &validated_outcomes).await?;
 
     let restored = reservations::reserve_again(host, &verified_agreements, &owner, now).await;
     let log_entries_made = eventlog_ops::rebuild_at(host, now).await.map_or(0, |r| r.made);

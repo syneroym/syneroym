@@ -21,8 +21,8 @@ use syneroym_roym_core::{
 use crate::app::{
     AgreementRef, HalfRecordedOutput, ListInput, agreement_ops, as_listed_ops, backup, close_ops,
     counterparties, decline_ops, defaults_ops, drive, enquiry_ops, eventlog_ops, fulfilment_ops,
-    payment_ops, present_ops, progress_ops, quote_ops, statement_ops, step_ops, sync, thread,
-    want_bids,
+    outcome_ops, payment_ops, present_ops, progress_ops, quote_ops, statement_ops, step_ops, sync,
+    thread, want_bids,
 };
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
@@ -94,6 +94,9 @@ syneroym_roym_core::service_methods! {
     "transaction.sync": sync::sync [sync::SyncInput => sync::SyncOutput],
     "transaction.drive": drive::drive [drive::DriveInput => drive::DriveOutput],
     "transaction.thread": thread::thread [thread::ThreadInput => thread::ThreadOutput],
+    "transaction.publish-outcome": outcome_ops::publish_outcome [outcome_ops::PublishOutcomeInput => outcome_ops::OutcomeOutput],
+    "transaction.respond": outcome_ops::respond [outcome_ops::RespondInput => outcome_ops::OutcomeOutput],
+    "transaction.withdraw": outcome_ops::withdraw [outcome_ops::WithdrawInput => outcome_ops::OutcomeOutput],
     "transaction.export": backup::export [NoParams => Bundle],
     "transaction.import": backup::import [ImportInput => backup::TransactionImportOutput],
     "transaction.signing-status": signing_status [NoParams => SigningStatusOutput],

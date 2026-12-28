@@ -15,7 +15,7 @@ use syneroym_roym_core::{
 
 use super::{
     AGREEMENTS, AgreementRow, DRIVE_PENDING, DRIVE_STATE, as_listed_ops, decide, delete_row,
-    ensure_collections, get_row, put_row,
+    ensure_collections, get_row, outcome_ops, put_row,
     sync::{SyncError, sync_direct},
     want_bids,
 };
@@ -74,6 +74,7 @@ pub(crate) async fn drive<H: AppHost>(host: &H, input: DriveInput) -> Reply<Driv
     as_listed_ops::accept_waiting(host, clock::now_secs(), &mut out.warnings).await;
     let declines_again = want_bids::decline_waiting(host, clock::now_secs()).await;
     out.again |= declines_again;
+    outcome_ops::state::sync(host, &mut out.warnings).await;
     Ok(out)
 }
 
