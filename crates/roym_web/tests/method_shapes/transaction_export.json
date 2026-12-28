@@ -57,6 +57,11 @@
         "record_count": "number",
         "schema_version": "number"
       },
+      "outcomes": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
       "payments": {
         "digest": "string",
         "record_count": "number",
@@ -722,6 +727,7 @@
         }
       }
     ],
+    "outcomes": [],
     "payments": [
       {
         "id": "string",

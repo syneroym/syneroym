@@ -15,20 +15,23 @@ use syneroym_app_host::types::{
 };
 use syneroym_roym_core::{
     clock,
+    deal::CommitmentKind,
     exchange::FAILED_AUTHORITY_RETRY_SECS,
     membership::MembershipEvidence,
     method::{
-        exchange::{ExchangeSettings, FriendRef},
+        exchange::{ExchangeSettings, FriendRef, reputation::SendReputationInput},
         inbox::NotifyRole,
         membership::{MemberStatusRow, MembershipChangesNext, MembershipChangesOutput},
     },
-    testing::{HostCallKind, LoggedHostCall, TestHost},
+    reputation::records::WithdrawalLabel,
+    testing::{HostCallKind, LoggedHostCall, TestHost, deal::DealFixture},
+    transaction::DealRole,
 };
 
 use super::{
     drive_until,
     notify_queue::{self, QueueRow, QueueState},
-    rounds,
+    reputation_sends, rounds,
     work_queues::feed_deadline,
 };
 use crate::app::{
@@ -510,4 +513,46 @@ async fn a_slow_feed_still_leaves_time_for_a_job_and_a_send() {
     assert!(out.rounds >= 1, "the slow feed ran");
     assert_eq!(host.tracked_calls().len(), 1, "the queued send still ran");
     assert!(!has_work(&host, now).await.unwrap());
+}
+
+#[tokio::test]
+async fn an_owed_send_goes_before_the_work_that_fills_a_drive() {
+    use crate::app::{
+        matching_jobs::tests::{offering, put_job, seed_intent},
+        reputation_client::sends,
+    };
+
+    let settings = settings_for(&[("zAddr", "zIssuer")]);
+    let host = host_with(&settings).await;
+    host.on_call("zAddr", "membership.changes", |_| {
+        thread::sleep(Duration::from_millis(3_000));
+        Err(ProxyError::Internal("slow".to_string()))
+    });
+    host.on_call("inbox", "inbox.address", |_| {
+        Ok(json!({ "address": "did:key:zLocalInbox" }).to_string())
+    });
+    let offer = offering("owed-offer", &["carpentry"], None);
+    seed_intent(&host, &offer, "rec_o", "did:key:zSeller", clock::now_secs(), |_| {}).await;
+    put_job(&host, &offer, "rec_o", clock::now_secs()).await;
+
+    let home = "did:key:zHome";
+    let asked = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&asked);
+    host.on_call(home, "exchange.info", move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+        Ok(json!({ "issuer_did": "did:key:zOwner" }).to_string())
+    });
+    let deal = DealFixture::new(home, &[(DealRole::QuoteAuthor, CommitmentKind::Fulfilment)]);
+    let envelope = deal.withdrawal(DealRole::QuoteAuthor, WithdrawalLabel::Forgiven);
+    let input = SendReputationInput { envelope, home_exchange: home.to_string() };
+    sends::send_reputation(&host, input).await.unwrap();
+    // A drive with no time for a call owes the send.
+    let mut warnings = Vec::new();
+    reputation_sends::run(&host, clock::now_ms() as u64 + 1_000, 0, &mut warnings).await;
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+
+    // The feed leaves too little time for a call at the end of this drive.
+    drive_until(&host, clock::now_ms() as u64 + 4_500).await.unwrap();
+
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
 }

@@ -71,10 +71,19 @@ impl Party {
     /// When the certificate cannot be made.
     #[must_use]
     pub fn new() -> Self {
-        let master = Identity::generate().unwrap();
+        Self::of(&Identity::generate().unwrap())
+    }
+
+    /// A party whose master key the caller holds, so that a host under test
+    /// and the records of the other party agree on who it is.
+    ///
+    /// # Panics
+    /// When the certificate cannot be made.
+    #[must_use]
+    pub fn of(master: &Identity) -> Self {
         let service = Identity::generate().unwrap();
         let certificate = DelegationCertificate::issue(
-            &master,
+            master,
             service.public_key(),
             86_400 * 365,
             SCOPE_RECORD_SIGNING.to_string(),

@@ -21,11 +21,11 @@ use super::{
     trust_fixtures::{FIXTURE_CATEGORIES, fixture_credential_expires_at_secs},
 };
 
-const INSTRUCTION_LIMIT: u64 = 7_000_000_000;
+pub(super) const INSTRUCTION_LIMIT: u64 = 7_000_000_000;
 /// More full records than one answer holds.
-const DEALS: u32 = 9;
+pub(super) const DEALS: u32 = 9;
 
-async fn member(h: &Harness, party: &Party) {
+pub(super) async fn member(h: &Harness, party: &Party) {
     let credential = json!({
         "member_did": party.did,
         "categories": FIXTURE_CATEGORIES,
@@ -36,7 +36,7 @@ async fn member(h: &Harness, party: &Party) {
 }
 
 /// An exchange of members, with `subject` listed at it.
-async fn members_exchange(h: &Harness, subject: &Party) {
+pub(super) async fn members_exchange(h: &Harness, subject: &Party) {
     set_membership_authority(h).await;
     let settings = json!({
         "name": "Guild",
@@ -57,7 +57,11 @@ async fn members_exchange(h: &Harness, subject: &Party) {
 
 /// A deal of the most commitments, and the evidence about its subject, the
 /// answer to it and its withdrawal, each with the most records.
-fn full_records(publisher: Party, subject: Party, sequence: u32) -> [(&'static str, String); 3] {
+pub(super) fn full_records(
+    publisher: Party,
+    subject: Party,
+    sequence: u32,
+) -> [(&'static str, String); 3] {
     let owed: Vec<_> = (0..MAX_COMMITMENTS)
         .map(|n| {
             let giver = if n % 2 == 0 { DealRole::QuoteAuthor } else { DealRole::Counterparty };

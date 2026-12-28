@@ -7,6 +7,7 @@ pub(crate) mod disclosures;
 pub(crate) mod eep;
 pub(crate) mod failure;
 pub(crate) mod header;
+pub(crate) mod history;
 pub(crate) mod reservations;
 pub(crate) mod sections;
 pub(crate) mod steps;
@@ -16,22 +17,25 @@ mod tests;
 use std::collections::{BTreeMap, HashMap};
 
 use header::validate_bundle_header;
+pub(crate) use history::import_history_section;
+use history::{collect_history, index_enquiry_history_rows, index_quote_history_rows};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     backup::{
         self, Bundle, ImportInput, SECTION_AGREEMENT_PROGRESS, SECTION_AGREEMENTS,
         SECTION_AS_LISTED, SECTION_CARDS, SECTION_DEAL_DEFAULTS, SECTION_DISCLOSURES,
         SECTION_EEP_HISTORY, SECTION_ENQUIRIES, SECTION_ENQUIRY_HISTORY, SECTION_FULFILMENTS,
-        SECTION_LEDGER, SECTION_PAYMENTS, SECTION_QUOTE_HISTORY, SECTION_QUOTES, SECTION_STEPS,
+        SECTION_LEDGER, SECTION_OUTCOMES, SECTION_PAYMENTS, SECTION_QUOTE_HISTORY, SECTION_QUOTES,
+        SECTION_STEPS,
     },
     clock, commitment_failure,
     deal::DealTerms,
     envelope::Response,
     fulfilment,
     method::{NoParams, Reply},
-    paging, payment, progress, signing, step,
+    payment, progress, signing, step,
     transaction::{self, DealRole, QuotePayload, ReceiptHalf},
 };
 
@@ -39,7 +43,7 @@ use super::{
     AGREEMENT_PROGRESS, AGREEMENTS, AS_LISTED, AgreementRow, CARDS, CardRow, DEAL_DEFAULTS,
     DISCLOSURES, EEP_HISTORY, ENQUIRIES, ENQUIRY_HISTORY, FULFILMENTS, LEDGER, PAYMENTS,
     QUOTE_HISTORY, QUOTES, RecordPointerRow, SCHEMA_VERSION, STEPS, ensure_collections,
-    eventlog_ops, get_bytes, put_bytes, put_row,
+    eventlog_ops, get_bytes, outcome_ops::backup as outcomes_backup, put_bytes, put_row,
 };
 
 #[derive(Debug, Serialize)]
@@ -97,6 +101,8 @@ pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bund
             Err(e) => return Err(Response::internal_error(e)),
         }
     }
+    let outcomes = outcomes_backup::export_rows(host).await.map_err(Response::internal_error)?;
+    sections.insert(SECTION_OUTCOMES.to_string(), outcomes);
     backup::export_signed_bundle(host, owner, SCHEMA_VERSION, sections, now).await
 }
 
@@ -126,6 +132,9 @@ pub(crate) async fn import<H: AppHost>(
     let card_rows = bundle.sections.get(SECTION_CARDS).cloned().unwrap_or_default();
     let defaults_rows = bundle.sections.get(SECTION_DEAL_DEFAULTS).cloned().unwrap_or_default();
     let validated_defaults = defaults::validate_defaults_section(&defaults_rows)?;
+
+    let outcome_rows = bundle.sections.get(SECTION_OUTCOMES).map_or(&[][..], Vec::as_slice);
+    let validated_outcomes = outcomes_backup::validate_section(outcome_rows)?;
 
     let verified_requests = match verify_imported_enquiries(req_rows, &owner, now) {
         Ok(v) => v,
@@ -193,6 +202,7 @@ pub(crate) async fn import<H: AppHost>(
     .await?;
 
     defaults::write_defaults_section(host, validated_defaults.as_ref()).await?;
+    outcomes_backup::write_rows(host, &validated_outcomes).await?;
 
     let restored = reservations::reserve_again(host, &verified_agreements, &owner, now).await;
     let log_entries_made = eventlog_ops::rebuild_at(host, now).await.map_or(0, |r| r.made);
@@ -241,71 +251,6 @@ async fn import_negotiation_sections<H: AppHost>(
     )
     .await?;
     write_imported_agreements(host, verified_agreements.to_vec(), imported_history).await?;
-    Ok(())
-}
-
-/// A history collection's rows as section documents. History rows hold
-/// the raw envelope text, not JSON, so they are wrapped as
-/// `{ "envelope": .. }` rather than parsed.
-async fn collect_history<H: AppHost>(host: &H, collection: &str) -> Result<Vec<Value>, String> {
-    paging::filter_map(host, collection, None, |row| {
-        let env_str = String::from_utf8_lossy(&row.payload).into_owned();
-        Some(json!({ "id": row.id, "payload": { "envelope": env_str } }))
-    })
-    .await
-}
-
-pub(crate) async fn import_history_section<H: AppHost>(
-    host: &H,
-    collection: &str,
-    kind: &str,
-    rows: Vec<Value>,
-    imported_history: &mut HashMap<String, (String, String)>,
-    now: u64,
-) -> Result<(), Response> {
-    for r in rows {
-        let row_id = r.get("id").and_then(Value::as_str).unwrap_or("");
-        let payload = r.get("payload").cloned().unwrap_or(Value::Null);
-        let env_str = match payload.get("envelope").and_then(Value::as_str) {
-            Some(s) => s,
-            None => {
-                return Err(Response::invalid_params(format!(
-                    "{kind}_history '{row_id}': missing envelope"
-                )));
-            }
-        };
-
-        let (verified, reason, rec_id) = match kind {
-            "enquiry" => {
-                let v = transaction::verify_enquiry(env_str, now);
-                (v.verified, v.reason, v.record_id)
-            }
-            "quote" => {
-                let v = transaction::verify_quote(env_str, now);
-                (v.verified, v.reason, v.record_id)
-            }
-            "eep" => cards::history_verdict(env_str, now),
-            _ => (false, Some("unknown kind".to_string()), None),
-        };
-
-        if !verified {
-            return Err(Response::invalid_params(format!(
-                "{kind}_history '{row_id}' does not verify: {}",
-                reason.as_deref().unwrap_or("unknown")
-            )));
-        }
-        if rec_id.as_deref() != Some(row_id) {
-            return Err(Response::invalid_params(format!(
-                "{kind}_history id '{row_id}' does not match envelope record_id '{:?}'",
-                rec_id
-            )));
-        }
-
-        if let Err(e) = put_bytes(host, collection, row_id, env_str.as_bytes()).await {
-            return Err(Response::internal_error(e));
-        }
-        imported_history.insert(row_id.to_string(), (kind.to_string(), env_str.to_string()));
-    }
     Ok(())
 }
 
@@ -442,56 +387,6 @@ fn verify_imported_quotes(
         verified_quotes.push((p.quote_id.clone(), row));
     }
     Ok((verified_quotes, quotes_by_record_id))
-}
-
-fn index_quote_history_rows(
-    quote_hist_rows: &[Value],
-    quotes_by_record_id: &mut QuotesByRecordId,
-    now: u64,
-) {
-    for r in quote_hist_rows {
-        let row_id = r.get("id").and_then(Value::as_str).unwrap_or("");
-        if row_id.is_empty() || quotes_by_record_id.contains_key(row_id) {
-            continue;
-        }
-        let payload = r.get("payload");
-        let env_str = match payload.and_then(|p| p.get("envelope")).and_then(Value::as_str) {
-            Some(s) => s,
-            None => continue,
-        };
-        let v = transaction::verify_quote(env_str, now);
-        if v.verified
-            && let Some(p) = v.payload
-            && let Some(issuer) = v.issuer
-        {
-            quotes_by_record_id
-                .insert(row_id.to_string(), ImportedQuote { quote_author_did: issuer, payload: p });
-        }
-    }
-}
-
-fn index_enquiry_history_rows(
-    enq_hist_rows: &[Value],
-    enquiries_by_record_id: &mut HashMap<String, String>,
-    now: u64,
-) {
-    for r in enq_hist_rows {
-        let row_id = r.get("id").and_then(Value::as_str).unwrap_or("");
-        if row_id.is_empty() || enquiries_by_record_id.contains_key(row_id) {
-            continue;
-        }
-        let payload = r.get("payload");
-        let env_str = match payload.and_then(|p| p.get("envelope")).and_then(Value::as_str) {
-            Some(s) => s,
-            None => continue,
-        };
-        let v = transaction::verify_enquiry(env_str, now);
-        if v.verified
-            && let Some(p) = v.payload
-        {
-            enquiries_by_record_id.insert(row_id.to_string(), p.enquiry_id);
-        }
-    }
 }
 
 /// Resolves the quote an agreement row's `quote_record_id` answers, first

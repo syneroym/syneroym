@@ -425,3 +425,120 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 *Fix.* Remove the field.
 
 *Status:* Fixed (9c54a4da): the field is removed.
+
+## Code review round 2 — Claude Opus 5.6 (Claude Code), 2026-12-28
+
+Reviewed at `4a2f3664` against `origin/main` at `c8b8ea47`. This is PR 2 of 2: steps S13 to S19 (send, read, build), with the fixes of round 1 and the commit `52372a5a`. Line numbers are at `4a2f3664`.
+
+**Counts: 0 blockers, 1 major, 5 minor. 0 open.**
+
+### What was checked and found correct
+
+- **Round 1 fixes.** R1 to R11 were read again in the code of today. Each one does what its status line says, and none goes back to Open. Their tests were not run again one by one.
+- **The import of evidence and a removed signer (`52372a5a`).** An import stores no text that a removed signer signed, and counts it in `skipped`. The repair, the read and a signer that is already cleared all behave. Its test covers a clean node and the node that made the export.
+- **Access.** There is no new wire method. `exchange.send-reputation` has no row in the router and answers only a sibling. `exchange.reputation-sends`, `exchange.read-evidence` and `exchange.read-counterparty-sets` have owner-only rows.
+- **States of a send.** `retry-later` and `rate-limited` are tried again. The pauses double from 60 seconds to 6 hours. After 30 days the send stops with its last code. A receipt that is not valid does not make a send `accepted`. An outcome whose send row is lost is queued again, or ends as `send-lost`. No row stays `waiting` for ever.
+- **The caller is not the owner.** The two-node test `a_customer_and_a_seller_publish_answer_withdraw_and_read` publishes and withdraws from the buyer's node to the seller's exchange. `a_record_waits_for_a_home_exchange_that_is_off` covers an exchange that is off.
+- **Reads.** The node checks each signature itself, takes at most 560 of them, and keeps its answer under 900 KiB. Labels use the reader's own authorities. A response or a withdrawal from another deal is `failed`.
+- **Instruction limit.** Measured here with a temporary test on the WASM build. A page with about 400 checked signatures passes at 3.0 billion instructions and fails at 2.5 billion. A page with about 500 passes at 3.5 and fails at 3.0. The limit is 10 billion, so 560 signatures use about 40 %. The number 560 can stay.
+- **Time limits.** A send starts only with 2 100 ms left, and a drive makes at most 2 calls. The turn-taking of D-G1b-12 is in the code (but see R16).
+- **Exports.** `reputation_sends` is in no export. `outcomes` in `transaction.export` holds no signed text of the person's own record.
+- **Moved code.** `backup/history.rs` in `transaction` is a move only.
+- **Sizes.** The local build of `exchange` is 3 786 459 bytes. That is under 3 800 000, so no extra note is needed. The Linux build is still not measured. `transaction` is 3 780 240, under its limit of 3 850 000.
+- **Gates run here.** File lengths, lint suppressions, module layout, change docs, dependency versions and planning references pass.
+
+### CI
+
+CI on `4a2f3664` is **green** ([run](https://github.com/syneroym/syneroym/actions/runs/52228320776)): `Lints, licenses & checks`, `Test 1/6` to `Test 6/6` and `Playwright E2E` pass. `Code Coverage` and `Benchmarks` are skipped. The three tests of `roym_evidence_e2e` passed on the first try, in 56, 219 and 279 seconds.
+
+Three tests passed only on the second try. Two are performance budgets in `http_passthrough_e2e`. The third is `exchange_import_takes_a_bundle_with_a_want_and_it_is_searchable`: the two builds wrote `last_published_at_secs` one second apart. This PR does not change these tests, so they are not findings of this round.
+
+### New findings
+
+#### R12 — major — A withdrawal can pass the record that it withdraws, and is then lost
+
+*Where:* [outcome_ops.rs:97](../../../../crates/roym_transaction/src/app/outcome_ops.rs#L97), [reputation_sends.rs:175](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L175) and [reputation_sends.rs:307](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L307).
+
+*Problem.* `transaction.withdraw` asks only if another withdrawal is open. It does not look at an evidence record of the same deal that is still on its way. `next_due` takes the row with the oldest `next_try_secs`, and knows no order between the two. `no-such-record` stops a send.
+
+*Failure case.* The home exchange is off when a person publishes. The record waits, up to 6 hours after some tries. The exchange comes back. The person changes their mind and withdraws. The withdrawal is due at once and goes first. The exchange has no record yet, so the withdrawal stops with `no-such-record`. Later the evidence goes out and is `accepted`. The complaint is public, and the person thinks that they took it back. A temporary test with the real exchange code gave this result: withdrawal `Stopped`, evidence `Accepted`. From reading the code, the same can happen when the evidence is `not-queued` and the withdrawal is queued. When the exchange is on, there is no problem: it stores the record at the first try.
+
+*Fix.* In `withdraw`, also call `state::ready` for `OutcomeKind::Evidence`, so that it answers `outcome-in-progress` while the record is open. The guide explains that code as "a record of this kind for this deal is still on its way", so change that line too. If a person must be able to stop a record that waits, let `exchange` hold the withdrawal while an evidence send of the same deal is `waiting`. Add a test: evidence waits, the person withdraws, and at the end the record is never public without its withdrawal.
+
+*Status:* Fixed (c26d6b50): `withdraw` answers `outcome-in-progress` while the evidence record of the deal is open; `exchange` does not hold the withdrawal. The guide and the RP doc say so. Proof: without the fix, `a_withdrawal_waits_until_the_exchange_has_the_evidence_record` failed.
+
+#### R13 — minor — A receipt for another deal, of any size, is accepted
+
+*Where:* [reputation_sends.rs:329](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L329) and [sends.rs:68](../../../../crates/roym_exchange/src/app/reputation_client/sends.rs#L68).
+
+*Problem.* The agreement and the subject of a receipt are compared only for a withdrawal. For evidence and a response, only the record id, the exchange and the signer are compared. The only size limit is the 256 KiB of the whole answer.
+
+*Failure case.* A temporary test gave a receipt with another subject and an `agreement` of 60 000 bytes. The send became `accepted`, and a receipt of 61 002 bytes was stored. The receipt goes into `outcomes` and into `transaction.export`, which has a limit of 1 MiB. So about 17 such receipts from bad home exchanges stop the person's backup.
+
+*Fix.* Keep the agreement and the subject in the send row for all three kinds, and compare them always. Refuse a receipt over a small size, for example 4 KiB. Add a test for each.
+
+*Status:* Fixed (9d3f0977): the send row keeps the agreement and the subject for all three kinds, and a receipt over 4 KiB is refused. Proof: without the two checks, `a_receipt_that_names_another_deal_or_person_stops_the_send` and `a_receipt_over_the_size_limit_stops_the_send` failed.
+
+#### R14 — minor — A reader shows the same record many times as checked
+
+*Where:* [check.rs:51](../../../../crates/roym_exchange/src/app/reputation_client/read/check.rs#L51).
+
+*Problem.* The reader checks each item of a page alone. It does not see that an item repeats, or that two items are two versions of one record. An honest exchange lists one record for each deal and publisher.
+
+*Failure case.* A bad exchange answers with version 2, version 1 and version 2 again of one complaint. A temporary test got `checked` for all three. The reader sees three complaints from a real publisher, each with a valid signature. An exchange that wants to hurt a person can do this with one old record.
+
+*Fix.* In `checked`, keep a set of (agreement, the two parties, publisher). Only the first item of each one can be `checked`. Mark the others `failed` with a code such as `repeated-record`, and add the code to the guide. This covers one page. Write in the guide that a caller who reads more pages must do the same over the pages.
+
+*Status:* Fixed (3b9f9dd7): only the first item of one deal and publisher that passes is `checked`; the others are `failed` with `repeated-record`, and the guide says what a caller of more pages must do. Proof: without the fix, `one_record_of_a_deal_and_publisher_is_shown_as_checked` failed.
+
+#### R15 — minor — The guide says wrongly when the progress report goes in
+
+*Where:* [developer-guide.md:2074](../../../developer-guide.md#L2074) and [collect.rs:77](../../../../crates/roym_transaction/src/app/outcome_ops/collect.rs#L77).
+
+*Problem.* The guide says that `publish-outcome` adds the progress report "when this node wrote the deal's quote". The code adds the newest report that the node holds, for both parties. The other party stores each report that it receives ([receipts.rs:343](../../../../crates/roym_transaction/src/app/sync/receipts.rs#L343)). A temporary test showed the report in the record of the other party. The code is right, because RP-12 needs the report.
+
+*Failure case.* A developer who builds the publish form of G1c tells the buyer that the seller's report is not part of the record. It is, and it becomes public.
+
+*Fix.* Write: "adds the newest progress report that this node holds. The party that wrote the quote must have one."
+
+*Status:* Fixed (0630f808): the guide has the sentence of the item.
+
+#### R16 — minor — Three rules have no test that fails without them
+
+*Where:* [evidence.rs:74](../../../../crates/roym_transaction/src/app/outcome_ops/evidence.rs#L74), [response.rs:84](../../../../crates/roym_transaction/src/app/outcome_ops/response.rs#L84), [drive.rs:79](../../../../crates/roym_exchange/src/app/drive.rs#L79) and [outcome.rs:354](../../../../crates/roym_transaction/src/app/tests/outcome.rs#L354).
+
+*Problem.* Each rule was broken on purpose here, all three at once, and all 719 tests of `exchange` and `transaction` still passed. The parity and two-node tests were not run with the broken rules.
+
+1. The giver's claim always stays in when `not_received` names its commitment.
+2. The node's own choice for a response stops at 16 records.
+3. A drive gives a send its turn first when the last drive had no time for it (T17: "a drive with matching work every time still sends").
+
+Also, the test `the_writer_adds_its_progress_record_and_a_not_received_commitment` never passes a `not_received` id. The Test cell of RP-12 in the [change doc](../../changes/roym-reputation/change.md#L153) names it as proof. No test in `transaction` publishes a `not_received` that is taken.
+
+*Failure case.* Someone removes the call of `run_owed` as a simplification. All service tests pass. On a node with much matching work, the evidence of its owner is never sent.
+
+*Fix.* Add four tests: a publication with a `not_received` id that is taken, with a claim; the same, where the size rule must remove records and the claim stays; a deal with more than 16 records to answer with; and a full drive with an owed send and matching work. Rename the test, and correct the Test cell of RP-12.
+
+*Status:* Fixed (86759449): four tests, the rename and the Test cell of RP-12. No real deal reaches 64 KiB, because the commitment texts are hidden in the halves. So the size test runs the choice of the node through the size rule with the limit stated as reached (a helper that only tests build). Proof: with the claim rule, the limit of 16 and the call of `run_owed` removed, and `not_received` left empty, the four new tests failed.
+
+#### R17 — minor — One plan difference and one measured number are not written down
+
+*Where:* [reputation_sends.rs:296](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L296), [change.md, "Different from the plan"](../../changes/roym-reputation/change.md#L696), and section 10 of the [plan](slice-g1b-implementation-plan.md).
+
+*Problem.* Step S14 of the plan says `idempotent: true`. The code uses `false`, so each try is one attempt. The reason is good, and the PR text gives it. The change doc does not, and `AGENTS.md` wants every difference there. Also, the exit criteria want the number of the worst read written down. [status.md](status.md) has only the number for the page that the exchange serves. The test proves that the read stays under 7 billion, but no doc says so.
+
+*Failure case.* A later change sets `idempotent: true` "as the plan says". Then a try to an exchange that is off lasts longer than the drive, and is never recorded. That is the bug that this branch had.
+
+*Fix.* Add one line for the single attempt under "Different from the plan". Write the instruction number of the worst read in `status.md`, and in the "Checking what is read" paragraph of the change doc.
+
+*Status:* Fixed (c362fdbc): the single attempt is under "Different from the plan", and the number is in the change doc and in [status.md](status.md).
+
+### Check of the fixes — Claude Opus 5.6 (Claude Code), 2026-12-28
+
+Checked at `a22653cb`. R12 to R17 are fixed as their status lines say. **0 open. No new findings.**
+
+- **Tests.** All 727 tests of `exchange` and `transaction` pass here.
+- **Each fix has a test.** The code of R12, R13 and R14 and the three rules of R16 were taken out, all at once. Eight tests failed, and at least one covers each of them. The code was then put back.
+- **Documents.** The guide, the change doc, the backlog and `status.md` say what the code does.
+- **CI is green** ([run](https://github.com/syneroym/syneroym/actions/runs/52243100296)). The three tests of `roym_evidence_e2e` passed on the first try, so receipts of real nodes are under the new limit of 4 KiB. One test passed only on its second try: `a_placed_members_endpoint_record_resolves_to_its_own_substrate`. This PR does not change it.
+- **To watch.** The two send tests took 350 and 365 seconds in this run, and 219 and 279 in the run before. The test runner stops a test after 9 minutes.

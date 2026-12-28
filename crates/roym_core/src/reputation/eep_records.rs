@@ -5,7 +5,7 @@
 //! about the other party. Every record here is compared with the two parties of
 //! the deal.
 
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
     deal::CommitmentKind,
@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// A demand that the deal's records support.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CheckedDemand {
     pub record_id: String,
     pub holder_did: String,
@@ -29,13 +29,13 @@ pub struct CheckedDemand {
 }
 
 /// A decline that answers one of the demands.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CheckedDecline {
     pub issuer_did: String,
     pub payload: EepDeclinePayload,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CheckedEeps {
     pub versions: Vec<EepPayload>,
     pub demands: Vec<CheckedDemand>,

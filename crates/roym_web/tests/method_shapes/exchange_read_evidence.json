@@ -1,0 +1,181 @@
+{
+  "records": [
+    {
+      "first_received_at_secs": "number",
+      "membership": {
+        "kind": "no-credential"
+      },
+      "publisher_did": "string",
+      "received_at_secs": "number",
+      "record": {
+        "eep": {
+          "declines": [],
+          "demands": [],
+          "versions": []
+        },
+        "not_received": [],
+        "view": {
+          "commitments": [
+            {
+              "giver": "counterparty",
+              "id": "string",
+              "kind": "fulfilment",
+              "resource_kind": "goods-or-service"
+            },
+            {
+              "giver": "quote-author",
+              "id": "string",
+              "kind": "fulfilment",
+              "resource_kind": "goods-or-service"
+            }
+          ],
+          "deal": {
+            "agreement": "string",
+            "counterparty_did": "string",
+            "currency": "string",
+            "quote_author_did": "string",
+            "quote_checked": "boolean",
+            "quote_expired": "boolean",
+            "quote_expires_at_secs": "number"
+          },
+          "failures": [],
+          "hidden": [
+            "string"
+          ],
+          "not_checked": [
+            "string"
+          ],
+          "records": [
+            {
+              "issued_at_secs": "number",
+              "issuer": "string",
+              "record_id": "string",
+              "record_type": "string",
+              "revocation_status": "unknown",
+              "verified": "boolean"
+            }
+          ],
+          "settlement": [],
+          "steps": [],
+          "terms": {
+            "category": "agriculture",
+            "commitments": [
+              {
+                "commitment_id": "string",
+                "giver": "counterparty",
+                "kind": "fulfilment",
+                "resource_kind": "goods-or-service"
+              },
+              {
+                "commitment_id": "string",
+                "giver": "quote-author",
+                "kind": "fulfilment",
+                "resource_kind": "goods-or-service"
+              }
+            ],
+            "currency": "string",
+            "home_exchange": "string",
+            "quote_expires_at_secs": "number"
+          },
+          "writer": "no-snapshot"
+        }
+      },
+      "record_id": "string",
+      "response": {
+        "content": {
+          "eep": {
+            "declines": [],
+            "demands": [],
+            "versions": []
+          },
+          "text": {
+            "lang": "string",
+            "text": "string"
+          },
+          "view": {
+            "commitments": [
+              {
+                "giver": "counterparty",
+                "id": "string",
+                "kind": "fulfilment",
+                "resource_kind": "goods-or-service"
+              },
+              {
+                "giver": "quote-author",
+                "id": "string",
+                "kind": "fulfilment",
+                "resource_kind": "goods-or-service"
+              }
+            ],
+            "deal": {
+              "agreement": "string",
+              "counterparty_did": "string",
+              "currency": "string",
+              "quote_author_did": "string",
+              "quote_checked": "boolean",
+              "quote_expired": "boolean",
+              "quote_expires_at_secs": "number"
+            },
+            "failures": [],
+            "hidden": [
+              "string"
+            ],
+            "not_checked": [
+              "string"
+            ],
+            "records": [
+              {
+                "issued_at_secs": "number",
+                "issuer": "string",
+                "record_id": "string",
+                "record_type": "string",
+                "revocation_status": "unknown",
+                "verified": "boolean"
+              }
+            ],
+            "settlement": [],
+            "steps": [],
+            "terms": {
+              "category": "agriculture",
+              "commitments": [
+                {
+                  "commitment_id": "string",
+                  "giver": "counterparty",
+                  "kind": "fulfilment",
+                  "resource_kind": "goods-or-service"
+                },
+                {
+                  "commitment_id": "string",
+                  "giver": "quote-author",
+                  "kind": "fulfilment",
+                  "resource_kind": "goods-or-service"
+                }
+              ],
+              "currency": "string",
+              "home_exchange": "string",
+              "quote_expires_at_secs": "number"
+            },
+            "writer": "no-snapshot"
+          }
+        },
+        "for_record_id": "string",
+        "received_at_secs": "number",
+        "record_id": "string",
+        "state": "checked"
+      },
+      "state": "checked",
+      "withdrawal": {
+        "content": "string",
+        "for_record_id": "string",
+        "received_at_secs": "number",
+        "record_id": "string",
+        "state": "checked"
+      }
+    }
+  ],
+  "totals": {
+    "records": "number",
+    "with_not_received": "number",
+    "withdrawn": "number"
+  }
+}

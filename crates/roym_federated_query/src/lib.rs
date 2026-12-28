@@ -23,7 +23,9 @@ use syneroym_roym_core::{
     taxonomy,
 };
 use thiserror::Error;
-pub use trust::{JudgedPair, JudgedPairRef, LabelOutcome, Labeler, TrustedIssuer};
+pub use trust::{
+    JudgedPair, JudgedPairRef, LabelOutcome, Labeler, MAX_TRUSTED_PAIRS_PER_MEMBER, TrustedIssuer,
+};
 pub use verify::HeldEvidence;
 use verify::QueryCheck;
 

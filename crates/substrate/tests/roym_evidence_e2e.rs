@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, dead_code)]
-//! The evidence an exchange holds is carried across an encrypted backup onto
+//! Evidence at a home exchange on real nodes. A customer on one node buys
+//! from another, whose exchange takes what each of them publishes about the
+//! deal. What an exchange holds is also carried across an encrypted backup onto
 //! a clean installation of the same owner, by the functions `roymctl roym
 //! backup` runs.
 
@@ -21,7 +23,7 @@ use syneroym_roym_core::{
     reputation::records::WithdrawalLabel,
     services,
     testing::deal::{DealFixture, EvidenceOptions, Party, ResponseOptions},
-    transaction::DealRole,
+    transaction::{DEFAULT_DATA_USE_NOTICE, DealRole},
 };
 use syneroym_sdk::SyneroymClient;
 use tempfile::TempDir;
@@ -29,10 +31,20 @@ use tokio::time;
 
 mod common;
 
-use common::roym::{RoymNode as Node, fast_conversation_role, roym_artifacts_present};
+use common::{
+    roym::{
+        RoymNode as Node, fast_conversation_role, roym_artifacts_present, wait_delivered,
+        wait_until,
+    },
+    roym_flow::{MixedFixture, accept_quote, quote_terms, send_quote, setup_mixed_fixture},
+    roym_match::publish_offering_to,
+};
 
 /// How long a record may wait for the exchange to sign its receipt.
 const RECEIPT_WAIT: Duration = Duration::from_secs(90);
+/// How long a send may take from one node to the receipt of another. A record
+/// that waits for its receipt is sent again after a minute, then after longer.
+const SEND_WAIT: Duration = Duration::from_secs(360);
 
 /// One call from a stranger to the exchange of `node`. A new record has no
 /// receipt yet, so the call is sent again until the exchange's own wake signed
@@ -196,4 +208,170 @@ async fn evidence_survives_a_backup_and_restore_to_a_clean_node() {
     assert_eq!(after["records"], before["records"]);
     assert_eq!(after["totals"], before["totals"]);
     second.stop(None).await;
+}
+
+/// Node X is the customer and node Y the seller, whose own exchange is the home
+/// exchange of the deal between them. Y has delivered and X has confirmed it.
+/// Returns the agreement.
+async fn a_done_deal(f: &MixedFixture) -> String {
+    let (buyer, seller) = (&f.node_x, &f.node_y);
+    let exchange = seller.dids["exchange"].clone();
+    seller
+        .rpc_ok(
+            "exchange.set-settings",
+            json!({
+                "name": "Guild",
+                "rules": "r",
+                "area": [],
+                "categories": ["gardening"],
+                "support_contact": "s@example.org",
+                "dispute_path": "d",
+                "retention_secs": 2_592_000,
+                "policy": { "mode": "open" },
+            }),
+        )
+        .await;
+    let (intent_id, _) =
+        publish_offering_to(seller, &exchange, "clearing", "gardening", "Clearing", "Waste").await;
+    let sent = buyer
+        .rpc_ok(
+            "enquiry.set",
+            json!({
+                "conversation": f.conv_x,
+                "description": { "lang": "en", "text": "My garden, please" },
+                "categories": ["gardening"],
+                "intent_id": intent_id,
+                "found_at": exchange,
+                "data_use_notice": DEFAULT_DATA_USE_NOTICE,
+            }),
+        )
+        .await;
+    assert!(wait_delivered(buyer, sent["message_id"].as_str().unwrap()).await, "enquiry");
+    seller.rpc_ok("transaction.sync", json!({ "conversation": f.conv_y })).await;
+
+    let mut terms = quote_terms("Seller", 4_000);
+    terms["intent_id"] = json!(intent_id);
+    let enquiry = sent["record_id"].as_str().unwrap();
+    let agreement = send_quote(seller, enquiry, "", "", terms).await;
+    accept_quote(buyer, &f.conv_x, &agreement).await;
+    wait_for_agreement(f, &agreement).await;
+
+    let fulfilment = json!({ "agreement": agreement, "commitment_id": "c1" });
+    for (node, conversation) in [(seller, &f.conv_y), (buyer, &f.conv_x)] {
+        node.rpc_ok("transaction.sync", json!({ "conversation": conversation })).await;
+        let signed = node.rpc_ok("fulfilment.sign", fulfilment.clone()).await;
+        assert!(wait_delivered(node, signed["message_id"].as_str().unwrap()).await, "signed");
+    }
+    seller.rpc_ok("transaction.sync", json!({ "conversation": f.conv_y })).await;
+    agreement
+}
+
+/// Both sides sync until both hold the two halves of the agreement.
+async fn wait_for_agreement(f: &MixedFixture, agreement: &str) {
+    let formed = wait_until(Duration::from_secs(90), || async {
+        let mut both = true;
+        for (node, conversation) in [(&f.node_y, &f.conv_y), (&f.node_x, &f.conv_x)] {
+            node.rpc_ok("transaction.sync", json!({ "conversation": conversation })).await;
+            let got = node.rpc_ok("agreement.get", json!({ "quote_record_id": agreement })).await;
+            both &= got["state"] == "agreed";
+        }
+        both
+    })
+    .await;
+    assert!(formed, "the agreement forms on both nodes");
+}
+
+/// What `node`'s exchange says about one record it has to send.
+async fn send_of(node: &Node, record_id: &str) -> Value {
+    let sends =
+        node.rpc_ok("exchange.reputation-sends", json!({ "record_ids": [record_id] })).await;
+    sends["sends"][0].clone()
+}
+
+/// Waits until the send has a receipt, which the home exchange signs later.
+async fn accepted(node: &Node, record_id: &str) {
+    let done = wait_until(SEND_WAIT, || async {
+        let send = send_of(node, record_id).await;
+        assert_ne!(send["state"], "stopped", "{send}");
+        send["state"] == "accepted"
+    })
+    .await;
+    assert!(done, "no receipt: {}", send_of(node, record_id).await);
+    // Takes the receipt into the deal, so the next record can replace it.
+    node.rpc_ok("transaction.drive", json!({})).await;
+}
+
+/// Signs and queues one record of a deal, and returns its id.
+async fn queued(node: &Node, method: &str, params: Value) -> String {
+    let out = node.rpc_ok(method, params).await;
+    assert_eq!(out["left_out"].as_array().map_or(0, Vec::len), 0, "{method}: {out}");
+    out["record_id"].as_str().expect("a record id").to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_customer_and_a_seller_publish_answer_withdraw_and_read() {
+    let _guard = common::serial_guard().await;
+    let _ = aws_lc_rs::default_provider().install_default();
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let f = setup_mixed_fixture().await;
+    let agreement = a_done_deal(&f).await;
+    let (buyer, seller) = (&f.node_x, &f.node_y);
+
+    let deal = json!({ "agreement": agreement });
+    let published = queued(buyer, "transaction.publish-outcome", deal).await;
+    accepted(buyer, &published).await;
+
+    let answer = json!({
+        "agreement": agreement,
+        "target": "evidence",
+        "author_did": buyer.owner_did(),
+        "text": { "lang": "en", "text": "Thank you for the work." },
+    });
+    let answer = queued(seller, "transaction.respond", answer).await;
+    accepted(seller, &answer).await;
+
+    let withdrawal = json!({ "agreement": agreement, "target": "evidence", "label": "forgiven" });
+    let withdrawal = queued(buyer, "transaction.withdraw", withdrawal).await;
+    accepted(buyer, &withdrawal).await;
+
+    let params = json!({ "exchange": seller.dids["exchange"], "subject_did": seller.owner_did() });
+    let read = buyer.rpc_ok("exchange.read-evidence", params).await;
+    let record = &read["records"][0];
+    assert_eq!(record["record_id"], published, "{read}");
+    assert_eq!(record["publisher_did"], buyer.owner_did(), "{read}");
+    assert_eq!(record["response"]["record_id"], answer, "{read}");
+    assert_eq!(record["withdrawal"]["record_id"], withdrawal, "{read}");
+    for part in [record, &record["response"], &record["withdrawal"]] {
+        assert_eq!(part["state"], "checked", "{read}");
+    }
+    assert_eq!(record["withdrawal"]["content"], "forgiven", "{read}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_record_waits_for_a_home_exchange_that_is_off() {
+    let _guard = common::serial_guard().await;
+    let _ = aws_lc_rs::default_provider().install_default();
+    if !roym_artifacts_present() {
+        eprintln!("skipping: Roym wasm/UI artifacts not built (`mise run build:roym`)");
+        return;
+    }
+    let mut f = setup_mixed_fixture().await;
+    let agreement = a_done_deal(&f).await;
+    f.node_y.stop(None).await;
+
+    let deal = json!({ "agreement": agreement });
+    let published = queued(&f.node_x, "transaction.publish-outcome", deal).await;
+    let tried = wait_until(SEND_WAIT, || async {
+        send_of(&f.node_x, &published).await["code"].is_string()
+    })
+    .await;
+    let send = send_of(&f.node_x, &published).await;
+    assert!(tried, "no try: {send}");
+    assert_eq!(send["state"], "waiting", "{send}");
+
+    f.node_y.resume(None).await;
+    accepted(&f.node_x, &published).await;
 }

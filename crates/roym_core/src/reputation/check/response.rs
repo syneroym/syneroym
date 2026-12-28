@@ -62,6 +62,15 @@ pub fn check_response_records(
     halves: &[String; 2],
     now: u64,
 ) -> Result<PresentationView, CheckError> {
+    response_contents(opened, halves, now).map(|(view, _)| view)
+}
+
+/// [`check_response_records`], with the EEP records that it checked.
+fn response_contents(
+    opened: &OpenedResponse,
+    halves: &[String; 2],
+    now: u64,
+) -> Result<(PresentationView, CheckedEeps), CheckError> {
     let payload = &opened.payload;
     if payload.records.len() > MAX_RESPONSE_RECORDS || payload.eep_records.len() > MAX_EEP_RECORDS {
         return Err(CheckError::TooManyRecords);
@@ -84,7 +93,7 @@ pub fn check_response_records(
     check_shown_records(&view, &opened.signer_did, &payload.author_did)?;
     let eeps = eep_records::check_eep_records(&payload.eep_records, &view, now)?;
     check_shown_eeps(&view, &eeps, &opened.signer_did)?;
-    Ok(view)
+    Ok((view, eeps))
 }
 
 /// The subject's own settlement records and the publisher's confirmations, and
@@ -144,6 +153,15 @@ pub fn check_response(
     evidence: &OpenedEvidence,
     now: u64,
 ) -> Result<PresentationView, CheckError> {
+    check_response_with_eeps(opened, evidence, now).map(|(view, _)| view)
+}
+
+/// [`check_response`], with the EEP records that the response shows.
+pub fn check_response_with_eeps(
+    opened: &OpenedResponse,
+    evidence: &OpenedEvidence,
+    now: u64,
+) -> Result<(PresentationView, CheckedEeps), CheckError> {
     if opened.signer_did != evidence.payload.subject_did {
         return Err(CheckError::NotTheSubject);
     }
@@ -152,7 +170,7 @@ pub fn check_response(
     {
         return Err(CheckError::NoSuchRecord);
     }
-    check_response_records(opened, &halves_of(evidence)?, now)
+    response_contents(opened, &halves_of(evidence)?, now)
 }
 
 fn halves_of(evidence: &OpenedEvidence) -> Result<[String; 2], CheckError> {

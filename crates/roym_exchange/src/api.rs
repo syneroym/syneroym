@@ -16,8 +16,10 @@ use syneroym_roym_core::{
             reputation::{
                 CounterpartySetsInput, CounterpartySetsOutput, EvidenceInput, EvidenceOutput,
                 ExportEvidenceInput, ExportEvidenceOutput, ImportEvidenceInput,
-                ImportEvidenceOutput, ReceiptOutput, RemoveSignerInput, RemoveSignerOutput,
-                WriteRecordInput,
+                ImportEvidenceOutput, ReadCounterpartySetsInput, ReadCounterpartySetsOutput,
+                ReadEvidenceInput, ReadEvidenceOutput, ReceiptOutput, RemoveSignerInput,
+                RemoveSignerOutput, ReputationSend, ReputationSendsInput, ReputationSendsOutput,
+                SendReputationInput, WriteRecordInput,
             },
         },
         inbox::OkOutput,
@@ -41,7 +43,9 @@ use crate::app::{
     evidence::{backup as evidence_backup, publish, read, remove, respond, sets, withdraw},
     forward_search,
     friends::{matches, wants},
-    held, hide_ops, publication_ops, search_ops, shop_browse, shop_call, synorg, trust,
+    held, hide_ops, publication_ops,
+    reputation_client::{read as evidence_read, sends},
+    search_ops, shop_browse, shop_call, synorg, trust,
 };
 
 /// The wire method whose passed-on calls have their own limit: a search that
@@ -99,6 +103,10 @@ syneroym_roym_core::service_methods! {
     "exchange.respond": respond::respond [WriteRecordInput => ReceiptOutput],
     "exchange.withdraw": withdraw::withdraw [WriteRecordInput => ReceiptOutput],
     "exchange.remove-signer": remove::remove_signer [RemoveSignerInput => RemoveSignerOutput],
+    "exchange.send-reputation": sends::send_reputation [SendReputationInput => ReputationSend],
+    "exchange.reputation-sends": sends::reputation_sends [ReputationSendsInput => ReputationSendsOutput],
+    "exchange.read-evidence": evidence_read::read_evidence [ReadEvidenceInput => ReadEvidenceOutput],
+    "exchange.read-counterparty-sets": evidence_read::read_counterparty_sets [ReadCounterpartySetsInput => ReadCounterpartySetsOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "exchange.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],
