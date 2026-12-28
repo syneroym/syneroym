@@ -1,0 +1,25 @@
+{
+  "home_exchange": "string",
+  "may_list": [],
+  "other_did": "string",
+  "records": [
+    {
+      "already_withdrawn": "boolean",
+      "code": "null",
+      "kind": "evidence",
+      "published_record_id": "string",
+      "record_id": "string",
+      "state": "accepted",
+      "updated_at_secs": "number"
+    },
+    {
+      "already_withdrawn": "boolean",
+      "code": "null",
+      "kind": "withdrawal",
+      "published_record_id": "string",
+      "record_id": "string",
+      "state": "waiting",
+      "updated_at_secs": "number"
+    }
+  ]
+}

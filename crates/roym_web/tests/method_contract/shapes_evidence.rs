@@ -9,7 +9,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    evidence_fixtures::{listed_deal, write},
+    evidence_fixtures::{hold_formed_deal, listed_deal, write},
+    fixtures_status::seed_service_rows,
     helpers::{did_for_service, harness},
     shapes::{assert_shape, rpc},
 };
@@ -56,4 +57,36 @@ async fn evidence_shapes() {
     let removed =
         rpc(&h, "exchange.remove-signer", json!({ "signer_dids": [deal.counterparty.did] })).await;
     assert_shape("exchange_remove_signer", &removed);
+}
+
+/// The owner's own view of one deal: an accepted record beside a waiting one,
+/// and a deal about which no record can be made.
+#[tokio::test]
+async fn outcome_shapes() {
+    let h = harness().await;
+    listed_deal(&h).await;
+    let agreement = hold_formed_deal(&h, DealRole::Counterparty).await;
+    let row = |kind: &str, state: &str| {
+        let id = format!("{agreement}:{kind}");
+        let payload = json!({
+            "agreement": agreement, "kind": kind, "record_id": "rec_1",
+            "home_exchange": did_for_service(services::EXCHANGE.name),
+            "state": state, "code": null, "envelope": null, "receipt": null,
+            "issuer_did": null, "stored_record_id": null, "already_withdrawn": false,
+            "latest_record_id": "rec_0", "updated_at_secs": 1,
+        });
+        (id, serde_json::to_vec(&payload).unwrap())
+    };
+    let rows = vec![row("evidence", "accepted"), row("withdrawal", "waiting")];
+    for wasm in [true, false] {
+        seed_service_rows(&h, wasm, "transaction", "outcomes", &rows).await;
+    }
+
+    let read = rpc(&h, "transaction.outcome", json!({ "agreement": agreement })).await;
+    assert_shape("transaction_outcome", &read);
+
+    // The writer's record needs a progress report, and this deal has none.
+    let written = hold_formed_deal(&h, DealRole::QuoteAuthor).await;
+    let refused = rpc(&h, "transaction.outcome", json!({ "agreement": written })).await;
+    assert_shape("transaction_outcome_refused", &refused);
 }

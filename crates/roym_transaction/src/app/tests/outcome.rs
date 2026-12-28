@@ -4,6 +4,7 @@
 mod choice;
 mod eeps;
 mod sends;
+mod status;
 
 use std::{
     collections::HashMap,
@@ -224,7 +225,12 @@ impl Rig {
 
     /// The writer's progress record, with every commitment fulfilled.
     pub(super) async fn snapshot(&self) -> String {
-        let envelope = self.deal.snapshot(1, &self.deal.all(CommitmentState::Fulfilled));
+        self.snapshot_of(&self.deal.all(CommitmentState::Fulfilled)).await
+    }
+
+    /// The writer's progress record, with one state for each commitment.
+    pub(super) async fn snapshot_of(&self, states: &[CommitmentState]) -> String {
+        let envelope = self.deal.snapshot(1, states);
         let payload: AgreementProgressPayload = payload_of(&envelope);
         let row = SnapshotRow {
             seq: 1,

@@ -1,9 +1,10 @@
-//! Scenarios 347 to 350: evidence, a response and a withdrawal at the home
-//! exchange, the reads of them, and a deal's own publication, on both builds.
+//! Scenarios 347 to 351: evidence, a response and a withdrawal at the home
+//! exchange, the reads of them, a deal's own publication and what the owner
+//! reads about it, on both builds.
 
 use serde_json::{Value, json};
 use syneroym_roym_core::{
-    deal::{CommitmentKind, transition::CommitmentState},
+    deal::transition::CommitmentState,
     reputation::records::WithdrawalLabel,
     services,
     testing::deal::{DealFixture, EvidenceOptions, Party, ResponseOptions, record_id_of},
@@ -11,9 +12,8 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    evidence_fixtures::{listed_deal, write},
+    evidence_fixtures::{hold_formed_deal, listed_deal, write},
     fixtures::{both_rpc, drive_exchange, enrol_signing, env, publish_signed_offering},
-    fixtures_status::seed_service_rows,
     helpers::{Harness, did_for_service, harness, owner_identity, stripped},
 };
 
@@ -171,46 +171,6 @@ async fn scenario_349_a_checked_read_and_the_sends_parity() {
     assert_eq!(w["result"]["sends"], json!([]), "{w}");
 }
 
-/// The row of a formed deal in which this node's owner is the counterparty,
-/// with this node's exchange as its home.
-async fn hold_formed_deal(h: &Harness) -> String {
-    // The service makes its collections on its first call.
-    both_rpc(h, "transaction.drive", json!({})).await;
-    let mut terms = Value::Null;
-    let deal = DealFixture::with_terms(
-        Party::new(),
-        Party::of(&owner_identity()),
-        &did_for_service(services::EXCHANGE.name),
-        &[(DealRole::QuoteAuthor, CommitmentKind::Fulfilment)],
-        1,
-        |t| terms = serde_json::to_value(t).unwrap(),
-    );
-    let half = |role| {
-        let envelope = deal.half(role);
-        let issuer = deal.party(role).did.clone();
-        json!({
-            "envelope": envelope, "record_id": record_id_of(&envelope),
-            "issuer": issuer, "issued_at_secs": DealFixture::now(),
-        })
-    };
-    let row = json!({
-        "quote_record_id": deal.agreement,
-        "quote_id": "quote_1",
-        "conversation": "conv_1",
-        "counterparty_did": deal.counterparty.did,
-        "quote_author_did": deal.author.did,
-        "terms": terms,
-        "counterparty": half(DealRole::Counterparty),
-        "quote_author": half(DealRole::QuoteAuthor),
-        "updated_at_secs": DealFixture::now(),
-    });
-    let rows = vec![(deal.agreement.clone(), serde_json::to_vec(&row).unwrap())];
-    for wasm in [true, false] {
-        seed_service_rows(h, wasm, "transaction", "agreements", &rows).await;
-    }
-    deal.agreement
-}
-
 #[tokio::test]
 async fn scenario_350_a_deal_publishes_how_it_ended_parity() {
     let h = harness().await;
@@ -220,7 +180,7 @@ async fn scenario_350_a_deal_publishes_how_it_ended_parity() {
     let (w, n) = publish_signed_offering(&h, &offering).await;
     assert!(w["result"].is_object() && n["result"].is_object(), "{w} {n}");
     enrol_signing(&h, "transaction").await;
-    let agreement = hold_formed_deal(&h).await;
+    let agreement = hold_formed_deal(&h, DealRole::Counterparty).await;
     let home = did_for_service(services::EXCHANGE.name);
 
     let params = json!({ "agreement": agreement });
@@ -250,4 +210,34 @@ async fn scenario_350_a_deal_publishes_how_it_ended_parity() {
         assert_eq!(rows.as_array().map(Vec::len), Some(1), "{bundle}");
         assert_eq!(rows[0]["payload"]["envelope"], Value::Null, "{bundle}");
     }
+}
+
+#[tokio::test]
+async fn scenario_351_the_owner_reads_the_state_of_its_records_parity() {
+    let h = harness().await;
+    listed_deal(&h).await;
+    enrol_signing(&h, "transaction").await;
+    let agreement = hold_formed_deal(&h, DealRole::Counterparty).await;
+    let home = did_for_service(services::EXCHANGE.name);
+    let params = json!({ "agreement": agreement });
+
+    let (w, n) = both_rpc(&h, "transaction.outcome", params.clone()).await;
+    assert_eq!(comparable(&w), comparable(&n), "outcome parity before");
+    assert_eq!(w["result"]["records"], json!([]), "{w}");
+    assert_eq!(w["result"]["home_exchange"], home, "{w}");
+
+    both_rpc(&h, "transaction.publish-outcome", params.clone()).await;
+    let (w, n) = both_rpc(&h, "transaction.outcome", params.clone()).await;
+    for answer in [&w, &n] {
+        let record = &answer["result"]["records"][0];
+        assert_eq!(record["kind"], "evidence", "{answer}");
+        assert_eq!(record["state"], "waiting", "{answer}");
+        assert_eq!(record["published_record_id"], Value::Null, "{answer}");
+    }
+    assert_eq!(w["result"]["may_list"], n["result"]["may_list"], "{w} {n}");
+
+    let call = env("transaction.outcome", params);
+    let (w, n) = h.wire_invoke(services::TRANSACTION, &call).await;
+    assert_eq!(w["error"]["code"], -32013, "{w}");
+    assert_eq!(n["error"]["code"], -32013, "{n}");
 }
