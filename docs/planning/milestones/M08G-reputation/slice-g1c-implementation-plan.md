@@ -87,6 +87,9 @@ A developer can see it work:
 
 ### 2.1 Questions
 
+All six are answered. The owner accepted the recommendations of Q1 to Q5 on 2026-12-28, and answered Q6
+the same day.
+
 **Q1. What happens to the Forward button on a quote card?**
 
 RP-2 says: the forward actions to a third person send "no disclosures and no quote". Today the quote
@@ -105,6 +108,8 @@ Recommendation: **(a)**. The receiver of such a forward sees two DIDs, a currenc
 hidden". That helps nobody, and it can lead to the want with its place and budget. It costs a part of
 demo story 50, which must be cut.
 
+**Decided 2026-12-28, owner:** (a).
+
 **Q2. Where does a person read evidence before G4 builds the full view?**
 
 The task line asks for "labels on records". Labels need a place where records are drawn.
@@ -116,6 +121,8 @@ The task line asks for "labels on records". Labels need a place where records ar
 Recommendation: **(a)**. The list uses the same card, so it costs about 150 lines. It also finishes the
 Hub part of RP-10 and closes the backlog row about repeated records. G4 puts the same list into its
 third column.
+
+**Decided 2026-12-28, owner:** (a).
 
 **Q3. An offering opened as a page loses the exchange where it was found. Fix it here?**
 
@@ -132,6 +139,8 @@ result itself.
 
 Recommendation: **(a)**. Without it the new notice says the wrong thing for the normal way to buy.
 
+**Decided 2026-12-28, owner:** (a).
+
 **Q4. When does the Hub ask who runs the home exchange?**
 
 The name and the owner come from `exchange.probe-info`, a live call to that exchange. That exchange
@@ -145,6 +154,8 @@ Recommendation: **(a)**. RP-44 says the Hub warns before Accept. A warning behin
 most people never see. Accept is never blocked: when the exchange does not answer, the line says
 "we could not check who runs it".
 
+**Decided 2026-12-28, owner:** (a).
+
 **Q5. The demo story.**
 
 - (a) A new story 96 on two nodes: Alice buys from Bob through Bob's exchange, publishes "I did not
@@ -154,15 +165,25 @@ most people never see. Accept is never blocked: when the exchange does not answe
 Recommendation: **(a)**. Story 50 is long, and the sends wait for a timer that runs each minute. The
 new story needs about 3 to 5 minutes.
 
+**Decided 2026-12-28, owner:** (a).
+
 **Q6. One PR or two?**
 
 - (a) One PR, in the stages of section 6.
 - (b) Two: first the notice before Accept with the node rule (stages 1 and 2), then the form, the
   records and the story (stages 3 to 5).
 
-Recommendation: **(b)**. Each part works alone and is about half of the work. The first changes when a
-deal forms by itself, so it is good to review it alone. `task.md` says size M; the second PR is close
-to that size by itself.
+Recommendation: **(b)**. Each part works alone and is about half of the work.
+
+**Decided 2026-12-28, owner:** one PR is a suggestion, not a rule; use two when that is more reliable. This
+plan uses **(b), two PRs**, for three reasons:
+
+- PR 1 changes when a deal forms by itself (B1, B8). A mistake there is easier to find, and to take back,
+  without the new screens in the same diff.
+- PR 2 is mostly wording that must be exactly right (D-G1c-6). It gets a review of its own.
+- The implementer can start PR 2 in a fresh session, from `main` with PR 1 merged.
+
+The cost is a second `mise run verify` and a second review.
 
 ### 2.2 Points found while reading
 
@@ -201,7 +222,7 @@ All in the RP doc, "Deviations":
 - RP-2: `deal.present` has no Hub caller yet (point 1), and the owner's answer to Q1.
 - RP-44: the notice names the exchange in every case, also when it is the one the person found the
   offering at. The text asks for it only when the two differ.
-- RP-10: the Hub part comes in G1c for evidence, if Q2 is (a).
+- RP-10: the Hub part comes in G1c for evidence.
 - The owner's answers to Q1 to Q6.
 
 The EM doc gets one line in "Deviations" under EM-28: an as-listed quote with no home exchange is no
@@ -420,7 +441,13 @@ each text costs there even when its screen is lazy. Use one message with a varia
 
 ## 6. Step-by-step changes
 
-Each step builds, and its tests pass. Stages 1 and 2 are PR 1, stages 3 to 5 are PR 2 (Q6).
+Each step builds, and its tests pass. Commit after each step. Stages 1 and 2 are PR 1. Stages 3 to 5 are
+PR 2 (Q6).
+
+**End of PR 1.** `transaction.outcome` (S2) is in PR 1 with no Hub caller yet; stage 4 is the first. PR 1
+updates the living docs for what it changes: the as-listed rule, the notice before Accept, the quote forward
+and `transaction.outcome`. In `status.md`, write which steps are done and the sizes. The RP doc's G1c task
+stays open until PR 2.
 
 ### S0. Checks before code
 
@@ -430,7 +457,6 @@ Each step builds, and its tests pass. Stages 1 and 2 are PR 1, stages 3 to 5 are
   that this leaves a live row in `exchange.published-to`, also when the exchange is the seller's own.
   The seller's node needs that row to name the home exchange. If it does not, B1 stops every such deal:
   stop and tell the owner. Then run stories 50 and 70, which agree as listed, right after S1.
-- Write down the owner's answers. If Q1, Q2 or Q3 is not (a), leave out S5, S9 or S4.
 
 ### Stage 1: the node (`roym_transaction`)
 
@@ -575,9 +601,9 @@ Change in [deferred-backlog.md](../../deferred-backlog.md):
 
 | Row | Change |
 | --- | --- |
-| "A reader marks a repeated record within one answer only" (section 10) | resolved by D-G1c-8, if Q2 is (a) |
+| "A reader marks a repeated record within one answer only" (section 10) | resolved by D-G1c-8 |
 | "The wanter's node does not refuse a bid that names another home exchange" (section 11) | resolved: the notice names the exchange and its owner, and the owner kept "no stronger rule" |
-| "The forward action offers only three Roym record types" (section 5) | two types from now on, if Q1 is (a) |
+| "The forward action offers only three Roym record types" (section 5) | two types from now on |
 | "No Hub screen shows a deal to a third party" | stays, target M08G G4. Add: that screen must pass `include.quote = false`. |
 | "More demo stories" | add story 96 |
 
@@ -612,7 +638,7 @@ Living docs cite no change doc and no slice.
 
 ## 10. Exit criteria
 
-- [ ] The owner's answers are in section 2.1, and in the RP doc where they change a rule.
+- [ ] The owner's answers of section 2.1 are in the RP doc where they change a rule.
 - [ ] Every test of section 7.1 exists and passes, and each Test cell names a test that proves it.
 - [ ] `mise run verify` passes with no `--skip`, after a fresh `mise run build:roym`, for each PR, and
       `status.md` says when and on which commit.
