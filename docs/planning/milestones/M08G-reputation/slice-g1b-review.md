@@ -532,3 +532,13 @@ Also, the test `the_writer_adds_its_progress_record_and_a_not_received_commitmen
 *Fix.* Add one line for the single attempt under "Different from the plan". Write the instruction number of the worst read in `status.md`, and in the "Checking what is read" paragraph of the change doc.
 
 *Status:* Fixed (c362fdbc): the single attempt is under "Different from the plan", and the number is in the change doc and in [status.md](status.md).
+
+### Check of the fixes — Claude Opus 5.6 (Claude Code), 2026-12-28
+
+Checked at `a22653cb`. R12 to R17 are fixed as their status lines say. **0 open. No new findings.**
+
+- **Tests.** All 727 tests of `exchange` and `transaction` pass here.
+- **Each fix has a test.** The code of R12, R13 and R14 and the three rules of R16 were taken out, all at once. Eight tests failed, and at least one covers each of them. The code was then put back.
+- **Documents.** The guide, the change doc, the backlog and `status.md` say what the code does.
+- **CI is green** ([run](https://github.com/syneroym/syneroym/actions/runs/52243100296)). The three tests of `roym_evidence_e2e` passed on the first try, so receipts of real nodes are under the new limit of 4 KiB. One test passed only on its second try: `a_placed_members_endpoint_record_resolves_to_its_own_substrate`. This PR does not change it.
+- **To watch.** The two send tests took 350 and 365 seconds in this run, and 219 and 279 in the run before. The test runner stops a test after 9 minutes.
