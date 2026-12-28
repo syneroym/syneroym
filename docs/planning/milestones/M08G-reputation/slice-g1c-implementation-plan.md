@@ -326,8 +326,11 @@ pub struct OutcomeStatus {
   ([signing.rs](../../../../crates/roym_core/src/signing.rs#L328)), not from `resolve_principal_and_owner`.
   The second one refuses when signing is not set up or the certificate is expired, and a read must work then.
 - `published_record_id` is the row's `latest_record_id`. After `not-latest`, the row already holds there the
-  id that the exchange named, so `stored_record_id` is not in the answer. A first record whose receipt is not
-  signed yet has none, although the exchange shows it already.
+  id that the exchange named, so `stored_record_id` is not in the answer. In all
+  other cases the id changes only when the receipt is here. But the exchange stores a record, and deletes the text of the one it replaces, before it answers
+  `receipt-pending` ([store.rs](../../../../crates/roym_exchange/src/app/evidence/store.rs#L315)). So until the
+  receipt comes, a first record has no `published_record_id` although it is public, and a replacement still has
+  the id of the version that is gone.
 - **`may_list` comes from the Rust rule.** The Hub never decides it. Take the commitments that the other
   party gives. Build the payload once with all of them in `not_received`, so that every claim is in it.
   Run `check::check_deal` and `eep_records::check_eep_records`. Then call
@@ -389,11 +392,23 @@ part starts closed: a thread with ten deals must not make ten network reads.
   "Not published: <words of the code>". There are two exceptions. A send that stopped with `receipt-pending` or
   `receipt-not-valid` can be public already. It says "We could not confirm that this is published", then the
   words of the code.
-- When `published_record_id` is there and is not `record_id`, one more line says "An earlier version is still
-  published".
+- When `published_record_id` is there and is not `record_id`, the row of the record or the answer can have one
+  more line. The code decides it, because the exchange can already hold the new version:
+
+  | The new version | Line |
+  | --- | --- |
+  | waits or stopped, with `receipt-pending` or `receipt-not-valid` | none: the exchange has the new version, and the earlier one is gone |
+  | stopped, with `signer-removed`, `already-removed` or `no-such-record` | none: the exchange does not show the earlier one either |
+  | stopped, with `not-latest`, `superseded`, `older-record`, `withdrawn`, `members-only` or `no-publication-here` | "An earlier version is still published" |
+  | every other case, also `not-queued`, and `waiting` with no code | "An earlier version may still be published" |
+
+  The exchange gives the codes of the third row only to a record that it does not hold: it answers a record that
+  it holds before it checks these. `waiting` with no code proves nothing, because the send clears its code each
+  time it asks who signs the receipts
+  ([reputation_sends.rs](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L250)).
 - When the read shows this node's own record as removed, the line about the removal stands in place of that
-  line. **Publish again** and **Withdraw** are off then, because the exchange takes nothing more from a signer
-  that its owner removed.
+  line. **Publish again**, **Withdraw** and **Answer** are off then, because the exchange takes nothing more from
+  a signer that its owner removed.
 - While a record is on its way, its buttons are off and one line says why (`outcome-in-progress`). A
   **Check again** button calls `transaction.drive` and reads again. There is no timer in the Hub. The button
   takes the results. It does not make the exchange service send sooner.
@@ -403,9 +418,9 @@ part starts closed: a thread with ten deals must not make ten network reads.
 - **Publish again** replaces the whole record, the list of things not received too. So its form starts with
   the ticks of the record that is public now, from `record.not_received` of this node's own record
   (D-G1c-7). The form waits for that read.
-  - When a `published_record_id` is there and that record cannot be read (not found, removed, failed or not
-    checked), the boxes start empty and the form says: "We could not read what you listed before. Tick again
-    each thing that you did not receive."
+  - When a `published_record_id` is there and that record cannot be read (the call failed, or the record is
+    not found, removed, failed or not checked), the boxes start empty and the form says: "We could not read
+    what you listed before. Tick again each thing that you did not receive."
   - An id that was listed before and is not in `may_list` now is shown with no box, and the form says that it
     cannot be kept.
 - **Publish again** is off while the evidence row or the withdrawal row is `not-queued` or `waiting`, and after
@@ -555,8 +570,9 @@ newest records" and offers **Look further**.
   the page again with the picked ids that are still `not-checked` and have no `removed_at_secs`. It stops when
   the record is found, or when a call checks nothing new.
 - A removed record has no view, so nothing ties it to a deal. This node's own record is also matched by
-  `published_record_id` (D-G1c-2). When it is removed, the part shows the line about the removal, not "Not
-  found".
+  id: `record_id` or `published_record_id` of the evidence row (D-G1c-2). Both are needed, because the exchange
+  can hold the new version before this node has its receipt. When it is removed, the part shows the line about
+  the removal, not "Not found".
 - A removed record of the other party cannot be tied to this deal. When the pages have one and the record of
   this deal is not found, the part says: "The owner of the exchange removed records of this person on <date>".
 
@@ -665,7 +681,11 @@ record and answers; Alice sees the answer; she withdraws, and Bob sees "Taken ba
 again** inside `expect(...).toPass`, not with a fixed sleep. Each of the three sends (record, answer, withdrawal)
 needs two runs of the sender's drive, because the first answer is `receipt-pending` and the next try is at least
 60 s later. That is 1 to 3 minutes for each send. So give the test a limit of 900 s, and each of the three waits
-240 s. A call of `exchange.drive` with `roymctl` does not help: the send still waits for its 60 s.
+240 s. A call of `exchange.drive` with `roymctl` does not help: the send still waits for its 60 s. All demo
+stories together also have a limit, `globalTimeout` in
+[playwright-demo.config.ts](../../../../crates/substrate/tests/e2e/playwright-demo.config.ts#L17). It is
+900 000 ms, and the last local run of today's stories took about 4.4 minutes. Raise it to 1 800 000, and say in the comment
+above it that the sends of story 96 wait for a timer.
 Alice can tick the box on the day of the deal only when Bob claimed the commitment, so Bob first presses
 "I gave everything".
 
@@ -685,7 +705,7 @@ Alice can tick the box on the day of the deal only when Bob claimed the commitme
 | T6 | every row of the record table; the three membership labels; a removed record with `state: not-checked` shows the removal line and no button; a removed response | Unit (Hub) | RP-4, RP-5, RP-7, RP-8 |
 | T7 | every row of the notice table; own label first, from the module's own read of `exchange.sources` (the test does not fill the map by hand), read once for two notices; a late answer; one call for two cards; a failed call is tried again; Accept works before the answer comes; a want quote and a demand quote show it too | Hub | RP-44, RP-45 |
 | T8 | the as-listed panel shows the notice and the warning, and with no `foundAt` the "cannot be published" line | Hub | RP-44 |
-| T9 | the outcome part: closed at start with no call; boxes only for `may_list`; the ids that are sent; each state; buttons off while waiting; publish off after a withdrawal; the owner warning in the form; 2 000 bytes of Hindi text; the answer form sends the chosen language; the form stays open when an event arrives; the find limit of 5 pages. **Publish again**: the earlier tick is sent when the person touches no box; the line when the earlier record cannot be read; an earlier id that is not in `may_list`; off while a withdrawal waits. **Withdraw**: shown while an earlier version is public and the new one stopped, with the line "An earlier version is still published"; hidden when nothing is public. Own record removed: the removal line, not "Not found", and both buttons off; a removed record of the other party. A picked record that comes back `not-checked` is read again, and the reads stop when nothing new is checked. An event that draws the thread again leaves the part open with no new call. Every code of the two tables, an unknown one, and a send that stopped with `receipt-pending` | Hub | RP-8, RP-44 |
+| T9 | the outcome part: closed at start with no call; boxes only for `may_list`; the ids that are sent; each state; buttons off while waiting; publish off after a withdrawal; the owner warning in the form; 2 000 bytes of Hindi text; the answer form sends the chosen language; the form stays open when an event arrives; the find limit of 5 pages. **Publish again**: the earlier tick is sent when the person touches no box; the line when the earlier record cannot be read, also when the call fails; an earlier id that is not in `may_list`; off while a withdrawal waits. **The earlier version**: each row of its table, for the record and for the answer; a replacement that waits with `receipt-pending` shows no line; the same one with its code cleared says "may still be published". **Withdraw**: shown while an earlier version is public and the new one stopped; hidden when nothing is public. Own record removed: the removal line, not "Not found", with **Publish again**, **Withdraw** and **Answer** off; the same when only `record_id` matches, while the receipt is not here; a removed record of the other party. A picked record that comes back `not-checked` is read again, and the reads stop when nothing new is checked. An event that draws the thread again leaves the part open with no new call. Every code of the two tables, an unknown one, and a send that stopped with `receipt-pending` | Hub | RP-8, RP-44 |
 | T10 | the list: totals; disputed first; a page; the same deal and publisher on two pages; a not-checked record is read by its button | Hub | RP-10 |
 | T11 | `foundAt` from each of the four `openTab("shop")` places reaches `enquiry.set`, from **Ask** and from the tap; the same from a result card inside the shop, in a section and in all offerings, and after **Back** from an offering that was opened from a search; a shop opened by hand sends none | Hub | EM-28 |
 | T12 | a quote card has no Forward button; the other two forward places still send only `intent` and `profile`; a received quote forward is still drawn | Hub | RP-2 |
