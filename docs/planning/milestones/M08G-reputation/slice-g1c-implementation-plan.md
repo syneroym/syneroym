@@ -156,6 +156,11 @@ most people never see. Accept is never blocked: when the exchange does not answe
 
 **Decided 2026-12-28, owner:** (a).
 
+*Added after plan review round 1.* The question did not say this: the author of the quote writes the
+address of the home exchange. An honest node writes the exchange where the offering or the want was found. A
+changed node can write any address. The person who runs that address then sees that this node opened the chat,
+and when. The answer (a) stays unless the owner changes it.
+
 **Q5. The demo story.**
 
 - (a) A new story 96 on two nodes: Alice buys from Bob through Bob's exchange, publishes "I did not
@@ -227,7 +232,10 @@ All in the RP doc, "Deviations":
 
 The EM doc gets one line in "Deviations" under EM-28: an as-listed quote with no home exchange is no
 longer accepted by itself when the enquiry has `found_at`. EM-28's Test cell names two tests that S1
-renames. The VX doc has the same test name in row VX-52. Change both names. No other change there.
+renames. The VX doc has the same test name in row VX-52. Change both names. The EM doc also says in
+"Deviations", in the item "`home_exchange` and `found_at` (Q2 (a))", that the automatic acceptance accepts an
+absent `home_exchange`. Change that sentence: it accepts an absent one only when the enquiry has no `found_at`.
+No other change in the two docs.
 
 ## 3. What G1c meets
 
@@ -265,7 +273,7 @@ Everything not in this table stays the same.
 | B1 | An as-listed quote with no home exchange is not accepted by itself when the enquiry has `found_at`. It is `Shown` with the reason `terms-differ`, as for another exchange. | buyers; the Messages screen shows Accept | `same_terms` has one caller, [accept.rs](../../../../crates/roym_transaction/src/app/as_listed_ops/accept.rs#L111). Tests: `home_exchange.rs:199`, `as_listed_terms.rs:384`. Not affected: `roym_as_listed_e2e.rs` and parity `as_listed.rs` send no `found_at`. Demo stories 50 and 70: see S0. |
 | B2 | New local method `transaction.outcome`. Refused with `-32013` off the node, like every `transaction` method. | the Hub, `roymctl` | the router's `transaction.` prefix row already covers it |
 | B3 | A notice stands above **Accept** in Messages, in the bid list and in the as-listed panel. | everyone who accepts | e2e files that click `.accept-quote-button`, `.want-bid-accept` and `.as-listed-send` find them as before: no class changes |
-| B4 | The Hub calls `exchange.probe-info` when it draws that notice (Q4). | the home exchange sees one call for each page load | today's callers: `synorg_friends.ts:100`, `wants/friends_line.ts:35`, `exchanges.ts:190`. It is an owner method; no wire method is new. |
+| B4 | The Hub calls `exchange.probe-info` when it draws that notice (Q4). | the home exchange sees one call for each page load. The quote's author chooses the address, so a changed node can name an exchange that it runs, and learn that this person opened the chat, and when. An address that does not answer is asked again at the next redraw. | today's callers: `synorg_friends.ts:100`, `wants/friends_line.ts:35`, `exchanges.ts:190`. It is an owner method; no wire method is new. |
 | B5 | The line of the bid list for `home-exchange-not-published` stays, and the notice of B3 stands under it. The bid is still kept. | wanters | [bids.ts](../../../../crates/roym_web/ui/src/wants/bids.ts), `wants.test.ts`, story 91 |
 | B6 | The line of a demand quote (`.quote-exchange-check`) stays word for word, and the notice of B3 stands under it. | EEP holders | story 81 checks its text |
 | B7 | The quote card has no Forward button (Q1). | everyone | `messages.ts:747`; story 50 lines 129 to 155; `record_forward.test.ts`. Received quote forwards are still drawn. `conversation.forward-record` does not change. |
@@ -302,8 +310,9 @@ pub struct OutcomeStatus {
     pub state: OutcomeState,
     pub record_id: String,
     pub code: Option<String>,
-    /// The version that the exchange holds, when it is not `record_id`.
-    pub stored_record_id: Option<String>,
+    /// The version that the exchange holds, as far as this node knows. It can
+    /// be an earlier one than `record_id`.
+    pub published_record_id: Option<String>,
     pub already_withdrawn: bool,
     pub updated_at_secs: u64,
 }
@@ -311,6 +320,12 @@ pub struct OutcomeStatus {
 
 - It writes nothing and signs nothing. It uses `load_deal`, so it answers `deal-not-formed` and
   `no-home-exchange` as the three writes do.
+- It takes the owner from `signing::owner_did`
+  ([signing.rs](../../../../crates/roym_core/src/signing.rs#L328)), not from `resolve_principal_and_owner`.
+  The second one refuses when signing is not set up or the certificate is expired, and a read must work then.
+- `published_record_id` is the row's `latest_record_id`. After `not-latest`, the row already holds there the
+  id that the exchange named, so `stored_record_id` is not in the answer. A first record whose receipt is not
+  signed yet has none, although the exchange shows it already.
 - **`may_list` comes from the Rust rule.** The Hub never decides it. Take the commitments that the other
   party gives. Build the payload once with all of them in `not_received`, so that every claim is in it.
   Run `check::check_deal` and `eep_records::check_eep_records`. Then call
@@ -341,6 +356,11 @@ notice of D-G1c-4 stands above it and gives the cause: the deal names no exchang
   with the short address, else the short address. Reuse `exchangeName`
   ([hit_card.ts](../../../../crates/roym_web/ui/src/exchanges/hit_card.ts#L57)); move it and its label
   map to a small module if the import would pull the exchange screen into the chunk.
+- Today only the Exchanges tab fills that label map. So the notice module reads `exchange.sources` itself,
+  once while the page is open, and waits for it before it draws a name, as
+  [matches/screen.ts](../../../../crates/roym_web/ui/src/matches/screen.ts#L316) does. Without this, Messages
+  shows the name that the exchange gives itself, which can be a copy of a name that the person trusts. When
+  the read fails, the name has the short address beside it, and the next notice reads again.
 - `<owner>` is the short form of `issuer_did`, with the full DID in the `title`.
 - The answers are kept in a `Map` while the page is open. A failed answer is not kept.
 - Accept works at any time. The notice never disables it.
@@ -362,43 +382,148 @@ shows both halves (`pair`). The panel only adds a host element and one button, a
 part starts closed: a thread with ten deals must not make ten network reads.
 
 - With no home exchange it is one sentence and no button.
-- States: `not-queued` and `waiting` → "Waiting to send", with the code's words when there is a code;
-  `accepted` → "Published" for evidence, "Answer published", "Taken back"; `stopped` → "Not published:
-  <words of the code>". A code with no words is shown as it came (`codeWord`,
-  [i18n.ts](../../../../crates/roym_web/ui/src/i18n/i18n.ts#L209)).
+- States: `not-queued` and `waiting` → "Waiting to send. This can take a few minutes.", with the code's words
+  when there is a code; `accepted` → "Published" for evidence, "Answer published", "Taken back"; `stopped` →
+  "Not published: <words of the code>". There are two exceptions. A send that stopped with `receipt-pending` or
+  `receipt-not-valid` can be public already. It says "We could not confirm that this is published", then the
+  words of the code.
+- When `published_record_id` is there and is not `record_id`, one more line says "An earlier version is still
+  published".
+- When the read shows this node's own record as removed, the line about the removal stands in place of that
+  line. **Publish again** and **Withdraw** are off then, because the exchange takes nothing more from a signer
+  that its owner removed.
 - While a record is on its way, its buttons are off and one line says why (`outcome-in-progress`). A
-  **Check again** button calls `transaction.drive` and reads again. There is no timer in the Hub.
+  **Check again** button calls `transaction.drive` and reads again. There is no timer in the Hub. The button
+  takes the results. It does not make the exchange service send sooner.
 - The form says before **Publish**: what is in the record; that everyone can read it; that it holds the
   seller's latest report also when you are the buyer; that a ticked box is public at once; and the owner
   warning of D-G1c-4 again.
-- **Publish again** replaces the record. It is off after an accepted withdrawal.
-- **Withdraw** has a choice of the three labels and a confirmation. It says that the record stays visible.
+- **Publish again** replaces the whole record, the list of things not received too. So its form starts with
+  the ticks of the record that is public now, from `record.not_received` of this node's own record
+  (D-G1c-7). The form waits for that read.
+  - When a `published_record_id` is there and that record cannot be read (not found, removed, failed or not
+    checked), the boxes start empty and the form says: "We could not read what you listed before. Tick again
+    each thing that you did not receive."
+  - An id that was listed before and is not in `may_list` now is shown with no box, and the form says that it
+    cannot be kept.
+- **Publish again** is off while the evidence row or the withdrawal row is `not-queued` or `waiting`, and after
+  an accepted withdrawal. The node itself refuses only while the evidence row is open. Without the rule about
+  the withdrawal row, a withdrawal that arrives first makes the exchange refuse the new record with `withdrawn`.
+- **Withdraw** has a choice of the three labels and a confirmation. It says that the record stays visible. It
+  shows when some version is public: `published_record_id` is there, or D-G1c-7 found this node's own record.
+  It is off while the evidence row or the withdrawal row is on its way. It does not show after an accepted
+  withdrawal.
 - **Answer** shows only when the other party's record is found and checked. It has one text field, of at
-  most 2 000 bytes of UTF-8, not characters. The records are the node's own choice (`records` is left
-  out). `left_out` in the answer is shown as a count, with the ids in a closed list.
-- The class of every form is added to `OPEN_WORK`.
+  most 2 000 bytes of UTF-8, not characters, and the language select `textLangSelect`
+  ([text_lang.ts](../../../../crates/roym_web/ui/src/i18n/text_lang.ts#L43)), as the listing form has. The
+  records are the node's own choice (`records` is left out). `left_out` in the answer is shown as a count, with
+  the ids in a closed list.
+- The class of every form is added to `OPEN_WORK`. The whole part is not in it, because that would hold back
+  new messages. A redraw must not close the part either. So a `Map` outside the DOM, with the agreement id as
+  its key, keeps for each deal whether the part is open, the answers it loaded, and the list's pages. After a
+  redraw the part is drawn from it with no new call. A write and **Check again** read again and replace it.
+
+*The words of the codes.* Two tables, because the codes that start with `signing-` are in both and mean
+different things: in a send it is the exchange that cannot sign, and in a refused write it is this node.
+
+| Code of a send | Words |
+| --- | --- |
+| `receipt-pending` | "The exchange has the record. Its receipt is not signed yet." |
+| `rate-limited`, `retry-later` | "The exchange is busy, or a daily limit is reached." |
+| `exchange-unreachable` | "The exchange does not answer." |
+| `no-receipt-signer`, `receipt-not-signed`, `signing-not-enrolled`, `signing-certificate-expired`, `signing-certificate-stale` | "The exchange cannot sign a receipt now." |
+| `no-exchange` | "There is no exchange at this address." |
+| `receipt-not-valid` | "The receipt from the exchange is not valid." |
+| `send-lost` | "This node does not have the signed record any more. Make it again." |
+| `not-latest`, `superseded` | "The exchange holds another version. Make the record again." |
+| `older-record` | "The exchange holds a newer progress report of this deal." |
+| `withdrawn` | "You took your record back, so the exchange takes no new version." |
+| `store-full` | "The exchange has no room for more records." |
+| `members-only` | "This exchange takes records only from its members." |
+| `no-publication-here` | "Neither of you has a publication at this exchange." |
+| `signer-removed` | "The owner of the exchange takes no records from you." |
+| `already-removed` | "The exchange removed the record of this deal, so it takes nothing new about it." |
+| `no-such-record` | "The exchange does not hold the record that this is about." |
+| any other | "The exchange answered: <code>" |
+
+| Code of a refused write | Words |
+| --- | --- |
+| `outcome-in-progress` | "A record of this deal is still on its way." |
+| `outcome-too-large`, `too-many-records` | "The record is too large to publish." |
+| `snapshot-missing` | "You wrote the quote, so your progress report must be in the record. This node has none." |
+| `not-received-invalid` | "You cannot list one of these things any more. Open the form again." |
+| `signing-not-enrolled`, `signing-certificate-expired`, `signing-certificate-stale`, `signing-no-owner` | "Signing is not ready on this device." |
+| any other | "Your node refused this: <code>" |
+
+`refused` of `transaction.outcome` uses the second table. Read both tables with `lookupText`, because an unknown
+code has a sentence of its own here. The comment at `codeWord`
+([i18n.ts](../../../../crates/roym_web/ui/src/i18n/i18n.ts#L209)) names `errText` as the one other reader that
+does so: change it in the same commit.
 
 **D-G1c-6. The words for a record are one pure function.**
-`crates/roym_web/ui/src/reputation/record_words.ts` takes one `ReadEvidenceItem`, and gives lines with
-`{ kind, text }`. It draws nothing and calls nothing, so each rule gets a table test. G4 uses it again.
+`crates/roym_web/ui/src/reputation/record_words.ts` takes one `ReadEvidenceItem`. It gives the lines of the
+record, and for each commitment a heading and its lines. A line is `{ kind, text }`. The function draws nothing
+and calls nothing, so each rule gets a table test. G4 uses it again.
 
-*Which half counts.* A giver's half is a `settlement` entry with role `giver`, signed by the giver. A
-receiver's half has role `receiver`, signed by the receiver, and its record type is not
-`payment-request`: a payment request asks for money and confirms nothing. Look in the record, and in the
-response when the response is `checked`. Take the date from `view.records[].issued_at_secs` by record id.
+*The heading of a commitment.* A published record hides the descriptions. So the heading is made from what is
+visible: the number of the commitment in the deal, the words for its resource kind and kind, and who gives it.
+Example: "1. Goods or service, from the person who published this record", or "2. Money, from the other
+person". Use the texts `deal-kind-service`, `statement-kind-goods-or-service`, `deal-kind-money` and
+`deal-kind-eep-back`, and one new text for an EEP that is issued. In the person's own deal panel, the card also
+shows the local description of the commitment, as the panel above it does (`commitmentDescription`,
+[agreement_panel.ts](../../../../crates/roym_web/ui/src/deals/agreement_panel.ts#L63)).
 
-| Commitment | Lines |
+*What counts as signed.* Look in the record, and in the response when the response is `checked`. Use each
+record id once.
+
+- A giver's half is a `settlement` entry with role `giver`, signed by the giver.
+- A receiver's half has role `receiver`, signed by the receiver, and its record type is not
+  `payment-request`: a payment request asks for money and confirms nothing.
+- An EEP version counts for the commitment that its `cause` names, in this agreement. The issuer signs every
+  version. For an `eep-issue` the issuer is the giver. For an `eep-return` the giver is the holder, so the
+  issuer is the **receiver**.
+- A failure has an `issuer` and no role. It is the giver's when `issuer` is the DID of the commitment's giver,
+  else the receiver's.
+
+The date of a half is `view.records[].issued_at_secs` of its record id, in the view that holds it. An EEP
+version in the answer has no signing date, so its line has none.
+
+*Step 1: one line for each signed thing.*
+
+| Signed thing | Line |
 | --- | --- |
-| state `claimed`, with the giver's half | "The giver says done, <date>" |
-| state `fulfilled` or `acknowledged`, with the receiver's half | "The receiver confirmed on <date>" |
-| state `issued`, `closed` or `reinstated`, with an EEP version signed by the giver that names this commitment | "The giver signed this promise" |
-| state `failed`, with a failure | "<signer's role> signed that it failed: <reason>, <date>" |
-| any other state with a snapshot | "<state>. This is the writer's report of <date>" |
-| no snapshot | the signed halves only, or "Nobody signed anything about this" |
-| a half that does not match the state | both lines: the signed half, and the writer's report |
-| listed in `not_received` | "Disputed". Then "The giver says done, <date>" when the giver's half is there, else the writer's report. Then "The receiver says not received". |
-| listed, no giver's half, and the state is `promised`, `payment-requested` or absent | also "The deal was made on <date>. The work may not be due yet." |
-| listed, and the response holds the publisher's own receiver half | also "The receiver confirmed on <date>" |
+| the giver's half | "The giver says done, <date>" |
+| the receiver's half | "The receiver confirmed on <date>" |
+| a version with cause `issued`, signed by the giver | "The giver signed this promise" |
+| a version with cause `returned`, signed by the receiver | "The receiver signed that this promise came back and is closed" |
+| a version with cause `reinstated`, signed by the receiver | "The receiver signed that this promise is valid again" |
+| a failure | "<The giver or The receiver> signed that it failed: <reason>, <date>" |
+
+*Step 2: the writer's report.* "<state>. This is the writer's report of <date>". It is added when the record has
+a snapshot, except when a signed thing supports the state and no signed thing is a mismatch:
+
+| State | Supported by | Mismatch |
+| --- | --- | --- |
+| `claimed` | the giver's half | the receiver's half, a failure |
+| `fulfilled`, `acknowledged` | the receiver's half | a failure. The giver's half is no mismatch, because it came first. It also does not support the state. |
+| `issued` | the version `issued` | any half, a failure |
+| `closed` | the version `returned` | any half, a failure, the version `reinstated` |
+| `reinstated` | the version `reinstated` | any half, a failure, the version `returned` |
+| `failed` | the failure | any half, any version |
+| `promised`, `payment-requested`, `ended-unconfirmed`, `cancelled` | nothing, so the report is always there | |
+
+With no snapshot there is no report line. When nothing is signed either, the line is "Nobody signed anything
+about this".
+
+*Step 3: a commitment that is listed in `not_received`.* The lines of steps 1 and 2 stay, in this order:
+"Disputed", the giver's signed lines, the writer's report, "The receiver says not received", then the receiver's
+signed lines.
+
+- The receiver is the publisher here. The exchange refuses an evidence record that lists a commitment and also
+  holds the publisher's own half, EEP version or failure of it. So the receiver's signed lines come from the
+  response.
+- When the giver's half is not there, and the state is `promised`, `payment-requested` or absent, one more line
+  says: "The deal was made on <date>. The work may not be due yet."
 
 *Lines for the whole record:*
 
@@ -411,9 +536,9 @@ response when the response is `checked`. Take the date from `view.records[].issu
 | membership label | the words of `labelWords` ([membership.ts](../../../../crates/roym_web/ui/src/exchanges/membership.ts)) |
 | no answer | "This record shows no answer". Never "the other person did not answer". |
 | withdrawn | "Taken back: <label>, <date>" |
-| `removed_at_secs` | "The owner of the exchange removed this record on <date>" |
+| `removed_at_secs` | "The owner of the exchange removed this record on <date>". This row comes before `state: not-checked`: a removed record has that state too, and there is no button, because its text is gone. A removed response or withdrawal gets the same line with its own word. |
 | `state: failed` | "This record did not pass our check: <code>". No content. |
-| `state: not-checked` | "Not checked yet", and a button that reads it with `record_ids` |
+| `state: not-checked`, with no `removed_at_secs` | "Not checked yet", and a button that reads it with `record_ids` |
 
 A failed response or withdrawal gets its own line and changes nothing else. "The date the deal was made"
 is the later signing time of the two halves, as `proof::formed_at_secs` has it.
@@ -422,7 +547,18 @@ is the later signing time of the two halves, as `proof::formed_at_secs` has it.
 `record_ids: []`. This gives a page with ids and publishers and checks nothing. It picks the rows of the
 wanted publisher (at most 20) and reads that page again with those ids. It then keeps the record whose
 `view.deal.agreement` is this deal. It looks at most at 5 pages. After that it says "Not found among the
-newest records" and offers **Look further**. The publisher and the ids in an unchecked page are only the
+newest records" and offers **Look further**.
+
+- One call checks a limited number of signatures, so a picked record can come back `not-checked`. The Hub reads
+  the page again with the picked ids that are still `not-checked` and have no `removed_at_secs`. It stops when
+  the record is found, or when a call checks nothing new.
+- A removed record has no view, so nothing ties it to a deal. This node's own record is also matched by
+  `published_record_id` (D-G1c-2). When it is removed, the part shows the line about the removal, not "Not
+  found".
+- A removed record of the other party cannot be tied to this deal. When the pages have one and the record of
+  this deal is not found, the part says: "The owner of the exchange removed records of this person on <date>".
+
+The publisher and the ids in an unchecked page are only the
 exchange's word, so they choose what to check. They are never shown as a result.
 
 **D-G1c-8. The list (Q2).** `reputation/evidence_list.ts`. The totals are shown as "The exchange says: …".
@@ -481,9 +617,17 @@ refused case, in `shapes_evidence.rs`. Parity scenario **351**. Rebuild with `mi
 `messages.ts` pass `allCards` to `renderCounterpartyQuoteActions`, or only the found `foundAt`.
 
 **S4. `foundAt` through the Shop tab.** D-G1c-9: `navigation.ts`, `hit_card.ts`, `exchange_browse.ts`,
-`matches/screen.ts`, `screens/shop.ts` (both places that build an `OfferingState`), `offering_page.ts`
-(**Ask** and the tap), and `results_list.ts` for results inside the shop. Search for every `OfferingState`
-and `ShopTabState` value; TypeScript does not report a missing optional field.
+`matches/screen.ts`, `offering_page.ts` (**Ask** and the tap) and `screens/shop.ts`. `results_list.ts` takes
+`actions.foundAt` already and does not change. In `screens/shop.ts` there are five places:
+
+- the two that build an `OfferingState`: `openOffering` and `renderShop`;
+- the two calls of `renderResults`: the shop sections
+  ([line 100](../../../../crates/roym_web/ui/src/screens/shop.ts#L100), from `section.shop.foundAt`) and all
+  offerings ([line 298](../../../../crates/roym_web/ui/src/screens/shop.ts#L298), from `initial.foundAt`);
+- the **Back** state of an offering that was opened from a search
+  ([line 376](../../../../crates/roym_web/ui/src/screens/shop.ts#L376)), which builds a new `ShopTabState`.
+
+Search for every `OfferingState` and `ShopTabState` value; TypeScript does not report a missing optional field.
 
 **S5. No Forward on the quote card.** Remove the call in `messages.ts` and `quoteEnvelope`, and the
 warning branch and its texts when nothing else uses them. Keep `renderQuote` and `recordForwardBlock`
@@ -516,7 +660,10 @@ records), `outcome_form.ts` (publish and withdraw), `response_form.ts`, `find_re
 exchange; Alice finds it, opens its page and asks (this proves S4); Bob quotes; Alice sees the notice with
 the owner warning and accepts; Alice publishes with one box ticked; she sees "Published"; Bob sees the
 record and answers; Alice sees the answer; she withdraws, and Bob sees "Taken back". Wait with **Check
-again** inside `expect(...).toPass`, not with a fixed sleep. Give the test a limit of 420 s, as story 95 has.
+again** inside `expect(...).toPass`, not with a fixed sleep. Each of the three sends (record, answer, withdrawal)
+needs two runs of the sender's drive, because the first answer is `receipt-pending` and the next try is at least
+60 s later. That is 1 to 3 minutes for each send. So give the test a limit of 900 s, and each of the three waits
+240 s. A call of `exchange.drive` with `roymctl` does not help: the send still waits for its 60 s.
 Alice can tick the box on the day of the deal only when Bob claimed the commitment, so Bob first presses
 "I gave everything".
 
@@ -529,16 +676,16 @@ Alice can tick the box on the day of the deal only when Bob claimed the commitme
 | # | Test | Kind | Criteria |
 | --- | --- | --- | --- |
 | T1 | the five rows of S1 for `auto_accept`, and the same for `same_terms`; a quote that is shown can still be accepted by hand and the deal forms | Service | RP-44 |
-| T2 | `transaction.outcome`: no row; each state; a stopped row with its code; a withdrawal; no signed text in the answer; `deal-not-formed`; `no-home-exchange`; the call changes no row | Service | RP doc, "The local side" |
+| T2 | `transaction.outcome`: no row; each state; a stopped row with its code; a withdrawal; no signed text in the answer; `deal-not-formed`; `no-home-exchange`; the call changes no row; a replacement that waits, and one that stopped, still give the `published_record_id` of the first record; after `not-latest` it is the id that the exchange named; the read works with an expired certificate | Service | RP doc, "The local side" |
 | T3 | `may_list`: for every case of RP-12 the ids are the same as those that `publish-outcome` takes one by one, for the writer and for the other party; own commitments are never in it; at 30 days and one second later; `snapshot-missing` gives `refused` | Service | RP-12, RP-44 |
 | T4 | scenario 351: `transaction.outcome` before and after `publish-outcome`, and off the node | Parity | |
-| T5 | every row of the commitment table of D-G1c-6, and: a payment request is not a confirmation; a half signed by the wrong party is not used; the response is `failed`, so its halves are not used; a half that does not match the state shows both lines | Unit (Hub) | RP-13 |
-| T6 | every row of the record table; the three membership labels | Unit (Hub) | RP-4, RP-5, RP-7, RP-8 |
-| T7 | every row of the notice table; own label first; a late answer; one call for two cards; a failed call is tried again; Accept works before the answer comes; a want quote and a demand quote show it too | Hub | RP-44, RP-45 |
+| T5 | every row of the tables of D-G1c-6, steps 1 and 2: each state with its support, with none, and with each mismatch; and step 3 with each kind of signed line. Also: `closed` and `reinstated` with a version signed by the receiver name the receiver; a giver's half alone under `fulfilled` shows the report too; a failure of the giver and one of the receiver; a listed commitment whose response holds the publisher's half, and one whose response holds the publisher's EEP version; a payment request is not a confirmation; a half signed by the wrong party is not used; the response is `failed`, so its halves are not used; two commitments of one kind have different headings, and each heading says who gives | Unit (Hub) | RP-13 |
+| T6 | every row of the record table; the three membership labels; a removed record with `state: not-checked` shows the removal line and no button; a removed response | Unit (Hub) | RP-4, RP-5, RP-7, RP-8 |
+| T7 | every row of the notice table; own label first, from the module's own read of `exchange.sources` (the test does not fill the map by hand), read once for two notices; a late answer; one call for two cards; a failed call is tried again; Accept works before the answer comes; a want quote and a demand quote show it too | Hub | RP-44, RP-45 |
 | T8 | the as-listed panel shows the notice and the warning, and with no `foundAt` the "cannot be published" line | Hub | RP-44 |
-| T9 | the outcome part: closed at start with no call; boxes only for `may_list`; the ids that are sent; each state; buttons off while waiting; publish off after a withdrawal; the owner warning in the form; 2 000 bytes of Hindi text; the form stays open when an event arrives; the find limit of 5 pages | Hub | RP-8, RP-44 |
+| T9 | the outcome part: closed at start with no call; boxes only for `may_list`; the ids that are sent; each state; buttons off while waiting; publish off after a withdrawal; the owner warning in the form; 2 000 bytes of Hindi text; the answer form sends the chosen language; the form stays open when an event arrives; the find limit of 5 pages. **Publish again**: the earlier tick is sent when the person touches no box; the line when the earlier record cannot be read; an earlier id that is not in `may_list`; off while a withdrawal waits. **Withdraw**: shown while an earlier version is public and the new one stopped, with the line "An earlier version is still published"; hidden when nothing is public. Own record removed: the removal line, not "Not found", and both buttons off; a removed record of the other party. A picked record that comes back `not-checked` is read again, and the reads stop when nothing new is checked. An event that draws the thread again leaves the part open with no new call. Every code of the two tables, an unknown one, and a send that stopped with `receipt-pending` | Hub | RP-8, RP-44 |
 | T10 | the list: totals; disputed first; a page; the same deal and publisher on two pages; a not-checked record is read by its button | Hub | RP-10 |
-| T11 | `foundAt` from each of the four `openTab("shop")` places reaches `enquiry.set`, from **Ask** and from the tap; a shop opened by hand sends none | Hub | EM-28 |
+| T11 | `foundAt` from each of the four `openTab("shop")` places reaches `enquiry.set`, from **Ask** and from the tap; the same from a result card inside the shop, in a section and in all offerings, and after **Back** from an offering that was opened from a search; a shop opened by hand sends none | Hub | EM-28 |
 | T12 | a quote card has no Forward button; the other two forward places still send only `intent` and `profile`; a received quote forward is still drawn | Hub | RP-2 |
 | T13 | story 96 | Demo | RP-13, RP-44 |
 
@@ -590,9 +737,10 @@ is seen. Every Hub test that checks a sentence reads it from `en.ftl`. Do not sl
 | `exchange` WASM | 3 787 257 | 0 | 3 800 000 |
 | `web` WASM | 320 178 | small | baseline plus 1 % |
 | every other component | see the G1b plan | 0 | baseline plus 1 % |
-| Hub main script, `gzip -9` | 104 836 | + 2 000 to 3 000, almost all texts | 108 500 in this slice; 112 640 for the Hub |
+| Hub main script, `gzip -9` | 104 836 | + 3 000 to 4 000, almost all texts. The words of the codes (D-G1c-5) are about 1 000 of it. The upper end passes the stop. | 108 500 in this slice; 112 640 for the Hub |
 
-The estimates are not measured. Compare only builds from one folder. If a component passes its stop,
+The estimates are not measured. Measure the main script after S8, before the story: if it passes its stop, ask
+the owner then. Compare only builds from one folder. If a component passes its stop,
 stop and ask the owner. G2 also adds to `transaction`, so tell the owner how many bytes are left.
 
 ## 8. Deferred backlog
@@ -605,7 +753,8 @@ Change in [deferred-backlog.md](../../deferred-backlog.md):
 | "The wanter's node does not refuse a bid that names another home exchange" (section 11) | resolved: the notice names the exchange and its owner, and the owner kept "no stronger rule" |
 | "The forward action offers only three Roym record types" (section 5) | two types from now on |
 | "No Hub screen shows a deal to a third party" | stays, target M08G G4. Add: that screen must pass `include.quote = false`. |
-| "More demo stories" | add story 96 |
+| "A received record forward cannot be forwarded again from the chat row" (section 5) | its text says that a quote card offers Forward. Take the quote card out of that list. The row stays. |
+| "More demo stories" | add story 96. Story 50 is named with a "quote forward": take that out. |
 
 Add:
 
@@ -645,7 +794,7 @@ Living docs cite no change doc and no slice.
 - [ ] Every row of section 4 is true, and the diff has no other behaviour change.
 - [ ] No file under `crates/roym_exchange/src` is changed.
 - [ ] No TypeScript code decides which commitment may be listed as not received.
-- [ ] Every sentence of D-G1c-4 and D-G1c-6 is in English and in Hindi.
+- [ ] Every sentence of D-G1c-4 to D-G1c-8 is in English and in Hindi, the words of the codes too.
 - [ ] The size table is filled, and no stop is passed without the owner's answer.
 - [ ] Story 96 passes three times in a row.
 - [ ] Sections 8 and 9 are done.
