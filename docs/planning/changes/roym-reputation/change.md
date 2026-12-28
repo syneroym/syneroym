@@ -732,6 +732,9 @@ Each row is a rule of the overview or a sibling document that this design change
   records as the exchange does. The federated query library has `label_member`: it labels the
   publisher of a record, whose label has no category or area.
 - **The reader takes a receive time in the future as now.** The exchange chooses that time.
+- **A receipt must also name the record's agreement and subject, and be at most 4 KiB.** This is for
+  all three kinds of record. The person keeps each receipt, and `transaction.export` takes it, so a
+  home exchange must not choose its size.
 - **The builder reads commitment failures from the ledger rows,** because it needs the record ids.
 - **The rule "one open record for a deal and kind" also holds for responses and withdrawals.**
 - **A withdrawal also waits for the evidence record of its deal.** While that record is

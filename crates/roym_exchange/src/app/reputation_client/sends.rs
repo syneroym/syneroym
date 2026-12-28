@@ -44,10 +44,9 @@ impl SendKind {
     }
 }
 
-/// The deal a withdrawal is about. The exchange answers a second withdrawal
-/// with the receipt of the first one, which must be for this same deal.
+/// What the receipt of a record must name besides the record itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(in crate::app) struct WithdrawnDeal {
+pub(in crate::app) struct ReceiptAbout {
     pub agreement: String,
     pub subject_did: String,
 }
@@ -65,7 +64,7 @@ pub(in crate::app) struct SendRow {
     pub issuer_did: Option<String>,
     pub receipt: Option<String>,
     pub already_withdrawn: bool,
-    pub withdrawn_deal: Option<WithdrawnDeal>,
+    pub about: ReceiptAbout,
     pub envelope: Option<String>,
     pub queued_at_secs: u64,
     pub tries: u32,
@@ -125,33 +124,33 @@ pub(in crate::app) async fn remove<H: AppHost>(host: &H, record_id: &str) -> Res
 struct Opened {
     record_id: String,
     kind: SendKind,
-    withdrawn_deal: Option<WithdrawnDeal>,
+    about: ReceiptAbout,
 }
 
 fn open(envelope: &str, now: u64) -> Result<Opened, Response> {
     let record_type = Envelope::from_json(envelope)
         .map_err(|_| Response::invalid_params("the record is not readable"))?
         .record_type;
-    let (record_id, kind, withdrawn_deal) = match record_type.as_str() {
+    let (record_id, kind, agreement, subject_did) = match record_type.as_str() {
         RECORD_EVIDENCE => {
             let opened = check::open_evidence(envelope, now).map_err(check_refusal)?;
-            (opened.record_id, SendKind::Evidence, None)
+            let payload = opened.payload;
+            (opened.record_id, SendKind::Evidence, payload.agreement, payload.subject_did)
         }
         RECORD_RESPONSE => {
             let opened = check::open_response(envelope, now).map_err(check_refusal)?;
-            (opened.record_id, SendKind::Response, None)
+            // The signer of a response is the subject of the record it answers.
+            let agreement = opened.payload.agreement;
+            (opened.record_id, SendKind::Response, agreement, opened.signer_did)
         }
         RECORD_WITHDRAWAL => {
             let opened = check::open_withdrawal(envelope, now).map_err(check_refusal)?;
-            let deal = WithdrawnDeal {
-                agreement: opened.payload.agreement,
-                subject_did: opened.payload.subject_did,
-            };
-            (opened.record_id, SendKind::Withdrawal, Some(deal))
+            let payload = opened.payload;
+            (opened.record_id, SendKind::Withdrawal, payload.agreement, payload.subject_did)
         }
         _ => return Err(Response::invalid_params("not a record that a home exchange takes")),
     };
-    Ok(Opened { record_id, kind, withdrawn_deal })
+    Ok(Opened { record_id, kind, about: ReceiptAbout { agreement, subject_did } })
 }
 
 pub(crate) async fn send_reputation<H: AppHost>(
@@ -177,7 +176,7 @@ pub(crate) async fn send_reputation<H: AppHost>(
         issuer_did: None,
         receipt: None,
         already_withdrawn: false,
-        withdrawn_deal: opened.withdrawn_deal,
+        about: opened.about,
         envelope: Some(input.envelope),
         queued_at_secs: now,
         tries: 0,

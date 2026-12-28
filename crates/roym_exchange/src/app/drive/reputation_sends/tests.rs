@@ -21,7 +21,7 @@ use syneroym_roym_core::{
     reputation::records::{EXCHANGE_RECEIPT_VERSION, ExchangeReceiptPayload, WithdrawalLabel},
     testing::{
         TestHost,
-        deal::{DealFixture, EvidenceOptions, Party, record_id_of},
+        deal::{DealFixture, EvidenceOptions, Party, ResponseOptions, record_id_of},
     },
     transaction::DealRole,
 };
@@ -30,7 +30,7 @@ use super::{super::drive_until, run, run_owed};
 use crate::app::{
     SETTINGS, SETTINGS_KEY, backup,
     evidence::{publishers, receipts},
-    reputation_client::sends::{self, SendRow},
+    reputation_client::sends::{self, SendKind, SendRow},
 };
 
 const HOME: &str = "did:key:zHome";
@@ -45,6 +45,8 @@ enum Answer {
     Error(i64, &'static str, Value),
     Fails,
     Raw(String),
+    /// A good receipt with this many spaces after it.
+    Padded(usize),
 }
 
 #[derive(Clone)]
@@ -91,6 +93,10 @@ impl Home {
             .to_string()),
             Answer::Fails => Err(ProxyError::TimedOut),
             Answer::Raw(text) => Ok(text),
+            Answer::Padded(spaces) => {
+                let receipt = self.receipt(&sent) + &" ".repeat(spaces);
+                Ok(json!({ "receipt": receipt }).to_string())
+            }
         }
     }
 
@@ -139,7 +145,7 @@ fn author_at(home_of_deal: &str) -> Author {
         info.calls.lock().unwrap().push("exchange.info".to_string());
         Ok(json!({ "issuer_did": issuer }).to_string())
     });
-    for method in ["exchange.publish-evidence", "exchange.withdraw"] {
+    for method in ["exchange.publish-evidence", "exchange.respond", "exchange.withdraw"] {
         let home = home.clone();
         host.on_call(HOME, method, move |params| {
             home.calls.lock().unwrap().push(method.to_string());
@@ -321,6 +327,53 @@ async fn a_receipt_for_another_record_stops_the_send() {
     author.drive().await;
 
     assert_eq!(author.row(&envelope).await.code.as_deref(), Some("receipt-not-valid"));
+}
+
+#[tokio::test]
+async fn a_receipt_that_names_another_deal_or_person_stops_the_send() {
+    for kind in [SendKind::Evidence, SendKind::Response, SendKind::Withdrawal] {
+        for other_person in [false, true] {
+            let mut author = author();
+            let envelope = match kind {
+                SendKind::Evidence => author.evidence(1),
+                SendKind::Response => {
+                    author.deal.response(DealRole::Counterparty, ResponseOptions::default())
+                }
+                SendKind::Withdrawal => {
+                    author.deal.withdrawal(DealRole::QuoteAuthor, WithdrawalLabel::Forgiven)
+                }
+            };
+            author.queue(&envelope).await;
+            if other_person {
+                author.home.subject_did = "did:key:zAnotherPerson".to_string();
+            } else {
+                author.home.agreement = "another-agreement".to_string();
+            }
+            let home = author.home.clone();
+            author.host.on_call(HOME, kind.method(), move |params| home.answer(&params));
+
+            author.drive().await;
+
+            let row = author.row(&envelope).await;
+            let case = format!("{kind:?}, another person: {other_person}");
+            assert_eq!(row.code.as_deref(), Some("receipt-not-valid"), "{case}");
+            assert_eq!(row.receipt, None, "{case}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_receipt_over_the_size_limit_stops_the_send() {
+    for (spaces, state) in [(0, SendState::Accepted), (4_096, SendState::Stopped)] {
+        let author = author();
+        let envelope = author.evidence(1);
+        author.queue(&envelope).await;
+        author.home.then(Answer::Padded(spaces));
+
+        author.drive().await;
+
+        assert_eq!(author.row(&envelope).await.state, state, "{spaces} spaces");
+    }
 }
 
 #[tokio::test]

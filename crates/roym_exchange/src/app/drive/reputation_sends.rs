@@ -53,6 +53,9 @@ const DUE_PAGE: u32 = 20;
 const MAX_ANSWER_BYTES: usize = 256 * 1024;
 /// The most characters kept of a code that another exchange chose.
 const MAX_CODE_CHARS: usize = 64;
+/// The largest receipt that is kept. A good one holds a few short fields and
+/// one certificate, and the person's backup takes every receipt.
+const MAX_RECEIPT_BYTES: usize = 4 * 1024;
 const OWED_KEY: &str = "reputation-owed";
 /// The JSON-RPC code of a fault inside a service.
 const INTERNAL_ERROR: i64 = -32603;
@@ -327,19 +330,21 @@ fn failure(row: &mut SendRow, response: Response) -> Failure {
 /// Whether the receipt proves that the exchange took this record, and then
 /// whether it is for an earlier withdrawal of the same deal.
 fn checked_receipt(row: &SendRow, receipt: &str, issuer: &str) -> Option<bool> {
+    if receipt.len() > MAX_RECEIPT_BYTES {
+        return None;
+    }
     let named = Envelope::from_json(receipt)
         .ok()
         .and_then(|e| e.payload.get("record_id").and_then(Value::as_str).map(str::to_string))?;
     let earlier = named != row.record_id;
-    if earlier && row.withdrawn_deal.is_none() {
+    // The exchange answers a second withdrawal with the receipt of the first.
+    if earlier && row.kind != SendKind::Withdrawal {
         return None;
     }
     let expect =
         ExpectedReceipt { record_id: &named, exchange: &row.home_exchange, issuer_did: issuer };
     let payload = check::check_receipt(receipt, &expect, clock::now_secs()).ok()?;
-    if let Some(deal) = &row.withdrawn_deal
-        && (payload.agreement != deal.agreement || payload.subject_did != deal.subject_did)
-    {
+    if payload.agreement != row.about.agreement || payload.subject_did != row.about.subject_did {
         return None;
     }
     Some(earlier)
