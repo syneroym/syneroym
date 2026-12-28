@@ -12,7 +12,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    evidence_fixtures::{hold_formed_deal, listed_deal, write},
+    evidence_fixtures::{hold_claimed_deal, hold_formed_deal, listed_deal, write},
     fixtures::{both_rpc, drive_exchange, enrol_signing, env, publish_signed_offering},
     helpers::{Harness, did_for_service, harness, owner_identity, stripped},
 };
@@ -217,7 +217,7 @@ async fn scenario_351_the_owner_reads_the_state_of_its_records_parity() {
     let h = harness().await;
     listed_deal(&h).await;
     enrol_signing(&h, "transaction").await;
-    let agreement = hold_formed_deal(&h, DealRole::Counterparty).await;
+    let agreement = hold_claimed_deal(&h).await;
     let home = did_for_service(services::EXCHANGE.name);
     let params = json!({ "agreement": agreement });
 
@@ -225,6 +225,8 @@ async fn scenario_351_the_owner_reads_the_state_of_its_records_parity() {
     assert_eq!(comparable(&w), comparable(&n), "outcome parity before");
     assert_eq!(w["result"]["records"], json!([]), "{w}");
     assert_eq!(w["result"]["home_exchange"], home, "{w}");
+    assert_eq!(w["result"]["may_list"], json!(["c1"]), "{w}");
+    assert_eq!(n["result"]["may_list"], json!(["c1"]), "{n}");
 
     both_rpc(&h, "transaction.publish-outcome", params.clone()).await;
     let (w, n) = both_rpc(&h, "transaction.outcome", params.clone()).await;
@@ -234,7 +236,6 @@ async fn scenario_351_the_owner_reads_the_state_of_its_records_parity() {
         assert_eq!(record["state"], "waiting", "{answer}");
         assert_eq!(record["published_record_id"], Value::Null, "{answer}");
     }
-    assert_eq!(w["result"]["may_list"], n["result"]["may_list"], "{w} {n}");
 
     let call = env("transaction.outcome", params);
     let (w, n) = h.wire_invoke(services::TRANSACTION, &call).await;

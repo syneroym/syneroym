@@ -1,6 +1,8 @@
 {
   "home_exchange": "string",
-  "may_list": [],
+  "may_list": [
+    "string"
+  ],
   "other_did": "string",
   "records": [
     {

@@ -59,6 +59,41 @@ pub(crate) async fn write(h: &Harness, method: &str, envelope: &str) -> (Value, 
 /// The row of a formed deal in which this node's owner has `owner`, with this
 /// node's exchange as its home. The quote author gives the one piece of work.
 pub(crate) async fn hold_formed_deal(h: &Harness, owner: DealRole) -> String {
+    seed_formed_deal(h, owner).await.agreement
+}
+
+/// The same deal, in which the quote author has said that the work is done and
+/// this node's owner has not. So the owner may say it did not receive it.
+pub(crate) async fn hold_claimed_deal(h: &Harness) -> String {
+    let deal = seed_formed_deal(h, DealRole::Counterparty).await;
+    let row = json!({
+        "agreement": deal.agreement,
+        "commitment_id": deal.commitment_id(0),
+        "conversation": "conv_1",
+        "quote_author": held(&deal.claim(0), &deal.author.did),
+        "updated_at_secs": DealFixture::now(),
+    });
+    let id = format!("{}:{}", deal.agreement, deal.commitment_id(0));
+    seed_on_both(h, "fulfilments", id, &row).await;
+    deal.agreement
+}
+
+/// A signed half as the node keeps it.
+fn held(envelope: &str, issuer: &str) -> Value {
+    json!({
+        "envelope": envelope, "record_id": record_id_of(envelope),
+        "issuer": issuer, "issued_at_secs": DealFixture::now(),
+    })
+}
+
+async fn seed_on_both(h: &Harness, collection: &str, id: String, row: &Value) {
+    let rows = vec![(id, serde_json::to_vec(row).unwrap())];
+    for wasm in [true, false] {
+        seed_service_rows(h, wasm, "transaction", collection, &rows).await;
+    }
+}
+
+async fn seed_formed_deal(h: &Harness, owner: DealRole) -> DealFixture {
     // The service makes its collections on its first call.
     both_rpc(h, "transaction.drive", json!({})).await;
     let mut terms = Value::Null;
@@ -75,14 +110,7 @@ pub(crate) async fn hold_formed_deal(h: &Harness, owner: DealRole) -> String {
         1,
         |t| terms = serde_json::to_value(t).unwrap(),
     );
-    let half = |role| {
-        let envelope = deal.half(role);
-        let issuer = deal.party(role).did.clone();
-        json!({
-            "envelope": envelope, "record_id": record_id_of(&envelope),
-            "issuer": issuer, "issued_at_secs": DealFixture::now(),
-        })
-    };
+    let half = |role| held(&deal.half(role), &deal.party(role).did);
     let row = json!({
         "quote_record_id": deal.agreement,
         "quote_id": "quote_1",
@@ -94,9 +122,6 @@ pub(crate) async fn hold_formed_deal(h: &Harness, owner: DealRole) -> String {
         "quote_author": half(DealRole::QuoteAuthor),
         "updated_at_secs": DealFixture::now(),
     });
-    let rows = vec![(deal.agreement.clone(), serde_json::to_vec(&row).unwrap())];
-    for wasm in [true, false] {
-        seed_service_rows(h, wasm, "transaction", "agreements", &rows).await;
-    }
-    deal.agreement
+    seed_on_both(h, "agreements", deal.agreement.clone(), &row).await;
+    deal
 }

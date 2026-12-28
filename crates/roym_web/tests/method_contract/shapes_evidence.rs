@@ -9,7 +9,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    evidence_fixtures::{hold_formed_deal, listed_deal, write},
+    evidence_fixtures::{hold_claimed_deal, hold_formed_deal, listed_deal, write},
     fixtures_status::seed_service_rows,
     helpers::{did_for_service, harness},
     shapes::{assert_shape, rpc},
@@ -65,7 +65,7 @@ async fn evidence_shapes() {
 async fn outcome_shapes() {
     let h = harness().await;
     listed_deal(&h).await;
-    let agreement = hold_formed_deal(&h, DealRole::Counterparty).await;
+    let agreement = hold_claimed_deal(&h).await;
     let row = |kind: &str, state: &str| {
         let id = format!("{agreement}:{kind}");
         let payload = json!({
