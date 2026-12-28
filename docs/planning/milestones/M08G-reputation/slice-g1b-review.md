@@ -430,7 +430,7 @@ CI on `3e21d033` is **red** ([run](https://github.com/syneroym/syneroym/actions/
 
 Reviewed at `4a2f3664` against `origin/main` at `c8b8ea47`. This is PR 2 of 2: steps S13 to S19 (send, read, build), with the fixes of round 1 and the commit `52372a5a`. Line numbers are at `4a2f3664`.
 
-**Counts: 0 blockers, 1 major, 5 minor. 6 open.**
+**Counts: 0 blockers, 1 major, 5 minor. 0 open.**
 
 ### What was checked and found correct
 
@@ -465,7 +465,7 @@ Three tests passed only on the second try. Two are performance budgets in `http_
 
 *Fix.* In `withdraw`, also call `state::ready` for `OutcomeKind::Evidence`, so that it answers `outcome-in-progress` while the record is open. The guide explains that code as "a record of this kind for this deal is still on its way", so change that line too. If a person must be able to stop a record that waits, let `exchange` hold the withdrawal while an evidence send of the same deal is `waiting`. Add a test: evidence waits, the person withdraws, and at the end the record is never public without its withdrawal.
 
-*Status:* Open
+*Status:* Fixed (c26d6b50): `withdraw` answers `outcome-in-progress` while the evidence record of the deal is open; `exchange` does not hold the withdrawal. The guide and the RP doc say so. Proof: without the fix, `a_withdrawal_waits_until_the_exchange_has_the_evidence_record` failed.
 
 #### R13 — minor — A receipt for another deal, of any size, is accepted
 
@@ -477,7 +477,7 @@ Three tests passed only on the second try. Two are performance budgets in `http_
 
 *Fix.* Keep the agreement and the subject in the send row for all three kinds, and compare them always. Refuse a receipt over a small size, for example 4 KiB. Add a test for each.
 
-*Status:* Open
+*Status:* Fixed (9d3f0977): the send row keeps the agreement and the subject for all three kinds, and a receipt over 4 KiB is refused. Proof: without the two checks, `a_receipt_that_names_another_deal_or_person_stops_the_send` and `a_receipt_over_the_size_limit_stops_the_send` failed.
 
 #### R14 — minor — A reader shows the same record many times as checked
 
@@ -489,7 +489,7 @@ Three tests passed only on the second try. Two are performance budgets in `http_
 
 *Fix.* In `checked`, keep a set of (agreement, the two parties, publisher). Only the first item of each one can be `checked`. Mark the others `failed` with a code such as `repeated-record`, and add the code to the guide. This covers one page. Write in the guide that a caller who reads more pages must do the same over the pages.
 
-*Status:* Open
+*Status:* Fixed (3b9f9dd7): only the first item of one deal and publisher that passes is `checked`; the others are `failed` with `repeated-record`, and the guide says what a caller of more pages must do. Proof: without the fix, `one_record_of_a_deal_and_publisher_is_shown_as_checked` failed.
 
 #### R15 — minor — The guide says wrongly when the progress report goes in
 
@@ -501,7 +501,7 @@ Three tests passed only on the second try. Two are performance budgets in `http_
 
 *Fix.* Write: "adds the newest progress report that this node holds. The party that wrote the quote must have one."
 
-*Status:* Open
+*Status:* Fixed (0630f808): the guide has the sentence of the item.
 
 #### R16 — minor — Three rules have no test that fails without them
 
@@ -519,7 +519,7 @@ Also, the test `the_writer_adds_its_progress_record_and_a_not_received_commitmen
 
 *Fix.* Add four tests: a publication with a `not_received` id that is taken, with a claim; the same, where the size rule must remove records and the claim stays; a deal with more than 16 records to answer with; and a full drive with an owed send and matching work. Rename the test, and correct the Test cell of RP-12.
 
-*Status:* Open
+*Status:* Fixed (86759449): four tests, the rename and the Test cell of RP-12. No real deal reaches 64 KiB, because the commitment texts are hidden in the halves. So the size test runs the choice of the node through the size rule with the limit stated as reached (a helper that only tests build). Proof: with the claim rule, the limit of 16 and the call of `run_owed` removed, and `not_received` left empty, the four new tests failed.
 
 #### R17 — minor — One plan difference and one measured number are not written down
 
@@ -531,4 +531,4 @@ Also, the test `the_writer_adds_its_progress_record_and_a_not_received_commitmen
 
 *Fix.* Add one line for the single attempt under "Different from the plan". Write the instruction number of the worst read in `status.md`, and in the "Checking what is read" paragraph of the change doc.
 
-*Status:* Open
+*Status:* Fixed (c362fdbc): the single attempt is under "Different from the plan", and the number is in the change doc and in [status.md](status.md).
