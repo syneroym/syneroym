@@ -2026,7 +2026,7 @@ A **record link** is `roym:<owner-did>/<record-type>/<record-id>`, at most 256 b
 
 A deal can name one exchange as its **home exchange** (`terms.home_exchange`, the routing id of an `exchange` service). After the deal formed, each party can publish there what the deal shows about the other party. This published record is an **evidence record**. The other party can add a **response** to it, and the publisher can withdraw its evidence record with a **withdrawal**. A response cannot be withdrawn, only replaced. All are signed records of the person, and the exchange owner signs an **exchange receipt** for each one the exchange accepts. See [TERMINOLOGY.md](TERMINOLOGY.md).
 
-**Methods.** The Hub's `/rpc` route reaches the owner of the node for `exchange.evidence`, `exchange.remove-signer`, `exchange.export-evidence` and `exchange.import-evidence`. The other methods are calls from another node.
+**Methods of the home exchange.** The Hub's `/rpc` route reaches the owner of the node for `exchange.evidence`, `exchange.remove-signer`, `exchange.export-evidence` and `exchange.import-evidence`. The other methods are calls from another node.
 
 | Method | Who may call | Input | Answer |
 | --- | --- | --- | --- |
@@ -2060,6 +2060,53 @@ The person named by a write is the issuer of the envelope, not the caller. Sendi
 **Removing a flood.** `exchange.remove-signer` takes at most 100 DIDs. It removes every record that each signer wrote at this exchange, and that signer cannot write there again. The read still shows the place of each removed record and response, with `removed_at_secs` and no text, so a reader sees that the owner removed it. One call clears at most 200 records and starts no record after 2 seconds; while `more` is true, the exchange's timed work (`exchange.drive`) clears the rest. `totals` can count a removed record until it is cleared. There is no undo.
 
 **Backup.** Evidence records are not part of `exchange.export`. `exchange.export-evidence` answers signed parts of at most 512 KiB; call it again with `cursor` set to `next_cursor` until there is none. `exchange.import-evidence` takes one part, and skips records whose deal and publisher this node already holds in another state. It also skips the text of each record, response and withdrawal signed by a signer whom the owner removed with `exchange.remove-signer`, so an older part does not bring back a deleted text. `roymctl roym backup create` and `restore-data` do both. The Hub's Backup screen does not hold evidence records. Records restored on a new node still name the old home exchange, so a reader does not accept them as belonging to the new one.
+
+**Publishing from a deal.** These are methods of `transaction`, for the owner of the node. Each one signs a record for the deal's home exchange and queues it. `agreement` is the id of the quote record.
+
+| Method | Input | What it signs |
+| --- | --- | --- |
+| `transaction.publish-outcome` | `{ agreement, not_received? }` | an evidence record about the other party |
+| `transaction.respond` | `{ agreement, target, author_did, text, records?, declines? }` | a response to what `author_did` published about this deal |
+| `transaction.withdraw` | `{ agreement, target, label }` | a withdrawal of what this node published about this deal |
+
+`target` is `evidence`; `opinion` is refused until opinions exist. `label` is `settled-otherwise`, `forgiven` or `complaint-withdrawn`. Each answers `{ record_id, left_out, state }`. `state` is `not-queued`, `waiting`, `accepted` or `stopped`. One record of each kind for one deal can be open (`not-queued` or `waiting`) at a time.
+
+The node chooses the records that go in. For each commitment this is the receiver's confirmation, or else the giver's claim, and the signed failure when there is one. `publish-outcome` adds the progress report when this node wrote the deal's quote. It also adds the EEP versions of the deal, with each demand and its decline. A demand with no decline goes in only for the EEP holder, and only while it is unanswered. `respond` takes `records` (at most 16 record ids) in place of the node's own choice, and `declines` names demands whose decline goes in. `left_out` names every record that did not go in. When a record would be too large (64 KiB) or hold more than 8 EEP records, EEP records leave first, then claims, then confirmations. The node runs the same checks as the exchange before it signs.
+
+**Sending.** `transaction` gives each record to its own node's `exchange`, which sends it to the home exchange. `exchange.drive` makes at most 2 calls in one run. It asks the home exchange who signs its receipts, sends the record, and checks the receipt. A send is `accepted` only with a receipt that passes these checks. When the exchange is busy or cannot be reached, the send stays `waiting` and is tried again, after 1 minute and then with pauses up to 6 hours, for 30 days. Any other refusal stops it. Ended sends are kept for 30 days. `transaction.drive` takes the results into the deal. After `not-latest`, the next record of the same kind names the record that the exchange holds.
+
+| Method | Who may call | Input | Answer |
+| --- | --- | --- | --- |
+| `exchange.send-reputation` | `transaction` of the same node | `{ envelope, home_exchange }` | one send |
+| `exchange.reputation-sends` | the owner | `{ record_ids? }`, at most 100 | `{ sends: [{ record_id, home_exchange, state, code?, stored_record_id?, issuer_did?, receipt?, already_withdrawn? }], truncated? }`, at most 200 |
+
+`code` says why a send waits or stopped: a code from the home exchange, or `exchange-unreachable`, `no-receipt-signer` (the exchange has no signer for receipts yet), `no-exchange` (this node's `exchange` cannot send), `receipt-not-valid` or `send-lost` (the signed text is gone, so make the record again).
+
+**Reading another exchange.** The node reads and then checks every signature itself. It never takes the exchange's word that a record is true.
+
+| Method | Who may call | Input | Answer |
+| --- | --- | --- | --- |
+| `exchange.read-evidence` | the owner | `{ exchange, subject_did, cursor?, record_ids? }`, `record_ids` at most 20 | `{ records, totals, next_cursor? }` |
+| `exchange.read-counterparty-sets` | the owner | `{ exchange, dids }` | `{ source: "exchange-statement", sets }` |
+
+Each record, response and withdrawal of an answer has a `state`: `checked`, `failed` (with `code`) or `not-checked`. Only a checked part shows content, and a failed response or withdrawal changes nothing in the record beside it. Membership is labelled against the reader's own trusted authorities. One call checks at most 560 signed records and answers at most about 900 KiB; ask again with `record_ids` for the rest. `totals`, the record ids and the times are the exchange's own statement, and so are the counterparty sets.
+
+The read can be refused with `source-unreachable` (`-32603`), `evidence-answer-too-large` or `too-many-records`, and with any refusal of the other exchange.
+
+The outcome methods can be refused with these codes, with a `-32602` error, and also with the codes of the exchange's checks above.
+
+| `data.code` | Meaning |
+| --- | --- |
+| `deal-not-formed` | both halves of the agreement are not here |
+| `no-home-exchange` | the deal names no home exchange |
+| `outcome-in-progress` | a record of this kind for this deal is still on its way |
+| `outcome-too-large` | too large, also with everything left out that can be left out |
+| `too-many-records` | more named records than a response holds |
+| `record-not-allowed` | `target` is `opinion` |
+| `not-a-party` | `author_did` is not the other party of the deal |
+| `no-such-record` | a named record or decline that this node does not hold |
+
+The export of `transaction` has an `outcomes` section, which holds no signed text. After an import, a record that was still waiting is `stopped` with `send-lost`.
 
 **Refusals.** A refusal is JSON-RPC error `-32602` with `data.code`.
 
