@@ -409,7 +409,11 @@ C13.  Quote author sends a versioned quote card: scope, price, taxes and
 C14.  Counterparty accepts, rejects, or asks for changes
         — acceptance by both sides produces a signed agreement receipt
         — an `instant` offering accepts the matching quote with no person
-          at the screen; any different term shows the quote first
+          at the screen; any different term shows the quote first. So does
+          a quote that does not name the exchange where the counterparty
+          found the offering
+        — before the counterparty accepts, the Hub says where opinions
+          about the deal will be published (see below)
         — a material change produces a new version, not an edit
         — the progress snapshot records how the agreement formed: from a
           quote, as listed with no owner action, or as listed after the
@@ -777,16 +781,19 @@ Deleting a message removes the local copy and asks the other side to do the
 same. It cannot take back an origin or a copy that someone already forwarded.
 
 **Forwarding a signed record.** An offering, a profile or a quote can be
-forwarded as itself, in a message of its own content type. The record is never
-sent as a deal card, so the receiver's transaction service never files it as a
-deal. It keeps the signature of its author and checks as it does today: the
-client asks the service that owns the record (`intent.verify`,
-`profile.verify-envelope`, or `quote.verify`) and draws the record only when
-that answer says it checks. A forwarded quote carries no disclosures. The
-receiver sees both people of the deal, the currency, the expiry and each
-commitment's identity, but no scope, no description and no value; the Hub says
-so before the forward and on the record. A record forward ignores the sender's
-forward mode, because the record is already signed by its author.
+forwarded as itself, in a message of its own content type. The Hub offers
+this for an offering and a profile. It has no forward action on a quote card,
+because a quote names both people of a deal. A node still accepts a forwarded
+quote and shows it. The record is never sent as a deal card, so the receiver's
+transaction service never files it as a deal. It keeps the signature of its
+author and checks as it does today: the client asks the service that owns the
+record (`intent.verify`, `profile.verify-envelope`, or `quote.verify`) and
+draws the record only when that answer says it checks. A forwarded quote
+carries no disclosures. The receiver sees both people of the deal, the
+currency, the expiry and each commitment's identity, but no scope, no
+description and no value; the Hub says so on the record. A record forward
+ignores the sender's forward mode, because the record is already signed by its
+author.
 
 **Message deletion.** Deleting writes a durable deletion record (the row stays,
 its body is dropped) and removes the local copy. It does **not** revoke a key:
@@ -826,6 +833,25 @@ The first release has **eleven card types**, and no others:
 | `step` | The party the extension's manifest allows | One work step of an extension for one commitment of a formed agreement, for example that the giver started the work |
 | `commitment-failure` | The hold owner (giver for a seat, receiver for an `eep-return`) | The hold owner's node could not keep the reservation or claim it took for that commitment, so that part of the deal cannot go ahead. The writer marks the commitment failed and cancels the open ones |
 | `eep` | The issuer's Obligation service | One earnest effort promise version, sent in the conversation of the agreement that made it: the standard sentence, the face value, the expiry, the version and the cause |
+
+### Where opinions about a deal go
+
+A deal can name one exchange as its home exchange. Evidence records about the
+deal are published there, and the owner of that exchange can remove them. So
+before the counterparty accepts, the Hub says this on the quote card, on a bid
+and on the "Agree as listed" panel:
+
+- the exchange where opinions will be published, and who runs it. When the Hub
+  cannot reach the exchange, it says that it could not check who runs it;
+- that nothing can be published, when the deal names no exchange;
+- that this is not the exchange where the person found the offering, when that
+  is so;
+- a warning, when the other person in the deal runs the exchange.
+
+The notice never stops the person from accepting. The Hub keeps the exchange
+where a person found an offering from the search result, through the shop, to
+the enquiry and the "Agree as listed" panel. On that panel it is the exchange
+that the deal will name.
 
 ### Earnest effort promises in the Hub
 
