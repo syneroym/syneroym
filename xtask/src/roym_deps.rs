@@ -1,6 +1,14 @@
-//! The one exception to the Roym dependency allowlist: what only the test host
-//! of `roym_core` needs. The exception holds only while no build that ships
-//! turns that test host on.
+//! A Roym crate may depend only on the libraries in its allowlist. This file
+//! makes one exception, for the test host of `roym_core`.
+//!
+//! The test host is a fake substrate for unit tests. Other crates use it in
+//! their tests too, and Cargo does not give them the dev-dependencies of
+//! `roym_core`. So its extra libraries are optional `[dependencies]`, turned
+//! on by the `test-host` feature.
+//!
+//! The exception is safe only while no shipped build turns `test-host` on.
+//! The check fails if a `Cargo.toml` turns it on outside
+//! `[dev-dependencies]`.
 
 use std::{
     collections::HashSet,
