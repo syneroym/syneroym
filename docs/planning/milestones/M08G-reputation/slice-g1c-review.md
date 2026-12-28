@@ -342,7 +342,7 @@ No change. All six are answered, and I raise no new one.
 
 Reviewed at `e6b6d3c8`. The base is `main` at `15951cea`. This is PR 1 of 2: steps S0 to S5 (stages 1 and 2). The outcome form, the records and the story (stages 3 to 5) are not in the diff and were not reviewed. Line numbers are at `e6b6d3c8`.
 
-**Counts: 0 blockers, 1 major, 3 minor. 4 open.**
+**Counts: 0 blockers, 1 major, 3 minor.** All 4 were marked fixed after this round. No reviewer has checked the fixes yet.
 
 ### What was checked and found correct
 
@@ -376,7 +376,7 @@ CI on `e6b6d3c8` ([run](https://github.com/syneroym/syneroym/actions/runs/522906
 
 *Fix.* Put the test back, word for word, from `main`.
 
-*Status:* Open
+*Status:* Fixed (ee7a5fab): the test is back, word for word from `main`. Proof: with the feed listener dropped while no conversation is open, this test fails (1 history call, 2 expected) and the other 11 tests of the file pass.
 
 #### R2 — minor — The notice shows nothing while it waits, and nothing at all when its script does not load
 
@@ -393,7 +393,7 @@ CI on `e6b6d3c8` ([run](https://github.com/syneroym/syneroym/actions/runs/522906
 
 *Fix.* The slot draws one line at once, and the notice replaces it: "Opinions about this deal will be published at <short address>. Checking who runs it…", or the "names no exchange" line when there is none. When the import fails, the slot shows `home-notice-unchecked` with the short address. Test both cases.
 
-*Status:* Open
+*Status:* Fixed (d7cca804): the slot draws the line at once, and the notice replaces it; a script that does not load gives `home-notice-unchecked`. Proof: without the first line the waiting test fails; without the `catch` the load test fails. Said in the RP doc and in the integrated experience spec.
 
 #### R3 — minor — No test fails when `may_list` ignores the EEP versions
 
@@ -405,7 +405,7 @@ CI on `e6b6d3c8` ([run](https://github.com/syneroym/syneroym/actions/runs/522906
 
 *Fix.* Add two cases with an `eep-issue` commitment that the other party gives and a snapshot that says `issued`. With the signed version held, `may_list` is empty and `publish-outcome` refuses. Without it, the id is listed and `publish-outcome` takes it. `rig_with_issue` in `tests/outcome/eeps.rs` already builds the first one.
 
-*Status:* Open
+*Status:* Fixed (3171941c): one test with both cases. Proof: with an empty list in place of `&eeps.versions`, this test fails and the other 450 tests of the crate pass.
 
 #### R4 — minor — The parity test and the shape files only see an empty `may_list`
 
@@ -417,4 +417,4 @@ CI on `e6b6d3c8` ([run](https://github.com/syneroym/syneroym/actions/runs/522906
 
 *Fix.* Let the deal of scenario 351 and of `outcome_shapes` have one commitment that may be listed, for example a deal whose halves were signed more than 30 days ago. Check in scenario 351 that both builds answer that id. The shape file then has `["string"]`.
 
-*Status:* Open
+*Status:* Fixed (d4ba7cbb): the deal of scenario 351 and of `outcome_shapes` holds the writer's claim, which is simpler than a deal of more than 30 days ago; both builds answer `["c1"]`. Proof: with a `may_list` that lists nothing in the native build, both tests fail, and the WASM build still answers `c1`.
