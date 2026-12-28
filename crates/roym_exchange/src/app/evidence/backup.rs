@@ -21,7 +21,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    refused_because, removed_at,
+    is_removed_signer, refused_because, removed_at,
     rows::{
         self, EvidenceRow, KEYS, KeyRow, Kind, REMOVED_SIGNERS, REPLACED, ROWS, ReplacedRow, TEXTS,
         TextRow, key_row_id,
@@ -340,7 +340,9 @@ fn section<T: DeserializeOwned>(bundle: &Bundle, name: &str) -> Result<Vec<(Stri
 }
 
 /// Creates the rows that are missing and changes none. A record that this node
-/// removed, or holds another version of, stays as it is.
+/// removed, or holds another version of, stays as it is. The text of a removed
+/// signer is not stored: no later step would delete it from a row that is
+/// cleared already.
 async fn import_key<H: AppHost>(
     host: &H,
     key: &str,
@@ -358,6 +360,10 @@ async fn import_key<H: AppHost>(
     }
     let mut created = 0;
     for (id, row) in &part.texts {
+        if by_removed_signer(host, &row.envelope).await? {
+            output.skipped += 1;
+            continue;
+        }
         created += u64::from(store::create(host, TEXTS, id, row).await?);
     }
     for (id, row) in &part.replaced {
@@ -375,8 +381,13 @@ async fn import_key<H: AppHost>(
     Ok(())
 }
 
-/// A removed signer whose records came with this part is cleared again by the
-/// drive.
+async fn by_removed_signer<H: AppHost>(host: &H, envelope: &str) -> Result<bool, Response> {
+    let envelope = Envelope::from_json(envelope).map_err(|e| bad_part(e.to_string()))?;
+    is_removed_signer(host, &envelope.issuer).await
+}
+
+/// The list rows of a removed signer can come with this part not yet cleared.
+/// The drive clears them.
 async fn clear_again<H: AppHost>(host: &H, signers: &BTreeSet<String>) -> Result<(), Response> {
     for did in signers {
         if let Some(removed_at_secs) = removed_at(host, did).await? {

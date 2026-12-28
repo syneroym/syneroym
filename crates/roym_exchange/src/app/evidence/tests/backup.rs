@@ -6,7 +6,7 @@ use syneroym_roym_core::{
     deal::transition::CommitmentState,
     method::exchange::reputation::{
         EvidenceInput, ExportEvidenceInput, ExportEvidenceOutput, ImportEvidenceInput,
-        ImportEvidenceOutput,
+        ImportEvidenceOutput, RemoveSignerInput,
     },
     record::{Envelope, RecordDraft},
     reputation::records::WithdrawalLabel,
@@ -16,12 +16,12 @@ use syneroym_roym_core::{
 
 use super::{
     super::{
-        backup, read,
-        rows::{DealRecord, KEYS, KeyRow, Kind, REPLACED, ROWS, ReplacedRow, TEXTS},
+        backup, read, remove, retention,
+        rows::{DealRecord, EvidenceRow, KEYS, KeyRow, Kind, REPLACED, ROWS, ReplacedRow, TEXTS},
     },
     support::{Exchange, by_writer, code, report, text_row},
 };
-use crate::app::{SETTINGS, SETTINGS_KEY};
+use crate::app::{SETTINGS, SETTINGS_KEY, synorg};
 
 /// An exchange of the same owner with nothing in it.
 fn clean_copy(exchange: &Exchange) -> Exchange {
@@ -47,6 +47,18 @@ async fn export(exchange: &Exchange) -> Vec<ExportEvidenceOutput> {
 async fn import(exchange: &Exchange, part: &ExportEvidenceOutput) -> ImportEvidenceOutput {
     let input = ImportEvidenceInput { bundle: part.bundle.clone() };
     backup::import_evidence(&exchange.host, input).await.expect("imported")
+}
+
+async fn remove_signer(exchange: &Exchange, did: &str) {
+    let input = RemoveSignerInput { signer_dids: vec![did.to_string()] };
+    remove::remove_signer(&exchange.host, input).await.expect("removed");
+}
+
+/// One pass of the drive over what is left to delete.
+async fn drive(exchange: &Exchange) {
+    let settings = synorg::load_settings(&exchange.host).await.unwrap().unwrap();
+    let deadline_ms = u64::MAX;
+    retention::run(&exchange.host, &settings, deadline_ms, &mut Vec::new()).await;
 }
 
 async fn read_of(exchange: &Exchange, subject_did: &str) -> Value {
@@ -225,4 +237,34 @@ async fn a_node_that_is_no_exchange_exports_one_empty_part() {
 
     assert_eq!(parts.len(), 1);
     assert!(parts[0].bundle.sections.values().all(Vec::is_empty));
+}
+
+#[tokio::test]
+async fn an_import_stores_no_text_of_a_removed_signer() {
+    let source = Exchange::new();
+    let (deal, _) = full_deal(&source).await;
+    let parts = export(&source).await;
+
+    // A new node has the marker before the parts, as in a restore. The record
+    // and the withdrawal are the publisher's, the response is the subject's.
+    let cases = [(&deal.author.did, 1, (1, 0)), (&deal.counterparty.did, 2, (0, 1))];
+    for (did, kept, flags) in cases {
+        let target = clean_copy(&source);
+        remove_signer(&target, did).await;
+        for part in &parts {
+            assert!(import(&target, part).await.skipped > 0);
+        }
+        assert_eq!(target.count(TEXTS).await, kept);
+        drive(&target).await;
+        let rows = target.stored::<EvidenceRow>(ROWS).await;
+        assert!(rows.values().all(|row| (row.removed, row.response_removed) == flags));
+    }
+
+    // The node that removed the signer takes parts that it made before.
+    remove_signer(&source, &deal.author.did).await;
+    for part in &parts {
+        import(&source, part).await;
+    }
+    drive(&source).await;
+    assert_eq!(source.count(TEXTS).await, 1);
 }

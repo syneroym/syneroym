@@ -705,7 +705,7 @@ Each row is a rule of the overview or a sibling document that this design change
 - **The first list row of a record is written with `create`, not `put`.** A repair that runs at the same time is then not overwritten.
 - **`exchange.evidence` on a node with no exchange settings answers `no-exchange`,** as the writes do.
 - **`exchange.export-evidence` needs no exchange settings,** so `roym backup` also works on a node that is no exchange.
-- **`exchange.import-evidence` marks a removed signer for clearing again,** so restored texts of that signer are deleted by the drive.
+- **`exchange.import-evidence` stores no text signed by a removed signer.** It counts each one in `skipped`. A row of that signer that the part brings back and that is not yet cleared is cleared by the drive. The plan did not say what an import does with such a signer.
 - **The sections of an evidence export have the names of their collections.**
 - **Retention has 500 ms of each drive, and so does the signing of receipts.**
 - **`too-many-dids` also refuses more than 100 signers in `exchange.remove-signer`.**
