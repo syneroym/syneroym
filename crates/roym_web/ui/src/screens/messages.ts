@@ -17,8 +17,6 @@ import {
 } from "../chat/forward_view";
 import {
   parseRecordForward,
-  quoteEnvelope,
-  recordForwardAction,
   recordForwardBlock,
   RECORD_FORWARD_CONTENT_TYPE,
 } from "../chat/record_forward";
@@ -61,7 +59,7 @@ import { renderAgreementPanel } from "../deals/agreement_panel";
 /// Things the person has started inside a thread. A redraw from the event
 /// feed waits until they are gone, so it never throws away typed text. An
 /// element inside the thread that holds the person's input belongs here.
-export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .record-forward-warning, .record-forward-pending, .quote-limit-editor";
+export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor";
 
 interface ConversationRow {
   id: string;
@@ -361,10 +359,6 @@ async function renderThread(
   pane.replaceChildren();
   pane.appendChild(text("h3", conv.peer_person_did || conv.peer_address));
 
-  const recordForwardStatus = document.createElement("div");
-  recordForwardStatus.className = "record-forward-status-host";
-  pane.appendChild(recordForwardStatus);
-
   const messagesHost = document.createElement("div");
   messagesHost.className = "thread-messages";
   pane.appendChild(messagesHost);
@@ -544,7 +538,6 @@ async function renderThread(
           (id) => messages.find((x) => x.id === id)?.restored === true,
           newestAgreementCardMap,
           forwardContacts,
-          recordForwardStatus,
           conv.peer_person_did,
         ),
       );
@@ -712,7 +705,6 @@ function renderCardMessage(
   myDid: string,
   refresh: () => Promise<void>,
   newestAgreementCardMap?: Map<string, string>,
-  recordForwardStatus?: HTMLElement,
   peerDid?: string,
 ): void {
   const cardRow = cardMap.get(m.id);
@@ -742,17 +734,6 @@ function renderCardMessage(
     });
     wrap.appendChild(cardEl);
     attachQuoteHistorySummary(wrap, cardEl, cardRow, quoteData, newestQuoteMap);
-    if (cardRow.card_type === "quote" && cardRow.record_id) {
-      const recordId = cardRow.record_id;
-      wrap.appendChild(
-        recordForwardAction({
-          type: "quote",
-          loadEnvelope: () => quoteEnvelope(recordId),
-          onSent: refresh,
-          statusHost: recordForwardStatus,
-        }),
-      );
-    }
   } else if (cardRow.known && !cardRow.verified) {
     wrap.appendChild(renderRefusedCard(cardRow.card_type, cardRow.version, cardRow.reason));
   } else {
@@ -853,7 +834,6 @@ export function messageElement(
   isRestored?: (messageId: string) => boolean,
   newestAgreementCardMap?: Map<string, string>,
   forwardContacts?: Map<string, string>,
-  recordForwardStatus?: HTMLElement,
   peerDid?: string,
 ): HTMLElement {
   const wrap = document.createElement("div");
@@ -877,7 +857,6 @@ export function messageElement(
       myDid,
       refresh,
       newestAgreementCardMap,
-      recordForwardStatus,
       peerDid,
     );
   } else if (m.content_type === RECORD_FORWARD_CONTENT_TYPE) {

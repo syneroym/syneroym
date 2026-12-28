@@ -10,6 +10,10 @@ export const RECORD_FORWARD_CONTENT_TYPE = "application/vnd.roym.record-forward+
 
 export type RecordForwardType = "intent" | "profile" | "quote";
 
+/// What the Hub offers to forward. A quote names both people of a deal, so it
+/// is only ever shown when one arrives.
+export type ForwardableType = Exclude<RecordForwardType, "quote">;
+
 const RECORD_FORWARD_TYPES: RecordForwardType[] = ["intent", "profile", "quote"];
 
 export interface RecordForwardBody {
@@ -255,9 +259,8 @@ function isWant(verdict: Verdict): boolean {
 async function pickAndForward(
   host: HTMLElement,
   status: HTMLElement,
-  type: RecordForwardType,
+  type: ForwardableType,
   envelope: string,
-  onSent?: () => void | Promise<void>,
 ): Promise<void> {
   await openForwardPicker(host, async (conversationId) => {
     await call("conversation.forward-record", {
@@ -266,25 +269,20 @@ async function pickAndForward(
       envelope,
     });
     status.textContent = t("record-forward-sent");
-    await onSent?.();
   });
 }
 
-/** Checks the record on this node, warns for a quote, then offers the
- * picker. A record that does not check is never offered for sending. */
+/** Checks the record on this node, then offers the picker. A record that
+ * does not check is never offered for sending. */
 export async function openRecordForward(
   host: HTMLElement,
-  type: RecordForwardType,
+  type: ForwardableType,
   envelope: string,
-  onSent?: () => void | Promise<void>,
-  statusHost?: HTMLElement,
 ): Promise<void> {
   host.querySelector(".record-forward-status")?.remove();
-  statusHost?.querySelector(".record-forward-status")?.remove();
-  host.querySelector(".record-forward-warning")?.remove();
   host.querySelector(".forward-picker")?.remove();
   const status = text("p", "", "record-forward-status");
-  (statusHost ?? host).appendChild(status);
+  host.appendChild(status);
 
   let verdict: Verdict;
   try {
@@ -297,41 +295,15 @@ export async function openRecordForward(
     appendNotChecked(status, verdict.reason);
     return;
   }
-  if (type === "quote") {
-    const warning = document.createElement("div");
-    warning.className = "record-forward-warning";
-    warning.appendChild(text("p", t("record-forward-quote-warning")));
-    const proceed = text(
-      "button",
-      t("record-forward-continue"),
-      "button record-forward-continue",
-    ) as HTMLButtonElement;
-    proceed.onclick = () => {
-      warning.remove();
-      void pickAndForward(host, status, type, envelope, onSent);
-    };
-    const cancel = text(
-      "button",
-      t("common-cancel"),
-      "button record-forward-cancel",
-    ) as HTMLButtonElement;
-    cancel.onclick = () => warning.remove();
-    warning.append(proceed, cancel);
-    host.appendChild(warning);
-    return;
-  }
-  await pickAndForward(host, status, type, envelope, onSent);
+  await pickAndForward(host, status, type, envelope);
 }
 
 export interface RecordForwardActionOptions {
-  type: RecordForwardType;
+  type: ForwardableType;
   loadEnvelope: () => Promise<string | null>;
-  onSent?: () => void | Promise<void>;
-  /** A place outside the redrawn row for the "Forwarded." confirmation. */
-  statusHost?: HTMLElement;
 }
 
-/** The "Forward" button for a quote card, an exchange hit or a profile. */
+/** The "Forward" button for an exchange hit or a profile. */
 export function recordForwardAction(options: RecordForwardActionOptions): HTMLElement {
   const box = document.createElement("div");
   box.className = "record-forward-actions";
@@ -342,34 +314,19 @@ export function recordForwardAction(options: RecordForwardActionOptions): HTMLEl
   ) as HTMLButtonElement;
   button.onclick = async () => {
     button.disabled = true;
-    // Holds a thread redraw while the record loads. It is an element because
-    // the waiting redraw runs when one leaves the thread, not on a class change.
-    const pending = text("span", "", "record-forward-pending");
-    box.appendChild(pending);
     try {
       const envelope = await options.loadEnvelope();
       if (!envelope) {
         box.appendChild(text("p", t("record-forward-no-envelope"), "record-forward-status"));
         return;
       }
-      await openRecordForward(box, options.type, envelope, options.onSent, options.statusHost);
+      await openRecordForward(box, options.type, envelope);
     } finally {
-      pending.remove();
       button.disabled = false;
     }
   };
   box.appendChild(button);
   return box;
-}
-
-/** The envelope of a quote card, matched by its record id. */
-export async function quoteEnvelope(recordId: string | undefined): Promise<string | null> {
-  if (!recordId) return null;
-  const res = await call<{ quotes: Array<{ record_id: string; envelope: string }> }>(
-    "quote.list",
-    {},
-  );
-  return res.quotes?.find((q) => q.record_id === recordId)?.envelope ?? null;
 }
 
 /** The envelope of a stored profile of `personDid`, if this node has one. */
