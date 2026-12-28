@@ -14,6 +14,9 @@ export interface ShopTabState {
   /// caller already holds it. A page loaded by id reads it from
   /// `intent.verify`.
   canAgreeAsListed?: boolean;
+  /// The exchange where the person found this shop or offering, when it was
+  /// reached from an exchange's answer. An enquiry and a tap carry it on.
+  foundAt?: string;
 }
 
 export interface MessagesInitialState {

@@ -114,6 +114,7 @@ function shopButtons(hit: MergedHit): HTMLElement[] {
     void openTab("shop", {
       ownerDid: hit.issuer,
       shopAddress: hit.shop_address!,
+      foundAt: hit.sources[0]?.source,
     });
   };
   const open = text("button", t("exchanges-open-button"), "button hit-open") as HTMLButtonElement;
@@ -122,6 +123,7 @@ function shopButtons(hit: MergedHit): HTMLElement[] {
       ownerDid: hit.issuer,
       shopAddress: hit.shop_address!,
       intentId: hit.intent_id,
+      foundAt: hit.sources[0]?.source,
     });
   };
   return [openShop, open];

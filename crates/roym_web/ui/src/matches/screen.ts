@@ -121,6 +121,7 @@ function openTarget(
       shopAddress: matched.payload.shop_address,
       intentId: matched.payload.intent_id,
       envelope: item.matched,
+      foundAt: item.source_exchange,
     };
   }
   if (own?.payload.shop_address && (own.issuer || item.own_issuer)) {
