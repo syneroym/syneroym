@@ -10,7 +10,7 @@ Plan reviewed: [slice-g1c-implementation-plan.md](slice-g1c-implementation-plan.
 
 **Words used here.** *Home exchange:* the exchange where opinions and records about one deal are kept. *Evidence record:* the signed record in which one party (the *publisher*) shows how a deal ended. The other party is the *subject*. *Writer:* the party that wrote the quote. *Settlement half:* one party's signed statement, for example "I did it" or "I got it". *EEP:* a signed promise. Its *issuer* signs every version of it. Its *holder* is the person who has it.
 
-**Summary:** 0 blockers, 5 major (P1 to P5), 12 minor (P6 to P17). All 17 are fixed in `275ef4e6`; 0 open.
+**Summary:** 0 blockers, 5 major (P1 to P5), 12 minor (P6 to P17). All 17 were marked fixed in `275ef4e6`. Round 2 opened P2 and P8 again.
 
 ### What was checked and found correct
 
@@ -68,7 +68,19 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Add `published_record_id: Option<String>` (the row's `latest_record_id`) to `OutcomeStatus`. When it is not `record_id`, the part also says "An earlier version is still published", and **Withdraw** stays. Add the case to T2, T9 and the shape file.
 
-*Status:* Fixed (275ef4e6): `published_record_id` takes the place of `stored_record_id`, because the row's `latest_record_id` already holds that id after `not-latest` (D-G1c-2, D-G1c-5; T2, T9).
+*Status:* Open (round 2). `275ef4e6` added `published_record_id`, and the data is now right. The new line on the screen is not right in one case.
+
+*Round 2 note.*
+
+*Problem.* The exchange stores a replacement, and deletes the old text, **before** it answers `receipt-pending` ([commit](../../../../crates/roym_exchange/src/app/evidence/store.rs#L315)). So each **Publish again** and each second answer shows "The exchange has the record. Its receipt is not signed yet" together with "An earlier version is still published". The second sentence is false, because the earlier version is gone. The code alone is not a safe test: a drive run that only asks who signs receipts [clears it](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L250). In the same time, the exchange's row holds the new record id. So D-G1c-7, which matches by `published_record_id`, misses a removed record of this node.
+
+*Fix.*
+
+1. When the code is `receipt-pending` or `receipt-not-valid`, show no line about an earlier version.
+2. Say "An earlier version is still published" only when the row is `not-queued`, or the send stopped with a refusal from the exchange.
+3. In all other cases (`waiting`, or stopped with `exchange-unreachable`), say "An earlier version may still be published".
+4. In D-G1c-7, match this node's own record by `record_id` or by `published_record_id`.
+5. T9: a replacement that waits with `receipt-pending` shows no line.
 
 #### P3 — major — The rules for EEP versions name the wrong signer
 
@@ -149,7 +161,17 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Give the story a longer limit (for example 900 s), or let the story call `exchange.drive` with `roymctl`. Say which in S10. Also add to the Hub's waiting line that sending can take a few minutes.
 
-*Status:* Fixed (275ef4e6): 900 s, and 240 s for each of the three waits (S10). A call of `exchange.drive` would not help, because the next try is at least 60 s later. The waiting line says that it can take a few minutes.
+*Status:* Open (round 2). The story limits and the waiting line are in. The limit of the whole demo run is not.
+
+*Round 2 note.*
+
+*Problem.* [playwright-demo.config.ts](../../../../crates/substrate/tests/e2e/playwright-demo.config.ts#L17) has `globalTimeout: 900_000` for **all** demo stories together. The last local run of the 25 demo tests took 4.4 minutes. So about 10 minutes are left for story 96, and its own limit of 900 s can never be used.
+
+*Failure case.* The three sends each wait near 3 minutes. The whole demo run stops at 900 s, and `mise run verify` and the CI job fail.
+
+*Fix.* In S10, also raise `globalTimeout` in that file (for example to 1 800 000).
+
+I agree that a call of `exchange.drive` would not help. My round 1 text was wrong there.
 
 #### P9 — minor — "Publish again" works while a withdrawal is on its way
 
@@ -258,3 +280,38 @@ All six are answered. I raise no new owner question.
 *Fix.* Say this in B4, and tell the owner. No code change is needed if the owner keeps (a).
 
 *Status:* Fixed (275ef4e6): said in B4 and under Q4. The owner was told and keeps answer (a), 2026-12-28.
+
+## Plan review round 2 — Claude Sonnet 5.6 (Claude Code), 2026-12-28
+
+Plan reviewed: at `0d804161`. The fixes are in `275ef4e6`, and `0d804161` records the owner's answer on Q4. This round checks the 17 fixes against the code, then reviews the changed parts of the plan. I ran no build or test.
+
+**Summary:** 15 fixes are complete. P2 and P8 are open again, and what is left of each is minor. No new item. 2 open.
+
+### The 17 fixes
+
+- **P1: fixed.** `record.not_received` is a list of commitment ids, so the form can start with them.
+- **P2: open again.** See the note under P2.
+- **P3: fixed.** The signers are right for each cause. Step 3 matches `check_not_received`: a listed commitment cannot hold the publisher's half, EEP version or failure.
+- **P4: fixed.** The removal row comes first. One window is left, in the P2 note.
+- **P5: fixed.** The five places are right. A shop section holds `shop`, so `section.shop.foundAt` works.
+- **P6, P11, P12, P13: fixed.**
+- **P7: fixed.** The codes of both tables are codes that the services answer.
+- **P8: open again.** See the note under P8.
+- **P9: fixed.** The rules match what the node and the exchange refuse.
+- **P10: fixed.** `owner_did` needs no certificate.
+- **P14: fixed.** The table has all 11 commitment states.
+- **P15: fixed.** The four text keys exist.
+- **P16: fixed.** The two backlog rows and the EM sentence are named.
+- **P17: fixed.** B4 and Q4 say it, and the owner kept the answer.
+
+All line links of the plan resolve, and the new ones point at the named code.
+
+### Small gaps, no finding
+
+- D-G1c-5 turns off **Publish again** and **Withdraw** when this node's record is removed, but not **Answer**. The exchange refuses the answer too, and the person sees the words for `signer-removed`.
+- D-G1c-5 lists why the earlier record "cannot be read". I read it as covering a read call that fails. T9 should have that case.
+
+### Owner questions: reviewer view
+
+No change. All six are answered, and I raise no new one.
+
