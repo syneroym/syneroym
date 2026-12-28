@@ -7,6 +7,7 @@ import { exchangeName } from "../exchanges/exchange_names";
 import { formatUtcDate } from "../i18n/format";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import { call } from "../rpc";
+import { type ListState, newList, openList, renderList } from "./evidence_list";
 import { findRecord, type Search, type SearchInput } from "./find_record";
 import { button } from "./form_parts";
 import { publishForm, withdrawForm } from "./outcome_form";
@@ -35,6 +36,7 @@ interface DealState {
   loading?: Promise<void>;
   /// The records that the last write left out.
   leftOut: string[];
+  list?: ListState;
 }
 
 const deals = new Map<string, DealState>();
@@ -108,6 +110,10 @@ function reload(state: DealState): Promise<void> {
 /// may hold the state from before, so a new one follows it.
 async function refresh(state: DealState): Promise<void> {
   while (state.loading) await state.loading;
+  if (state.list) {
+    const { exchange, subject, open } = state.list;
+    state.list = { ...newList(exchange, subject), open };
+  }
   await reload(state);
 }
 
@@ -314,6 +320,26 @@ function theirSection(state: DealState, loaded: Loaded): HTMLElement[] {
   return [head, card, answer, slot];
 }
 
+function listSection(state: DealState, loaded: Loaded): HTMLElement[] {
+  const host = document.createElement("div");
+  host.className = "evidence-list";
+  const open = button(t("evidence-list-open"), "evidence-list-open", () => {
+    state.list ??= newList(loaded.status.home_exchange, loaded.status.other_did);
+    if (state.list.open) {
+      state.list.open = false;
+      renderList(host, state.list);
+    } else {
+      state.list.host = host;
+      openList(state.list);
+    }
+  });
+  if (state.list?.open) {
+    state.list.host = host;
+    openList(state.list);
+  }
+  return [open, host];
+}
+
 function contents(state: DealState): HTMLElement[] {
   const out: HTMLElement[] = [text("h4", t("outcome-heading"))];
   if (state.loading) out.push(text("p", t("outcome-reading"), "outcome-reading"));
@@ -330,6 +356,7 @@ function contents(state: DealState): HTMLElement[] {
   out.push(...loaded.status.records.map((status) => statusRow(loaded, status)));
   out.push(...leftOutNote(state.leftOut), ...actions(state, loaded));
   out.push(...mySection(state, loaded), ...theirSection(state, loaded));
+  out.push(...listSection(state, loaded));
   return out;
 }
 
