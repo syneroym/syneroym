@@ -74,13 +74,15 @@ pub(crate) async fn never_leaving<H: AppHost>(
     owner: &str,
     not_received: &[String],
 ) -> Reply<Vec<String>> {
+    use self::pieces::Piece;
+
     let deal = collect::load_deal(host, agreement, owner, clock::now_secs()).await?;
     let mut chosen = evidence::deal_pieces(host, &deal, not_received).await?;
     pieces::fit(&mut chosen, &mut Vec::new(), |left| {
         let may_leave = left.iter().any(|piece| piece.rank.is_some());
         Ok(if may_leave { usize::MAX } else { 0 })
     })?;
-    Ok(chosen.iter().flat_map(pieces::Piece::ids).collect())
+    Ok(chosen.iter().flat_map(Piece::ids).collect())
 }
 
 pub(crate) async fn publish_outcome<H: AppHost>(
