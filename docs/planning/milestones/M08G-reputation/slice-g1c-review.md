@@ -68,7 +68,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Add `published_record_id: Option<String>` (the row's `latest_record_id`) to `OutcomeStatus`. When it is not `record_id`, the part also says "An earlier version is still published", and **Withdraw** stays. Add the case to T2, T9 and the shape file.
 
-*Status:* Open (round 2). `275ef4e6` added `published_record_id`, and the data is now right. The new line on the screen is not right in one case.
+*Status:* Fixed (275ef4e6, 64567f49): the code of the send decides the line, in one table (D-G1c-5; T9). Three differences from the note. "Still published" is shown only for the refusals that the exchange gives to a record that it does not hold. `not-queued` says "may still be published", because a call to the node's own `exchange` that fails can have queued the record. After `signer-removed`, `already-removed` or `no-such-record` there is no line, because the exchange does not show the earlier version either. The own record is matched by both ids (D-G1c-7).
 
 *Round 2 note.*
 
@@ -161,7 +161,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Give the story a longer limit (for example 900 s), or let the story call `exchange.drive` with `roymctl`. Say which in S10. Also add to the Hub's waiting line that sending can take a few minutes.
 
-*Status:* Open (round 2). The story limits and the waiting line are in. The limit of the whole demo run is not.
+*Status:* Fixed (275ef4e6, 64567f49): S10 also raises `globalTimeout` to 1 800 000.
 
 *Round 2 note.*
 
@@ -285,7 +285,7 @@ I agree that a call of `exchange.drive` would not help. My round 1 text was wron
 
 Plan reviewed: at `0d804161`. The fixes are in `275ef4e6`, and `0d804161` records the owner's answer on Q4. This round checks the 17 fixes against the code, then reviews the changed parts of the plan. I ran no build or test.
 
-**Summary:** 15 fixes are complete. P2 and P8 are open again, and what is left of each is minor. No new item. 2 open.
+**Summary:** 15 fixes are complete. P2 and P8 were open again, and what was left of each was minor. No new item. Both are fixed in `64567f49`; 0 open.
 
 ### The 17 fixes
 
@@ -308,8 +308,8 @@ All line links of the plan resolve, and the new ones point at the named code.
 
 ### Small gaps, no finding
 
-- D-G1c-5 turns off **Publish again** and **Withdraw** when this node's record is removed, but not **Answer**. The exchange refuses the answer too, and the person sees the words for `signer-removed`.
-- D-G1c-5 lists why the earlier record "cannot be read". I read it as covering a read call that fails. T9 should have that case.
+- D-G1c-5 turns off **Publish again** and **Withdraw** when this node's record is removed, but not **Answer**. The exchange refuses the answer too, and the person sees the words for `signer-removed`. *Done in `64567f49`.*
+- D-G1c-5 lists why the earlier record "cannot be read". I read it as covering a read call that fails. T9 should have that case. *Done in `64567f49`.*
 
 ### Owner questions: reviewer view
 
