@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { activate } from "../i18n/i18n";
 import { renderFriendParts } from "./friend_parts";
-import { exchangeName, rememberFriends } from "./hit_card";
+import { exchangeName, rememberFriends } from "./exchange_names";
 import type { MergedHit, SourceOutcome } from "./search";
 
 type Browse = (options: { source: string }) => { setText: () => Promise<void> };

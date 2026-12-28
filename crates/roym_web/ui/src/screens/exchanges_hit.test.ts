@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MergedHit } from "../exchanges/search";
-import { renderHitCard, rememberFriends } from "../exchanges/hit_card";
+import { rememberFriends } from "../exchanges/exchange_names";
+import { renderHitCard } from "../exchanges/hit_card";
 import { activate } from "../i18n/i18n";
 import { setTabOpener } from "../navigation";
 import { stubRpc } from "../testing/stub-rpc";

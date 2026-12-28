@@ -98,6 +98,7 @@ function sectionBody(section: Section, onOpen: (shown: ShownResult) => void): vo
   );
   const page = { ...section.page, shown: ordered };
   renderResults(section.host, page, section.answer, {
+    foundAt: section.shop.foundAt,
     onOpen,
     onMore: section.answer.next_cursor
       ? () => void loadMoreSection(section, onOpen)
@@ -265,6 +266,7 @@ async function drawShop(host: HTMLElement, initial: ShopTabState, query: BrowseQ
         intentId: shown.intentId,
         envelope: shown.result.envelope,
         canAgreeAsListed: shown.check.can_agree_as_listed,
+        foundAt: initial.foundAt,
       },
       () => void drawShop(host, initial, query),
     );
@@ -296,6 +298,7 @@ async function drawShop(host: HTMLElement, initial: ShopTabState, query: BrowseQ
       onQuery: (next) => void runQuery(next),
     });
     renderResults(results, allShown, allAnswer, {
+      foundAt: initial.foundAt,
       onOpen: openOffering,
       onMore: allAnswer.next_cursor ? () => void moreOfferings() : undefined,
     });
@@ -372,11 +375,12 @@ export async function renderShop(host: HTMLElement, initial?: ShopTabState): Pro
       intentId: initial.intentId,
       envelope: initial.envelope,
       canAgreeAsListed: initial.canAgreeAsListed,
+      foundAt: initial.foundAt,
     };
     await renderOfferingPage(host, state, () =>
       drawShop(
         host,
-        { ownerDid: initial.ownerDid, shopAddress: initial.shopAddress },
+        { ownerDid: initial.ownerDid, shopAddress: initial.shopAddress, foundAt: initial.foundAt },
         { thumbnails: true, page: { size: ALL_PAGE_SIZE } },
       ),
     );

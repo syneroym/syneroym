@@ -184,6 +184,7 @@ describe("the Matches screen", () => {
       shopAddress: "did:key:zShop",
       intentId: "int_offer_1",
       envelope: first.matched,
+      foundAt: first.source_exchange,
     });
     expect(calls.some((call) => call.method === "exchange.sources")).toBe(true);
   });

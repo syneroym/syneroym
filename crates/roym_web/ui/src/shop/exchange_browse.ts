@@ -38,11 +38,11 @@ function emptyPage(): ShownPage {
   return { shown: [], hidden: 0, repeated: 0 };
 }
 
-function openResult(shown: ShownResult, shopOnly: boolean): void {
+function openResult(shown: ShownResult, shopOnly: boolean, foundAt: string): void {
   const shopAddress = shown.check.shop_address;
   const ownerDid = shown.check.issuer;
   if (!shopAddress || !ownerDid) return;
-  const state: ShopTabState = { ownerDid, shopAddress };
+  const state: ShopTabState = { ownerDid, shopAddress, foundAt };
   if (!shopOnly) {
     state.intentId = shown.intentId;
     state.envelope = shown.result.envelope;
@@ -77,8 +77,8 @@ export function createExchangeBrowse(options: ExchangeBrowseOptions): ExchangeBr
       });
       renderResults(results, page, checked.answer, {
         foundAt: source,
-        onOpen: (entry) => openResult(entry, false),
-        onOpenShop: (entry) => openResult(entry, true),
+        onOpen: (entry) => openResult(entry, false, source),
+        onOpenShop: (entry) => openResult(entry, true, source),
         onMore: nextCursor
           ? () =>
               void run(

@@ -381,7 +381,7 @@ fn a_changed_field_anywhere_in_the_terms_fails_the_check() {
 }
 
 #[test]
-fn home_exchange_passes_only_when_absent_or_the_enquirys_found_at() {
+fn home_exchange_passes_only_when_it_is_the_enquirys_found_at() {
     let now = 1_700_000_000;
     let owner = Identity::generate().expect("owner");
     let tap = tap(&owner, now);
@@ -390,6 +390,7 @@ fn home_exchange_passes_only_when_absent_or_the_enquirys_found_at() {
     let mut quote = built.clone();
     assert!(same_terms(&built, &quote, now, now, None));
     let found = "did:key:zEnquiryFoundAt";
+    assert!(!same_terms(&built, &quote, now, now, Some(found)));
     quote.home_exchange = Some(found.to_string());
     assert!(same_terms(&built, &quote, now, now, Some(found)));
     assert!(!same_terms(&built, &quote, now, now, Some("did:key:zOther")));

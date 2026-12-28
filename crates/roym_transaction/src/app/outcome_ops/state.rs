@@ -174,6 +174,21 @@ impl Draft {
     }
 }
 
+/// The rows of one deal, at most one for each kind of record.
+pub(super) async fn rows<H: AppHost>(
+    host: &H,
+    agreement: &str,
+) -> Result<Vec<OutcomeRow>, Response> {
+    let mut rows = Vec::new();
+    for kind in [OutcomeKind::Evidence, OutcomeKind::Response, OutcomeKind::Withdrawal] {
+        let row: Option<OutcomeRow> = get_row(host, OUTCOMES, &row_id(agreement, kind))
+            .await
+            .map_err(Response::internal_error)?;
+        rows.extend(row);
+    }
+    Ok(rows)
+}
+
 /// The row that a new record takes over. While one is on its way, there is no
 /// second one, so a replacement always names a record that the exchange holds.
 pub(super) async fn ready<H: AppHost>(

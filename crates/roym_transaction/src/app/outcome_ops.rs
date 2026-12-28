@@ -9,6 +9,7 @@ mod evidence;
 mod pieces;
 mod response;
 pub(crate) mod state;
+mod status;
 
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppHost, types::signing::Principal};
@@ -21,6 +22,8 @@ use syneroym_roym_core::{
 };
 
 use self::state::{Draft, OutcomeKind, OutcomeState};
+pub(crate) use self::status::outcome;
+pub use self::status::{OutcomeStatusInput, OutcomeStatusOutput};
 use crate::app::{refusal::refusal, resolve_principal_and_owner};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -83,6 +86,24 @@ pub(crate) async fn never_leaving<H: AppHost>(
         Ok(if may_leave { usize::MAX } else { 0 })
     })?;
     Ok(chosen.iter().flat_map(Piece::ids).collect())
+}
+
+/// What a record made at `now` may list, or why it would be refused. The read
+/// of the owner takes the clock, so only a test can choose the time.
+#[cfg(test)]
+pub(crate) async fn may_list_at<H: AppHost>(
+    host: &H,
+    agreement: &str,
+    owner: &str,
+    now: u64,
+) -> Reply<Result<Vec<String>, &'static str>> {
+    use self::evidence::MayList;
+
+    let deal = collect::load_deal(host, agreement, owner, now).await?;
+    Ok(match evidence::may_list(host, &deal, now).await? {
+        MayList::Ids(ids) => Ok(ids),
+        MayList::Refused(code) => Err(code),
+    })
 }
 
 pub(crate) async fn publish_outcome<H: AppHost>(

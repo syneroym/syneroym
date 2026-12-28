@@ -17,8 +17,6 @@ import {
 } from "../chat/forward_view";
 import {
   parseRecordForward,
-  quoteEnvelope,
-  recordForwardAction,
   recordForwardBlock,
   RECORD_FORWARD_CONTENT_TYPE,
 } from "../chat/record_forward";
@@ -28,6 +26,7 @@ import { currentLanguage, t } from "../i18n/i18n";
 import { languageList } from "../i18n/language_list";
 import { languageName, textLangSelect } from "../i18n/text_lang";
 import { onFeed } from "../events";
+import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, refusalCode, RpcError } from "../rpc";
 import { whoami } from "../session/login";
 import { renderSetup } from "./setup";
@@ -60,7 +59,7 @@ import { renderAgreementPanel } from "../deals/agreement_panel";
 /// Things the person has started inside a thread. A redraw from the event
 /// feed waits until they are gone, so it never throws away typed text. An
 /// element inside the thread that holds the person's input belongs here.
-export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .record-forward-warning, .record-forward-pending, .quote-limit-editor";
+export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor";
 
 interface ConversationRow {
   id: string;
@@ -360,10 +359,6 @@ async function renderThread(
   pane.replaceChildren();
   pane.appendChild(text("h3", conv.peer_person_did || conv.peer_address));
 
-  const recordForwardStatus = document.createElement("div");
-  recordForwardStatus.className = "record-forward-status-host";
-  pane.appendChild(recordForwardStatus);
-
   const messagesHost = document.createElement("div");
   messagesHost.className = "thread-messages";
   pane.appendChild(messagesHost);
@@ -543,7 +538,6 @@ async function renderThread(
           (id) => messages.find((x) => x.id === id)?.restored === true,
           newestAgreementCardMap,
           forwardContacts,
-          recordForwardStatus,
           conv.peer_person_did,
         ),
       );
@@ -711,7 +705,6 @@ function renderCardMessage(
   myDid: string,
   refresh: () => Promise<void>,
   newestAgreementCardMap?: Map<string, string>,
-  recordForwardStatus?: HTMLElement,
   peerDid?: string,
 ): void {
   const cardRow = cardMap.get(m.id);
@@ -741,17 +734,6 @@ function renderCardMessage(
     });
     wrap.appendChild(cardEl);
     attachQuoteHistorySummary(wrap, cardEl, cardRow, quoteData, newestQuoteMap);
-    if (cardRow.card_type === "quote" && cardRow.record_id) {
-      const recordId = cardRow.record_id;
-      wrap.appendChild(
-        recordForwardAction({
-          type: "quote",
-          loadEnvelope: () => quoteEnvelope(recordId),
-          onSent: refresh,
-          statusHost: recordForwardStatus,
-        }),
-      );
-    }
   } else if (cardRow.known && !cardRow.verified) {
     wrap.appendChild(renderRefusedCard(cardRow.card_type, cardRow.version, cardRow.reason));
   } else {
@@ -767,7 +749,8 @@ function renderCardMessage(
   }
 
   // Render contextual card action buttons
-  renderCardActions(wrap, cardRow, convId, myDid, refresh, newestQuoteMap, peerDid);
+  const foundAt = foundAtOf(cardRow, allCards);
+  renderCardActions(wrap, cardRow, convId, myDid, refresh, newestQuoteMap, peerDid, foundAt);
 
   // Render agreement panel below newest card of agreement
   const agrId = cardAgreementId(cardRow);
@@ -851,7 +834,6 @@ export function messageElement(
   isRestored?: (messageId: string) => boolean,
   newestAgreementCardMap?: Map<string, string>,
   forwardContacts?: Map<string, string>,
-  recordForwardStatus?: HTMLElement,
   peerDid?: string,
 ): HTMLElement {
   const wrap = document.createElement("div");
@@ -875,7 +857,6 @@ export function messageElement(
       myDid,
       refresh,
       newestAgreementCardMap,
-      recordForwardStatus,
       peerDid,
     );
   } else if (m.content_type === RECORD_FORWARD_CONTENT_TYPE) {
@@ -1036,11 +1017,34 @@ function renderEnquiryActions(
   }
 }
 
-function renderCounterpartyQuoteActions(wrap: HTMLElement, card: CardRow, refresh: () => Promise<void>) {
+/// The exchange named in the enquiry that a quote answers, when that enquiry
+/// says where the person found the offering.
+function foundAtOf(card: CardRow, allCards: CardRow[]): string | undefined {
+  const answers = card.data?.answers as { record_id?: string } | undefined;
+  if (card.card_type !== "quote" || !answers?.record_id) return undefined;
+  const enquiry = allCards.find(
+    (c) => c.card_type === "enquiry" && c.record_id === answers.record_id,
+  );
+  return enquiry?.data?.found_at as string | undefined;
+}
+
+function renderCounterpartyQuoteActions(
+  wrap: HTMLElement,
+  card: CardRow,
+  refresh: () => Promise<void>,
+  foundAt?: string,
+) {
   if (card.deal_state === "accepted") {
     wrap.appendChild(text("p", t("messages-waiting-for-other-side"), "quote-waiting-notice"));
     return;
   }
+  wrap.appendChild(
+    homeNoticeSlot({
+      homeExchange: card.data?.terms?.home_exchange as string | undefined,
+      foundAt,
+      otherDid: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
+    }),
+  );
   const actionsDiv = document.createElement("div");
   actionsDiv.className = "quote-actions";
 
@@ -1127,6 +1131,7 @@ function renderQuoteActions(
   refresh: () => Promise<void>,
   newestQuoteMap?: Map<string, string>,
   peerDid?: string,
+  foundAt?: string,
 ) {
   const forMe = !!myDid && card.data?.counterparty_did === myDid;
   const isAuthor = !!myDid && (card.issuer === myDid || card.data?.quote_author_did === myDid);
@@ -1144,7 +1149,7 @@ function renderQuoteActions(
     : isExpired || isDeclined;
 
   if (forMe && isNewest && !isEndedOrAgreed) {
-    renderCounterpartyQuoteActions(wrap, card, refresh);
+    renderCounterpartyQuoteActions(wrap, card, refresh, foundAt);
   } else if (isAuthor && isNewest && !isEndedOrAgreed) {
     renderAuthorQuoteActions(wrap, card, convId, myDid, refresh, peerDid);
   }
@@ -1162,12 +1167,13 @@ export function renderCardActions(
   refresh: () => Promise<void>,
   newestQuoteMap?: Map<string, string>,
   peerDid?: string,
+  foundAt?: string,
 ) {
   if (card.card_type === "enquiry" && card.verified) {
     renderEnquiryActions(wrap, card, convId, myDid, refresh, peerDid);
   }
   if (card.card_type === "quote" && card.verified) {
-    renderQuoteActions(wrap, card, convId, myDid, refresh, newestQuoteMap, peerDid);
+    renderQuoteActions(wrap, card, convId, myDid, refresh, newestQuoteMap, peerDid, foundAt);
   }
 }
 

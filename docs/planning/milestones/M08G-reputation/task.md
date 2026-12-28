@@ -129,6 +129,8 @@ Change docs: roym-reputation, roym-value-exchange, roym-exchange-membership, roy
 
 Change docs: roym-reputation, roym-value-exchange, roym-exchange-membership.
 
+**G1c result, part 1 of 2 (2026-12-28):** done in [PR #467](https://github.com/syneroym/syneroym/pull/467). Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. A deal agreed as listed needs the exchange where the offering was found. The quote card has no forward action. `transaction.outcome` reads where a deal's records stand, with no Hub caller yet. Still open: the outcome form, responses and withdrawals, the labels on records and the demo story.
+
 ### G2: Opinions (L)
 
 - The `opinion`, `final-proof` and `opinion-state-request` records.

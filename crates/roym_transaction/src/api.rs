@@ -94,6 +94,7 @@ syneroym_roym_core::service_methods! {
     "transaction.sync": sync::sync [sync::SyncInput => sync::SyncOutput],
     "transaction.drive": drive::drive [drive::DriveInput => drive::DriveOutput],
     "transaction.thread": thread::thread [thread::ThreadInput => thread::ThreadOutput],
+    "transaction.outcome": outcome_ops::outcome [outcome_ops::OutcomeStatusInput => outcome_ops::OutcomeStatusOutput],
     "transaction.publish-outcome": outcome_ops::publish_outcome [outcome_ops::PublishOutcomeInput => outcome_ops::OutcomeOutput],
     "transaction.respond": outcome_ops::respond [outcome_ops::RespondInput => outcome_ops::OutcomeOutput],
     "transaction.withdraw": outcome_ops::withdraw [outcome_ops::WithdrawInput => outcome_ops::OutcomeOutput],

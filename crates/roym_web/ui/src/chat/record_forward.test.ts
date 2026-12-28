@@ -234,11 +234,14 @@ describe("the record-forward action", () => {
     await activate("en");
   });
 
-  it("warns before a quote and sends the envelope only after Continue", async () => {
+  it.each([
+    ["intent", "intent.verify"],
+    ["profile", "profile.verify-envelope"],
+  ] as const)("sends a checked %s record to the chosen conversation", async (type, verify) => {
     const calls: Call[] = [];
     stubRpc(
       (method) => {
-        if (method === "quote.verify") return { result: quoteVerdict() };
+        if (method === verify) return { result: { verified: true, payload: {} } };
         if (method === "conversation.list") {
           return { result: { conversations: [{ id: "conv-1", peer_address: "peer" }] } };
         }
@@ -249,116 +252,21 @@ describe("the record-forward action", () => {
     );
 
     const host = document.createElement("div");
-    host.appendChild(
-      recordForwardAction({
-        type: "quote",
-        loadEnvelope: async () => ENVELOPE,
-      }),
-    );
+    host.appendChild(recordForwardAction({ type, loadEnvelope: async () => ENVELOPE }));
     host.querySelector<HTMLButtonElement>(".record-forward-button")!.click();
-
-    await vi.waitFor(() =>
-      expect(host.querySelector(".record-forward-warning")).not.toBeNull(),
-    );
-    expect(host.querySelector(".forward-picker")).toBeNull();
-    expect(host.querySelector(".record-forward-warning")?.textContent).toContain(
-      "shows both people of the deal",
-    );
-
-    host.querySelector<HTMLButtonElement>(".record-forward-continue")!.click();
     await vi.waitFor(() =>
       expect(host.querySelector(".forward-picker-row")).not.toBeNull(),
     );
     host.querySelector<HTMLButtonElement>(".forward-picker-row")!.click();
     await vi.waitFor(() =>
-      expect(calls.some((c) => c.method === "conversation.forward-record")).toBe(true),
+      expect(host.querySelector(".record-forward-status")?.textContent).toBe("Forwarded."),
     );
     const sent = calls.find((c) => c.method === "conversation.forward-record");
     expect(sent?.params).toEqual({
       conversation: "conv-1",
-      record_type: "quote",
+      record_type: type,
       envelope: ENVELOPE,
     });
-    await vi.waitFor(() =>
-      expect(host.querySelector(".record-forward-status")?.textContent).toBe("Forwarded."),
-    );
-  });
-
-  it("cancels the quote warning, sends nothing, and shows one warning again", async () => {
-    const calls: Call[] = [];
-    stubRpc(
-      (method) => {
-        if (method === "quote.verify") return { result: quoteVerdict() };
-        if (method === "conversation.list") return { result: { conversations: [] } };
-        throw new Error(`unexpected ${method}`);
-      },
-      calls,
-    );
-
-    const host = document.createElement("div");
-    host.appendChild(
-      recordForwardAction({
-        type: "quote",
-        loadEnvelope: async () => ENVELOPE,
-      }),
-    );
-    const forward = host.querySelector<HTMLButtonElement>(".record-forward-button")!;
-    forward.click();
-    await vi.waitFor(() =>
-      expect(host.querySelector(".record-forward-warning")).not.toBeNull(),
-    );
-
-    host.querySelector<HTMLButtonElement>(".record-forward-cancel")!.click();
-    expect(host.querySelector(".record-forward-warning")).toBeNull();
-    expect(calls.some((c) => c.method === "conversation.forward-record")).toBe(false);
-
-    forward.click();
-    await vi.waitFor(() =>
-      expect(host.querySelector(".record-forward-warning")).not.toBeNull(),
-    );
-    forward.click();
-    await vi.waitFor(() =>
-      expect(host.querySelectorAll(".record-forward-warning")).toHaveLength(1),
-    );
-  });
-
-  it("keeps the confirmation outside a thread that redraws", async () => {
-    stubRpc((method) => {
-      if (method === "quote.verify") return { result: quoteVerdict() };
-      if (method === "conversation.list") {
-        return { result: { conversations: [{ id: "conv-1", peer_address: "peer" }] } };
-      }
-      if (method === "conversation.forward-record") return { result: { message_id: "m1" } };
-      throw new Error(`unexpected ${method}`);
-    });
-
-    const statusHost = document.createElement("div");
-    const host = document.createElement("div");
-    document.body.append(statusHost, host);
-    host.appendChild(
-      recordForwardAction({
-        type: "quote",
-        loadEnvelope: async () => ENVELOPE,
-        statusHost,
-      }),
-    );
-    host.querySelector<HTMLButtonElement>(".record-forward-button")!.click();
-    await vi.waitFor(() =>
-      expect(host.querySelector(".record-forward-warning")).not.toBeNull(),
-    );
-    host.querySelector<HTMLButtonElement>(".record-forward-continue")!.click();
-    await vi.waitFor(() =>
-      expect(host.querySelector(".forward-picker-row")).not.toBeNull(),
-    );
-    host.querySelector<HTMLButtonElement>(".forward-picker-row")!.click();
-    await vi.waitFor(() =>
-      expect(statusHost.querySelector(".record-forward-status")?.textContent).toBe("Forwarded."),
-    );
-
-    host.replaceChildren();
-    expect(statusHost.querySelector(".record-forward-status")?.textContent).toBe("Forwarded.");
-    host.remove();
-    statusHost.remove();
   });
 
   it("offers the picker at once for a listing", async () => {
@@ -378,7 +286,6 @@ describe("the record-forward action", () => {
     await vi.waitFor(() =>
       expect(host.querySelector(".forward-picker-empty")).not.toBeNull(),
     );
-    expect(host.querySelector(".record-forward-warning")).toBeNull();
   });
 
   it("does not offer a record that does not check", async () => {

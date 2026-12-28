@@ -343,3 +343,7 @@ body {
   color: #92400e;
   margin: 2px 0;
 }
+.home-notice-elsewhere,
+.home-notice-warning {
+  color: #b45309;
+}

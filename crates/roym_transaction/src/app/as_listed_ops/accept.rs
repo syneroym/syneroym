@@ -163,7 +163,9 @@ pub(crate) fn same_terms(
         return false;
     }
     match quote_home {
-        None => true,
+        // A buyer who found the offering at an exchange expects the deal to
+        // name it. Without the name, nothing about the deal can be published.
+        None => found_at.is_none(),
         Some(home) => found_at == Some(home.as_str()),
     }
 }

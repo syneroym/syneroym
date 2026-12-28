@@ -3,7 +3,7 @@
 
 import { text } from "../dom";
 import { t } from "../i18n/i18n";
-import { exchangeName } from "./hit_card";
+import { exchangeName } from "./exchange_names";
 import type { FindResult, FriendRef, SourceOutcome } from "./search";
 import { sourceErrorWords } from "./source_errors";
 

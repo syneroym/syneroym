@@ -33,6 +33,8 @@ export interface OfferingState {
   /// The node's verdict on "Agree as listed", when the caller already holds
   /// it. A page loaded by id reads it from `intent.verify`.
   canAgreeAsListed?: boolean;
+  /// Where the person found it; see `ShopTabState`.
+  foundAt?: string;
 }
 
 interface VerifyAnswer {
@@ -303,6 +305,7 @@ export async function renderOfferingPage(
         categories: payload.categories,
         title: payload.title,
         variant: askVariant,
+        foundAt: state.foundAt,
       });
     } finally {
       ask.disabled = false;
@@ -334,6 +337,7 @@ export async function renderOfferingPage(
         {
           loadEnvelope: async () => envelope,
           conversationAddress: payload.conversation_address,
+          foundAt: state.foundAt,
         },
         async (conversationId) => {
           await openTab("messages", { conversationId });

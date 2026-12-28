@@ -16,12 +16,8 @@ import {
 } from "./trusted_authorities";
 import { buildSearchKindSwitch } from "../exchanges/kind_switch";
 import { buildFindQuery } from "../exchanges/query_builder";
-import {
-  membershipLine,
-  rememberFriends,
-  renderHitCard,
-  sourceLabels,
-} from "../exchanges/hit_card";
+import { rememberFriends, sourceLabels } from "../exchanges/exchange_names";
+import { membershipLine, renderHitCard } from "../exchanges/hit_card";
 import { renderFriendParts } from "../exchanges/friend_parts";
 import { buildSortMenu } from "../exchanges/sort_menu";
 import { loadPersonalSignals, rank } from "../exchanges/personal_rank";

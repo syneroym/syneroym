@@ -6,6 +6,9 @@ use syneroym_roym_core::{
     presentation::{PRESENTATION_VERSION, Presentation},
     reputation::{
         check::{self, OpenedEvidence},
+        eep_records,
+        error::CheckError,
+        not_received::{self, NotReceivedInput},
         records::EvidencePayload,
     },
 };
@@ -84,19 +87,76 @@ pub(super) async fn deal_pieces<H: AppHost>(
     Ok(chosen)
 }
 
+/// What a record made now may list as not received, or why the exchange would
+/// refuse the record.
+pub(super) enum MayList {
+    Ids(Vec<String>),
+    Refused(&'static str),
+}
+
+pub(super) async fn may_list<H: AppHost>(
+    host: &H,
+    deal: &Deal,
+    now: u64,
+) -> Result<MayList, Response> {
+    let own_role = deal.owner_role();
+    let theirs: Vec<String> = deal
+        .view
+        .commitments
+        .iter()
+        .filter(|commitment| commitment.giver != own_role)
+        .map(|commitment| commitment.id.clone())
+        .collect();
+    // With all of them listed, every claim that could support one is in.
+    let mut chosen = deal_pieces(host, deal, &theirs).await?;
+    chosen.extend(eeps::evidence_groups(host, deal, now, &mut Vec::new()).await?);
+    let payload = payload_of(deal, &chosen, &theirs);
+    Ok(match ids_that_pass(deal, &payload, now) {
+        Ok(ids) => MayList::Ids(ids),
+        Err(e) => MayList::Refused(e.code()),
+    })
+}
+
+/// The exchange's own rule, asked about each listed commitment by itself.
+fn ids_that_pass(
+    deal: &Deal,
+    payload: &EvidencePayload,
+    now: u64,
+) -> Result<Vec<String>, CheckError> {
+    let view = check::check_deal(&opened(deal, payload, now), &deal.home_exchange, now)?;
+    let eeps = eep_records::check_eep_records(&payload.eep_records, &view, now)?;
+    let input = NotReceivedInput {
+        view: &view,
+        eep_versions: &eeps.versions,
+        publisher_did: &deal.owner,
+        received_at_secs: now,
+    };
+    Ok(payload
+        .not_received
+        .iter()
+        .filter(|id| not_received::check_not_received(&input, id).is_ok())
+        .cloned()
+        .collect())
+}
+
+/// The record as the exchange would open it, before it is signed.
+fn opened(deal: &Deal, payload: &EvidencePayload, now: u64) -> OpenedEvidence {
+    OpenedEvidence {
+        record_id: String::new(),
+        publisher_did: deal.owner.clone(),
+        supersedes: None,
+        issued_at_secs: now,
+        payload: payload.clone(),
+    }
+}
+
 /// Refuses before signing what the exchange would refuse after it.
 fn check_as_the_exchange_does(
     deal: &Deal,
     payload: &EvidencePayload,
     now: u64,
 ) -> Result<(), Response> {
-    let opened = OpenedEvidence {
-        record_id: String::new(),
-        publisher_did: deal.owner.clone(),
-        supersedes: None,
-        issued_at_secs: now,
-        payload: payload.clone(),
-    };
+    let opened = opened(deal, payload, now);
     let view =
         check::check_deal(&opened, &deal.home_exchange, now).map_err(|e| refusal(e.code()))?;
     check::check_contents(&opened, &view, now, now).map_err(|e| refusal(e.code()))?;
