@@ -83,8 +83,17 @@ function drawQuote(
 const noticeText = (host: HTMLElement) =>
   [...host.querySelectorAll(".home-notice > *")].map((line) => line.textContent);
 
+const checking = [HOME, FOUND].map((exchange) =>
+  t("home-notice-checking", { name: shortAddress(exchange) }),
+);
+
+/// The lines of the notice once the exchange has answered.
 async function drawn(host: HTMLElement): Promise<string[]> {
-  await vi.waitFor(() => expect(noticeText(host).length).toBeGreaterThan(0));
+  await vi.waitFor(() => {
+    const lines = noticeText(host) as string[];
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.filter((line) => checking.includes(line))).toEqual([]);
+  });
   return noticeText(host) as string[];
 }
 

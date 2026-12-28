@@ -75,26 +75,19 @@ function publishedLine(name: string, answer: ExchangeAnswer | null): HTMLElement
   return line;
 }
 
-async function drawWhere(box: HTMLElement, home: string, input: HomeNoticeInput): Promise<void> {
+/// The lines of the notice for a deal at `home`, once the exchange has
+/// answered or has failed to.
+export async function homeNoticeLines(
+  home: string,
+  input: HomeNoticeInput,
+): Promise<HTMLElement[]> {
   const [answer] = await Promise.all([askExchange(home), readOwnLabels()]);
-  box.appendChild(publishedLine(nameOf(home, answer), answer));
+  const lines = [publishedLine(nameOf(home, answer), answer)];
   if (input.foundAt && input.foundAt !== home) {
-    box.appendChild(text("p", t("home-notice-elsewhere"), "home-notice-elsewhere"));
+    lines.push(text("p", t("home-notice-elsewhere"), "home-notice-elsewhere"));
   }
   if (answer?.issuer_did && answer.issuer_did === input.otherDid) {
-    box.appendChild(text("p", t("home-notice-other-runs"), "home-notice-warning"));
+    lines.push(text("p", t("home-notice-other-runs"), "home-notice-warning"));
   }
-}
-
-/// The notice for one deal that the person can still agree to. It fills in
-/// when the exchange answers, and never stands in the way of agreeing.
-export function homeNotice(input: HomeNoticeInput): HTMLElement {
-  const box = document.createElement("div");
-  box.className = "home-notice";
-  if (input.homeExchange) {
-    void drawWhere(box, input.homeExchange, input);
-  } else {
-    box.appendChild(text("p", t("home-notice-none"), "home-notice-where"));
-  }
-  return box;
+  return lines;
 }

@@ -1601,6 +1601,7 @@ want-bid-notice-earlier = This bid answers an earlier version of the want.
 home-notice-none = Opinions about this deal cannot be published, because it names no exchange.
 home-notice-where = Opinions about this deal will be published at { $name }, run by { $owner }.
 home-notice-elsewhere = This is not the exchange where you found this.
+home-notice-checking = Opinions about this deal will be published at { $name }. Checking who runs it…
 home-notice-unchecked = Opinions about this deal will be published at { $name }. We could not check who runs it.
 home-notice-no-owner = Opinions about this deal will be published at { $name }. The exchange does not say who runs it.
 home-notice-other-runs = The other person in this deal runs this exchange. They can remove records there.

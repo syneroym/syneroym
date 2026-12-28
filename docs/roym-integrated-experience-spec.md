@@ -841,8 +841,10 @@ deal are published there, and the owner of that exchange can remove them. So
 before the counterparty accepts, the Hub says this on the quote card, on a bid
 and on the "Agree as listed" panel:
 
-- the exchange where opinions will be published, and who runs it. When the Hub
-  cannot reach the exchange, it says that it could not check who runs it;
+- the exchange where opinions will be published, and who runs it. Until the
+  exchange answers, the Hub shows its short address and says that it is
+  checking. When the Hub cannot reach the exchange, it says that it could not
+  check who runs it;
 - that nothing can be published, when the deal names no exchange;
 - that this is not the exchange where the person found the offering, when that
   is so;

@@ -3,7 +3,8 @@ import { t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { stubRpc } from "../testing/stub-rpc";
 import { shortAddress } from "../groups/words";
-import type * as notices from "./home_notice";
+import type { HomeNoticeInput } from "./home_notice";
+import type * as slots from "./home_notice_slot";
 
 const HOME = "did:key:zHomeExchangeAddress0001";
 const ELSEWHERE = "did:key:zOtherExchangeAddress0002";
@@ -14,21 +15,27 @@ const ANSWER = { name: "Guild", issuer_did: OWNER };
 
 /// The module keeps what it has read while the page is open, so each test
 /// starts with a fresh copy.
-let homeNotice: typeof notices.homeNotice;
+let homeNoticeSlot: typeof slots.homeNoticeSlot;
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ homeNotice } = await import("./home_notice"));
+  ({ homeNoticeSlot } = await import("./home_notice_slot"));
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.doUnmock("./home_notice");
+  vi.unstubAllGlobals();
+});
 
 const lines = (box: HTMLElement) => [...box.children].map((child) => child.textContent);
 
-/// The lines of a notice once the exchange has answered.
-async function drawn(input: notices.HomeNoticeInput): Promise<HTMLElement> {
-  const box = homeNotice(input);
-  await vi.waitFor(() => expect(box.children.length).toBeGreaterThan(0));
+const checking = t("home-notice-checking", { name: shortAddress(HOME) });
+const unchecked = t("home-notice-unchecked", { name: shortAddress(HOME) });
+
+/// A notice once the exchange has answered.
+async function drawn(input: HomeNoticeInput): Promise<HTMLElement> {
+  const box = homeNoticeSlot(input);
+  await vi.waitFor(() => expect(lines(box)).not.toContain(checking));
   return box;
 }
 
@@ -46,9 +53,30 @@ const answered = `Guild (${shortAddress(HOME)})`;
 describe("the notice about where opinions are published", () => {
   it("says that nothing can be published when the deal names no exchange", () => {
     const calls = stub();
-    const box = homeNotice({ otherDid: OTHER });
+    const box = homeNoticeSlot({ otherDid: OTHER });
     expect(lines(box)).toEqual([t("home-notice-none")]);
     expect(calls).toEqual([]);
+  });
+
+  it("names the exchange at once, while it has not answered", async () => {
+    const calls = stubRpc({
+      "exchange.sources": () => ({ sources: [] }),
+      "exchange.probe-info": () => new Promise(() => {}),
+    });
+    const box = homeNoticeSlot({ homeExchange: HOME, otherDid: OTHER });
+    expect(lines(box)).toEqual([checking]);
+    await vi.waitFor(() =>
+      expect(calls.some((c) => c.method === "exchange.probe-info")).toBe(true),
+    );
+    expect(lines(box)).toEqual([checking]);
+  });
+
+  it("says that it could not check when its code does not load", async () => {
+    vi.doMock("./home_notice", () => {
+      throw new Error("the script file is gone");
+    });
+    const box = await drawn({ homeExchange: HOME, otherDid: OTHER });
+    expect(lines(box)).toEqual([unchecked]);
   });
 
   it("names the exchange and its owner, with the full DID on hover", async () => {
@@ -73,17 +101,13 @@ describe("the notice about where opinions are published", () => {
   it("says that it could not check an exchange that does not answer", async () => {
     stub(new RpcError(-32000, "unreachable", "Other"));
     const box = await drawn({ homeExchange: HOME, otherDid: OTHER });
-    expect(lines(box)).toEqual([
-      t("home-notice-unchecked", { name: shortAddress(HOME) }),
-    ]);
+    expect(lines(box)).toEqual([unchecked]);
   });
 
   it("says the same for an address that runs no exchange", async () => {
     stub(null);
     const box = await drawn({ homeExchange: HOME, otherDid: OTHER });
-    expect(lines(box)).toEqual([
-      t("home-notice-unchecked", { name: shortAddress(HOME) }),
-    ]);
+    expect(lines(box)).toEqual([unchecked]);
   });
 
   it("says when the exchange does not say who runs it", async () => {
@@ -113,11 +137,7 @@ describe("the notice about where opinions are published", () => {
   it("asks an exchange once for two cards", async () => {
     const calls = stub();
     const input = { homeExchange: HOME, otherDid: OTHER };
-    const [first, second] = [homeNotice(input), homeNotice(input)];
-    await vi.waitFor(() => {
-      expect(first.children.length).toBeGreaterThan(0);
-      expect(second.children.length).toBeGreaterThan(0);
-    });
+    await Promise.all([drawn(input), drawn(input)]);
     expect(calls.filter((c) => c.method === "exchange.probe-info")).toHaveLength(1);
   });
 
