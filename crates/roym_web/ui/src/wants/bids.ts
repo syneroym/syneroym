@@ -6,6 +6,7 @@ import { renderDealTotalsBlock } from "../deals/deal_totals";
 import { t } from "../i18n/i18n";
 import { formatMinor } from "../money";
 import { openTab } from "../navigation";
+import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call } from "../rpc";
 
 interface BidTotals {
@@ -147,6 +148,9 @@ function bidCard(bid: BidView, onChanged?: () => Promise<void>): HTMLElement {
     notices.appendChild(text("li", bidNoticeWord(notice), "want-bid-notice"));
   }
   if ((bid.notices ?? []).length > 0) card.appendChild(notices);
+  if (bid.state === "open") {
+    card.appendChild(homeNoticeSlot({ homeExchange: bid.home_exchange, otherDid: bid.bidder_did }));
+  }
 
   if (bid.decline_code) {
     card.appendChild(

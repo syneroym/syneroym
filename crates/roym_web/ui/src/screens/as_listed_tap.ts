@@ -12,6 +12,7 @@ import { manifestFor } from "../extensions/registry";
 import { currentLanguage, t } from "../i18n/i18n";
 import { sameLanguage } from "../i18n/text_lang";
 import { formatMinor } from "../money";
+import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, RpcError, refusalCode } from "../rpc";
 import { targetFor, translateTexts } from "../translation/translation";
 import {
@@ -28,6 +29,7 @@ interface VerifyAnswer {
   verified: boolean;
   payload?: ListingPayload;
   reason?: string;
+  issuer?: string;
 }
 
 interface DealTexts {
@@ -336,6 +338,16 @@ export function renderAsListedTap(
             : t("as-listed-send-failed", { detail: String(e) });
       }
     };
-    panel.append(sendBtn, err);
+    // The tap is the person's consent, so the notice stands before it. The
+    // deal will name the exchange where the offering was found, or none.
+    panel.append(
+      homeNoticeSlot({
+        homeExchange: source.foundAt,
+        foundAt: source.foundAt,
+        otherDid: verdict.issuer ?? "",
+      }),
+      sendBtn,
+      err,
+    );
   })();
 }

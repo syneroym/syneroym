@@ -28,6 +28,7 @@ import { currentLanguage, t } from "../i18n/i18n";
 import { languageList } from "../i18n/language_list";
 import { languageName, textLangSelect } from "../i18n/text_lang";
 import { onFeed } from "../events";
+import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, refusalCode, RpcError } from "../rpc";
 import { whoami } from "../session/login";
 import { renderSetup } from "./setup";
@@ -767,7 +768,8 @@ function renderCardMessage(
   }
 
   // Render contextual card action buttons
-  renderCardActions(wrap, cardRow, convId, myDid, refresh, newestQuoteMap, peerDid);
+  const foundAt = foundAtOf(cardRow, allCards);
+  renderCardActions(wrap, cardRow, convId, myDid, refresh, newestQuoteMap, peerDid, foundAt);
 
   // Render agreement panel below newest card of agreement
   const agrId = cardAgreementId(cardRow);
@@ -1036,11 +1038,34 @@ function renderEnquiryActions(
   }
 }
 
-function renderCounterpartyQuoteActions(wrap: HTMLElement, card: CardRow, refresh: () => Promise<void>) {
+/// The exchange named in the enquiry that a quote answers, when that enquiry
+/// says where the person found the offering.
+function foundAtOf(card: CardRow, allCards: CardRow[]): string | undefined {
+  const answers = card.data?.answers as { record_id?: string } | undefined;
+  if (card.card_type !== "quote" || !answers?.record_id) return undefined;
+  const enquiry = allCards.find(
+    (c) => c.card_type === "enquiry" && c.record_id === answers.record_id,
+  );
+  return enquiry?.data?.found_at as string | undefined;
+}
+
+function renderCounterpartyQuoteActions(
+  wrap: HTMLElement,
+  card: CardRow,
+  refresh: () => Promise<void>,
+  foundAt?: string,
+) {
   if (card.deal_state === "accepted") {
     wrap.appendChild(text("p", t("messages-waiting-for-other-side"), "quote-waiting-notice"));
     return;
   }
+  wrap.appendChild(
+    homeNoticeSlot({
+      homeExchange: card.data?.terms?.home_exchange as string | undefined,
+      foundAt,
+      otherDid: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
+    }),
+  );
   const actionsDiv = document.createElement("div");
   actionsDiv.className = "quote-actions";
 
@@ -1127,6 +1152,7 @@ function renderQuoteActions(
   refresh: () => Promise<void>,
   newestQuoteMap?: Map<string, string>,
   peerDid?: string,
+  foundAt?: string,
 ) {
   const forMe = !!myDid && card.data?.counterparty_did === myDid;
   const isAuthor = !!myDid && (card.issuer === myDid || card.data?.quote_author_did === myDid);
@@ -1144,7 +1170,7 @@ function renderQuoteActions(
     : isExpired || isDeclined;
 
   if (forMe && isNewest && !isEndedOrAgreed) {
-    renderCounterpartyQuoteActions(wrap, card, refresh);
+    renderCounterpartyQuoteActions(wrap, card, refresh, foundAt);
   } else if (isAuthor && isNewest && !isEndedOrAgreed) {
     renderAuthorQuoteActions(wrap, card, convId, myDid, refresh, peerDid);
   }
@@ -1162,12 +1188,13 @@ export function renderCardActions(
   refresh: () => Promise<void>,
   newestQuoteMap?: Map<string, string>,
   peerDid?: string,
+  foundAt?: string,
 ) {
   if (card.card_type === "enquiry" && card.verified) {
     renderEnquiryActions(wrap, card, convId, myDid, refresh, peerDid);
   }
   if (card.card_type === "quote" && card.verified) {
-    renderQuoteActions(wrap, card, convId, myDid, refresh, newestQuoteMap, peerDid);
+    renderQuoteActions(wrap, card, convId, myDid, refresh, newestQuoteMap, peerDid, foundAt);
   }
 }
 

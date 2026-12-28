@@ -1,4 +1,5 @@
-import { runEnvelope, type FriendRef, type MergedHit } from "./search";
+import { exchangeName } from "./exchange_names";
+import { runEnvelope, type MergedHit } from "./search";
 import { errText, text } from "../dom";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import {
@@ -21,7 +22,6 @@ import { renderAsListedTap } from "../screens/as_listed_tap";
 import { openTab } from "../navigation";
 import { formatMinor } from "../money";
 import { modelWords } from "../shop/price";
-import { shortAddress } from "../groups/words";
 
 /// The word for a revocation status. A status this table does not know is
 /// shown as it came.
@@ -29,38 +29,6 @@ const REVOCATION_LABELS = new Map<string, string>([
   ["good", messageId("exchanges-revocation-good")],
   ["unknown", messageId("exchanges-revocation-unknown")],
 ]);
-
-/// Each exchange's label as the person chose it, so a membership line
-/// names the exchange the way the person knows it.
-export const sourceLabels = new Map<string, string>();
-
-/// The labels each answering exchange gave for its friend exchanges, kept per
-/// answering exchange so one exchange cannot rename another's friend.
-const friendLabels = new Map<string, Map<string, string>>();
-
-export function rememberFriends(outcomes: Array<{ source: string; friends?: FriendRef[] }>): void {
-  for (const outcome of outcomes) {
-    for (const friend of outcome.friends ?? []) {
-      if (!friend.label) continue;
-      let labels = friendLabels.get(outcome.source);
-      if (labels === undefined) {
-        labels = new Map<string, string>();
-        friendLabels.set(outcome.source, labels);
-      }
-      labels.set(friend.address, friend.label);
-    }
-  }
-}
-
-/// The person's own label for an exchange, else the label its answering
-/// exchange gave together with a short address, else the short address.
-export function exchangeName(address: string, via?: string | null): string {
-  const own = sourceLabels.get(address);
-  if (own) return own;
-  const label = via ? friendLabels.get(via)?.get(address) : undefined;
-  if (label) return `${label} (${shortAddress(address)})`;
-  return shortAddress(address);
-}
 
 function issuerDidOf(label: MembershipLabel | null | undefined): string | undefined {
   if (!label) return undefined;
