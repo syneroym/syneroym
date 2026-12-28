@@ -17,6 +17,7 @@ demo:
   - crates/substrate/tests/e2e/demo/93-roym-find-filters.spec.ts
   - crates/substrate/tests/e2e/demo/94-roym-match-notify.spec.ts
   - crates/substrate/tests/e2e/demo/95-roym-friend-exchange.spec.ts
+  - none: the read of deal evidence has its own check limit, and no screen shows that read yet.
 ---
 # Roym exchange and membership
 
