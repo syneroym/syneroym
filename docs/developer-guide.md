@@ -2091,6 +2091,8 @@ The node chooses the records that go in. For each commitment this is the receive
 
 Each record, response and withdrawal of an answer has a `state`: `checked`, `failed` (with `code`) or `not-checked`. Only a checked part shows content, and a failed response or withdrawal changes nothing in the record beside it. Membership is labelled against the reader's own trusted authorities. One call checks at most 560 signed records and answers at most about 900 KiB; ask again with `record_ids` for the rest. `totals`, the record ids and the times are the exchange's own statement, and so are the counterparty sets.
 
+An exchange can list one record twice, or two versions of one record. Of the items of one deal and publisher, only the first that passes is `checked`. The others are `failed` with `repeated-record`. The node compares the items of one answer only, so a caller who reads more pages, or who asks again with `record_ids`, must do the same over all the answers.
+
 The read can be refused with `source-unreachable` (`-32603`), `evidence-answer-too-large` or `too-many-records`, and with any refusal of the other exchange.
 
 The outcome methods can be refused with these codes, with a `-32602` error, and also with the codes of the exchange's checks above.

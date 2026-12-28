@@ -732,6 +732,9 @@ Each row is a rule of the overview or a sibling document that this design change
   records as the exchange does. The federated query library has `label_member`: it labels the
   publisher of a record, whose label has no category or area.
 - **The reader takes a receive time in the future as now.** The exchange chooses that time.
+- **The reader shows one record of a deal and publisher as checked.** An exchange can list one
+  record twice, or two versions of it, each with a good signature. Every later item is `failed` with
+  `repeated-record`. This covers one answer. A caller who reads more answers does the same over them.
 - **A receipt must also name the record's agreement and subject, and be at most 4 KiB.** This is for
   all three kinds of record. The person keeps each receipt, and `transaction.export` takes it, so a
   home exchange must not choose its size.

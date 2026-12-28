@@ -44,6 +44,7 @@ pub(super) fn checked(
         now,
         labeler,
         counted: HashSet::new(),
+        shown: HashSet::new(),
         signatures: 0,
         answer_bytes: 0,
         full: false,
@@ -60,6 +61,9 @@ struct Reader<'a> {
     labeler: Labeler<'a>,
     /// Publishers whose membership records are counted already.
     counted: HashSet<String>,
+    /// The agreement and publisher of each record that passed. The subject is
+    /// the one asked about, so the two name one record.
+    shown: HashSet<(String, String)>,
     signatures: usize,
     answer_bytes: usize,
     /// Nothing more is checked once one record did not fit.
@@ -126,8 +130,14 @@ impl Reader<'_> {
     fn check(&mut self, item: &EvidenceItem, envelope: &str) -> ReadEvidenceItem {
         let (opened, record) = match self.check_record(item, envelope) {
             Ok(checked) => checked,
-            Err(e) => return failed(item, &e),
+            Err(e) => return failed(item, e.code()),
         };
+        // An exchange can list one record twice, or two versions of it, each
+        // with a good signature.
+        let deal = (opened.payload.agreement.clone(), opened.publisher_did.clone());
+        if !self.shown.insert(deal) {
+            return failed(item, "repeated-record");
+        }
         let mut read = unchecked(item);
         read.state = CheckState::Checked;
         read.membership =
@@ -228,8 +238,8 @@ fn unchecked(item: &EvidenceItem) -> ReadEvidenceItem {
 }
 
 /// A record that does not check out takes what is attached to it with it.
-fn failed(item: &EvidenceItem, error: &CheckError) -> ReadEvidenceItem {
-    let code = Some(error.code().to_string());
+fn failed(item: &EvidenceItem, code: &str) -> ReadEvidenceItem {
+    let code = Some(code.to_string());
     let mut read = unchecked(item);
     read.state = CheckState::Failed;
     read.code.clone_from(&code);

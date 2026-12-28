@@ -257,6 +257,26 @@ async fn a_record_that_fails_takes_what_is_beside_it() {
 }
 
 #[tokio::test]
+async fn one_record_of_a_deal_and_publisher_is_shown_as_checked() {
+    let reader = Reader::new();
+    let deal = deal_of(2);
+    let owed = [(DealRole::QuoteAuthor, CommitmentKind::Fulfilment)];
+    let (author, counterparty) = (deal.author.clone(), deal.counterparty.clone());
+    let another = DealFixture::between(author, counterparty, HOME, &owed, 2);
+    let writer = &deal.author.did;
+    let (new, old) = (item(&record(&deal, 2), writer), item(&record(&deal, 1), writer));
+    let other_deal = item(&record(&another, 1), writer);
+    reader.holds(vec![new.clone(), old, new, other_deal], Vec::new());
+
+    let read = reader.read(&deal.counterparty.did, None).await;
+
+    let states: Vec<_> = read.records.iter().map(|r| (r.state, r.code.as_deref())).collect();
+    let (shown, repeated) =
+        ((CheckState::Checked, None), (CheckState::Failed, Some("repeated-record")));
+    assert_eq!(states, [shown, repeated, repeated, shown]);
+}
+
+#[tokio::test]
 async fn only_the_named_records_are_checked() {
     let reader = Reader::new();
     let deal = deal_of(2);
