@@ -10,7 +10,10 @@ use syneroym_roym_core::{
 };
 
 use super::{as_listed_fixture::lang, fixture};
-use crate::app::quote_ops::{self, CommitmentInput, DealTermsInput, QuoteSetInput};
+use crate::app::{
+    agreement_ops::{self, AgreementAcceptInput},
+    quote_ops::{self, CommitmentInput, DealTermsInput, QuoteSetInput},
+};
 
 fn terms_input(home_exchange: Option<&str>) -> DealTermsInput {
     DealTermsInput {
@@ -196,13 +199,14 @@ async fn a_published_to_error_gives_no_home_exchange_and_a_warning() {
 }
 
 #[tokio::test]
-async fn as_listed_auto_accept_passes_only_an_absent_or_found_at_home_exchange() {
+async fn as_listed_auto_accept_needs_the_found_at_exchange_when_there_is_one() {
     use super::as_listed_accept::{hold_enquiry_meta, hold_tap, store_quote, tap};
     use crate::app::as_listed_ops::accept::{AutoAccept, auto_accept};
 
     for (found, home, expect_accepted) in [
         (Some("did:key:zFoundExchange"), Some("did:key:zFoundExchange"), true),
-        (Some("did:key:zFoundExchange"), None, true),
+        (Some("did:key:zFoundExchange"), None, false),
+        (None, None, true),
         (Some("did:key:zFoundExchange"), Some("did:key:zOtherExchange"), false),
         (None, Some("did:key:zFoundExchange"), false),
     ] {
@@ -236,6 +240,14 @@ async fn as_listed_auto_accept_passes_only_an_absent_or_found_at_home_exchange()
                 AutoAccept::Shown("terms-differ".to_string()),
                 "found={found:?} home={home:?}"
             );
+            let by_hand = AgreementAcceptInput {
+                quote_record_id: quote_record.clone(),
+                viewed_lang: None,
+                viewed_via_mt: None,
+            };
+            agreement_ops::accept_at(&f.host, by_hand, now)
+                .await
+                .expect("a shown quote can still be accepted by hand");
         }
     }
 }
