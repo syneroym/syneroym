@@ -7,6 +7,7 @@ pub(crate) mod disclosures;
 pub(crate) mod eep;
 pub(crate) mod failure;
 pub(crate) mod header;
+pub(crate) mod history;
 pub(crate) mod reservations;
 pub(crate) mod sections;
 pub(crate) mod steps;
@@ -16,8 +17,10 @@ mod tests;
 use std::collections::{BTreeMap, HashMap};
 
 use header::validate_bundle_header;
+pub(crate) use history::import_history_section;
+use history::{collect_history, index_enquiry_history_rows, index_quote_history_rows};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     backup::{
@@ -31,7 +34,7 @@ use syneroym_roym_core::{
     envelope::Response,
     fulfilment,
     method::{NoParams, Reply},
-    paging, payment, progress, signing, step,
+    payment, progress, signing, step,
     transaction::{self, DealRole, QuotePayload, ReceiptHalf},
 };
 
@@ -244,71 +247,6 @@ async fn import_negotiation_sections<H: AppHost>(
     Ok(())
 }
 
-/// A history collection's rows as section documents. History rows hold
-/// the raw envelope text, not JSON, so they are wrapped as
-/// `{ "envelope": .. }` rather than parsed.
-async fn collect_history<H: AppHost>(host: &H, collection: &str) -> Result<Vec<Value>, String> {
-    paging::filter_map(host, collection, None, |row| {
-        let env_str = String::from_utf8_lossy(&row.payload).into_owned();
-        Some(json!({ "id": row.id, "payload": { "envelope": env_str } }))
-    })
-    .await
-}
-
-pub(crate) async fn import_history_section<H: AppHost>(
-    host: &H,
-    collection: &str,
-    kind: &str,
-    rows: Vec<Value>,
-    imported_history: &mut HashMap<String, (String, String)>,
-    now: u64,
-) -> Result<(), Response> {
-    for r in rows {
-        let row_id = r.get("id").and_then(Value::as_str).unwrap_or("");
-        let payload = r.get("payload").cloned().unwrap_or(Value::Null);
-        let env_str = match payload.get("envelope").and_then(Value::as_str) {
-            Some(s) => s,
-            None => {
-                return Err(Response::invalid_params(format!(
-                    "{kind}_history '{row_id}': missing envelope"
-                )));
-            }
-        };
-
-        let (verified, reason, rec_id) = match kind {
-            "enquiry" => {
-                let v = transaction::verify_enquiry(env_str, now);
-                (v.verified, v.reason, v.record_id)
-            }
-            "quote" => {
-                let v = transaction::verify_quote(env_str, now);
-                (v.verified, v.reason, v.record_id)
-            }
-            "eep" => cards::history_verdict(env_str, now),
-            _ => (false, Some("unknown kind".to_string()), None),
-        };
-
-        if !verified {
-            return Err(Response::invalid_params(format!(
-                "{kind}_history '{row_id}' does not verify: {}",
-                reason.as_deref().unwrap_or("unknown")
-            )));
-        }
-        if rec_id.as_deref() != Some(row_id) {
-            return Err(Response::invalid_params(format!(
-                "{kind}_history id '{row_id}' does not match envelope record_id '{:?}'",
-                rec_id
-            )));
-        }
-
-        if let Err(e) = put_bytes(host, collection, row_id, env_str.as_bytes()).await {
-            return Err(Response::internal_error(e));
-        }
-        imported_history.insert(row_id.to_string(), (kind.to_string(), env_str.to_string()));
-    }
-    Ok(())
-}
-
 /// Verifies each bundled enquiry row's signed envelope and refreshes its
 /// pointer fields from the verified payload.
 fn verify_imported_enquiries(
@@ -442,56 +380,6 @@ fn verify_imported_quotes(
         verified_quotes.push((p.quote_id.clone(), row));
     }
     Ok((verified_quotes, quotes_by_record_id))
-}
-
-fn index_quote_history_rows(
-    quote_hist_rows: &[Value],
-    quotes_by_record_id: &mut QuotesByRecordId,
-    now: u64,
-) {
-    for r in quote_hist_rows {
-        let row_id = r.get("id").and_then(Value::as_str).unwrap_or("");
-        if row_id.is_empty() || quotes_by_record_id.contains_key(row_id) {
-            continue;
-        }
-        let payload = r.get("payload");
-        let env_str = match payload.and_then(|p| p.get("envelope")).and_then(Value::as_str) {
-            Some(s) => s,
-            None => continue,
-        };
-        let v = transaction::verify_quote(env_str, now);
-        if v.verified
-            && let Some(p) = v.payload
-            && let Some(issuer) = v.issuer
-        {
-            quotes_by_record_id
-                .insert(row_id.to_string(), ImportedQuote { quote_author_did: issuer, payload: p });
-        }
-    }
-}
-
-fn index_enquiry_history_rows(
-    enq_hist_rows: &[Value],
-    enquiries_by_record_id: &mut HashMap<String, String>,
-    now: u64,
-) {
-    for r in enq_hist_rows {
-        let row_id = r.get("id").and_then(Value::as_str).unwrap_or("");
-        if row_id.is_empty() || enquiries_by_record_id.contains_key(row_id) {
-            continue;
-        }
-        let payload = r.get("payload");
-        let env_str = match payload.and_then(|p| p.get("envelope")).and_then(Value::as_str) {
-            Some(s) => s,
-            None => continue,
-        };
-        let v = transaction::verify_enquiry(env_str, now);
-        if v.verified
-            && let Some(p) = v.payload
-        {
-            enquiries_by_record_id.insert(row_id.to_string(), p.enquiry_id);
-        }
-    }
 }
 
 /// Resolves the quote an agreement row's `quote_record_id` answers, first
