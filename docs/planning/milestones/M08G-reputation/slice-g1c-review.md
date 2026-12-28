@@ -10,7 +10,7 @@ Plan reviewed: [slice-g1c-implementation-plan.md](slice-g1c-implementation-plan.
 
 **Words used here.** *Home exchange:* the exchange where opinions and records about one deal are kept. *Evidence record:* the signed record in which one party (the *publisher*) shows how a deal ended. The other party is the *subject*. *Writer:* the party that wrote the quote. *Settlement half:* one party's signed statement, for example "I did it" or "I got it". *EEP:* a signed promise. Its *issuer* signs every version of it. Its *holder* is the person who has it.
 
-**Summary:** 0 blockers, 5 major (P1 to P5), 12 minor (P6 to P17). 17 open.
+**Summary:** 0 blockers, 5 major (P1 to P5), 12 minor (P6 to P17). All 17 are fixed in `275ef4e6`; 0 open.
 
 ### What was checked and found correct
 
@@ -56,7 +56,7 @@ All six are answered. I raise no new owner question.
 3. When an earlier id is not in `may_list` any more, show it and say that it cannot be kept.
 4. T9: publish with one tick, publish again without touching the boxes, and the same id is sent.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): the form starts with the public record's ticks (D-G1c-5; T9).
 
 #### P2 — major — The read hides that an earlier version is still public
 
@@ -68,7 +68,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Add `published_record_id: Option<String>` (the row's `latest_record_id`) to `OutcomeStatus`. When it is not `record_id`, the part also says "An earlier version is still published", and **Withdraw** stays. Add the case to T2, T9 and the shape file.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): `published_record_id` takes the place of `stored_record_id`, because the row's `latest_record_id` already holds that id after `not-latest` (D-G1c-2, D-G1c-5; T2, T9).
 
 #### P3 — major — The rules for EEP versions name the wrong signer
 
@@ -83,7 +83,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Split the row: `issued` with a version signed by the giver gives "The giver signed this promise". `closed` and `reinstated` with a version signed by the receiver get their own words, which name the receiver. In the disputed rows, also count an EEP version that the publisher signed, in the record and in the response. Add each case to T5.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): EEP versions have lines of their own that name the right signer, also for a listed commitment (D-G1c-6 steps 1 to 3; T5).
 
 #### P4 — major — A removed record shows as "Not found" or "Not checked yet"
 
@@ -103,7 +103,7 @@ All six are answered. I raise no new owner question.
 3. A removed record of the other party cannot be tied to a deal. Say "The owner of the exchange removed records of this person on <date>".
 4. Add the cases to T6 and T9.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): the removal line comes first; the own record is also matched by id (D-G1c-5, D-G1c-6, D-G1c-7; T6, T9). **Publish again** and **Withdraw** are off then.
 
 #### P5 — major — Two paths in the Shop tab still lose `foundAt`
 
@@ -115,7 +115,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* In S4, name the three places in `screens/shop.ts`. Pass `initial.foundAt` into both `renderResults` calls, and keep it in the **Back** state. T11: **Ask** and the tap from a result card inside the shop, and after **Back**.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): S4 names the five places in `screens/shop.ts` (T11).
 
 #### P6 — minor — A picked record can come back "not checked"
 
@@ -127,7 +127,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Read again with the picked ids that are still not checked and not removed. Stop when a call checks nothing new. Add the case to T9.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): the Hub reads the rest of the picked ids again (D-G1c-7; T9).
 
 #### P7 — minor — No words for the codes that the person will see
 
@@ -137,7 +137,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* List in D-G1c-5 the codes that get words. For sends: `receipt-pending`, `retry-later`, `rate-limited`, `exchange-unreachable`, `no-receipt-signer`, `no-exchange`, `receipt-not-valid`, `send-lost`, `not-latest`, `withdrawn`, `superseded`, `older-record`, `store-full`, `members-only`, `no-publication-here`, `signer-removed`, `already-removed`. Also the refusals of the three writes. Show an unknown code as "The exchange answered: <code>". Add D-G1c-5 and D-G1c-8 to the exit criterion for Hindi.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): two tables of codes in D-G1c-5, because the `signing-` codes mean another thing in a send than in a refused write; codes with one meaning share a sentence. A send that stopped with `receipt-pending` or `receipt-not-valid` does not say "Not published", because the record can be public. The size estimate of the main script is higher (section 7.4).
 
 #### P8 — minor — The 420 s limit of story 96 has little room
 
@@ -149,7 +149,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Give the story a longer limit (for example 900 s), or let the story call `exchange.drive` with `roymctl`. Say which in S10. Also add to the Hub's waiting line that sending can take a few minutes.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): 900 s, and 240 s for each of the three waits (S10). A call of `exchange.drive` would not help, because the next try is at least 60 s later. The waiting line says that it can take a few minutes.
 
 #### P9 — minor — "Publish again" works while a withdrawal is on its way
 
@@ -161,7 +161,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Turn **Publish again** off while the withdrawal row is `waiting` or `not-queued`. Say that **Withdraw** shows when some version is public (`published_record_id` of P2) and no send is open. Add both cases to T9.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): D-G1c-5; T9.
 
 #### P10 — minor — The read must not need a signing certificate
 
@@ -173,7 +173,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Use `signing::owner_did` in `status.rs`. T2: the read works with an expired certificate.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): D-G1c-2; T2.
 
 #### P11 — minor — The person's own name for the exchange is missing in Messages and Wants
 
@@ -185,7 +185,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* The notice module reads `exchange.sources` itself, once, as [matches/screen.ts](../../../../crates/roym_web/ui/src/matches/screen.ts#L316) does. T7 must not fill the map by hand.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): the notice module reads `exchange.sources` itself (D-G1c-4; T7).
 
 #### P12 — minor — The answer form needs a language
 
@@ -197,7 +197,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Add the language select `textLangSelect` (`i18n/text_lang.ts`), as the listing form does. Add it to T9.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): D-G1c-5; T9.
 
 #### P13 — minor — A new chat message closes the outcome part
 
@@ -209,7 +209,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Keep which deals are open, and their loaded answers, in a `Map` outside the DOM, and draw from it after a redraw. Do not put the whole part in `OPEN_WORK`, because that holds back new messages. Add it to T9.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): a `Map` outside the DOM (D-G1c-5; T9).
 
 #### P14 — minor — "A half that does not match" and "signer's role" are not defined
 
@@ -219,7 +219,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Add a small table: for each state, the halves that fit it, and the halves that are a mismatch. A giver's half under `fulfilled` is not a mismatch, because it came first. Get the role from the issuer and the giver of that commitment. Add the cases to T5.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): one table says for each state what supports it and what is a mismatch, and one rule adds the writer's report (D-G1c-6 step 2; T5).
 
 #### P15 — minor — The card has no words that name each commitment
 
@@ -231,7 +231,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Give each group of lines a heading with the words for resource kind and kind, and who gives (publisher or subject). In the person's own deal panel, the Hub can use the local descriptions. Add it to T5.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): a heading for each commitment (D-G1c-6; T5).
 
 #### P16 — minor — Three more texts become false
 
@@ -245,7 +245,7 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Add both backlog rows to section 8. In section 2.3, also change the line at 970.
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): sections 2.3 and 8.
 
 #### P17 — minor — The other party can choose the address that this node calls
 
@@ -257,4 +257,4 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Say this in B4, and tell the owner. No code change is needed if the owner keeps (a).
 
-*Status:* Open
+*Status:* Fixed (275ef4e6): said in B4 and under Q4. The owner is told in the fix session's report; answer (a) stays unless the owner changes it.
