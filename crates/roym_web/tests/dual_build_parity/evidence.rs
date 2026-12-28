@@ -13,7 +13,7 @@ use syneroym_roym_core::{
 use super::{
     evidence_fixtures::{listed_deal, write},
     fixtures::{both_rpc, env},
-    helpers::{Harness, harness, stripped},
+    helpers::{Harness, did_for_service, harness, stripped},
 };
 
 /// What two builds must agree on. A receipt and a receive time come from each
@@ -53,6 +53,12 @@ async fn asked(h: &Harness, method: &str, params: Value) -> Value {
     let (w, n) = h.wire_invoke(services::EXCHANGE, &env(method, params)).await;
     assert_eq!(comparable(&w), comparable(&n), "{method} parity");
     w["result"].clone()
+}
+
+/// The writer of a quote shows its progress report with its record.
+fn report(deal: &DealFixture) -> EvidenceOptions {
+    let states = deal.all(CommitmentState::Claimed);
+    EvidenceOptions { records: vec![deal.snapshot(1, &states)], ..EvidenceOptions::default() }
 }
 
 #[tokio::test]
@@ -129,4 +135,37 @@ async fn scenario_348_a_response_a_withdrawal_and_a_removed_signer_parity() {
     let found = asked(&h, "exchange.evidence", about).await;
     assert!(found["records"][0]["envelope"].is_null(), "{found}");
     assert_eq!(found["totals"]["records"], 0, "{found}");
+}
+
+#[tokio::test]
+async fn scenario_349_a_checked_read_and_the_sends_parity() {
+    let h = harness().await;
+    let deal = listed_deal(&h).await;
+    let evidence = deal.evidence(DealRole::QuoteAuthor, report(&deal));
+    taken(&h, "exchange.publish-evidence", &evidence).await;
+    let response = deal.response(DealRole::Counterparty, ResponseOptions::default());
+    taken(&h, "exchange.respond", &response).await;
+    let withdrawal = deal.withdrawal(DealRole::QuoteAuthor, WithdrawalLabel::Forgiven);
+    taken(&h, "exchange.withdraw", &withdrawal).await;
+
+    // The exchange is this node, so the records are read and checked here.
+    let home = did_for_service(services::EXCHANGE.name);
+    let params = json!({ "exchange": home, "subject_did": deal.counterparty.did });
+    let (w, n) = both_rpc(&h, "exchange.read-evidence", params).await;
+    assert_eq!(comparable(&w), comparable(&n), "read parity");
+    let read = &w["result"]["records"][0];
+    assert_eq!(read["record_id"], record_id_of(&evidence), "{w}");
+    for part in [read, &read["response"], &read["withdrawal"]] {
+        assert_eq!(part["state"], "checked", "{w}");
+    }
+    assert_eq!(read["withdrawal"]["content"], "forgiven");
+
+    let params = json!({ "exchange": home, "dids": [deal.counterparty.did] });
+    let (w, n) = both_rpc(&h, "exchange.read-counterparty-sets", params).await;
+    assert_eq!(comparable(&w), comparable(&n), "sets parity");
+    assert_eq!(w["result"]["sets"][0]["counterparties"], json!([deal.author.did]), "{w}");
+
+    let (w, n) = both_rpc(&h, "exchange.reputation-sends", json!({})).await;
+    assert_eq!(comparable(&w), comparable(&n), "sends parity");
+    assert_eq!(w["result"]["sends"], json!([]), "{w}");
 }

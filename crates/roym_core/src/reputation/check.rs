@@ -26,7 +26,8 @@ pub use closing::{
     ExpectedReceipt, OpenedWithdrawal, check_receipt, check_withdrawal, open_withdrawal,
 };
 pub use response::{
-    OpenedResponse, check_newer_snapshot, check_response, check_response_records, open_response,
+    OpenedResponse, check_newer_snapshot, check_response, check_response_records,
+    check_response_with_eeps, open_response,
 };
 
 /// An evidence record whose signature and form are checked. What it says about

@@ -120,6 +120,8 @@ mod obligation;
 mod payment;
 #[path = "dual_build_parity/profile.rs"]
 mod profile;
+#[path = "dual_build_parity/read_evidence_ceiling.rs"]
+mod read_evidence_ceiling;
 #[path = "dual_build_parity/scheduling.rs"]
 mod scheduling;
 #[path = "dual_build_parity/search_scripts.rs"]

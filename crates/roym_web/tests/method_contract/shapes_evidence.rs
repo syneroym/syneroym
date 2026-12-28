@@ -3,13 +3,14 @@
 use serde_json::json;
 use syneroym_roym_core::{
     reputation::records::WithdrawalLabel,
+    services,
     testing::deal::{EvidenceOptions, ResponseOptions},
     transaction::DealRole,
 };
 
 use super::{
     evidence_fixtures::{listed_deal, write},
-    helpers::harness,
+    helpers::{did_for_service, harness},
     shapes::{assert_shape, rpc},
 };
 
@@ -35,6 +36,17 @@ async fn evidence_shapes() {
 
     let found = rpc(&h, "exchange.evidence", json!({ "subject_did": deal.author.did })).await;
     assert_shape("exchange_evidence_with_record", &found);
+
+    // The exchange is this node, so the read is checked in process.
+    let home = did_for_service(services::EXCHANGE.name);
+    let asked = json!({ "exchange": home, "subject_did": deal.author.did });
+    let read = rpc(&h, "exchange.read-evidence", asked).await;
+    assert_shape("exchange_read_evidence", &read);
+    let asked = json!({ "exchange": home, "dids": [deal.author.did] });
+    let sets = rpc(&h, "exchange.read-counterparty-sets", asked).await;
+    assert_shape("exchange_read_counterparty_sets", &sets);
+    let sends = rpc(&h, "exchange.reputation-sends", json!({})).await;
+    assert_shape("exchange_reputation_sends_empty", &sends);
 
     let export = rpc(&h, "exchange.export-evidence", json!({})).await;
     assert_shape("exchange_export_evidence", &export);

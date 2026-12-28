@@ -2,4 +2,5 @@
 //! deal's home exchange and keeps each one until the exchange signs for it.
 //! The other exchange's answers are never trusted without a check.
 
+pub mod read;
 pub mod sends;

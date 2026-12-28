@@ -119,6 +119,27 @@ impl<'a> Labeler<'a> {
         intent: IntentRef<'_>,
         now_secs: u64,
     ) -> LabelOutcome {
+        self.judged_label(source, member_did, Some(intent), now_secs)
+    }
+
+    /// The label of a member when no offering is in question, so no scope is
+    /// checked.
+    pub fn label_member(
+        &mut self,
+        source: &str,
+        member_did: &str,
+        now_secs: u64,
+    ) -> MembershipLabel {
+        self.judged_label(source, member_did, None, now_secs).label
+    }
+
+    fn judged_label(
+        &mut self,
+        source: &str,
+        member_did: &str,
+        intent: Option<IntentRef<'_>>,
+        now_secs: u64,
+    ) -> LabelOutcome {
         let Some(source_pairs) = self.sources.get(source) else {
             return LabelOutcome { label: MembershipLabel::NoCredential, judged: None };
         };
@@ -216,7 +237,7 @@ impl<'a> Labeler<'a> {
         source: &str,
         index: usize,
         member_did: &str,
-        intent: IntentRef<'_>,
+        intent: Option<IntentRef<'_>>,
         now_secs: u64,
     ) -> (String, MembershipVerdict) {
         let (issuer_did, verdict) = {
@@ -243,7 +264,7 @@ impl<'a> Labeler<'a> {
                 &CheckInput {
                     pinned_issuer: Some(&pair.issuer_did),
                     member_did,
-                    offering: Some(intent),
+                    offering: intent,
                     now_secs,
                     evidence_as_of_secs: now_secs,
                 },

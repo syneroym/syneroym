@@ -1,0 +1,13 @@
+{
+  "sets": [
+    {
+      "counterparties": [
+        "string"
+      ],
+      "did": "string",
+      "total": "number",
+      "truncated": "boolean"
+    }
+  ],
+  "source": "string"
+}

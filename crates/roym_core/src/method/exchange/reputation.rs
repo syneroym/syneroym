@@ -4,7 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{backup::Bundle, membership::MembershipPair};
+use crate::{
+    backup::Bundle,
+    deal::LocalText,
+    membership::{MembershipLabel, MembershipPair},
+    presentation::PresentationView,
+    reputation::{eep_records::CheckedEeps, records::WithdrawalLabel},
+};
 
 /// The default and the largest number of records in one page of evidence.
 pub const DEFAULT_EVIDENCE_PAGE: u32 = 20;
@@ -162,6 +168,116 @@ pub struct ReputationSendsOutput {
     /// True when more sends are kept than the answer holds.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+}
+
+/// The most records that one read may ask to have checked by their ids.
+pub const MAX_READ_RECORD_IDS: usize = 20;
+
+/// Asks this node to read an exchange's records about a subject and check them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadEvidenceInput {
+    pub exchange: String,
+    pub subject_did: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    /// Only these records of the page are checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record_ids: Option<Vec<String>>,
+}
+
+/// What this node found when it checked one part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckState {
+    Checked,
+    Failed,
+    NotChecked,
+}
+
+/// One page of records, each with what this node found. The totals are the
+/// exchange's own count.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadEvidenceOutput {
+    pub records: Vec<ReadEvidenceItem>,
+    pub totals: EvidenceTotals,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// One record. The ids and times are what the exchange says about it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadEvidenceItem {
+    pub record_id: String,
+    pub publisher_did: String,
+    pub received_at_secs: u64,
+    pub first_received_at_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_received_changed_at_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_at_secs: Option<u64>,
+    pub state: CheckState,
+    /// Why the record failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// The publisher's membership, as the reader's trusted authorities see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub membership: Option<MembershipLabel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub record: Option<ReadRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<ReadAttached<ReadResponse>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawal: Option<ReadAttached<WithdrawalLabel>>,
+}
+
+/// What a checked record shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadRecord {
+    pub view: PresentationView,
+    pub eep: CheckedEeps,
+    /// The commitments that the publisher says it did not receive.
+    #[serde(default)]
+    pub not_received: Vec<String>,
+}
+
+/// What a checked response shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadResponse {
+    pub text: LocalText,
+    pub view: PresentationView,
+    pub eep: CheckedEeps,
+}
+
+/// A response or a withdrawal. Only a checked one has content, and one that
+/// failed changes nothing in the record beside it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadAttached<T> {
+    pub record_id: String,
+    pub received_at_secs: u64,
+    /// The version of the record it was written for.
+    pub for_record_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed_at_secs: Option<u64>,
+    pub state: CheckState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default = "Option::default", skip_serializing_if = "Option::is_none")]
+    pub content: Option<T>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadCounterpartySetsInput {
+    pub exchange: String,
+    pub dids: Vec<String>,
+}
+
+/// The sets as the exchange states them. Nothing here is signed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadCounterpartySetsOutput {
+    pub source: String,
+    pub sets: Vec<CounterpartySet>,
 }
 
 /// Who the exchange's records name beside `did`.
