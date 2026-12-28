@@ -18,6 +18,7 @@ use syneroym_roym_core::{
     reputation::{
         check::{self, OpenedEvidence},
         error::CheckError,
+        records::WithdrawalLabel,
     },
 };
 use syneroym_roym_federated_query::{Labeler, MAX_TRUSTED_PAIRS_PER_MEMBER, TrustedIssuer};
@@ -176,7 +177,7 @@ impl Reader<'_> {
         &self,
         item: &AttachedItem,
         evidence: &OpenedEvidence,
-    ) -> ReadAttached<syneroym_roym_core::reputation::records::WithdrawalLabel> {
+    ) -> ReadAttached<WithdrawalLabel> {
         attached(item, |envelope| {
             let opened = check::open_withdrawal(envelope, self.now)?;
             same_record(&opened.record_id, item)?;

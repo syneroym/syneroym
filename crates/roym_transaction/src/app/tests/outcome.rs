@@ -16,6 +16,7 @@ use syneroym_identity::Identity;
 use syneroym_roym_core::{
     commitment_failure::FailureReason,
     deal::{CommitmentKind, DealTerms, LocalText, transition::CommitmentState},
+    envelope::Response,
     lang::LangTag,
     method::exchange::reputation::{
         ReputationSend, ReputationSendsInput, SendReputationInput, SendState,
@@ -294,7 +295,7 @@ impl Rig {
 }
 
 /// The code of a refusal, or its message when it has none.
-pub(super) fn code_of(response: &syneroym_roym_core::envelope::Response) -> String {
+pub(super) fn code_of(response: &Response) -> String {
     let error = response.error.as_ref().expect("a refusal");
     let code = error.data.as_ref().and_then(|d| d["code"].as_str());
     code.unwrap_or(&error.message).to_string()

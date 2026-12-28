@@ -11,8 +11,11 @@ use syneroym_app_host::types::proxy::ProxyError;
 use syneroym_roym_core::{
     clock,
     deal::{CommitmentKind, transition::CommitmentState},
-    method::exchange::reputation::{
-        ReputationSend, ReputationSendsInput, SendReputationInput, SendState,
+    method::{
+        NoParams,
+        exchange::reputation::{
+            ReputationSend, ReputationSendsInput, SendReputationInput, SendState,
+        },
     },
     record::RECORD_EXCHANGE_RECEIPT,
     reputation::records::{EXCHANGE_RECEIPT_VERSION, ExchangeReceiptPayload, WithdrawalLabel},
@@ -25,7 +28,7 @@ use syneroym_roym_core::{
 
 use super::{super::drive_until, run, run_owed};
 use crate::app::{
-    SETTINGS, SETTINGS_KEY,
+    SETTINGS, SETTINGS_KEY, backup,
     evidence::{publishers, receipts},
     reputation_client::sends::{self, SendRow},
 };
@@ -435,4 +438,18 @@ async fn an_exchange_on_this_node_is_asked_in_process() {
     let row = author.row(&envelope).await;
     assert_eq!(row.state, SendState::Accepted, "{row:?}");
     assert_eq!(author.home.calls(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn an_export_of_the_exchange_holds_no_send() {
+    let author = author();
+    let envelope = author.evidence(1);
+    author.queue(&envelope).await;
+    // The export is signed in the owner's name.
+    Party::new().install_on(&author.host);
+
+    let bundle = backup::export(&author.host, NoParams {}).await.unwrap();
+
+    let text = serde_json::to_string(&bundle.sections).unwrap();
+    assert!(!text.contains(&record_id_of(&envelope)), "{text}");
 }

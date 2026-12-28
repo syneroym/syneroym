@@ -15,6 +15,7 @@ use super::{DONE, Rig};
 use crate::app::{
     AGREEMENTS, OUTCOMES, backup, delete_row, get_row,
     outcome_ops::state::{self, OutcomeKind, OutcomeRow, OutcomeState, row_id},
+    put_row,
 };
 
 async fn rig() -> Rig {
@@ -112,9 +113,7 @@ async fn a_send_that_the_service_lost_is_queued_again_or_stopped_without_a_text(
     // A restored row has no text.
     let mut held = row(&rig, OutcomeKind::Withdrawal).await;
     held.envelope = None;
-    crate::app::put_row(&rig.fix.host, OUTCOMES, &row_id(&held.agreement, held.kind), &held)
-        .await
-        .unwrap();
+    put_row(&rig.fix.host, OUTCOMES, &row_id(&held.agreement, held.kind), &held).await.unwrap();
     rig.sends.lock().unwrap().clear();
     drive(&rig).await;
 
@@ -141,5 +140,36 @@ async fn an_export_holds_no_signed_text_and_an_import_stops_what_waited() {
 
     let held = row(&rig, OutcomeKind::Evidence).await;
     assert_eq!(held.state, OutcomeState::Stopped);
+    assert_eq!(held.code.as_deref(), Some("send-lost"));
+}
+
+#[tokio::test]
+async fn many_kept_records_export_small_and_the_waiting_ones_stop() {
+    let rig = rig().await;
+    rig.publish(&[]).await.unwrap();
+    let kept = row(&rig, OutcomeKind::Evidence).await;
+    delete_row(&rig.fix.host, AGREEMENTS, &rig.deal.agreement).await.unwrap();
+    // Half still wait and hold a large signed text. Half have their receipt.
+    for n in 0..100 {
+        let waiting = n % 2 == 0;
+        let mut next = kept.clone();
+        next.agreement = format!("agreement-{n}");
+        next.state = if waiting { OutcomeState::Waiting } else { OutcomeState::Accepted };
+        next.envelope = waiting.then(|| "x".repeat(60 * 1024));
+        next.receipt = (!waiting).then(|| "r".repeat(1_024));
+        let id = row_id(&next.agreement, next.kind);
+        put_row(&rig.fix.host, OUTCOMES, &id, &next).await.unwrap();
+    }
+
+    let bundle = backup::export(&rig.fix.host, NoParams {}).await.unwrap();
+    let rows = &bundle.sections[SECTION_OUTCOMES];
+    assert_eq!(rows.len(), 101);
+    assert!(rows.iter().all(|row| row["payload"]["envelope"] == Value::Null));
+    let size = serde_json::to_vec(rows).unwrap().len();
+    assert!(size < 300 * 1024, "{size}");
+
+    backup::import(&rig.fix.host, ImportInput { bundle }).await.unwrap();
+    let id = row_id("agreement-0", OutcomeKind::Evidence);
+    let held: OutcomeRow = get_row(&rig.fix.host, OUTCOMES, &id).await.unwrap().unwrap();
     assert_eq!(held.code.as_deref(), Some("send-lost"));
 }

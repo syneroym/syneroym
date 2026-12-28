@@ -8,6 +8,7 @@ use syneroym_app_host::types::proxy::ProxyError;
 use syneroym_roym_core::{
     clock,
     deal::{CommitmentKind, transition::CommitmentState},
+    envelope::Response,
     membership::{
         MEMBERSHIP_CREDENTIAL_VERSION, MembershipCredentialPayload, MembershipEvidence,
         MembershipLabel, MembershipPair, MembershipScope, MembershipVerdict,
@@ -298,9 +299,7 @@ async fn checking_stops_at_the_first_record_that_does_not_fit() {
 #[tokio::test]
 async fn an_answer_that_is_too_large_or_missing_is_refused_with_a_code() {
     let reader = Reader::new();
-    let code = |e: syneroym_roym_core::envelope::Response| {
-        e.error.unwrap().data.unwrap()["code"].as_str().unwrap().to_string()
-    };
+    let code = |e: Response| e.error.unwrap().data.unwrap()["code"].as_str().unwrap().to_string();
     let input = |ids: Option<Vec<String>>| ReadEvidenceInput {
         exchange: HOME.to_string(),
         subject_did: "did:key:zSubject".to_string(),
