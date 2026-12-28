@@ -347,3 +347,35 @@ body {
 .home-notice-warning {
   color: #b45309;
 }
+.outcome-part,
+.evidence-record {
+  margin-top: 8px;
+}
+.evidence-record {
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 8px;
+}
+.evidence-record-line {
+  margin: 2px 0;
+}
+.evidence-record-heading {
+  margin: 8px 0 2px;
+}
+.evidence-record-line-disputed,
+.evidence-record-line-not-received,
+.outcome-earlier,
+.outcome-removed,
+.outcome-owner-warning {
+  color: #b45309;
+}
+.outcome-form {
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 8px;
+  margin-top: 8px;
+}
+.outcome-response-text {
+  width: 100%;
+  box-sizing: border-box;
+}

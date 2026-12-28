@@ -3,6 +3,7 @@ import { codeWord, currentLanguage, t } from "../i18n/i18n";
 import { readerLanguages } from "../i18n/text_lang";
 import { bestVersion } from "../records/record_text";
 import { formatMinor } from "../money";
+import { outcomeSlot } from "../reputation/outcome_slot";
 import { call } from "../rpc";
 import {
   COMMITMENT_REASON_WORDS,
@@ -43,6 +44,8 @@ export interface AgreementView {
   counterparty_did?: string;
   quote_author_did?: string;
   state?: "agreed" | "closed" | "cancelled" | "not-formed" | string;
+  /// Whether both parties have signed, which is what makes a deal.
+  pair?: { state: string };
   terms: {
     currency?: string;
     commitments: AgreementViewCommitment[];
@@ -426,6 +429,19 @@ function renderClosingActions(
   return closingActions.children.length > 0 ? closingActions : null;
 }
 
+/// Publishing how the deal ended, for a deal that both parties signed.
+function outcomePart(view: AgreementView, myDid: string, currency: string): HTMLElement[] {
+  if (view.pair?.state !== "complete" || !myDid) return [];
+  const commitments = view.terms.commitments.map((c) => ({
+    id: c.commitment_id,
+    kind: c.kind,
+    resource_kind: c.resource_kind,
+    description: commitmentDescription(c, currency),
+  }));
+  const homeExchange = view.terms.home_exchange as string | undefined;
+  return [outcomeSlot({ agreement: view.quote_record_id, myDid, homeExchange, commitments })];
+}
+
 export function populateAgreementPanelView(
   container: HTMLElement,
   view: AgreementView,
@@ -469,6 +485,7 @@ export function populateAgreementPanelView(
       container.appendChild(closingActions);
     }
   }
+  container.append(...outcomePart(view, myDid, currency));
 }
 
 export function renderAgreementPanelView(
