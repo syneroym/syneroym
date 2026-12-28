@@ -64,6 +64,25 @@ pub struct OutcomeOutput {
     pub state: OutcomeState,
 }
 
+/// The record ids that stay of the node's own choice when everything that may
+/// leave a too large record has left. No real deal is that large, so a test
+/// states the limit as reached.
+#[cfg(test)]
+pub(crate) async fn never_leaving<H: AppHost>(
+    host: &H,
+    agreement: &str,
+    owner: &str,
+    not_received: &[String],
+) -> Reply<Vec<String>> {
+    let deal = collect::load_deal(host, agreement, owner, clock::now_secs()).await?;
+    let mut chosen = evidence::deal_pieces(host, &deal, not_received).await?;
+    pieces::fit(&mut chosen, &mut Vec::new(), |left| {
+        let may_leave = left.iter().any(|piece| piece.rank.is_some());
+        Ok(if may_leave { usize::MAX } else { 0 })
+    })?;
+    Ok(chosen.iter().flat_map(pieces::Piece::ids).collect())
+}
+
 pub(crate) async fn publish_outcome<H: AppHost>(
     host: &H,
     input: PublishOutcomeInput,

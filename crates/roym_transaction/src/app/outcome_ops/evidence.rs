@@ -58,7 +58,7 @@ fn payload_of(deal: &Deal, chosen: &[Piece], not_received: &[String]) -> Evidenc
 
 /// The snapshot, then for each commitment the receiver's confirmation or else
 /// the giver's claim, and the failure.
-async fn deal_pieces<H: AppHost>(
+pub(super) async fn deal_pieces<H: AppHost>(
     host: &H,
     deal: &Deal,
     not_received: &[String],

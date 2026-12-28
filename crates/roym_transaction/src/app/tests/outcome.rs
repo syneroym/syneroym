@@ -1,6 +1,7 @@
 //! What this node signs about a formed deal: the records it chooses, what it
 //! leaves out and what it refuses before signing.
 
+mod choice;
 mod eeps;
 mod sends;
 
@@ -351,7 +352,7 @@ async fn a_publication_shows_the_confirmation_else_the_claim() {
 }
 
 #[tokio::test]
-async fn the_writer_adds_its_progress_record_and_a_not_received_commitment() {
+async fn the_writer_adds_its_progress_record() {
     let owed = [(DealRole::Counterparty, DONE)];
     let rig = Rig::new(DealRole::QuoteAuthor, &owed).await;
     assert_eq!(rig.publish(&[]).await.unwrap_err(), "snapshot-missing");
