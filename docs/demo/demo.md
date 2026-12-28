@@ -1517,6 +1517,18 @@ friend. Alice searches only her own exchange and finds Bob's kurta, marked as fo
 friend. Alice publishes a want; the screen says Bob's exchange gets it too. Bob then lists a
 second kurta, and Alice's **Matches** tab shows it, with the exchange it was found at.
 
+Story 96 (`crates/substrate/tests/e2e/demo/96-roym-evidence.spec.ts`) shows how a deal's
+end is published. Bob runs his own exchange and publishes a lesson there. Alice finds it,
+asks, sees the notice that Bob runs the exchange, and accepts. Bob says that he gave
+everything. Alice opens **Publish the outcome**, ticks that she did not receive the lesson
+and publishes. Bob reads the record and answers it. Alice sees the answer and takes her
+record back, and Bob sees that it was taken back.
+
+**Say:** "Each line says who signed it. The exchange keeps both sides and gives no score."
+
+**Expect:** each of the three sends waits for a timer on both nodes, so it takes a few
+minutes. Press **Check again** to see the new state.
+
 ### R6 Group chat
 
 ```bash

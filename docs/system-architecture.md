@@ -1053,7 +1053,9 @@ The exchange checks each record before it stores it: the signatures, that it is 
 
 **Reading.** A node reads another exchange through its own `exchange` service (`exchange.read-evidence`). It checks every signed part itself and shows each one as checked, failed or not checked. What the exchange only states, such as totals and counterparty sets, is shown as its statement.
 
-Anyone can read the records about one person (`exchange.evidence`). The exchange gives no score and does not say that a record is true: a reader checks every signed part. No Hub screen shows these records yet. Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange.
+Anyone can read the records about one person (`exchange.evidence`). The exchange gives no score and does not say that a record is true: a reader checks every signed part.
+
+**In the Hub.** Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. After the deal formed, the deal panel publishes how it ended, answers the other party's record and withdraws the person's own record. It shows where each send stands, the record of each party for that deal, and, page by page, every record that the home exchange holds about the other party. The exchange has no read by deal, so the Hub reads pages and checks them until it finds the record. Nothing is read before the person opens that part of the panel. Each line about a commitment names who signed it; the writer's progress report is shown as a report, and only where no signed record says the same.
 
 > **Envisioned.** Not built yet. No vouch, `ReputationRecord`, rating or score exists. The design below is a candidate. The independent halves and the moving average in [P2P-REP](#p2p-rep-satisfaction-signal-mechanics) are another candidate. Neither is final. Of the five layers below, only layer 1 is built, and layers 3 and 5 are built in part (see SynOrg membership status above).
 

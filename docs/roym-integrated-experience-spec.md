@@ -855,6 +855,31 @@ where a person found an offering from the search result, through the shop, to
 the enquiry and the "Agree as listed" panel. On that panel it is the exchange
 that the deal will name.
 
+### Publishing how a deal ended
+
+A party of a formed deal opens **Publish the outcome** on the deal. The part is
+closed until then, so a thread with many deals asks no exchange. A deal that
+names no exchange says that nothing can be published.
+
+- **Publish.** The form says what becomes public: both people, what each agreed
+  to give, what was signed about it and the progress report. It warns when the
+  other person runs the exchange. The person can tick what they did not receive.
+  Publishing again replaces the whole record, and starts with the ticks of the
+  record that is public now.
+- **Answer.** The person the record is about can add a text of at most 2 000
+  bytes, in a language they choose. They can replace it, and cannot take it back.
+- **Take back.** The writer says why: settled another way, forgiven, or the
+  complaint is withdrawn. The record stays visible with that label.
+- **Where it stands.** Each send shows as waiting, published or not published,
+  with the reason, and says whether an earlier version is still public. A send
+  takes some minutes; **Check again** reads the state.
+- **Read.** The part shows the record of each party for this deal, and on
+  request every record that the exchange holds about the other party. A line
+  says who signed what. A record that this node did not check says so.
+
+The words of a record name the signer of each fact. Where no signed record shows
+a state, the Hub says that it is the writer's report, with its date.
+
 ### Earnest effort promises in the Hub
 
 - **The quote form and card limit notice.** When an offering accepts EEPs from its buyers, or a want offers to pay with EEPs, the form offers an extra line "EEP from the buyer" with a face value (the declared value), a life in months (12 by default) and a "transferable" box (ticked by default). When either side holds a live EEP from the other person in the quote's currency, the form also offers "EEP back" (`eep-return`) with that EEP's face value; if the lines this node gives cost less than a returned EEP from the other person, it offers one tap to add a change EEP for the difference. The quote card shows the life and "not transferable" when the box was cleared, and the receiving node shows "offering rule not checked". For an `eep-issue` whose receiver is this node, the quote card also shows what holding limit would result (netting any `eep-return` in the same quote), warns if it goes over, and lets the holder set or change that limit without blocking acceptance.
