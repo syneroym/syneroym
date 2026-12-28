@@ -57,7 +57,7 @@ Where the reputation change doc differs from the overview, its `## Deviations` s
 
 **Component size limits.** Each slice that changes a `roym_*` crate reports the size of every Roym component for `wasm32-wasip2`, before and after, from one build folder. Each slice plan states its size stops.
 
-- `exchange` is 2 813 438 bytes. The accepted limit was 2 816 120 bytes. On 2026-12-27 the owner set one new limit for G1b and G2: 3 800 000 bytes on the Linux build after G2, with a stop at 3 560 000 bytes after G1b (reputation doc, open question 6).
+- `exchange` is 2 813 438 bytes. The accepted limit was 2 816 120 bytes. On 2026-12-27 the owner set one new limit for G1b and G2: 3 800 000 bytes on the Linux build after G2, with a stop at 3 560 000 bytes after G1b (reputation doc, open question 6). On 2026-12-28 the owner raised both: 4 200 000 bytes after G2, with a stop at 3 800 000 bytes after G1b.
 - The Hub main script stop is 112 640 bytes (`gzip -9`). The last value in M08F was 103 952.
 
 **Parity runs need a fresh WASM build.** Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.

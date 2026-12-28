@@ -593,6 +593,7 @@ Each has a recommendation and a reason. The questions agreed with the owner on 2
    Reason: the home exchange is the `exchange` service's routing id, and forwarded reads use `exchange`'s friends and `call-all`. A separate service would need its own address, its own friend list and its own limits, which is much more code than it saves.
    **Decided 2026-12-26, owner:** as recommended.
    **The limit, decided 2026-12-27, owner:** 3 800 000 bytes on the Linux build after G2, with a stop at 3 560 000 bytes after G1b. A rough build of G1b added 641 131 bytes.
+   **The limit, raised 2026-12-28, owner:** 4 200 000 bytes on the Linux build after G2, with a stop at 3 800 000 bytes after G1b. The server half of G1b alone made a local build of 3 588 478 bytes. The estimate is about 3.74 MB after G1b, and 3.9 to 4.1 MB after G2.
 
 7. **The opinion relay through a friend exchange.** (New, because F5 merged.)
    The overview (VX-52) lets a party send its opinion to its own exchange, which forwards it to the home exchange if the two are friends.
@@ -713,7 +714,7 @@ Each row is a rule of the overview or a sibling document that this design change
 - **The daily limits are counted last,** after `members-only`, so a refused record uses no budget.
 - **New refusal codes** that the text above does not name: `record-refused`, `record-not-allowed`, `no-such-record`, `not-the-subject`, `too-many-dids`, `receipt-pending`, and the codes of a presentation that does not verify. All are listed in the developer guide.
 - **`exchange.evidence` takes no `hops`, `budget_ms` or `visited` yet,** and it has no totals of opinions. A wire input ignores a field that it does not know, so they can be added later.
-- **The `exchange` component is over its size stop.** A local build is 3 586 340 bytes, 752 365 over the base of 2 833 975. The stop for this part was 620 000 over the base. The owner accepted it and sets the total limit before the client half is added.
+- **The `exchange` component is over its size stop.** A local build is 3 586 340 bytes, 752 365 over the base of 2 833 975. The stop for this part was 620 000 over the base. The owner accepted it and set the new total limit before the client half is added ([open question 6](#open-questions)).
 - **The dependency check of Roym crates has one exception** (owner, 2026-12-27). The plan puts the
   test signer in `roym_core`'s test host, and a signer needs `syneroym-identity` and `z32`.
   `cargo xtask check-roym-deps` now allows a dependency of `roym_core` that only the feature

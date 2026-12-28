@@ -984,7 +984,7 @@ in Service tests. Do not sleep.
 
 | Component | Before (S0) | Stop |
 | --- | --- | --- |
-| `exchange` WASM, Linux | 2 813 438 | Q1: 3 560 000 after G1b |
+| `exchange` WASM, Linux | 2 813 438 | 3 800 000 after G1b (raised by the owner on 2026-12-28; Q1 had 3 560 000) |
 | `exchange` WASM, local, PR 1 | fill in S0 | baseline + 620 000 |
 | `transaction` WASM | 3 573 627 | baseline plus 5 % |
 | `obligation`, `web`, `conversation`, `profile`, `catalog`, `scheduling`, `membership`, `inbox` | fill in S0 | baseline plus 1 % |
