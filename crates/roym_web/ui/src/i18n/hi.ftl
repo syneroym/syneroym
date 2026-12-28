@@ -1575,6 +1575,48 @@ home-notice-checking = इस सौदे के बारे में रा�
 home-notice-unchecked = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। हम जाँच नहीं सके कि इसे कौन चलाता है।
 home-notice-no-owner = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। एक्सचेंज यह नहीं बताता कि इसे कौन चलाता है।
 home-notice-other-runs = इस सौदे का दूसरा व्यक्ति इस एक्सचेंज को चलाता है। वह वहाँ से रिकॉर्ड हटा सकता है।
+record-label-settled-otherwise = किसी और तरीके से सुलझा
+record-label-forgiven = माफ़ किया
+record-label-complaint-withdrawn = शिकायत वापस ली
+record-giver-done = देने वाला कहता है कि हो गया, { $date }
+record-receiver-confirmed = पाने वाले ने { $date } को पुष्टि की
+record-version-issued = देने वाले ने इस वादे पर हस्ताक्षर किए
+record-version-returned = पाने वाले ने हस्ताक्षर किए कि यह वादा लौट आया और बंद है
+record-version-reinstated = पाने वाले ने हस्ताक्षर किए कि यह वादा फिर से मान्य है
+record-failed =
+    { $side ->
+        [giver] देने वाले
+       *[receiver] पाने वाले
+    } ने हस्ताक्षर किए कि यह विफल रहा: { $reason }, { $date }
+record-report = { $state }. यह लिखने वाले की { $date } की रिपोर्ट है
+record-nobody-signed = इस पर किसी ने कुछ हस्ताक्षर नहीं किए
+record-disputed = विवादित
+record-not-received = पाने वाला कहता है कि नहीं मिला
+record-may-not-be-due = सौदा { $date } को हुआ था। हो सकता है काम का समय अभी न आया हो।
+record-heading =
+    { $n }. { $kind }, { $who ->
+        [publisher] यह रिकॉर्ड प्रकाशित करने वाले की ओर से
+       *[other] दूसरे व्यक्ति की ओर से
+    }
+record-kind-eep-issue = नया वादा (EEP)
+record-no-report = लिखने वाले ने कोई प्रगति रिपोर्ट नहीं भेजी
+record-list-changed = न मिली चीज़ों की सूची { $date } को बदली
+record-withdrawn = वापस लिया गया: { $label }, { $date }
+record-answer-earlier = इस रिकॉर्ड के पुराने संस्करण के लिए लिखा गया
+record-no-answer = इस रिकॉर्ड में कोई जवाब नहीं है
+record-removed =
+    एक्सचेंज के मालिक ने { $date } को { $what ->
+        [answer] जवाब
+        [withdrawal] वापसी
+       *[record] यह रिकॉर्ड
+    } हटाया
+record-failed-check =
+    { $what ->
+        [answer] जवाब
+        [withdrawal] वापसी
+       *[record] यह रिकॉर्ड
+    } हमारी जाँच में पास नहीं हुआ: { $code }
+record-not-checked = अभी जाँचा नहीं गया
 want-bid-notice-home = बोली उस एक्सचेंज का नाम लेती है जहाँ चाहत प्रकाशित नहीं थी।
 want-bid-notice-overflow = योग बहुत बड़े हो गए और पूरे नहीं दिखाए गए।
 want-bid-notice-category = इस बोली में आपकी चाहत से अलग श्रेणी लिखी है।

@@ -1605,6 +1605,48 @@ home-notice-checking = Opinions about this deal will be published at { $name }. 
 home-notice-unchecked = Opinions about this deal will be published at { $name }. We could not check who runs it.
 home-notice-no-owner = Opinions about this deal will be published at { $name }. The exchange does not say who runs it.
 home-notice-other-runs = The other person in this deal runs this exchange. They can remove records there.
+record-label-settled-otherwise = settled in another way
+record-label-forgiven = forgiven
+record-label-complaint-withdrawn = complaint taken back
+record-giver-done = The giver says done, { $date }
+record-receiver-confirmed = The receiver confirmed on { $date }
+record-version-issued = The giver signed this promise
+record-version-returned = The receiver signed that this promise came back and is closed
+record-version-reinstated = The receiver signed that this promise is valid again
+record-failed =
+    { $side ->
+        [giver] The giver
+       *[receiver] The receiver
+    } signed that it failed: { $reason }, { $date }
+record-report = { $state }. This is the writer's report of { $date }
+record-nobody-signed = Nobody signed anything about this
+record-disputed = Disputed
+record-not-received = The receiver says not received
+record-may-not-be-due = The deal was made on { $date }. The work may not be due yet.
+record-heading =
+    { $n }. { $kind }, from { $who ->
+        [publisher] the person who published this record
+       *[other] the other person
+    }
+record-kind-eep-issue = A new promise (EEP)
+record-no-report = The writer sent no progress report
+record-list-changed = The list of things not received changed on { $date }
+record-withdrawn = Taken back: { $label }, { $date }
+record-answer-earlier = Written for an earlier version of this record
+record-no-answer = This record shows no answer
+record-removed =
+    The owner of the exchange removed { $what ->
+        [answer] the answer
+        [withdrawal] the taking back
+       *[record] this record
+    } on { $date }
+record-failed-check =
+    { $what ->
+        [answer] The answer
+        [withdrawal] The taking back
+       *[record] This record
+    } did not pass our check: { $code }
+record-not-checked = Not checked yet
 want-bid-notice-home = The bid names an exchange where the want was not published.
 want-bid-notice-overflow = The totals overflow and are not shown in full.
 want-bid-notice-category = This bid names another category than your want.
