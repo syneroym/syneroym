@@ -159,7 +159,9 @@ most people never see. Accept is never blocked: when the exchange does not answe
 *Added after plan review round 1.* The question did not say this: the author of the quote writes the
 address of the home exchange. An honest node writes the exchange where the offering or the want was found. A
 changed node can write any address. The person who runs that address then sees that this node opened the chat,
-and when. The answer (a) stays unless the owner changes it.
+and when.
+
+Owner answer: (a), 2026-12-28. The owner knows this fact and keeps the automatic call.
 
 **Q5. The demo story.**
 

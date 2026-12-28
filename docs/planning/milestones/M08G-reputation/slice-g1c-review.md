@@ -257,4 +257,4 @@ All six are answered. I raise no new owner question.
 
 *Fix.* Say this in B4, and tell the owner. No code change is needed if the owner keeps (a).
 
-*Status:* Fixed (275ef4e6): said in B4 and under Q4. The owner is told in the fix session's report; answer (a) stays unless the owner changes it.
+*Status:* Fixed (275ef4e6): said in B4 and under Q4. The owner was told and keeps answer (a), 2026-12-28.
