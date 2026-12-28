@@ -342,7 +342,7 @@ No change. All six are answered, and I raise no new one.
 
 Reviewed at `e6b6d3c8`. The base is `main` at `15951cea`. This is PR 1 of 2: steps S0 to S5 (stages 1 and 2). The outcome form, the records and the story (stages 3 to 5) are not in the diff and were not reviewed. Line numbers are at `e6b6d3c8`.
 
-**Counts: 0 blockers, 1 major, 3 minor.** All 4 were marked fixed after this round. No reviewer has checked the fixes yet.
+**Counts: 0 blockers, 1 major, 3 minor.** All 4 were fixed after this round. Round 2 checked the fixes.
 
 ### What was checked and found correct
 
@@ -418,3 +418,27 @@ CI on `e6b6d3c8` ([run](https://github.com/syneroym/syneroym/actions/runs/522906
 *Fix.* Let the deal of scenario 351 and of `outcome_shapes` have one commitment that may be listed, for example a deal whose halves were signed more than 30 days ago. Check in scenario 351 that both builds answer that id. The shape file then has `["string"]`.
 
 *Status:* Fixed (d4ba7cbb): the deal of scenario 351 and of `outcome_shapes` holds the writer's claim, which is simpler than a deal of more than 30 days ago; both builds answer `["c1"]`. Proof: with a `may_list` that lists nothing in the native build, both tests fail, and the WASM build still answers `c1`.
+
+## Code review round 2 — Claude Opus 5.6 (Claude Code), 2026-12-28
+
+Reviewed at `7e3ca99f`. The fixes are in `ee7a5fab`, `d7cca804`, `3171941c` and `d4ba7cbb`. This round checks R1 to R4 and the other changed lines of those commits. It is still PR 1 of 2.
+
+**Counts: R1 to R4 are fixed. 0 new findings. 0 open.**
+
+### The four fixes
+
+- **R1: fixed.** The test is back, the same as on `main`. The only other difference between the two files is the two tests of the quote forward. In a copy of the code I dropped the feed listener while no conversation is open: only this test fails, and the other 11 of the file pass.
+- **R2: fixed.** The place above **Accept** has a line at once in all three Accept places, because all three use the same slot. The notice replaces that line. When the script does not load, the slot says that it could not check. In a copy, the new tests fail without the first line, and the load test fails without the `catch`. The RP doc and the integrated experience spec say the same as the code.
+- **R3: fixed.** One test has both cases, and it also asks `publish-outcome`. In a copy with an empty list in place of `&eeps.versions`, only this test fails, and the other 450 tests of the crate pass.
+- **R4: fixed.** Scenario 351 expects `["c1"]` from each build by itself, and the shape file has `["string"]`. The comparison with the shape file is exact, so an empty list or a list of objects fails. I read this and did not repeat the author's change of the code.
+
+### Tests and CI
+
+- Local, on the branch: `roym-transaction` 451 tests passed, Hub `npm test` 1 213 tests passed in 127 files, and `tsc` is clean.
+- CI passed on `7e3ca99f` ([run](https://github.com/syneroym/syneroym/actions/runs/52299539974)). All six Rust test jobs passed, with scenario 351 and `outcome_shapes` in them. Playwright passed 86 and 4 tests, and the demo 25. So the Rust suite and the demo are now proven after the fixes.
+- One test in that run passed on its second try: `contract_browse::shop_browse_finds_an_offering_past_the_read_limit_by_category` of `roym-web`. This part does not change that test.
+- **Correction to round 1.** It says that `roym-transaction` ran 450 tests, all passed. That run was on my changed copy of the code (the one of R3). On the branch itself I had run only 19 of them.
+
+### Small gap, no finding
+
+- The test table in the text of PR #467 has the numbers from before the fixes (450 and 1 210).
