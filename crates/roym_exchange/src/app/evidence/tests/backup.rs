@@ -1,5 +1,7 @@
 //! The export of the evidence records in parts, and their import.
 
+mod opinions;
+
 use serde_json::{Value, json};
 use syneroym_app_host::AppDataLayer;
 use syneroym_roym_core::{

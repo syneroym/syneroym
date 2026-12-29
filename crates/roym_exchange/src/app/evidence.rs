@@ -5,8 +5,10 @@
 pub mod backup;
 pub mod limits;
 mod opinion_item;
+mod opinion_page;
 pub(in crate::app) mod opinion_rows;
 pub mod opinion_state;
+mod pairs;
 pub mod publish;
 pub mod publishers;
 pub mod read;

@@ -1,6 +1,8 @@
-//! The evidence records as backup parts. One answer holds at most 1 MiB, so
-//! they do not fit in `exchange.export`; each part here is a signed bundle of
-//! its own.
+//! The evidence records and the opinions as backup parts. One answer holds at
+//! most 1 MiB, so they do not fit in `exchange.export`; each part here is a
+//! signed bundle of its own.
+
+mod times;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,10 +23,12 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    is_removed_signer, refused_because, removed_at,
+    is_removed_signer,
+    opinion_rows::OpinionRow,
+    refused_because, removed_at,
     rows::{
-        self, EvidenceRow, KEYS, KeyRow, Kind, REMOVED_SIGNERS, REPLACED, ROWS, ReplacedRow, TEXTS,
-        TextRow, key_row_id,
+        self, DEAL_TIMES, EvidenceRow, KEYS, KeyRow, Kind, OPINIONS, REMOVED_SIGNERS, REPLACED,
+        ROWS, ReplacedRow, TEXTS, TextRow, is_opinion_key, key_row_id,
     },
     store,
 };
@@ -35,9 +39,13 @@ pub(super) const PART_BYTES: usize = 512 * 1024;
 /// Rows read with one query.
 const PAGE: u32 = 100;
 
-/// Where the next part starts: after a key, or inside the replaced ids of one.
+/// Where the next part starts: among the times of the deals, after a key, or
+/// inside the replaced ids of one. An empty key means the first one.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Cursor {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    times_after: Option<String>,
+    #[serde(default)]
     key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     replaced_after: Option<String>,
@@ -79,16 +87,15 @@ pub(crate) async fn export_evidence<H: AppHost>(
 struct Part {
     sections: BTreeMap<String, Vec<Value>>,
     bytes: usize,
-    keys: usize,
 }
+
+/// The sections that a part has.
+const SECTIONS: [&str; 6] = [DEAL_TIMES, KEYS, ROWS, OPINIONS, TEXTS, REPLACED];
 
 impl Default for Part {
     fn default() -> Self {
-        let sections = [KEYS, ROWS, TEXTS, REPLACED]
-            .into_iter()
-            .map(|name| (name.to_string(), Vec::new()))
-            .collect();
-        Self { sections, bytes: 0, keys: 0 }
+        let sections = SECTIONS.into_iter().map(|name| (name.to_string(), Vec::new())).collect();
+        Self { sections, bytes: 0 }
     }
 }
 
@@ -100,15 +107,15 @@ impl Part {
         }
     }
 
-    /// Whether `rows` still go in. The first key of a part always does.
+    /// Whether `rows` still go in. The first rows of a part always do.
     fn has_room(&self, rows: &[(&str, Value)]) -> bool {
         let more: usize = rows.iter().map(|(_, row)| row.to_string().len()).sum();
-        self.keys == 0 || self.bytes + more <= PART_BYTES
+        self.bytes == 0 || self.bytes + more <= PART_BYTES
     }
 }
 
-/// Adds whole keys in the order of the key rows, which also hold the keys
-/// that retention removed.
+/// Adds the times of the deals, then whole keys in the order of the key rows,
+/// which also hold the keys that retention removed.
 async fn fill_part<H: AppHost>(
     host: &H,
     part: &mut Part,
@@ -116,15 +123,25 @@ async fn fill_part<H: AppHost>(
 ) -> Result<Option<Cursor>, Response> {
     let mut last = String::new();
     let mut after = None;
-    if let Some(Cursor { key, replaced_after }) = cursor {
+    let times_after = match &cursor {
+        None => Some(None),
+        Some(cursor) => cursor.times_after.clone().map(Some),
+    };
+    if let Some(times_after) = times_after {
+        if let Some(next) = times::fill(host, part, times_after).await? {
+            return Ok(Some(Cursor { times_after: Some(next), ..Cursor::default() }));
+        }
+    } else if let Some(Cursor { key, replaced_after, .. }) = cursor {
         if let Some(replaced_after) = replaced_after {
             let rest = add_key(host, part, &key, Some(replaced_after)).await?;
             if rest.is_some() {
                 return Ok(rest);
             }
         }
-        after = Some(key_row_id(&key, Kind::Withdrawal));
-        last = key;
+        if !key.is_empty() {
+            after = Some(key_row_id(&key, Kind::Withdrawal));
+            last = key;
+        }
     }
     loop {
         let (found, next) = page::<H, KeyRow>(host, KEYS, None, after).await?;
@@ -154,10 +171,9 @@ async fn add_key<H: AppHost>(
 ) -> Result<Option<Cursor>, Response> {
     let rows = key_rows(host, key, replaced_after.is_none()).await?;
     if !part.has_room(&rows) {
-        return Ok(Some(Cursor { key: previous_key(part), replaced_after: None }));
+        return Ok(Some(Cursor { key: previous_key(part), ..Cursor::default() }));
     }
     part.add(rows);
-    part.keys += 1;
     // Empty means before the first replaced id.
     let mut after = replaced_after.unwrap_or_default();
     loop {
@@ -167,7 +183,8 @@ async fn add_key<H: AppHost>(
         for (id, row) in found {
             let row = vec![(REPLACED, document(&id, &row)?)];
             if !part.has_room(&row) {
-                return Ok(Some(Cursor { key: key.to_string(), replaced_after: Some(after) }));
+                let key = key.to_string();
+                return Ok(Some(Cursor { key, replaced_after: Some(after), ..Cursor::default() }));
             }
             part.add(row);
             after = id;
@@ -202,10 +219,11 @@ async fn key_rows<H: AppHost>(
     if !with_texts {
         return Ok(rows);
     }
+    let list = if is_opinion_key(key) { OPINIONS } else { ROWS };
     if let Some(row_id) = row_id
-        && let Some(row) = store::row(host, &row_id).await?
+        && let Some(row) = store::read::<H, Value>(host, list, &row_id).await?
     {
-        rows.push((ROWS, document(&row_id, &row)?));
+        rows.push((list, document(&row_id, &row)?));
     }
     let filter = json!({ "key": key });
     let (texts, _) = page::<H, TextRow>(host, TEXTS, Some(&filter), None).await?;
@@ -247,13 +265,15 @@ pub(crate) async fn import_evidence<H: AppHost>(
     backup::check_signed_bundle(&input.bundle, &owner, clock::now_secs())
         .map_err(|e| bad_part(e.to_string()))?;
     let keys = parse_part(&input.bundle)?;
+    let deals = times::parse(&input.bundle)?;
     rows::ensure(host).await.map_err(Response::internal_error)?;
     let mut output = ImportEvidenceOutput { imported: 0, skipped: 0 };
+    output.imported += times::import(host, &deals).await?;
     let mut signers = BTreeSet::new();
     for (key, rows) in keys {
         import_key(host, &key, &rows, &mut output).await?;
-        if let Some((_, row)) = &rows.list {
-            signers.extend([row.publisher_did.clone(), row.subject_did.clone()]);
+        if let Some(list) = &rows.list {
+            signers.extend([list.publisher_did.clone(), list.subject_did.clone()]);
         }
     }
     clear_again(host, &signers).await?;
@@ -264,7 +284,7 @@ pub(crate) async fn import_evidence<H: AppHost>(
 #[derive(Default)]
 struct KeyPart {
     keys: Vec<(String, KeyRow)>,
-    list: Option<(String, EvidenceRow)>,
+    list: Option<ListPart>,
     texts: Vec<(String, TextRow)>,
     replaced: Vec<(String, ReplacedRow)>,
 }
@@ -276,11 +296,21 @@ impl KeyPart {
     }
 }
 
+/// The list row of a key, in the collection that its key chooses. The row is
+/// stored again exactly as the part has it.
+struct ListPart {
+    collection: &'static str,
+    id: String,
+    publisher_did: String,
+    subject_did: String,
+    row: Value,
+}
+
 /// Reads a part and checks that its rows belong together. The signatures
 /// inside are the reader's to check.
 fn parse_part(bundle: &Bundle) -> Result<BTreeMap<String, KeyPart>, Response> {
     for (name, digest) in &bundle.manifest.sections {
-        if ![KEYS, ROWS, TEXTS, REPLACED].contains(&name.as_str()) {
+        if !SECTIONS.contains(&name.as_str()) {
             return Err(bad_part(format!("unknown section '{name}'")));
         }
         if digest.schema_version != SCHEMA_VERSION {
@@ -299,17 +329,24 @@ fn parse_part(bundle: &Bundle) -> Result<BTreeMap<String, KeyPart>, Response> {
         }
         parts.entry(row.key.clone()).or_default().keys.push((id, row));
     }
-    for (id, row) in section::<EvidenceRow>(bundle, ROWS)? {
-        let part = parts.get_mut(&row.key).ok_or_else(|| wrong_id(&id))?;
-        if !part.keys.iter().any(|(_, key)| key.row_id == id) {
-            return Err(wrong_id(&id));
-        }
-        part.list = Some((id, row));
+    for (id, row, stored) in list_rows::<EvidenceRow>(bundle, ROWS)? {
+        let (publisher_did, subject_did) = (row.publisher_did, row.subject_did);
+        let list = ListPart { collection: ROWS, id, publisher_did, subject_did, row: stored };
+        place_list(&mut parts, &row.key, false, list)?;
+    }
+    for (id, row, stored) in list_rows::<OpinionRow>(bundle, OPINIONS)? {
+        let (publisher_did, subject_did) = (row.publisher_did, row.subject_did);
+        let list = ListPart { collection: OPINIONS, id, publisher_did, subject_did, row: stored };
+        place_list(&mut parts, &row.key, true, list)?;
     }
     for (id, row) in section::<TextRow>(bundle, TEXTS)? {
-        let named = Envelope::from_json(&row.envelope).and_then(|envelope| envelope.record_id());
-        if named.ok().as_deref() != Some(id.as_str()) {
-            return Err(wrong_id(&id));
+        // A text that was emptied has nothing that could name its id.
+        if !(row.envelope.is_empty() && is_opinion_key(&row.key)) {
+            let named =
+                Envelope::from_json(&row.envelope).and_then(|envelope| envelope.record_id());
+            if named.ok().as_deref() != Some(id.as_str()) {
+                return Err(wrong_id(&id));
+            }
         }
         parts.get_mut(&row.key).ok_or_else(|| wrong_id(&id))?.texts.push((id, row));
     }
@@ -317,6 +354,37 @@ fn parse_part(bundle: &Bundle) -> Result<BTreeMap<String, KeyPart>, Response> {
         parts.get_mut(&row.key).ok_or_else(|| wrong_id(&id))?.replaced.push((id, row));
     }
     Ok(parts)
+}
+
+/// The rows of a list section, read and as they stand.
+fn list_rows<T: DeserializeOwned>(
+    bundle: &Bundle,
+    name: &str,
+) -> Result<Vec<(String, T, Value)>, Response> {
+    section::<Value>(bundle, name)?
+        .into_iter()
+        .map(|(id, stored)| {
+            let row = T::deserialize(&stored)
+                .map_err(|_| bad_part(format!("row '{id}' cannot be read")))?;
+            Ok((id, row, stored))
+        })
+        .collect()
+}
+
+/// Puts a list row with the key rows that name it, when it is of the kind
+/// that its key says.
+fn place_list(
+    parts: &mut BTreeMap<String, KeyPart>,
+    key: &str,
+    opinion: bool,
+    list: ListPart,
+) -> Result<(), Response> {
+    let part = parts.get_mut(key).ok_or_else(|| wrong_id(&list.id))?;
+    if is_opinion_key(key) != opinion || !part.keys.iter().any(|(_, row)| row.row_id == list.id) {
+        return Err(wrong_id(&list.id));
+    }
+    part.list = Some(list);
+    Ok(())
 }
 
 /// A part that cannot be taken as it is.
@@ -369,8 +437,8 @@ async fn import_key<H: AppHost>(
     for (id, row) in &part.replaced {
         created += u64::from(store::create(host, REPLACED, id, row).await?);
     }
-    if let Some((id, row)) = &part.list {
-        created += u64::from(store::create(host, ROWS, id, row).await?);
+    if let Some(list) = &part.list {
+        created += u64::from(store::create(host, list.collection, &list.id, &list.row).await?);
     }
     // The main key row last: until it is there, a later run does the rest.
     let others = part.keys.iter().filter(|(id, _)| *id != main_id);
@@ -382,6 +450,9 @@ async fn import_key<H: AppHost>(
 }
 
 async fn by_removed_signer<H: AppHost>(host: &H, envelope: &str) -> Result<bool, Response> {
+    if envelope.is_empty() {
+        return Ok(false);
+    }
     let envelope = Envelope::from_json(envelope).map_err(|e| bad_part(e.to_string()))?;
     is_removed_signer(host, &envelope.issuer).await
 }

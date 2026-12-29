@@ -1,6 +1,7 @@
-//! `exchange.evidence`: the records about one subject, newest first.
+//! `exchange.evidence`: what is shown to anyone about one subject, newest
+//! first. It has two lists: the evidence records, and the published opinions.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use serde::Serialize;
 use serde_json::json;
@@ -12,7 +13,6 @@ use syneroym_roym_core::{
     browse::{FRAME_BYTES, MAX_ANSWER_BYTES},
     clock,
     envelope::Response,
-    membership::MembershipPair,
     method::{
         Reply,
         exchange::{
@@ -26,26 +26,128 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    super::status_cache::{self, AuthorityView, CacheRowMap},
+    super::status_cache,
+    opinion_page,
+    pairs::{AuthorPairs, Memberships},
     refused_because, removed_at,
     rows::{self, EvidenceRow, ROWS},
     settings, store,
 };
 
+/// The most bytes of one answer that opinions fill. Evidence fills the rest.
+const OPINION_BYTES: usize = MAX_ANSWER_BYTES / 2;
+
 pub(crate) async fn evidence<H: AppHost>(host: &H, input: EvidenceInput) -> Reply<EvidenceOutput> {
+    evidence_at(host, input, clock::now_secs()).await
+}
+
+/// The answer as it is given at `now`.
+pub(super) async fn evidence_at<H: AppHost>(
+    host: &H,
+    input: EvidenceInput,
+    now: u64,
+) -> Reply<EvidenceOutput> {
     if input.subject_did.is_empty() {
         return Err(refused_because("subject-required", "subject_did is required"));
     }
     let settings = settings(host).await?;
     rows::ensure(host).await.map_err(Response::internal_error)?;
     let limit = input.limit.unwrap_or(DEFAULT_EVIDENCE_PAGE).clamp(1, MAX_EVIDENCE_PAGE);
-    let (rows, next_cursor) = page_rows(host, &input, limit).await?;
     let output = EvidenceOutput {
-        records: Vec::new(),
         totals: totals(host, &input.subject_did).await?,
+        opinion_totals: opinion_page::totals(host, &input.subject_did, now).await?,
         ..EvidenceOutput::default()
     };
-    fill(host, &settings, output, rows, next_cursor).await
+    let views =
+        status_cache::load_views(host, &settings, now).await.map_err(Response::internal_error)?;
+    let mut answer = Answer::new(host, &settings, &views, now, output)?;
+    // With no cursor both lists start. With one, only its list goes on.
+    let both = input.cursor.is_none() && input.opinions_cursor.is_none();
+    if both || input.opinions_cursor.is_some() {
+        answer.add_opinions(&input, limit).await?;
+    }
+    if both || input.cursor.is_some() {
+        answer.add_evidence(&input, limit).await?;
+    }
+    Ok(answer.output)
+}
+
+/// An answer as it fills: its size, and the pairs it holds.
+struct Answer<'a, H> {
+    host: &'a H,
+    memberships: Memberships<'a, H>,
+    now: u64,
+    size: usize,
+    output: EvidenceOutput,
+}
+
+impl<'a, H: AppHost> Answer<'a, H> {
+    fn new(
+        host: &'a H,
+        settings: &'a ExchangeSettings,
+        views: &'a [status_cache::AuthorityView<'a>],
+        now: u64,
+        output: EvidenceOutput,
+    ) -> Result<Self, Response> {
+        let size = FRAME_BYTES + json_len(&output)?;
+        let memberships = Memberships::new(host, settings, views, now);
+        Ok(Self { host, memberships, now, size, output })
+    }
+
+    /// Adds whole opinions while they stay under their half of the answer. The
+    /// first one always goes in, so a reader can always go on.
+    async fn add_opinions(&mut self, input: &EvidenceInput, limit: u32) -> Result<(), Response> {
+        let cursor = input.opinions_cursor.clone();
+        let (rows, next_cursor) =
+            opinion_page::rows(self.host, &input.subject_did, self.now, limit, cursor).await?;
+        let mut used = 0;
+        let mut last = None;
+        for (row_id, row) in rows {
+            let Some(item) = opinion_page::item(self.host, &row, self.now).await? else {
+                continue;
+            };
+            let pairs = self.memberships.of(&row.publisher_did).await?;
+            used += json_len(&item)? + json_len(&pairs.pairs)?;
+            if used > OPINION_BYTES && !self.output.opinions.is_empty() {
+                // A cursor of the data layer is the id of the last row it gave.
+                self.output.next_opinions_cursor = last;
+                self.size += used;
+                return Ok(());
+            }
+            self.output.opinions.push(item);
+            self.add_pairs(pairs);
+            last = Some(row_id);
+        }
+        self.size += used;
+        self.output.next_opinions_cursor = next_cursor;
+        Ok(())
+    }
+
+    /// Adds whole records while the answer stays under its size limit. The
+    /// first one always goes in.
+    async fn add_evidence(&mut self, input: &EvidenceInput, limit: u32) -> Result<(), Response> {
+        let (rows, next_cursor) = page_rows(self.host, input, limit).await?;
+        let mut last = None;
+        for (row_id, row) in rows {
+            let Some(item) = item(self.host, &row).await? else { continue };
+            let pairs = self.memberships.of(&row.publisher_did).await?;
+            self.size += json_len(&item)? + json_len(&pairs.pairs)?;
+            if self.size > MAX_ANSWER_BYTES && !self.output.records.is_empty() {
+                self.output.next_cursor = last;
+                return Ok(());
+            }
+            self.output.records.push(item);
+            self.add_pairs(pairs);
+            last = Some(row_id);
+        }
+        self.output.next_cursor = next_cursor;
+        Ok(())
+    }
+
+    fn add_pairs(&mut self, pairs: AuthorPairs) {
+        self.output.memberships.extend(pairs.pairs);
+        self.output.memberships_left_out.extend(pairs.left_out);
+    }
 }
 
 type Rows = Vec<(String, EvidenceRow)>;
@@ -106,88 +208,10 @@ async fn totals<H: AppHost>(host: &H, subject_did: &str) -> Result<EvidenceTotal
     })
 }
 
-/// Adds whole records while the answer stays under its size limit. The first
-/// one always goes in, so a reader can always go on.
-async fn fill<H: AppHost>(
-    host: &H,
-    settings: &ExchangeSettings,
-    mut output: EvidenceOutput,
-    rows: Rows,
-    next_cursor: Option<String>,
-) -> Reply<EvidenceOutput> {
-    let now = clock::now_secs();
-    let views =
-        status_cache::load_views(host, settings, now).await.map_err(Response::internal_error)?;
-    let mut memberships = Memberships::new(host, settings, &views, now);
-    let mut size = FRAME_BYTES + json_len(&output)?;
-    let mut last = None;
-    for (row_id, row) in rows {
-        let Some(item) = item(host, &row).await? else { continue };
-        let pairs = memberships.of(&row.publisher_did).await?;
-        size += json_len(&item)? + json_len(&pairs)?;
-        if size > MAX_ANSWER_BYTES && !output.records.is_empty() {
-            // A cursor of the data layer is the id of the last row it gave.
-            output.next_cursor = last;
-            return Ok(output);
-        }
-        output.records.push(item);
-        output.memberships.extend(pairs);
-        last = Some(row_id);
-    }
-    output.next_cursor = next_cursor;
-    Ok(output)
-}
-
 fn json_len<T: Serialize>(value: &T) -> Result<usize, Response> {
     serde_json::to_vec(value)
         .map(|bytes| bytes.len())
         .map_err(|e| Response::internal_error(e.to_string()))
-}
-
-/// The membership pairs of each publisher of a page, each read once.
-struct Memberships<'a, H> {
-    host: &'a H,
-    settings: &'a ExchangeSettings,
-    views: &'a [AuthorityView<'a>],
-    now: u64,
-    cache: CacheRowMap,
-    done: HashSet<String>,
-}
-
-impl<'a, H: AppHost> Memberships<'a, H> {
-    fn new(
-        host: &'a H,
-        settings: &'a ExchangeSettings,
-        views: &'a [AuthorityView<'a>],
-        now: u64,
-    ) -> Self {
-        Self { host, settings, views, now, cache: CacheRowMap::new(), done: HashSet::new() }
-    }
-
-    /// The pairs of a publisher the first time it is asked, then nothing.
-    async fn of(&mut self, publisher: &str) -> Result<Vec<MembershipPair>, Response> {
-        if !self.done.insert(publisher.to_string()) {
-            return Ok(Vec::new());
-        }
-        let pairs = status_cache::valid_pairs_for(
-            self.host,
-            &self.settings.policy,
-            self.views,
-            publisher,
-            self.now,
-            &mut self.cache,
-        )
-        .await
-        .map_err(Response::internal_error)?;
-        Ok(pairs
-            .into_iter()
-            .map(|(authority, evidence)| MembershipPair {
-                member_did: publisher.to_string(),
-                issuer_did: authority.issuer_did,
-                evidence,
-            })
-            .collect())
-    }
 }
 
 /// One record with what was added to it. A signer the owner removed keeps its

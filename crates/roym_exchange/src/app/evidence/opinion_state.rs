@@ -10,7 +10,10 @@ use syneroym_roym_core::{
     envelope::Response,
     method::{
         Reply,
-        exchange::opinions::{OpinionItem, OpinionStateInput, OpinionStateOutput, WindowSetBy},
+        exchange::{
+            ExchangeSettings,
+            opinions::{OpinionItem, OpinionStateInput, OpinionStateOutput, WindowSetBy},
+        },
     },
     reputation::{
         check::{self, OpenedStateRequest},
@@ -20,7 +23,10 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    check_refusal, opinion_item, remove, removed_at,
+    super::status_cache,
+    check_refusal, opinion_item,
+    pairs::Memberships,
+    remove, removed_at,
     rows::{self, DEAL_TIMES},
     settings,
     times::{self, Loaded, Side, TimesRow},
@@ -39,7 +45,7 @@ pub(super) async fn state_at<H: AppHost>(
     input: OpinionStateInput,
     now: u64,
 ) -> Reply<OpinionStateOutput> {
-    settings(host).await?;
+    let settings = settings(host).await?;
     rows::ensure(host).await.map_err(Response::internal_error)?;
     let request = opened(host, &input.request, now).await?;
     let Some((deal_key, role)) = find(host, &request).await? else {
@@ -48,7 +54,35 @@ pub(super) async fn state_at<H: AppHost>(
     let Some(loaded) = times::load_all(host, &deal_key).await? else {
         return Ok(OpinionStateOutput::bare(OpinionState::Unknown));
     };
-    answer(host, &loaded, role, now).await
+    let mut output = answer(host, &loaded, role, now).await?;
+    add_pairs(host, &settings, &mut output, now).await?;
+    Ok(output)
+}
+
+/// The pairs of the authors of the opinions that the answer holds.
+async fn add_pairs<H: AppHost>(
+    host: &H,
+    settings: &ExchangeSettings,
+    output: &mut OpinionStateOutput,
+    now: u64,
+) -> Result<(), Response> {
+    let authors: Vec<String> = [&output.mine, &output.theirs]
+        .into_iter()
+        .flatten()
+        .map(|item| item.author_did.clone())
+        .collect();
+    if authors.is_empty() {
+        return Ok(());
+    }
+    let views =
+        status_cache::load_views(host, settings, now).await.map_err(Response::internal_error)?;
+    let mut memberships = Memberships::new(host, settings, &views, now);
+    for author in authors {
+        let pairs = memberships.of(&author).await?;
+        output.memberships.extend(pairs.pairs);
+        output.memberships_left_out.extend(pairs.left_out);
+    }
+    Ok(())
 }
 
 /// The request, from the caller that it names.

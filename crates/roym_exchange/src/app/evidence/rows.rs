@@ -108,6 +108,17 @@ impl DealRecord {
     }
 }
 
+/// The deal key at the start of a key.
+pub(super) fn deal_of_key(key: &str) -> &str {
+    key.split_once(':').map_or(key, |(deal, _)| deal)
+}
+
+/// Whether a key is the key of an opinion. A publisher is a DID, which starts
+/// with `did:`, so the mark cannot be part of one.
+pub(super) fn is_opinion_key(key: &str) -> bool {
+    key.split_once(':').is_some_and(|(_, rest)| rest.starts_with("opinion:"))
+}
+
 /// The id in [`KEYS`] of one kind of record about the deal and publisher of
 /// `key`.
 pub(super) fn key_row_id(key: &str, kind: Kind) -> String {

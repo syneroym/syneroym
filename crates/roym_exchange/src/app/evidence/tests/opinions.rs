@@ -2,17 +2,29 @@
 
 mod closing;
 mod crash;
+mod read;
+mod remove;
 mod reveal;
+mod sealed;
 mod windows;
 mod write;
 
 use syneroym_roym_core::{
     deal::transition::CommitmentState,
+    method::exchange::reputation::{EvidenceInput, EvidenceOutput},
     testing::deal::{DealFixture, OpinionOptions, record_id_of},
     transaction::DealRole,
 };
 
+use super::support::Exchange;
+use crate::app::evidence::read as public;
+
 pub(super) const DAY: u64 = 24 * 60 * 60;
+
+/// The public page as the exchange gives it at `now`.
+async fn read_at(exchange: &Exchange, input: EvidenceInput, now: u64) -> EvidenceOutput {
+    public::evidence_at(&exchange.host, input, now).await.expect("a page")
+}
 
 /// An opinion that shows the two receipt halves only.
 fn opinion(deal: &DealFixture, author: DealRole, rating: Option<u8>) -> String {

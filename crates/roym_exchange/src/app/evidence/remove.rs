@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde::de::DeserializeOwned;
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::QueryOptions};
 use syneroym_roym_core::{
     clock,
@@ -13,12 +13,15 @@ use syneroym_roym_core::{
         Reply,
         exchange::reputation::{MAX_REMOVED_SIGNERS, RemoveSignerInput, RemoveSignerOutput},
     },
+    reputation::windows::{OPINION_CAP_SECS, OPINION_RESOLUTION_SECS, OpinionState},
 };
 
 use super::{
-    now_ms, refused, refused_because,
-    rows::{self, EvidenceRow, REMOVED_SIGNERS, ROWS, RemovedSigner, TEXTS},
-    settings, store,
+    now_ms,
+    opinion_rows::OpinionRow,
+    refused, refused_because,
+    rows::{self, EvidenceRow, ListedRow, OPINIONS, REMOVED_SIGNERS, ROWS, RemovedSigner, TEXTS},
+    settings, store, times,
 };
 use crate::app::{put_json, warning_log};
 
@@ -73,7 +76,7 @@ pub(super) async fn clear_pending<H: AppHost>(
             break;
         }
         // Not done means that the rows or the time of this step ran out.
-        if !clear_signer(host, &did, &mut left, deadline_ms).await? {
+        if !clear_signer(host, &did, marker.removed_at_secs, &mut left, deadline_ms).await? {
             more = true;
             break;
         }
@@ -83,9 +86,22 @@ pub(super) async fn clear_pending<H: AppHost>(
     Ok((u64::from(budget - left), more))
 }
 
-/// Clears the records that the signer published, then its responses on the
-/// records of others. `true` when none are left.
+/// Clears what the signer published, then its responses on what others
+/// published. `true` when none are left.
 async fn clear_signer<H: AppHost>(
+    host: &H,
+    did: &str,
+    removed_at_secs: u64,
+    left: &mut u32,
+    deadline_ms: u64,
+) -> Result<bool, Response> {
+    Ok(clear_evidence(host, did, left, deadline_ms).await?
+        && clear_opinions(host, did, removed_at_secs, left, deadline_ms).await?
+        && clear_responses(host, ROWS, did, left, deadline_ms).await?
+        && clear_responses(host, OPINIONS, did, left, deadline_ms).await?)
+}
+
+async fn clear_evidence<H: AppHost>(
     host: &H,
     did: &str,
     left: &mut u32,
@@ -104,7 +120,70 @@ async fn clear_signer<H: AppHost>(
         store::patch(host, ROWS, &row_id, &json!({ "removed": 1 })).await?;
         *left -= 1;
     }
-    if more || *left == 0 {
+    Ok(!more && *left > 0)
+}
+
+async fn clear_opinions<H: AppHost>(
+    host: &H,
+    did: &str,
+    removed_at_secs: u64,
+    left: &mut u32,
+    deadline_ms: u64,
+) -> Result<bool, Response> {
+    if *left == 0 {
+        return Ok(false);
+    }
+    let published = json!({ "publisher_did": did, "removed": 0 });
+    let (found, more) = query::<H, OpinionRow>(host, OPINIONS, &published, *left).await?;
+    for (row_id, row) in found {
+        if now_ms() >= deadline_ms {
+            return Ok(false);
+        }
+        take_away(host, &row_id, &row, removed_at_secs).await?;
+        *left -= 1;
+    }
+    Ok(!more && *left > 0)
+}
+
+/// Deletes the texts of one opinion. One that nobody could read when the owner
+/// removed its author gets no publication time and no marker, and counts as
+/// written, so the other party's opinion opens.
+async fn take_away<H: AppHost>(
+    host: &H,
+    row_id: &str,
+    row: &OpinionRow,
+    removed_at_secs: u64,
+) -> Result<(), Response> {
+    let times = times::load(host, rows::deal_of_key(&row.key)).await?;
+    let texts =
+        [Some(&row.record_id), row.first_record_id.as_ref(), row.withdrawal_record_id.as_ref()];
+    for record_id in texts.into_iter().flatten() {
+        store::delete(host, TEXTS, record_id).await?;
+    }
+    let sealed = row.taken_sealed != 0
+        || times.is_none_or(|times| times.state_at(removed_at_secs) == OpinionState::Sealed);
+    let mut changes = json!({ "removed": 1 });
+    if sealed {
+        let cap = times.map_or_else(
+            || row.first_received_at_secs.saturating_add(OPINION_CAP_SECS),
+            |times| times.cap(),
+        );
+        changes["taken_sealed"] = json!(1);
+        changes["publish_at_secs"] = Value::Null;
+        changes["remove_after_secs"] = json!(cap.saturating_add(OPINION_RESOLUTION_SECS));
+    }
+    store::patch(host, OPINIONS, row_id, &changes).await
+}
+
+/// The signer's answers to what others published, in `collection`.
+async fn clear_responses<H: AppHost>(
+    host: &H,
+    collection: &str,
+    did: &str,
+    left: &mut u32,
+    deadline_ms: u64,
+) -> Result<bool, Response> {
+    if *left == 0 {
         return Ok(false);
     }
     let answered = json!({
@@ -112,7 +191,7 @@ async fn clear_signer<H: AppHost>(
         "response_received_at_secs": { "$gt": 0 },
         "response_removed": 0,
     });
-    let (found, more) = query::<H, EvidenceRow>(host, ROWS, &answered, *left).await?;
+    let (found, more) = query::<H, ListedRow>(host, collection, &answered, *left).await?;
     for (row_id, row) in found {
         if now_ms() >= deadline_ms {
             return Ok(false);
@@ -120,7 +199,7 @@ async fn clear_signer<H: AppHost>(
         if let Some(response) = &row.response_record_id {
             store::delete(host, TEXTS, response).await?;
         }
-        store::patch(host, ROWS, &row_id, &json!({ "response_removed": 1 })).await?;
+        store::patch(host, collection, &row_id, &json!({ "response_removed": 1 })).await?;
         *left -= 1;
     }
     Ok(!more)

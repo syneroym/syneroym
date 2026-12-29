@@ -32,21 +32,48 @@ fn unsupported(what: &str) -> DataLayerError {
     DataLayerError::SchemaViolation(format!("the test host does not support {what}"))
 }
 
+/// The value of the `_id` field of a group. The order of the variants is the
+/// order that SQLite gives them.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum GroupKey {
+    Null,
+    Integer(i64),
+    Text(String),
+}
+
+impl GroupKey {
+    fn of(value: Option<&Value>) -> Self {
+        match value {
+            Some(Value::String(text)) => Self::Text(text.clone()),
+            Some(value) => value.as_i64().map_or(Self::Null, Self::Integer),
+            None => Self::Null,
+        }
+    }
+
+    fn into_sql(self) -> SqlValue {
+        match self {
+            Self::Null => SqlValue::Null,
+            Self::Integer(n) => SqlValue::Integer(n),
+            Self::Text(text) => SqlValue::Text(text),
+        }
+    }
+}
+
 /// The rows that pass `$match`, grouped by the `_id` field path or all in one
 /// group, in the order of the group value.
 fn group<'a>(
     rows: impl Iterator<Item = &'a Vec<u8>>,
     matcher: Option<&Value>,
     by: Option<&str>,
-) -> BTreeMap<Option<String>, Vec<Value>> {
-    let mut groups: BTreeMap<Option<String>, Vec<Value>> = BTreeMap::new();
+) -> BTreeMap<Option<GroupKey>, Vec<Value>> {
+    let mut groups: BTreeMap<Option<GroupKey>, Vec<Value>> = BTreeMap::new();
     for payload in rows {
         if matcher.is_some_and(|filter| !matches_filter(payload, filter)) {
             continue;
         }
         let Ok(row) = serde_json::from_slice::<Value>(payload) else { continue };
-        let key = by.map(|field| row.get(field).and_then(Value::as_str).unwrap_or_default());
-        groups.entry(key.map(str::to_string)).or_default().push(row);
+        let key = by.map(|field| GroupKey::of(row.get(field)));
+        groups.entry(key).or_default().push(row);
     }
     // Without `_id` there is one group even when no row matches, as in SQL.
     if by.is_none() {
@@ -96,7 +123,7 @@ pub(crate) fn aggregate<'a>(
     columns.extend(accumulators.iter().map(|(alias, _)| (*alias).clone()));
     let mut out = Vec::new();
     for (key, group_rows) in group(rows, document.get("$match"), by) {
-        let mut row: Vec<SqlValue> = key.map(SqlValue::Text).into_iter().collect();
+        let mut row: Vec<SqlValue> = key.map(GroupKey::into_sql).into_iter().collect();
         for (_, accumulator) in &accumulators {
             let argument = accumulator.get("$sum").ok_or_else(|| unsupported("this operator"))?;
             row.push(sum(&group_rows, argument)?);

@@ -31,6 +31,9 @@ pub(in crate::app) struct OpinionRow {
     pub response_received_at_secs: Option<u64>,
     #[serde(default)]
     pub response_for_record_id: Option<String>,
+    /// 1 after the owner removed the subject, and so the text of its answer.
+    #[serde(default)]
+    pub response_removed: u8,
     #[serde(default)]
     pub withdrawal_record_id: Option<String>,
     #[serde(default)]
