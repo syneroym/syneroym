@@ -3,12 +3,19 @@
 
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppHost;
-use syneroym_roym_core::{clock, envelope::Response, method::Reply, signing};
+use syneroym_roym_core::{
+    clock,
+    envelope::Response,
+    method::Reply,
+    record::Envelope,
+    reputation::windows::{OPINION_CAP_SECS, OPINION_WRITE_SECS},
+    signing,
+};
 
 use super::{
-    collect,
+    collect::{self, Deal},
     evidence::{self, MayList},
-    state::{self, OutcomeKind, OutcomeRow, OutcomeState},
+    state::{self, OpinionWords, OutcomeKind, OutcomeRow, OutcomeState},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,7 +26,9 @@ pub struct OutcomeStatusInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OutcomeStatusOutput {
-    pub home_exchange: String,
+    /// Absent for a deal with no home exchange.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home_exchange: Option<String>,
     /// The other party of the deal.
     pub other_did: String,
     /// At most one row for each kind. No signed text.
@@ -27,6 +36,21 @@ pub struct OutcomeStatusOutput {
     /// The commitments that a record made now may list as not received.
     pub may_list: Vec<String>,
     /// Why a record made now would be refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+    pub opinion: OpinionPart,
+}
+
+/// What this person wrote about the deal, and whether they still can.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct OpinionPart {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub words: Option<OpinionWords>,
+    /// Until when a first opinion is taken, counted from the report that the
+    /// work ended. The exchange may give more time when the other party wrote.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_write_until_secs: Option<u64>,
+    /// Why no opinion can be written about the deal any more.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
 }
@@ -64,20 +88,57 @@ pub(crate) async fn outcome<H: AppHost>(
     host: &H,
     input: OutcomeStatusInput,
 ) -> Reply<OutcomeStatusOutput> {
-    let now = clock::now_secs();
+    outcome_at(host, input, clock::now_secs()).await
+}
+
+pub(crate) async fn outcome_at<H: AppHost>(
+    host: &H,
+    input: OutcomeStatusInput,
+    now: u64,
+) -> Reply<OutcomeStatusOutput> {
     let owner =
         signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
     let deal = collect::load_deal(host, &input.agreement, &owner, now).await?;
-    let records = state::rows(host, &deal.agreement).await?;
-    let (may_list, refused) = match evidence::may_list(host, &deal, now).await? {
-        MayList::Ids(ids) => (ids, None),
-        MayList::Refused(code) => (Vec::new(), Some(code.to_string())),
+    let rows = state::rows(host, &deal.agreement).await?;
+    let (may_list, refused) = match deal.require_home() {
+        Ok(_) => match evidence::may_list(host, &deal, now).await? {
+            MayList::Ids(ids) => (ids, None),
+            MayList::Refused(code) => (Vec::new(), Some(code.to_string())),
+        },
+        Err(_) => (Vec::new(), Some("no-home-exchange".to_string())),
     };
+    let written = rows.iter().find(|r| r.kind == OutcomeKind::Opinion);
+    let opinion = opinion_part(host, &deal, written, now).await?;
+    // A final proof that is only watched for is not a record yet.
+    let records = rows.into_iter().filter(|row| row.state != OutcomeState::Watching);
     Ok(OutcomeStatusOutput {
         home_exchange: deal.home_exchange,
         other_did: deal.other,
-        records: records.into_iter().map(OutcomeStatus::from).collect(),
+        records: records.map(OutcomeStatus::from).collect(),
         may_list,
         refused,
+        opinion,
     })
+}
+
+async fn opinion_part<H: AppHost>(
+    host: &H,
+    deal: &Deal,
+    written: Option<&OutcomeRow>,
+    now: u64,
+) -> Result<OpinionPart, Response> {
+    let words = written.and_then(OutcomeRow::shown_words).cloned();
+    // Only an exchange keeps a time to write. A deal with none keeps its
+    // opinion on the node, at any time.
+    if deal.home_exchange.is_none() {
+        return Ok(OpinionPart { words, ..OpinionPart::default() });
+    }
+    let signed_at =
+        |half: &String| Envelope::from_json(half).map(|e| e.issued_at_secs).unwrap_or_default();
+    let formed_at = deal.halves.iter().map(signed_at).max().unwrap_or_default();
+    let cap = formed_at.saturating_add(OPINION_CAP_SECS);
+    let report = collect::final_report(host, deal, now).await?;
+    let until = report.map(|r| r.ended_at_secs.saturating_add(OPINION_WRITE_SECS).min(cap));
+    let refused = (written.is_none() && now >= cap).then(|| "window-closed".to_string());
+    Ok(OpinionPart { words, first_write_until_secs: until, refused })
 }

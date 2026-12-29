@@ -44,6 +44,9 @@ pub const RECORD_TYPES: &[(&str, u32)] = &[
     ("response", 1),
     ("withdrawal", 1),
     ("exchange-receipt", 1),
+    ("opinion", 1),
+    ("final-proof", 1),
+    ("opinion-state-request", 1),
 ];
 
 pub const RECORD_PROFILE: &str = "profile";
@@ -72,6 +75,9 @@ pub const RECORD_EEP_HOLDINGS_REQUEST: &str = "eep-holdings-request";
 pub const RECORD_EVIDENCE: &str = "evidence";
 pub const RECORD_RESPONSE: &str = "response";
 pub const RECORD_WITHDRAWAL: &str = "withdrawal";
+pub const RECORD_OPINION: &str = "opinion";
+pub const RECORD_FINAL_PROOF: &str = "final-proof";
+pub const RECORD_OPINION_STATE_REQUEST: &str = "opinion-state-request";
 /// Signed by the home exchange's owner when it accepts a write.
 pub const RECORD_EXCHANGE_RECEIPT: &str = "exchange-receipt";
 /// Signed by the quote author's transaction service, not by a person, and

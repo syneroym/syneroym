@@ -3,6 +3,11 @@
     "manifest": {
       "bundle_version": "number",
       "sections": {
+        "deal_times": {
+          "digest": "string",
+          "record_count": "number",
+          "schema_version": "number"
+        },
         "evidence": {
           "digest": "string",
           "record_count": "number",
@@ -22,12 +27,36 @@
           "digest": "string",
           "record_count": "number",
           "schema_version": "number"
+        },
+        "opinions": {
+          "digest": "string",
+          "record_count": "number",
+          "schema_version": "number"
         }
       },
       "subject_did": "string"
     },
     "manifest_signature": "string",
     "sections": {
+      "deal_times": [
+        {
+          "id": "string",
+          "payload": {
+            "agreement": "string",
+            "counterparty_did": "string",
+            "counterparty_key": "string",
+            "counterparty_unsigned": "number",
+            "counterparty_wrote_at_secs": "number",
+            "formed_at_secs": "number",
+            "quote_author_did": "string",
+            "quote_author_key": "string",
+            "quote_author_unsigned": "number",
+            "quote_author_wrote_at_secs": "number",
+            "remove_after_secs": "number",
+            "seen_at_secs": "number"
+          }
+        }
+      ],
       "evidence": [
         {
           "id": "string",
@@ -45,7 +74,6 @@
             "response_received_at_secs": "number",
             "response_record_id": "string",
             "response_removed": "number",
-            "response_snapshot_seq": "null",
             "snapshot_seq": "null",
             "subject_did": "string",
             "with_not_received": "number",
@@ -84,7 +112,8 @@
           }
         }
       ],
-      "evidence_replaced": []
+      "evidence_replaced": [],
+      "opinions": []
     }
   }
 }

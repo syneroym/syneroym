@@ -104,6 +104,8 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("exchange.reputation-sends", EXCHANGE, MethodAuth::Owner),
     ("exchange.read-evidence", EXCHANGE, MethodAuth::Owner),
     ("exchange.read-counterparty-sets", EXCHANGE, MethodAuth::Owner),
+    ("exchange.read-opinion-state", EXCHANGE, MethodAuth::Owner),
+    ("exchange.deal-watches", EXCHANGE, MethodAuth::Owner),
     ("exchange.export-evidence", EXCHANGE, MethodAuth::Owner),
     ("exchange.import-evidence", EXCHANGE, MethodAuth::Owner),
     ("exchange.add-source", EXCHANGE, MethodAuth::Owner),

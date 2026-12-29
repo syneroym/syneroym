@@ -194,3 +194,39 @@ async fn many_kept_records_export_small_and_the_waiting_ones_stop() {
     let held: OutcomeRow = get_row(&rig.fix.host, OUTCOMES, &id).await.unwrap().unwrap();
     assert_eq!(held.code.as_deref(), Some("send-lost"));
 }
+
+#[tokio::test]
+async fn an_import_keeps_what_needs_no_signed_text() {
+    let rig = rig().await;
+    rig.publish(&[]).await.unwrap();
+    let sent = row(&rig, OutcomeKind::Evidence).await;
+    delete_row(&rig.fix.host, AGREEMENTS, &rig.deal.agreement).await.unwrap();
+    let states = [
+        ("kept", OutcomeKind::Opinion, OutcomeState::Kept),
+        ("watched", OutcomeKind::FinalProof, OutcomeState::Watching),
+        ("on-its-way", OutcomeKind::FinalProof, OutcomeState::Waiting),
+    ];
+    for (agreement, kind, state) in states {
+        let mut next = sent.clone();
+        (next.agreement, next.kind, next.state) = (agreement.to_string(), kind, state);
+        put_row(&rig.fix.host, OUTCOMES, &row_id(agreement, kind), &next).await.unwrap();
+    }
+    let bundle = backup::export(&rig.fix.host, NoParams {}).await.unwrap();
+
+    backup::import(&rig.fix.host, ImportInput { bundle }).await.unwrap();
+
+    let held = |agreement: &'static str, kind| {
+        let host = &rig.fix.host;
+        async move {
+            let id = row_id(agreement, kind);
+            get_row::<OutcomeRow, _>(host, OUTCOMES, &id).await.unwrap().expect("a row")
+        }
+    };
+    let kept = held("kept", OutcomeKind::Opinion).await;
+    assert_eq!((kept.state, kept.envelope), (OutcomeState::Kept, None));
+    for agreement in ["watched", "on-its-way"] {
+        let proof = held(agreement, OutcomeKind::FinalProof).await;
+        assert_eq!(proof.state, OutcomeState::Watching, "{agreement}");
+        assert_eq!(proof.code, None, "{agreement}");
+    }
+}

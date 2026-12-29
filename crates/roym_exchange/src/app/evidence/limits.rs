@@ -15,21 +15,20 @@ use super::{
         status_cache::{self, CacheRowMap},
     },
     receipts, refused,
-    rows::ROWS,
 };
 
 pub(super) const MAX_EVIDENCE_RECORDS: u64 = 50_000;
 pub(super) const DAILY_PER_SIGNER: u64 = 20;
 pub(super) const DAILY_ALL: u64 = 2_000;
 
-/// Refuses a new record when the store is full. A full store never removes an
-/// old record to make room.
-pub(super) async fn require_room<H: AppHost>(host: &H) -> Result<(), Response> {
+/// Refuses a new record when the store of its kind is full. A full store never
+/// removes an old record to make room.
+pub(super) async fn require_room<H: AppHost>(host: &H, collection: &str) -> Result<(), Response> {
     let pipeline = json!({
         "$match": { "removed": 0 },
         "$group": { "_id": null, "n": { "$sum": 1 } },
     });
-    let held = AppDataLayer::aggregate(host, ROWS.to_string(), pipeline.to_string())
+    let held = AppDataLayer::aggregate(host, collection.to_string(), pipeline.to_string())
         .await
         .map_err(|e| Response::internal_error(e.to_string()))?;
     let held = match held.rows.first().and_then(|row| row.first()) {

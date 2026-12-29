@@ -1,5 +1,7 @@
 //! The export of the evidence records in parts, and their import.
 
+mod opinions;
+
 use serde_json::{Value, json};
 use syneroym_app_host::AppDataLayer;
 use syneroym_roym_core::{
@@ -9,7 +11,7 @@ use syneroym_roym_core::{
         ImportEvidenceOutput, RemoveSignerInput,
     },
     record::{Envelope, RecordDraft},
-    reputation::records::WithdrawalLabel,
+    reputation::records::{Target, WithdrawalLabel},
     testing::deal::{DealFixture, ResponseOptions, record_id_of},
     transaction::DealRole,
 };
@@ -84,6 +86,7 @@ fn large_key(exchange: &Exchange, signer: &DealFixture, n: u32) -> DealRecord {
     let deal = DealRecord {
         deal_key: format!("{n:04}{:060}", 0),
         publisher_did: signer.author.did.clone(),
+        target: Target::Evidence,
     };
     let envelope = signer.author.sign_draft(RecordDraft {
         version: 1,
@@ -100,7 +103,7 @@ fn large_key(exchange: &Exchange, signer: &DealFixture, n: u32) -> DealRecord {
         row_id: format!("row{n:04}"),
         removed_at_secs: None,
     };
-    exchange.host.set_storage_row(KEYS, &deal.key_row_id(Kind::Evidence), &key);
+    exchange.host.set_storage_row(KEYS, &deal.key_row_id(Kind::Record), &key);
     let text = text_row(envelope, deal.key());
     exchange.host.set_storage_row(TEXTS, &record_id, &text);
     deal

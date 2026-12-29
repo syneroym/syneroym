@@ -128,9 +128,9 @@
 
 Syneroym is a truly peer-to-peer, locality-first ecosystem for autonomous mini-applications (**SynApps**). These mini-apps run on ordinary hardware that participants control. Clusters work together through federation. Federation here means that independently owned peer clusters cooperate over shared protocols. It is not server federation. A direct connection between two participants needs no server in the data path. An Iroh relay helps two peers connect. The relay carries their traffic until a direct path is found, or for as long as no direct path exists. A coordinator forwards traffic only in two cases. One case is when a caller names it as the entry point. The other case is when a browser falls back to the tunnel. Registries store signed endpoint records and answer lookups. The [thesis](../THESIS.md) states the core bet. The system aims to give the benefits of large participant platforms. These benefits are discovery, reputation, standard transaction flows and institutional trust. The system also aims to avoid their drawbacks. These drawbacks are vendor lock-in, loss of data ownership, unequal governance and opaque algorithms.
 
-**Reputation.** A party to a deal can publish signed evidence about it at one exchange. Roym computes no rating or score. See [Trust & Reputation](#trust--reputation).
+**Reputation.** A party to a deal can publish signed evidence about it, and an opinion about the other party, at one exchange. Roym computes no score. See [Trust & Reputation](#trust--reputation).
 
-> **Envisioned.** Not built yet. Opinions, a reputation view in the Hub, and reputation from more than one source. Today trust comes from the signed membership credentials of a SynOrg.
+> **Envisioned.** Not built yet. Opinions in the Hub, a reputation view in the Hub, and reputation from more than one source. Today trust comes from the signed membership credentials of a SynOrg.
 
 This document defines the architecture, technology stack, and component design for:
 
@@ -207,7 +207,7 @@ block-beta
 
 Layer 3 holds two substrate utilities: identity and messaging. Discovery and matching, trust and reputation, and payments are Roym features. They are not substrate components, so the diagram shows them in Roym. The [Layer 3](#layer-3--shared-substrate-utilities) section describes them too.
 
-> **Envisioned.** Not built yet. Replication of service databases, a bootstrap server, a substrate on an Android phone, and opinions and reputation views. Today the built data backup is the Roym archive. Keys have their own backups: `roymctl identity export` and `roymctl supervisor export-master`. A relay is a URL in the substrate config, or an entry in the coordinator list of its registry. Trust is the signed membership credentials of a SynOrg. The replication design is open: see [PLT-RED](#plt-red-service-redundancy).
+> **Envisioned.** Not built yet. Replication of service databases, a bootstrap server, a substrate on an Android phone, and reputation views. Today the built data backup is the Roym archive. Keys have their own backups: `roymctl identity export` and `roymctl supervisor export-master`. A relay is a URL in the substrate config, or an entry in the coordinator list of its registry. Trust is the signed membership credentials of a SynOrg. The replication design is open: see [PLT-RED](#plt-red-service-redundancy).
 
 ### Conceptual Entity Model
 
@@ -1036,11 +1036,11 @@ The sender gets the prekey bundle of the receiver with the `prekey-bundle` call 
 
 **Principles.** The reputation design is not frozen. It will be frozen later. Only these principles are fixed today. Reputation is decentralized, reliable, and transparent. The owner controls what is shared. Reputation is a Roym feature, not a substrate component.
 
-**Built today.** Roym computes no rating, score or vouch. These parts exist:
+**Built today.** Roym computes no score or vouch. A rating exists only as one number that a party writes in its own opinion. These parts exist:
 
 - **Signed receipts.** A booking has two receipts, the agreement receipt and the fulfilment receipt. Each party signs its own copy, and the two copies are separate records. [P2P-REP](#p2p-rep-satisfaction-signal-mechanics) says more.
 - **SynOrg membership status.** The owner of a SynOrg signs three kinds of record about a member: a `membership-credential`, a `revocation` that withdraws a credential, and a `moderation-decision` (`member.suspend` and `member.lift`). The credential names the categories and the areas that it covers. It lasts at most two years. These are Roym records, not W3C Verifiable Credentials. An exchange returns a listing only when its publisher has a valid membership. A searcher's node judges the same evidence itself, against the authorities in its own trusted authorities list; a trusted authority is added by its issuer DID, and a second address for an issuer already trusted is refused until the old row is removed. A decision of the group reaches copies that other people hold only when they next check, and the Hub says so. The verbs that issue a credential or a revocation, or suspend or lift a member, are local only on `membership`. `membership.status` answers any caller, `membership.changes` is a feed for an exchange on the same node or on the authority's reader list, and `exchange.search` carries each page member's `memberships` pairs. The exchange keeps its own `status_cache` and `authority_state`, refreshed by `exchange.drive` (every 60 s and on the `membership.status`, `transaction.want-closed` and exchange.job events, after it sends want withdrawals and with time reserved for pending match jobs or notification sends) under a 3 s budget. The drive reads the own authority first, alone, then every authority on another node in one batch of at most 8 calls. A publish reads a missing or expired row with plain calls, never with that batch, so a dead authority cannot hold a publish past the guest's time limit. An authority that gave no good answer for a day is stale and admits nobody; `membership.import` records one bulk `membership.status` event with subject `"*"`.
-- **Evidence at the home exchange.** See below.
+- **Evidence and opinions at the home exchange.** See below.
 - **Rate limits.** The limits on first contact and on publication are described in [Messaging](#messaging).
 - **Block list.** A person keeps a local block list in the `profile` service.
 - **Moving history.** The nearest to portable history is the Roym backup archive, with a signed manifest.
@@ -1051,13 +1051,17 @@ The exchange checks each record before it stores it: the signatures, that it is 
 
 **Sending.** The `transaction` service builds each record from the deal, with the same checks as the exchange, and names every record that it leaves out. The `exchange` service of the same node sends it to the home exchange and tries again while that exchange is busy or off. A send is accepted only with a checked receipt. The signed text of a record is kept only while it may still have to be sent, so no backup holds it.
 
+**Opinions at the home exchange.** An **opinion** is a signed text of one party about the other, with a rating of 0, 1 or 2, or no rating. It carries both receipt halves. The exchange keeps it **sealed**, so that nobody can read it, until both parties wrote or the time of the party who did not write ended. Then it is **revealed** to the two parties for 7 days or more, and after that it is **published**: `exchange.evidence` lists it to anyone. The subject can answer it with text, and the writer can take it back. A writer can change an opinion until publication, but cannot lower the rating after the reveal.
+
+The time to write ends 365 days after the deal formed or reached the exchange. A **final proof**, a signed record that shows the complete progress report, makes it 14 days from the day the exchange received it. So that one party cannot keep the other from learning that the work ended, the node of a party watches its ended deals: it asks the home exchange where each deal stands (`exchange.opinion-state`, with a signed request), and signs a final proof when the other party wrote and its own party's time has no end yet. A deal with no home exchange keeps its opinion on the writer's node.
+
 **Reading.** A node reads another exchange through its own `exchange` service (`exchange.read-evidence`). It checks every signed part itself and shows each one as checked, failed or not checked. What the exchange only states, such as totals and counterparty sets, is shown as its statement.
 
 Anyone can read the records about one person (`exchange.evidence`). The exchange gives no score and does not say that a record is true: a reader checks every signed part.
 
-**In the Hub.** Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. After the deal formed, the deal panel publishes how it ended, answers the other party's record and withdraws the person's own record. It shows where each send stands, the record of each party for that deal, and, page by page, every record that the home exchange holds about the other party. The exchange has no read by deal, so the Hub reads pages and checks them until it finds the record. Nothing is read before the person opens that part of the panel. Each line about a commitment names who signed it; the writer's progress report is shown as a report, and only where no signed record says the same.
+**In the Hub.** Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. After the deal formed, the deal panel publishes how it ended, answers the other party's record and withdraws the person's own record. It shows where each send stands, the record of each party for that deal, and, page by page, every record that the home exchange holds about the other party. The exchange has no read by deal, so the Hub reads pages and checks them until it finds the record. Nothing is read before the person opens that part of the panel. Each line about a commitment names who signed it; the writer's progress report is shown as a report, and only where no signed record says the same. The Hub cannot write or show an opinion yet; it only names the opinion records among the records that a deal sent.
 
-> **Envisioned.** Not built yet. No vouch, `ReputationRecord`, rating or score exists. The design below is a candidate. The independent halves and the moving average in [P2P-REP](#p2p-rep-satisfaction-signal-mechanics) are another candidate. Neither is final. Of the five layers below, only layer 1 is built, and layers 3 and 5 are built in part (see SynOrg membership status above).
+> **Envisioned.** Not built yet. No vouch, `ReputationRecord` or score exists. The design below is a candidate. The independent halves and the moving average in [P2P-REP](#p2p-rep-satisfaction-signal-mechanics) are another candidate. Neither is final. Of the five layers below, only layer 1 is built, and layers 3 and 5 are built in part (see SynOrg membership status above).
 
 **Reputation:** Replaces global average ratings with network-gated trust signals and transactional proofs.
 
@@ -3125,9 +3129,9 @@ The unified authorization engine (FDAE, [ADR-0017](decisions/0017-fdae-policy-sc
 
 **Principles.** The reputation design is not frozen. It will be frozen later. Only these principles are fixed today. Reputation is decentralized, reliable, and transparent. The owner controls what is shared.
 
-**Built today.** Roym computes no rating or score. It keeps two kinds of signed receipt for a booking: the agreement receipt and the fulfilment receipt. Each party signs its own copy. Neither copy refers to the other, and no signature depends on the other one. A receipt is complete when a copy from each party exists. The record id of each receipt is a content digest.
+**Built today.** Roym computes no score. A party can write a rating of `0`, `1` or `2` in its opinion about a deal (see [Trust & Reputation](#trust--reputation)). Roym also keeps two kinds of signed receipt for a booking: the agreement receipt and the fulfilment receipt. Each party signs its own copy. Neither copy refers to the other, and no signature depends on the other one. A receipt is complete when a copy from each party exists. The record id of each receipt is a content digest.
 
-> **Envisioned.** Not built yet. No satisfaction signal, score, moving average or reputation log exists. The design below is a candidate. The one record signed by both parties, with vouching, in [Trust & Reputation](#trust--reputation) is another candidate. Neither is final.
+> **Envisioned.** Not built yet. No score, moving average, summary or reputation log exists. The design below is a candidate. The one record signed by both parties, with vouching, in [Trust & Reputation](#trust--reputation) is another candidate. Neither is final.
 
 **Design Approach (candidate, not final):**
 *   **Signal Payload Structure:** A valid satisfaction signal consists of:

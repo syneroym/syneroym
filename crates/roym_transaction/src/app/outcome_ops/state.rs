@@ -12,6 +12,7 @@ use syneroym_app_host::{
 };
 use syneroym_roym_core::{
     clock,
+    deal::LocalText,
     envelope::Response,
     method::{
         Reply, SiblingError, call_sibling,
@@ -41,6 +42,22 @@ pub enum OutcomeKind {
     Evidence,
     Response,
     Withdrawal,
+    Opinion,
+    OpinionResponse,
+    OpinionWithdrawal,
+    FinalProof,
+}
+
+impl OutcomeKind {
+    pub(super) const ALL: [Self; 7] = [
+        Self::Evidence,
+        Self::Response,
+        Self::Withdrawal,
+        Self::Opinion,
+        Self::OpinionResponse,
+        Self::OpinionWithdrawal,
+        Self::FinalProof,
+    ];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,12 +68,27 @@ pub enum OutcomeState {
     Waiting,
     Accepted,
     Stopped,
+    /// A final proof that is not signed yet, because nothing asks for it.
+    Watching,
+    /// An opinion about a deal with no home exchange. Its author keeps it.
+    Kept,
 }
 
 impl OutcomeState {
     pub(super) fn is_open(self) -> bool {
         matches!(self, Self::NotQueued | Self::Waiting)
     }
+}
+
+/// The author's own words of an opinion. The person reads them while the
+/// opinion is sealed, and corrects from them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpinionWords {
+    pub rating: Option<u8>,
+    pub text: LocalText,
+    /// The record id of the work step that the opinion is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
 }
 
 /// The latest record of one kind for one deal.
@@ -66,7 +98,8 @@ pub(crate) struct OutcomeRow {
     pub agreement: String,
     pub kind: OutcomeKind,
     pub record_id: String,
-    pub home_exchange: String,
+    /// Absent for a deal with no home exchange.
+    pub home_exchange: Option<String>,
     pub state: OutcomeState,
     pub code: Option<String>,
     pub envelope: Option<String>,
@@ -78,6 +111,14 @@ pub(crate) struct OutcomeRow {
     /// one replaces it.
     pub latest_record_id: Option<String>,
     pub updated_at_secs: u64,
+    /// The words of `latest_record_id`. Set for an opinion only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<OpinionWords>,
+    /// The words of `record_id`, while the exchange does not hold that record.
+    /// Kept apart, so that a refused correction does not replace the words
+    /// that the exchange holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_words: Option<OpinionWords>,
 }
 
 pub(crate) fn row_id(agreement: &str, kind: OutcomeKind) -> String {
@@ -85,13 +126,66 @@ pub(crate) fn row_id(agreement: &str, kind: OutcomeKind) -> String {
         OutcomeKind::Evidence => "evidence",
         OutcomeKind::Response => "response",
         OutcomeKind::Withdrawal => "withdrawal",
+        OutcomeKind::Opinion => "opinion",
+        OutcomeKind::OpinionResponse => "opinion-response",
+        OutcomeKind::OpinionWithdrawal => "opinion-withdrawal",
+        OutcomeKind::FinalProof => "final-proof",
     };
     format!("{agreement}:{kind}")
 }
 
 impl OutcomeRow {
+    /// The row of a final proof that nothing asks for yet.
+    pub(super) fn watching(deal: &Deal, now: u64) -> Self {
+        Self {
+            agreement: deal.agreement.clone(),
+            kind: OutcomeKind::FinalProof,
+            record_id: String::new(),
+            home_exchange: deal.home_exchange.clone(),
+            state: OutcomeState::Watching,
+            code: None,
+            envelope: None,
+            receipt: None,
+            issuer_did: None,
+            stored_record_id: None,
+            already_withdrawn: false,
+            latest_record_id: None,
+            updated_at_secs: now,
+            words: None,
+            new_words: None,
+        }
+    }
+
+    /// The words to show: those of the version that the exchange holds, or,
+    /// while it holds none, those of the version written last.
+    pub(super) fn shown_words(&self) -> Option<&OpinionWords> {
+        match self.latest_record_id {
+            Some(_) => self.words.as_ref(),
+            None => self.new_words.as_ref(),
+        }
+    }
+
+    /// Notes that the exchange holds `record_id`. The words of a record that
+    /// this row did not write are not known.
+    fn hold(&mut self, record_id: String) {
+        if self.latest_record_id.as_ref() == Some(&record_id) {
+            return;
+        }
+        let new_words = self.new_words.take_if(|_| record_id == self.record_id);
+        self.words = new_words;
+        self.latest_record_id = Some(record_id);
+    }
+
     fn id(&self) -> String {
         row_id(&self.agreement, self.kind)
+    }
+
+    /// Back to waiting for a reason to sign.
+    pub(super) fn watch_again(&mut self) {
+        self.state = OutcomeState::Watching;
+        self.record_id.clear();
+        self.code = None;
+        self.envelope = None;
     }
 
     pub(super) fn stop(&mut self, code: &str) {
@@ -112,9 +206,9 @@ impl OutcomeRow {
         self.already_withdrawn = send.already_withdrawn;
         self.stored_record_id = send.stored_record_id;
         if self.state == OutcomeState::Accepted {
-            self.latest_record_id = Some(self.record_id.clone());
-        } else if let Some(stored) = &self.stored_record_id {
-            self.latest_record_id = Some(stored.clone());
+            self.hold(self.record_id.clone());
+        } else if let Some(stored) = self.stored_record_id.clone() {
+            self.hold(stored);
         }
         if !self.state.is_open() {
             self.envelope = None;
@@ -130,6 +224,7 @@ pub(super) struct Draft {
     subject: String,
     payload: String,
     supersedes: Option<String>,
+    words: Option<OpinionWords>,
 }
 
 impl Draft {
@@ -142,7 +237,13 @@ impl Draft {
     ) -> Result<Self, Response> {
         let payload =
             serde_json::to_string(payload).map_err(|e| Response::internal_error(e.to_string()))?;
-        Ok(Self { kind, record_type, version, subject, payload, supersedes })
+        Ok(Self { kind, record_type, version, subject, payload, supersedes, words: None })
+    }
+
+    /// Keeps the author's words with the row.
+    pub(super) fn with_words(mut self, words: OpinionWords) -> Self {
+        self.words = Some(words);
+        self
     }
 
     pub(super) fn evidence(
@@ -180,7 +281,7 @@ pub(super) async fn rows<H: AppHost>(
     agreement: &str,
 ) -> Result<Vec<OutcomeRow>, Response> {
     let mut rows = Vec::new();
-    for kind in [OutcomeKind::Evidence, OutcomeKind::Response, OutcomeKind::Withdrawal] {
+    for kind in OutcomeKind::ALL {
         let row: Option<OutcomeRow> = get_row(host, OUTCOMES, &row_id(agreement, kind))
             .await
             .map_err(Response::internal_error)?;
@@ -214,21 +315,30 @@ pub(super) async fn sign_and_queue<H: AppHost>(
     left_out: Vec<String>,
 ) -> Reply<OutcomeOutput> {
     let (envelope, record_id) = sign(host, &draft, principal).await?;
+    let kept = deal.home_exchange.is_none();
     let mut row = OutcomeRow {
         agreement: deal.agreement.clone(),
         kind: draft.kind,
         record_id: record_id.clone(),
         home_exchange: deal.home_exchange.clone(),
-        state: OutcomeState::NotQueued,
+        state: if kept { OutcomeState::Kept } else { OutcomeState::NotQueued },
         code: None,
         envelope: Some(envelope),
         receipt: None,
         issuer_did: None,
         stored_record_id: None,
         already_withdrawn: false,
-        latest_record_id: prior.and_then(|row| row.latest_record_id),
+        latest_record_id: prior.as_ref().and_then(|row| row.latest_record_id.clone()),
         updated_at_secs: clock::now_secs(),
+        words: prior.and_then(|row| row.words),
+        new_words: draft.words.clone(),
     };
+    if kept {
+        // The next version of a kept record replaces this one.
+        row.hold(record_id.clone());
+        save(host, &row).await.map_err(Response::internal_error)?;
+        return Ok(OutcomeOutput { record_id, left_out, state: row.state });
+    }
     // Written before the call, so that the drive can send it after a crash.
     save(host, &row).await.map_err(Response::internal_error)?;
     queue(host, &mut row).await;
@@ -258,18 +368,19 @@ async fn sign<H: AppHost>(
     Ok((envelope, record_id))
 }
 
-async fn save<H: AppHost>(host: &H, row: &OutcomeRow) -> Result<(), String> {
+pub(super) async fn save<H: AppHost>(host: &H, row: &OutcomeRow) -> Result<(), String> {
     put_row(host, OUTCOMES, &row.id(), row).await
 }
 
 /// Hands the signed text to the exchange service of this node, which sends it.
 /// A call that fails leaves the row for the drive.
 async fn queue<H: AppHost>(host: &H, row: &mut OutcomeRow) {
-    let Some(envelope) = row.envelope.clone() else {
+    let (Some(envelope), Some(home_exchange)) = (row.envelope.clone(), row.home_exchange.clone())
+    else {
         row.stop(SEND_LOST);
         return;
     };
-    let input = SendReputationInput { envelope, home_exchange: row.home_exchange.clone() };
+    let input = SendReputationInput { envelope, home_exchange };
     let sent: Result<ReputationSend, SiblingError> =
         call_sibling(host, services::EXCHANGE, "exchange.send-reputation", &input).await;
     match sent {

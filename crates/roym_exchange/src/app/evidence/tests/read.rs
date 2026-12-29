@@ -8,7 +8,7 @@ use syneroym_roym_core::{
     browse::MAX_ANSWER_BYTES,
     clock,
     method::exchange::reputation::{EvidenceInput, EvidenceOutput, EvidenceTotals},
-    reputation::records::WithdrawalLabel,
+    reputation::records::{Target, WithdrawalLabel},
     testing::deal::{ResponseOptions, record_id_of},
     transaction::DealRole,
 };
@@ -40,6 +40,7 @@ fn seed(exchange: &Exchange, age: u64, text_len: usize, change: impl FnOnce(&mut
     let deal = DealRecord {
         deal_key: format!("{age:04}{:060}", 0),
         publisher_did: "did:key:zPublisher".to_string(),
+        target: Target::Evidence,
     };
     let mut row = EvidenceRow {
         subject_did: SUBJECT.to_string(),

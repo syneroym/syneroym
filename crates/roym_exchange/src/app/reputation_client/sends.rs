@@ -14,7 +14,10 @@ use syneroym_roym_core::{
         },
     },
     paging::Pages,
-    record::{Envelope, RECORD_EVIDENCE, RECORD_RESPONSE, RECORD_WITHDRAWAL},
+    record::{
+        Envelope, RECORD_EVIDENCE, RECORD_FINAL_PROOF, RECORD_OPINION, RECORD_RESPONSE,
+        RECORD_WITHDRAWAL,
+    },
     reputation::check,
 };
 
@@ -32,6 +35,8 @@ pub(in crate::app) enum SendKind {
     Evidence,
     Response,
     Withdrawal,
+    Opinion,
+    FinalProof,
 }
 
 impl SendKind {
@@ -40,6 +45,8 @@ impl SendKind {
             Self::Evidence => "exchange.publish-evidence",
             Self::Response => "exchange.respond",
             Self::Withdrawal => "exchange.withdraw",
+            Self::Opinion => "exchange.write-opinion",
+            Self::FinalProof => "exchange.report-final",
         }
     }
 }
@@ -147,6 +154,17 @@ fn open(envelope: &str, now: u64) -> Result<Opened, Response> {
             let opened = check::open_withdrawal(envelope, now).map_err(check_refusal)?;
             let payload = opened.payload;
             (opened.record_id, SendKind::Withdrawal, payload.agreement, payload.subject_did)
+        }
+        RECORD_OPINION => {
+            let opened = check::open_opinion(envelope, now).map_err(check_refusal)?;
+            let payload = opened.payload;
+            (opened.record_id, SendKind::Opinion, payload.agreement, payload.subject_did)
+        }
+        RECORD_FINAL_PROOF => {
+            let opened = check::open_final_proof(envelope, now).map_err(check_refusal)?;
+            // Its receipt names the person who signed it.
+            let agreement = opened.payload.agreement;
+            (opened.record_id, SendKind::FinalProof, agreement, opened.signer_did)
         }
         _ => return Err(Response::invalid_params("not a record that a home exchange takes")),
     };

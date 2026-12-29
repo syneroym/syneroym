@@ -4,6 +4,8 @@
 //! formation time and the signing time of a final snapshot. Each window is
 //! half open: a write is inside it when `start <= now < end`.
 
+use serde::{Deserialize, Serialize};
+
 use crate::transaction::DealRole;
 
 /// How long a party has to write after its own final proof.
@@ -12,6 +14,53 @@ pub const OPINION_WRITE_SECS: u64 = 14 * 24 * 60 * 60;
 pub const OPINION_RESOLUTION_SECS: u64 = 7 * 24 * 60 * 60;
 /// The longest any window of a deal stays open.
 pub const OPINION_CAP_SECS: u64 = 365 * 24 * 60 * 60;
+
+const DAY_SECS: u64 = 24 * 60 * 60;
+
+/// Where the opinions of one deal stand. A home exchange computes it from the
+/// stored times at each read, so no timer is needed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpinionState {
+    /// The exchange holds nothing about the deal for the person who asks.
+    Unknown,
+    /// Nobody can read the other's opinion yet.
+    Sealed,
+    /// The two parties can read each other's opinion, and nobody else can.
+    Revealed,
+    /// Anyone can read the opinions.
+    Published,
+}
+
+/// What a reader is told about when an opinion was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum WritingLabel {
+    BeforeWorkEnded,
+    AfterWorkEnded { days: u64 },
+}
+
+/// The label of an opinion that first arrived at `first_received_at`.
+/// `final_at` is when the exchange first received a complete final report from
+/// either party, and `final_signed_at` the earliest time such a report was
+/// signed. An opinion that arrived after the work was known to have ended has
+/// no label.
+#[must_use]
+pub fn writing_label(
+    first_received_at: u64,
+    final_at: Option<u64>,
+    final_signed_at: Option<u64>,
+) -> Option<WritingLabel> {
+    if final_at.is_some_and(|at| at <= first_received_at) {
+        return None;
+    }
+    match final_signed_at {
+        Some(signed) if signed <= first_received_at => {
+            Some(WritingLabel::AfterWorkEnded { days: (first_received_at - signed) / DAY_SECS })
+        }
+        _ => Some(WritingLabel::BeforeWorkEnded),
+    }
+}
 
 /// What the home exchange stored about one party of a deal.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -76,6 +125,21 @@ impl DealTimes {
         Some(first_final.map_or(latest, |at| {
             reveal.max(at).saturating_add(OPINION_RESOLUTION_SECS).min(latest)
         }))
+    }
+
+    /// The state at `now`, never [`OpinionState::Unknown`].
+    #[must_use]
+    pub fn state_at(&self, now: u64) -> OpinionState {
+        match (self.reveal_at(), self.resolution_end()) {
+            (Some(reveal), Some(end)) if now >= reveal => {
+                if now >= end {
+                    OpinionState::Published
+                } else {
+                    OpinionState::Revealed
+                }
+            }
+            _ => OpinionState::Sealed,
+        }
     }
 
     fn party(&self, role: DealRole) -> &PartyTimes {

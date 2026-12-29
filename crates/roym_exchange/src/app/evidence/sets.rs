@@ -3,9 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::SqlValue};
 use syneroym_roym_core::{
+    clock,
     envelope::Response,
     method::{
         Reply,
@@ -18,7 +19,7 @@ use syneroym_roym_core::{
 
 use super::{
     refused,
-    rows::{self, ROWS},
+    rows::{self, OPINIONS, ROWS},
     settings,
 };
 
@@ -34,22 +35,31 @@ pub(crate) async fn counterparty_sets<H: AppHost>(
     }
     settings(host).await?;
     rows::ensure(host).await.map_err(Response::internal_error)?;
+    let now = clock::now_secs();
     let mut sets = Vec::with_capacity(input.dids.len());
     for did in input.dids {
-        sets.push(set_of(host, did).await?);
+        sets.push(set_of(host, did, now).await?);
     }
     Ok(CounterpartySetsOutput { sets })
 }
 
 /// A DID is a subject of some records and the publisher of others. A pair that
-/// wrote about each other counts once.
-async fn set_of<H: AppHost>(host: &H, did: String) -> Result<CounterpartySet, Response> {
+/// wrote about each other counts once. Opinions count once they are public.
+async fn set_of<H: AppHost>(host: &H, did: String, now: u64) -> Result<CounterpartySet, Response> {
     let mut others = BTreeSet::new();
     let mut cut = false;
     for (own, other) in [("subject_did", "publisher_did"), ("publisher_did", "subject_did")] {
-        let found = group_others(host, &did, own, other).await?;
-        cut |= found.len() >= MAX_GROUPS;
-        others.extend(found);
+        let records = json!({ own: did.as_str(), "removed": 0 });
+        let opinions = json!({
+            own: did.as_str(),
+            "removed": 0,
+            "publish_at_secs": { "$lte": now },
+        });
+        for (collection, filter) in [(ROWS, records), (OPINIONS, opinions)] {
+            let found = group_others(host, collection, &filter, other).await?;
+            cut |= found.len() >= MAX_GROUPS;
+            others.extend(found);
+        }
     }
     let total = others.len();
     Ok(CounterpartySet {
@@ -62,16 +72,16 @@ async fn set_of<H: AppHost>(host: &H, did: String) -> Result<CounterpartySet, Re
 
 async fn group_others<H: AppHost>(
     host: &H,
-    did: &str,
-    own: &str,
+    collection: &str,
+    filter: &Value,
     other: &str,
 ) -> Result<Vec<String>, Response> {
     let pipeline = json!({
-        "$match": { own: did, "removed": 0 },
+        "$match": filter,
         "$group": { "_id": other, "records": { "$sum": 1 } },
         "$limit": MAX_GROUPS,
     });
-    let answer = AppDataLayer::aggregate(host, ROWS.to_string(), pipeline.to_string())
+    let answer = AppDataLayer::aggregate(host, collection.to_string(), pipeline.to_string())
         .await
         .map_err(|e| Response::internal_error(e.to_string()))?;
     let column = answer.columns.iter().position(|name| name == "_id");

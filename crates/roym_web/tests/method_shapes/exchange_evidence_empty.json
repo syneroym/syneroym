@@ -1,5 +1,14 @@
 {
   "memberships": [],
+  "opinion_totals": {
+    "opinions": "number",
+    "rated_0": "number",
+    "rated_1": "number",
+    "rated_2": "number",
+    "unrated": "number",
+    "withdrawn": "number"
+  },
+  "opinions": [],
   "records": [],
   "totals": {
     "records": "number",

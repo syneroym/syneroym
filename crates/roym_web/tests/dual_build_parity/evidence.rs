@@ -19,7 +19,7 @@ use super::{
 
 /// What two builds must agree on. A receipt and a receive time come from each
 /// build's own clock.
-fn comparable(answer: &Value) -> Value {
+pub(crate) fn comparable(answer: &Value) -> Value {
     fn strip(value: &mut Value) {
         match value {
             Value::Object(map) => {
@@ -37,7 +37,7 @@ fn comparable(answer: &Value) -> Value {
     answer
 }
 
-async fn taken(h: &Harness, method: &str, envelope: &str) {
+pub(crate) async fn taken(h: &Harness, method: &str, envelope: &str) {
     let (w, n) = write(h, method, envelope).await;
     assert!(w["result"]["receipt"].is_string(), "{method} wasm: {w}");
     assert!(n["result"]["receipt"].is_string(), "{method} native: {n}");
@@ -50,7 +50,7 @@ async fn refused(h: &Harness, envelope: &str, code: &str) {
 }
 
 /// The same call from another node on both builds.
-async fn asked(h: &Harness, method: &str, params: Value) -> Value {
+pub(crate) async fn asked(h: &Harness, method: &str, params: Value) -> Value {
     let (w, n) = h.wire_invoke(services::EXCHANGE, &env(method, params)).await;
     assert_eq!(comparable(&w), comparable(&n), "{method} parity");
     w["result"].clone()

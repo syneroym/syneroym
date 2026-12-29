@@ -126,11 +126,14 @@ pub(crate) const WIRE_REACHABLE_EXCHANGE_VERBS: &[&str] = &[
     "exchange.forward-want",
     "exchange.forwarded-match",
     "exchange.info",
+    "exchange.opinion-state",
     "exchange.publish",
     "exchange.publish-evidence",
+    "exchange.report-final",
     "exchange.respond",
     "exchange.search",
     "exchange.withdraw",
+    "exchange.write-opinion",
 ];
 
 /// A exchange's own browse answer must carry no verification verdict: each

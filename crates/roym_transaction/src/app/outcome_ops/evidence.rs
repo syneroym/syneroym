@@ -31,24 +31,30 @@ pub(super) async fn build<H: AppHost>(
     not_received: &[String],
     now: u64,
 ) -> Result<Built<EvidencePayload>, Response> {
+    let home = deal.require_home()?;
     let mut left_out = Vec::new();
     let mut chosen = deal_pieces(host, deal, not_received).await?;
     chosen.extend(eeps::evidence_groups(host, deal, now, &mut left_out).await?);
     pieces::fit(&mut chosen, &mut left_out, |p| {
-        pieces::payload_bytes(&payload_of(deal, p, not_received))
+        pieces::payload_bytes(&payload_of(deal, home, p, not_received))
     })?;
-    let payload = payload_of(deal, &chosen, not_received);
+    let payload = payload_of(deal, home, &chosen, not_received);
     check_as_the_exchange_does(deal, &payload, now)?;
     Ok(Built { payload, left_out })
 }
 
-fn payload_of(deal: &Deal, chosen: &[Piece], not_received: &[String]) -> EvidencePayload {
+fn payload_of(
+    deal: &Deal,
+    home: &str,
+    chosen: &[Piece],
+    not_received: &[String],
+) -> EvidencePayload {
     let mut records = deal.halves.to_vec();
     records.extend(pieces::envelopes(chosen, false));
     EvidencePayload {
         agreement: deal.agreement.clone(),
         subject_did: deal.other.clone(),
-        home_exchange: deal.home_exchange.clone(),
+        home_exchange: home.to_string(),
         presentation: Presentation {
             presentation_version: PRESENTATION_VERSION,
             records,
@@ -110,7 +116,7 @@ pub(super) async fn may_list<H: AppHost>(
     // With all of them listed, every claim that could support one is in.
     let mut chosen = deal_pieces(host, deal, &theirs).await?;
     chosen.extend(eeps::evidence_groups(host, deal, now, &mut Vec::new()).await?);
-    let payload = payload_of(deal, &chosen, &theirs);
+    let payload = payload_of(deal, deal.require_home()?, &chosen, &theirs);
     Ok(match ids_that_pass(deal, &payload, now) {
         Ok(ids) => MayList::Ids(ids),
         Err(e) => MayList::Refused(e.code()),
@@ -123,7 +129,7 @@ fn ids_that_pass(
     payload: &EvidencePayload,
     now: u64,
 ) -> Result<Vec<String>, CheckError> {
-    let view = check::check_deal(&opened(deal, payload, now), &deal.home_exchange, now)?;
+    let view = check::check_deal(&opened(deal, payload, now), &payload.home_exchange, now)?;
     let eeps = eep_records::check_eep_records(&payload.eep_records, &view, now)?;
     let input = NotReceivedInput {
         view: &view,
@@ -158,7 +164,7 @@ fn check_as_the_exchange_does(
 ) -> Result<(), Response> {
     let opened = opened(deal, payload, now);
     let view =
-        check::check_deal(&opened, &deal.home_exchange, now).map_err(|e| refusal(e.code()))?;
+        check::check_deal(&opened, &payload.home_exchange, now).map_err(|e| refusal(e.code()))?;
     check::check_contents(&opened, &view, now, now).map_err(|e| refusal(e.code()))?;
     Ok(())
 }

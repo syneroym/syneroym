@@ -18,6 +18,7 @@ mod closing;
 mod eep_records;
 mod evidence;
 mod not_received;
+mod opinion;
 mod proof;
 mod responses;
 mod size;

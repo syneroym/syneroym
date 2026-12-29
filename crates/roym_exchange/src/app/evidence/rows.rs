@@ -3,14 +3,22 @@
 
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::{AppHost, types::data_layer::IndexType};
-use syneroym_roym_core::{image::sha256_hex, reputation::records::ExchangeReceiptPayload};
+use syneroym_roym_core::{
+    image::sha256_hex,
+    reputation::records::{ExchangeReceiptPayload, Target},
+};
 
 use super::super::{ensure_coll, idx};
 
-/// The current record of each kind for one deal and publisher.
+/// The current record of each kind for one deal, publisher and target.
 pub(in crate::app) const KEYS: &str = "evidence_keys";
 /// One row for each evidence record, newest first.
 pub(in crate::app) const ROWS: &str = "evidence";
+/// One row for each opinion. It is apart from [`ROWS`], so that no query over
+/// the public records can find a sealed opinion.
+pub(in crate::app) const OPINIONS: &str = "opinions";
+/// The times of each deal. The row id is the deal key.
+pub(in crate::app) const DEAL_TIMES: &str = "deal_times";
 /// The signed text of each current record, with its receipt.
 pub(in crate::app) const TEXTS: &str = "evidence_records";
 /// The ids that a newer record replaced.
@@ -28,6 +36,22 @@ pub(in crate::app) async fn ensure<H: AppHost>(host: &H) -> Result<(), String> {
         idx("publisher_did", IndexType::String),
         idx("first_received_at_secs", IndexType::Numeric),
     ];
+    let opinions = [
+        idx("subject_did", IndexType::String),
+        idx("publisher_did", IndexType::String),
+        idx("first_received_at_secs", IndexType::Numeric),
+        idx("publish_at_secs", IndexType::Numeric),
+        idx("remove_after_secs", IndexType::Numeric),
+    ];
+    let times = [
+        idx("quote_author_key", IndexType::String),
+        idx("counterparty_key", IndexType::String),
+        idx("remove_after_secs", IndexType::Numeric),
+        idx("quote_author_unsigned", IndexType::Numeric),
+        idx("counterparty_unsigned", IndexType::Numeric),
+    ];
+    ensure_coll(host, OPINIONS, &opinions).await?;
+    ensure_coll(host, DEAL_TIMES, &times).await?;
     ensure_coll(host, KEYS, &[]).await?;
     ensure_coll(host, ROWS, &listed).await?;
     ensure_coll(host, TEXTS, &texts).await?;
@@ -37,29 +61,44 @@ pub(in crate::app) async fn ensure<H: AppHost>(host: &H) -> Result<(), String> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
-    Evidence,
+    /// The evidence record or the opinion itself.
+    Record,
     Response,
     Withdrawal,
 }
 
-/// One deal and the party who published the evidence record about it. The
-/// record, its response and its withdrawal share it.
+/// One deal and the party who published an evidence record or an opinion about
+/// it. The record, its response and its withdrawal share it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct DealRecord {
     pub deal_key: String,
     pub publisher_did: String,
+    pub target: Target,
 }
 
 impl DealRecord {
+    /// The mark of an opinion stands before the publisher, so that all keys of
+    /// one deal and publisher sort next to each other.
     pub(super) fn key(&self) -> String {
-        format!("{}:{}", self.deal_key, self.publisher_did)
+        match self.target {
+            Target::Evidence => format!("{}:{}", self.deal_key, self.publisher_did),
+            Target::Opinion => format!("{}:opinion:{}", self.deal_key, self.publisher_did),
+        }
+    }
+
+    /// The collection of the list row.
+    pub(super) fn list(&self) -> &'static str {
+        match self.target {
+            Target::Evidence => ROWS,
+            Target::Opinion => OPINIONS,
+        }
     }
 
     pub(super) fn key_row_id(&self, kind: Kind) -> String {
         key_row_id(&self.key(), kind)
     }
 
-    /// The id of the row in [`ROWS`]. The first receive time is inverted, so
+    /// The id of the list row. The first receive time is inverted, so
     /// the order of the ids is newest first.
     pub(super) fn row_id(&self, first_received_at_secs: u64) -> String {
         let inverted = u64::MAX - first_received_at_secs;
@@ -69,11 +108,22 @@ impl DealRecord {
     }
 }
 
+/// The deal key at the start of a key.
+pub(super) fn deal_of_key(key: &str) -> &str {
+    key.split_once(':').map_or(key, |(deal, _)| deal)
+}
+
+/// Whether a key is the key of an opinion. A publisher is a DID, which starts
+/// with `did:`, so the mark cannot be part of one.
+pub(super) fn is_opinion_key(key: &str) -> bool {
+    key.split_once(':').is_some_and(|(_, rest)| rest.starts_with("opinion:"))
+}
+
 /// The id in [`KEYS`] of one kind of record about the deal and publisher of
 /// `key`.
 pub(super) fn key_row_id(key: &str, kind: Kind) -> String {
     let suffix = match kind {
-        Kind::Evidence => "",
+        Kind::Record => "",
         Kind::Response => ":response",
         Kind::Withdrawal => ":withdrawal",
     };
@@ -85,7 +135,7 @@ pub(super) fn key_row_id(key: &str, kind: Kind) -> String {
 pub(in crate::app) struct KeyRow {
     pub record_id: String,
     pub key: String,
-    /// The row in [`ROWS`].
+    /// The list row.
     pub row_id: String,
     /// Set when retention removed the record. It then refuses the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -160,10 +210,27 @@ pub(in crate::app) struct EvidenceRow {
     pub removed: u8,
 }
 
-impl EvidenceRow {
+/// The columns that the writes read, which the list rows of both targets have.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(super) struct ListedRow {
+    pub record_id: String,
+    pub removed: u8,
+    #[serde(default)]
+    pub response_record_id: Option<String>,
+    #[serde(default)]
+    pub withdrawal_record_id: Option<String>,
+    /// Only an evidence row has it.
+    #[serde(default)]
+    pub not_received: Vec<String>,
+    /// Only an opinion row has it.
+    #[serde(default)]
+    pub first_record_id: Option<String>,
+}
+
+impl ListedRow {
     pub(super) fn current_id(&self, kind: Kind) -> Option<&str> {
         match kind {
-            Kind::Evidence => Some(&self.record_id),
+            Kind::Record => Some(&self.record_id),
             Kind::Response => self.response_record_id.as_deref(),
             Kind::Withdrawal => self.withdrawal_record_id.as_deref(),
         }

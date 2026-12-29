@@ -8,6 +8,7 @@ use crate::{
     backup::Bundle,
     deal::LocalText,
     membership::{MembershipLabel, MembershipPair},
+    method::exchange::opinions::{OpinionItem, OpinionTotals, ReadOpinionItem},
     presentation::PresentationView,
     reputation::{eep_records::CheckedEeps, records::WithdrawalLabel},
 };
@@ -42,16 +43,30 @@ pub struct EvidenceInput {
     pub cursor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    /// Where the next page of opinions starts. With neither cursor the first
+    /// pages of both lists are answered, and with one cursor only its list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opinions_cursor: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EvidenceOutput {
     pub records: Vec<EvidenceItem>,
     pub totals: EvidenceTotals,
     #[serde(default)]
     pub memberships: Vec<MembershipPair>,
+    /// People whose membership pairs are too large to send.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub memberships_left_out: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    /// Published opinions about the subject.
+    #[serde(default)]
+    pub opinions: Vec<OpinionItem>,
+    #[serde(default)]
+    pub opinion_totals: OpinionTotals,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_opinions_cursor: Option<String>,
 }
 
 /// The exchange's count of the subject's records. A record removed by the
@@ -181,6 +196,8 @@ pub struct ReadEvidenceInput {
     pub subject_did: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opinions_cursor: Option<String>,
     /// Only these records of the page are checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record_ids: Option<Vec<String>>,
@@ -203,6 +220,12 @@ pub struct ReadEvidenceOutput {
     pub totals: EvidenceTotals,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
+    #[serde(default)]
+    pub opinions: Vec<ReadOpinionItem>,
+    #[serde(default)]
+    pub opinion_totals: OpinionTotals,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_opinions_cursor: Option<String>,
 }
 
 /// One record. The ids and times are what the exchange says about it.

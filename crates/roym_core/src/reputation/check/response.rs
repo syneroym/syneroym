@@ -35,7 +35,11 @@ pub struct OpenedResponse {
 pub fn open_response(envelope: &str, now: u64) -> Result<OpenedResponse, CheckError> {
     let (verified, payload): (_, ResponsePayload) =
         open_record(envelope, RECORD_RESPONSE, RESPONSE_VERSION, now)?;
-    if payload.target != Target::Evidence {
+    // An answer to an opinion is words only: an opinion is a judgement, and it
+    // is not a claim about a commitment that a record could prove.
+    if payload.target == Target::Opinion
+        && !(payload.records.is_empty() && payload.eep_records.is_empty())
+    {
         return Err(CheckError::RecordNotAllowed);
     }
     if verified.subject != verified.issuer {
@@ -162,6 +166,9 @@ pub fn check_response_with_eeps(
     evidence: &OpenedEvidence,
     now: u64,
 ) -> Result<(PresentationView, CheckedEeps), CheckError> {
+    if opened.payload.target != Target::Evidence {
+        return Err(CheckError::RecordNotAllowed);
+    }
     if opened.signer_did != evidence.payload.subject_did {
         return Err(CheckError::NotTheSubject);
     }

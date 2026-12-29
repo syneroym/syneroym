@@ -1,0 +1,16 @@
+{
+  "watches": [
+    {
+      "agreement": "string",
+      "asked_at_secs": "number",
+      "final_proof_wanted": "boolean",
+      "home_exchange": "string",
+      "next_ask_at_secs": "number",
+      "standing": {
+        "other_wrote": "boolean",
+        "state": "sealed",
+        "window_set_by": "string"
+      }
+    }
+  ]
+}

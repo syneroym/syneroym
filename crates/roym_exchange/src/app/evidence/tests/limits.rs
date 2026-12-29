@@ -8,7 +8,7 @@ use syneroym_roym_core::{
     deal::transition::CommitmentState,
     exchange::STATUS_STALE_SECS,
     membership::{self, MembershipEvidence},
-    reputation::records::deal_key,
+    reputation::records::{Target, deal_key},
     testing::deal::{DealFixture, record_id_of},
     transaction::DealRole,
     wire_slot::{CounterRow, DAY_SECS, counter_key},
@@ -30,7 +30,7 @@ use crate::app::{
     },
 };
 
-fn set_day_count(exchange: &Exchange, key: &str, n: u64) {
+pub(super) fn set_day_count(exchange: &Exchange, key: &str, n: u64) {
     let bucket = clock::now_secs() / DAY_SECS;
     exchange.host.set_storage_row(WIRE_SLOTS, &counter_key(key, bucket), &CounterRow { n });
 }
@@ -89,7 +89,7 @@ fn late_write<'a>(deal: &DealFixture, envelope: &'a str, replaces: Option<String
     let deal_key = deal_key(&deal.agreement, &publisher_did, &subject_did);
     let record_id = record_id_of(envelope);
     Write {
-        deal: DealRecord { deal_key, publisher_did },
+        deal: DealRecord { deal_key, publisher_did, target: Target::Evidence },
         envelope,
         subject_did: subject_did.clone(),
         agreement: deal.agreement.clone(),
@@ -113,7 +113,8 @@ async fn of_two_writes_at_once_the_loser_gets_no_receipt() {
     let loser = by_writer(&deal, 2);
     exchange.publish(&winner).await.unwrap();
 
-    let refused = store::commit(&exchange.host, late_write(&deal, &loser, None)).await;
+    let refused =
+        store::commit(&exchange.host, late_write(&deal, &loser, None), clock::now_secs()).await;
 
     assert_eq!(refused.unwrap_err().error.unwrap().message, "retry-later");
     assert_eq!(exchange.count(TEXTS).await, 1, "the loser leaves no text");
@@ -136,7 +137,7 @@ async fn of_two_replacements_at_once_one_wins() {
     exchange.publish(&winner).await.unwrap();
 
     let write = late_write(&deal, &loser, Some(record_id_of(&first)));
-    let refused = store::commit(&exchange.host, write).await;
+    let refused = store::commit(&exchange.host, write, clock::now_secs()).await;
 
     assert_eq!(refused.unwrap_err().error.unwrap().message, "retry-later");
     assert_eq!(exchange.count(TEXTS).await, 1);

@@ -31,7 +31,7 @@ use syneroym_roym_core::{
 use super::{
     drive_until,
     notify_queue::{self, QueueRow, QueueState},
-    reputation_sends, rounds,
+    record_calls, reputation_sends, rounds,
     work_queues::feed_deadline,
 };
 use crate::app::{
@@ -548,7 +548,9 @@ async fn an_owed_send_goes_before_the_work_that_fills_a_drive() {
     sends::send_reputation(&host, input).await.unwrap();
     // A drive with no time for a call owes the send.
     let mut warnings = Vec::new();
-    reputation_sends::run(&host, clock::now_ms() as u64 + 1_000, 0, &mut warnings).await;
+    let deadline = clock::now_ms() as u64 + 1_000;
+    reputation_sends::run(&host, deadline, &mut record_calls::Calls::default(), &mut warnings)
+        .await;
     assert_eq!(asked.load(Ordering::SeqCst), 0);
 
     // The feed leaves too little time for a call at the end of this drive.

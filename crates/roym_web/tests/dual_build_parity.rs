@@ -74,6 +74,8 @@ mod evidence;
 mod evidence_ceiling;
 #[path = "dual_build_parity/evidence_fixtures.rs"]
 mod evidence_fixtures;
+#[path = "dual_build_parity/evidence_opinions.rs"]
+mod evidence_opinions;
 #[path = "dual_build_parity/exchange.rs"]
 mod exchange;
 #[path = "dual_build_parity/exchange_compat.rs"]

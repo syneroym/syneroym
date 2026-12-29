@@ -4,11 +4,17 @@
 
 pub mod backup;
 pub mod limits;
+mod opinion_item;
+mod opinion_page;
+pub(in crate::app) mod opinion_rows;
+pub mod opinion_state;
+mod pairs;
 pub mod publish;
 pub mod publishers;
 pub mod read;
 pub mod receipts;
 pub mod remove;
+pub mod report_final;
 pub mod respond;
 pub mod retention;
 pub(in crate::app) mod rows;
@@ -16,7 +22,9 @@ pub mod sets;
 mod store;
 #[cfg(test)]
 mod tests;
+pub(in crate::app) mod times;
 pub mod withdraw;
+pub mod write_opinion;
 
 use rows::{REMOVED_SIGNERS, RemovedSigner};
 use serde_json::json;
@@ -28,10 +36,14 @@ use syneroym_roym_core::{
     reputation::{
         check::{self, OpenedEvidence},
         error::CheckError,
+        windows::DealTimes,
     },
 };
 
-use self::rows::{DealRecord, EvidenceRow, KeyRow, Kind};
+use self::{
+    opinion_rows::OpinionRow,
+    rows::{DealRecord, EvidenceRow, KeyRow, Kind, OPINIONS},
+};
 use super::{get_json, no_exchange, synorg};
 
 /// A refusal of a write or a read, with the code in `data.code` too.
@@ -99,6 +111,28 @@ fn is_older(new_seq: Option<u32>, stored_seq: Option<u32>) -> bool {
     stored_seq.is_some_and(|stored| new_seq.is_none_or(|new| new < stored))
 }
 
+/// The opinion that an answer or a withdrawal is about.
+struct StoredOpinion {
+    key: KeyRow,
+    row: OpinionRow,
+    times: DealTimes,
+}
+
+async fn stored_opinion<H: AppHost>(
+    host: &H,
+    deal: &DealRecord,
+) -> Result<StoredOpinion, Response> {
+    let Some(key) = store::repair(host, deal, Kind::Record).await? else {
+        return Err(refused("no-such-record"));
+    };
+    let row = store::read::<H, OpinionRow>(host, OPINIONS, &key.row_id).await?;
+    let Some(row) = row else { return Err(refused("already-removed")) };
+    let times = times::load(host, &deal.deal_key)
+        .await?
+        .ok_or_else(|| Response::internal_error("an opinion with no times"))?;
+    Ok(StoredOpinion { key, row, times })
+}
+
 /// The evidence record that a response or a withdrawal is about.
 struct Stored {
     key: KeyRow,
@@ -111,7 +145,7 @@ async fn stored_evidence<H: AppHost>(
     deal: &DealRecord,
     now: u64,
 ) -> Result<Stored, Response> {
-    let Some(key) = store::repair(host, deal, Kind::Evidence).await? else {
+    let Some(key) = store::repair(host, deal, Kind::Record).await? else {
         return Err(refused("no-such-record"));
     };
     let row = store::row(host, &key.row_id).await?;

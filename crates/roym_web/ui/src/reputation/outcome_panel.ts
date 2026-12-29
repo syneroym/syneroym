@@ -49,6 +49,10 @@ const ROW_TITLES = new Map<string, string>([
   ["evidence", messageId("outcome-row-evidence")],
   ["response", messageId("outcome-row-response")],
   ["withdrawal", messageId("outcome-row-withdrawal")],
+  ["opinion", messageId("outcome-row-opinion")],
+  ["opinion-response", messageId("outcome-row-opinion-response")],
+  ["opinion-withdrawal", messageId("outcome-row-opinion-withdrawal")],
+  ["final-proof", messageId("outcome-row-final-proof")],
 ]);
 
 async function search(input: SearchInput): Promise<Read> {

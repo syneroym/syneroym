@@ -22,6 +22,7 @@ use crate::{
 };
 
 pub mod friends;
+pub mod opinions;
 pub mod reputation;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

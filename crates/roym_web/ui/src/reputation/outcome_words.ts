@@ -106,8 +106,10 @@ export function earlierVersionWords(row: OutcomeStatus): string | undefined {
 }
 
 function acceptedWords(kind: OutcomeKind): string {
-  if (kind === "response") return t("outcome-answer-published");
-  if (kind === "withdrawal") return t("outcome-taken-back");
+  if (kind === "response" || kind === "opinion-response") return t("outcome-answer-published");
+  if (kind === "withdrawal" || kind === "opinion-withdrawal") return t("outcome-taken-back");
+  // The exchange keeps a final proof, and shows it to nobody.
+  if (kind === "final-proof") return t("outcome-final-proof-taken");
   return t("outcome-published");
 }
 

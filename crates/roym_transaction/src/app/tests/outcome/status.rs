@@ -6,12 +6,16 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 use syneroym_roym_core::{
     deal::{
-        CommitmentKind,
+        CommitmentKind, LocalText,
         transition::{CommitmentState, TRACK_WINDOW_SECS},
     },
+    lang::LangTag,
     method::exchange::reputation::SendState,
     record::Envelope,
-    reputation::records::Target,
+    reputation::{
+        records::Target,
+        windows::{OPINION_CAP_SECS, OPINION_WRITE_SECS},
+    },
     signing::{CERTIFICATE_ID, CERTIFICATES, StoredCertificate},
     testing::deal::record_id_of,
     transaction::DealRole,
@@ -22,9 +26,11 @@ use super::{
     eeps::{ISSUE, answer_demand_calls, rig_with_issue},
 };
 use crate::app::{
-    OUTCOMES, get_row,
+    AGREEMENT_PROGRESS, OUTCOMES,
+    decide::{SnapshotRow, snapshot_id},
+    get_row,
     outcome_ops::{
-        self, OutcomeStatusInput, OutcomeStatusOutput,
+        self, OpinionPart, OutcomeStatusInput, OutcomeStatusOutput, WriteOpinionInput,
         state::{self, OutcomeKind, OutcomeRow, OutcomeState, row_id},
     },
     put_row,
@@ -64,7 +70,7 @@ async fn a_deal_with_no_record_has_no_rows_and_names_the_other_party() {
     let out = read(&rig).await.unwrap();
 
     assert!(out.records.is_empty());
-    assert_eq!(out.home_exchange, rig.deal.home_exchange);
+    assert_eq!(out.home_exchange, Some(rig.deal.home_exchange.clone()));
     assert_eq!(out.other_did, rig.other_did());
     assert_eq!(out.may_list, ["c1"]);
     assert_eq!(out.refused, None);
@@ -143,14 +149,111 @@ async fn the_answer_holds_no_signed_text() {
 }
 
 #[tokio::test]
-async fn a_deal_that_is_not_formed_or_names_no_exchange_is_refused() {
+async fn a_deal_that_is_not_formed_is_refused() {
     let rig = rig().await;
     let input = OutcomeStatusInput { agreement: "none".to_string() };
     let refused = outcome_ops::outcome(&rig.fix.host, input).await.unwrap_err();
     assert_eq!(code_of(&refused), "deal-not-formed");
+}
 
-    let without = Rig::at(DealRole::Counterparty, &OTHER_SIDE_GIVES, false).await;
-    assert_eq!(read(&without).await.unwrap_err(), "no-home-exchange");
+#[tokio::test]
+async fn a_deal_with_no_exchange_has_an_opinion_part_and_nothing_to_publish() {
+    let rig = Rig::at(DealRole::Counterparty, &OTHER_SIDE_GIVES, false).await;
+    write_opinion(&rig).await;
+
+    let out = read(&rig).await.unwrap();
+
+    assert_eq!(out.home_exchange, None);
+    assert!(out.may_list.is_empty());
+    assert_eq!(out.refused.as_deref(), Some("no-home-exchange"));
+    assert_eq!(out.records[0].state, OutcomeState::Kept);
+    assert_eq!(out.opinion.words.expect("the kept words").rating, Some(2));
+    assert_eq!(out.opinion.refused, None);
+}
+
+#[tokio::test]
+async fn the_time_to_write_is_counted_from_the_report_that_the_work_ended() {
+    let rig = rig().await;
+    rig.claim(0).await;
+    assert_eq!(read(&rig).await.unwrap().opinion.first_write_until_secs, None);
+    rig.snapshot().await;
+    let key = snapshot_id(&rig.deal.agreement, 1);
+    let held: SnapshotRow =
+        get_row(&rig.fix.host, AGREEMENT_PROGRESS, &key).await.unwrap().expect("a report");
+    let ended = Envelope::from_json(&held.envelope).unwrap().issued_at_secs;
+
+    let until = read(&rig).await.unwrap().opinion.first_write_until_secs;
+
+    assert_eq!(until, Some(ended + OPINION_WRITE_SECS));
+}
+
+/// The later of the signing times of the two receipt halves.
+fn formed_at(rig: &Rig) -> u64 {
+    let halves = [DealRole::QuoteAuthor, DealRole::Counterparty];
+    let signed_at = |role| Envelope::from_json(&rig.deal.half(role)).unwrap().issued_at_secs;
+    halves.into_iter().map(signed_at).max().unwrap()
+}
+
+async fn opinion_at(rig: &Rig, now: u64) -> OpinionPart {
+    let input = OutcomeStatusInput { agreement: rig.deal.agreement.clone() };
+    outcome_ops::outcome_at(&rig.fix.host, input, now).await.expect("a read").opinion
+}
+
+#[tokio::test]
+async fn no_first_opinion_is_taken_from_the_latest_time_on() {
+    let rig = rig().await;
+    let cap = formed_at(&rig) + OPINION_CAP_SECS;
+
+    assert_eq!(opinion_at(&rig, cap - 1).await.refused, None);
+    assert_eq!(opinion_at(&rig, cap).await.refused.as_deref(), Some("window-closed"));
+}
+
+#[tokio::test]
+async fn a_deal_with_no_exchange_has_no_time_to_write() {
+    let rig = Rig::at(DealRole::Counterparty, &OTHER_SIDE_GIVES, false).await;
+    rig.snapshot().await;
+    let late = formed_at(&rig) + OPINION_CAP_SECS + 3_600;
+
+    let opinion = opinion_at(&rig, late).await;
+
+    assert_eq!((opinion.first_write_until_secs, opinion.refused), (None, None));
+}
+
+#[tokio::test]
+async fn a_final_proof_that_is_only_watched_for_is_not_listed() {
+    let rig = rig().await;
+    let agreement = rig.deal.agreement.clone();
+    let row = OutcomeRow {
+        agreement: agreement.clone(),
+        kind: OutcomeKind::FinalProof,
+        record_id: String::new(),
+        home_exchange: Some(rig.deal.home_exchange.clone()),
+        state: OutcomeState::Watching,
+        code: None,
+        envelope: None,
+        stored_record_id: None,
+        receipt: None,
+        issuer_did: None,
+        already_withdrawn: false,
+        latest_record_id: None,
+        updated_at_secs: 1,
+        words: None,
+        new_words: None,
+    };
+    let key = row_id(&agreement, OutcomeKind::FinalProof);
+    put_row(&rig.fix.host, OUTCOMES, &key, &row).await.unwrap();
+
+    assert!(read(&rig).await.unwrap().records.is_empty());
+}
+
+async fn write_opinion(rig: &Rig) {
+    let input = WriteOpinionInput {
+        agreement: rig.deal.agreement.clone(),
+        rating: Some(2),
+        text: LocalText::plain(LangTag::parse("en").unwrap(), "Fine."),
+        step: None,
+    };
+    outcome_ops::write_opinion(&rig.fix.host, input).await.unwrap();
 }
 
 #[tokio::test]

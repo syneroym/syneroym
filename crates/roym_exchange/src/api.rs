@@ -13,6 +13,10 @@ use syneroym_roym_core::{
             ExchangeSettings, HideDecisionsInput, HideInput, PublishInput, PublishOutput,
             SearchInput, ShopBrowseInput, UnhideInput,
             friends::{ForwardWantInput, ForwardedMatchInput},
+            opinions::{
+                DealWatchesInput, DealWatchesOutput, OpinionStateInput, OpinionStateOutput,
+                ReadOpinionStateInput, ReadOpinionStateOutput, WatchDealsInput,
+            },
             reputation::{
                 CounterpartySetsInput, CounterpartySetsOutput, EvidenceInput, EvidenceOutput,
                 ExportEvidenceInput, ExportEvidenceOutput, ImportEvidenceInput,
@@ -40,11 +44,16 @@ use syneroym_roym_core::{
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
     drive,
-    evidence::{backup as evidence_backup, publish, read, remove, respond, sets, withdraw},
+    evidence::{
+        backup as evidence_backup, opinion_state, publish, read, remove, report_final, respond,
+        sets, withdraw, write_opinion,
+    },
     forward_search,
     friends::{matches, wants},
     held, hide_ops, publication_ops,
-    reputation_client::{read as evidence_read, sends},
+    reputation_client::{
+        opinion_state as client_opinion_state, read as evidence_read, sends, watches,
+    },
     search_ops, shop_browse, shop_call, synorg, trust,
 };
 
@@ -66,6 +75,9 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("exchange.evidence", WireRule::Open),
     ("exchange.counterparty-sets", WireRule::VerifiedOnly),
     ("exchange.publish-evidence", WireRule::VerifiedOnly),
+    ("exchange.write-opinion", WireRule::VerifiedOnly),
+    ("exchange.report-final", WireRule::VerifiedOnly),
+    ("exchange.opinion-state", WireRule::VerifiedOnly),
     ("exchange.respond", WireRule::VerifiedOnly),
     ("exchange.withdraw", WireRule::VerifiedOnly),
 ];
@@ -102,11 +114,17 @@ syneroym_roym_core::service_methods! {
     "exchange.publish-evidence": publish::publish [WriteRecordInput => ReceiptOutput],
     "exchange.respond": respond::respond [WriteRecordInput => ReceiptOutput],
     "exchange.withdraw": withdraw::withdraw [WriteRecordInput => ReceiptOutput],
+    "exchange.write-opinion": write_opinion::write_opinion [WriteRecordInput => ReceiptOutput],
+    "exchange.report-final": report_final::report_final [WriteRecordInput => ReceiptOutput],
+    "exchange.opinion-state": opinion_state::opinion_state [OpinionStateInput => OpinionStateOutput],
     "exchange.remove-signer": remove::remove_signer [RemoveSignerInput => RemoveSignerOutput],
     "exchange.send-reputation": sends::send_reputation [SendReputationInput => ReputationSend],
     "exchange.reputation-sends": sends::reputation_sends [ReputationSendsInput => ReputationSendsOutput],
     "exchange.read-evidence": evidence_read::read_evidence [ReadEvidenceInput => ReadEvidenceOutput],
     "exchange.read-counterparty-sets": evidence_read::read_counterparty_sets [ReadCounterpartySetsInput => ReadCounterpartySetsOutput],
+    "exchange.read-opinion-state": client_opinion_state::read_opinion_state [ReadOpinionStateInput => ReadOpinionStateOutput],
+    "exchange.watch-deals": watches::watch_deals [WatchDealsInput => DealWatchesOutput],
+    "exchange.deal-watches": watches::deal_watches [DealWatchesInput => DealWatchesOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "exchange.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],

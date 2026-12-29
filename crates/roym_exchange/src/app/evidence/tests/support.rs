@@ -5,14 +5,22 @@ use std::collections::HashMap;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use syneroym_app_host::{AppDataLayer, types::data_layer::QueryOptions};
+use syneroym_app_host::{
+    AppDataLayer,
+    types::{data_layer::QueryOptions, invocation::CallerOrigin},
+};
+use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
     deal::{CommitmentKind, transition::CommitmentState},
     envelope::Response,
+    membership::{self, MembershipEvidence},
     method::{
         Reply,
-        exchange::reputation::{ReceiptOutput, WriteRecordInput},
+        exchange::{
+            opinions::{OpinionStateInput, OpinionStateOutput},
+            reputation::{ReceiptOutput, WriteRecordInput},
+        },
     },
     reputation::{
         check::{self, ExpectedReceipt},
@@ -26,11 +34,19 @@ use syneroym_roym_core::{
 };
 
 use super::super::{
-    publish, receipts, respond,
-    rows::{EvidenceRow, ROWS, TextRow},
-    withdraw,
+    opinion_rows::OpinionRow,
+    opinion_state, publish, receipts, report_final, respond,
+    rows::{EvidenceRow, OPINIONS, ROWS, TextRow},
+    withdraw, write_opinion,
 };
-use crate::app::{SETTINGS, SETTINGS_KEY, evidence::publishers};
+use crate::app::{
+    SETTINGS, SETTINGS_KEY, STATUS_CACHE,
+    evidence::publishers,
+    status_cache::{
+        CacheRow, cache_key,
+        tests::{member_did, signed_credential},
+    },
+};
 
 pub(super) const EXCHANGE: &str = "did:key:zExchange";
 
@@ -99,6 +115,52 @@ impl Exchange {
             reply = withdraw::withdraw(&self.host, input(envelope)).await;
         }
         reply.map(|output| output.receipt).map_err(|e| code(&e))
+    }
+
+    pub(super) async fn write_opinion(&self, envelope: &str) -> Result<String, String> {
+        self.write_opinion_at(envelope, clock::now_secs()).await
+    }
+
+    /// Writes as the handler does when the clock says `now`.
+    pub(super) async fn write_opinion_at(
+        &self,
+        envelope: &str,
+        now: u64,
+    ) -> Result<String, String> {
+        let mut reply = write_opinion::write_at(&self.host, input(envelope), now).await;
+        if self.signed_what_waited(&reply).await {
+            reply = write_opinion::write_at(&self.host, input(envelope), now).await;
+        }
+        outcome(reply, self, envelope)
+    }
+
+    pub(super) async fn report_final(&self, envelope: &str) -> Result<String, String> {
+        let mut reply = report_final::report_final(&self.host, input(envelope)).await;
+        if self.signed_what_waited(&reply).await {
+            reply = report_final::report_final(&self.host, input(envelope)).await;
+        }
+        outcome(reply, self, envelope)
+    }
+
+    /// Asks where the opinions of a deal stand, as `caller` does at `now`.
+    pub(super) async fn state(
+        &self,
+        request: String,
+        caller: &str,
+        now: u64,
+    ) -> Result<OpinionStateOutput, String> {
+        self.host.set_caller_origin(CallerOrigin::Verified(caller.to_string()));
+        let asked = OpinionStateInput { request };
+        opinion_state::state_at(&self.host, asked, now).await.map_err(|e| code(&e))
+    }
+
+    /// The opinion rows, by the record id they hold now.
+    pub(super) async fn opinions(&self) -> HashMap<String, OpinionRow> {
+        self.stored::<OpinionRow>(OPINIONS)
+            .await
+            .into_values()
+            .map(|row| (row.record_id.clone(), row))
+            .collect()
     }
 
     /// Signs as the drive does, when the reply waits for a receipt.
@@ -198,4 +260,29 @@ pub(super) fn report(deal: &DealFixture, seq: u32, state: CommitmentState) -> Ev
 /// The writer's evidence record with a report at `seq`.
 pub(super) fn by_writer(deal: &DealFixture, seq: u32) -> String {
     deal.evidence(DealRole::QuoteAuthor, report(deal, seq, CommitmentState::Claimed))
+}
+
+/// Puts a member of `authority` in the cache with `copies` credentials.
+pub(super) fn seed_pairs(exchange: &Exchange, authority: &Identity, member: &str, copies: usize) {
+    let issuer = member_did(authority);
+    let now = clock::now_secs();
+    // It must still be valid when the page is read after the publication.
+    let credential = signed_credential(authority, &issuer, member, now + 30 * 86_400, now - 10);
+    let evidence = MembershipEvidence {
+        credentials: vec![credential; copies],
+        ..MembershipEvidence::default()
+    };
+    let summary = membership::listed_window_summary(&evidence, &issuer, member, now);
+    let row = CacheRow {
+        issuer_did: issuer.clone(),
+        member_did: member.to_string(),
+        evidence,
+        authority_updated_at_secs: now,
+        read_at_secs: now,
+        listed_windows_synced: true,
+        valid_from_secs: summary.valid_from_secs,
+        valid_until_secs: summary.valid_until_secs,
+        intent_suspensions: summary.intent_suspensions,
+    };
+    exchange.host.set_storage_row(STATUS_CACHE, &cache_key(&issuer, member), &row);
 }

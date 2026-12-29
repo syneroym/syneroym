@@ -72,8 +72,9 @@ use crate::{api, app::quote_ops::checks::QuoteChecks};
 // stores `intent_id` in enquiries, quotes and as-listed rows. Version 11
 // stores offering versions with the intent record's kind and in-return terms.
 // Version 12 stores the chosen variant of an as-listed tap. Version 14 adds
-// the outcomes rows to the bundle.
-pub const SCHEMA_VERSION: u32 = 14;
+// the outcomes rows to the bundle. Version 15 lets such a row be an opinion or
+// a final proof, of a deal with or without a home exchange.
+pub const SCHEMA_VERSION: u32 = 15;
 
 pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";

@@ -1,7 +1,7 @@
 use crate::{
     reputation::windows::{
-        DealTimes, OPINION_CAP_SECS, OPINION_RESOLUTION_SECS, OPINION_WRITE_SECS, PartyTimes,
-        first_opinion_in_time,
+        DealTimes, OPINION_CAP_SECS, OPINION_RESOLUTION_SECS, OPINION_WRITE_SECS, OpinionState,
+        PartyTimes, WritingLabel, first_opinion_in_time, writing_label,
     },
     transaction::DealRole::{Counterparty, QuoteAuthor},
 };
@@ -114,4 +114,105 @@ fn a_first_opinion_on_an_old_final_snapshot_is_late_only_when_alone() {
     assert!(!first_opinion_in_time(false, Some(signed), end + 1));
     assert!(first_opinion_in_time(true, Some(signed), end + 1));
     assert!(first_opinion_in_time(false, None, end + 1));
+}
+
+#[test]
+fn the_state_changes_at_each_end_to_the_second() {
+    let finals = SEEN + DAY;
+    let both = deal(party(Some(finals + 5), Some(finals)), party(Some(finals + 9), Some(finals)));
+    let reveal = finals + 9;
+    let end = reveal + OPINION_RESOLUTION_SECS;
+
+    assert_eq!(both.state_at(reveal - 1), OpinionState::Sealed);
+    assert_eq!(both.state_at(reveal), OpinionState::Revealed);
+    assert_eq!(both.state_at(reveal + 1), OpinionState::Revealed);
+    assert_eq!(both.state_at(end - 1), OpinionState::Revealed);
+    assert_eq!(both.state_at(end), OpinionState::Published);
+    assert_eq!(both.state_at(end + 1), OpinionState::Published);
+
+    let one = deal(party(Some(finals + 5), Some(finals)), party(None, Some(finals)));
+    let other_end = finals + OPINION_WRITE_SECS;
+    assert_eq!(one.state_at(other_end - 1), OpinionState::Sealed);
+    assert_eq!(one.state_at(other_end), OpinionState::Revealed);
+
+    let nobody = deal(party(None, Some(finals)), party(None, Some(finals)));
+    assert_eq!(nobody.state_at(SEEN + 2 * OPINION_CAP_SECS), OpinionState::Sealed);
+}
+
+#[test]
+fn the_label_says_when_an_opinion_was_written() {
+    let signed = SEEN;
+    let received = signed + 3 * DAY + 5;
+
+    // Before any final report.
+    assert_eq!(writing_label(received, None, None), Some(WritingLabel::BeforeWorkEnded));
+    // A final report that arrived later was signed before the opinion.
+    assert_eq!(
+        writing_label(received, Some(received + DAY), Some(signed)),
+        Some(WritingLabel::AfterWorkEnded { days: 3 })
+    );
+    // It was signed after the opinion, so the work had not ended.
+    assert_eq!(
+        writing_label(received, Some(received + DAY), Some(received + 1)),
+        Some(WritingLabel::BeforeWorkEnded)
+    );
+    // The exchange knew that the work had ended.
+    assert_eq!(writing_label(received, Some(received), Some(signed)), None);
+    assert_eq!(writing_label(received, Some(signed + 5), Some(signed)), None);
+}
+
+/// A small generator, so that each order of writes can be run again.
+struct Numbers(u64);
+
+impl Numbers {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (self.0 >> 33) % limit
+    }
+}
+
+/// One write of a random kind, at `now`. `false` when the exchange refuses it.
+fn write_at(times: &mut DealTimes, kind: u64, now: u64) -> bool {
+    match kind {
+        0 | 1 => {
+            let role = if kind == 0 { QuoteAuthor } else { Counterparty };
+            if !times.may_write(role, now) {
+                return false;
+            }
+            let party = if kind == 0 { &mut times.quote_author } else { &mut times.counterparty };
+            party.first_opinion_at.get_or_insert(now);
+        }
+        2 => {
+            times.quote_author.final_at.get_or_insert(now);
+        }
+        // The writer signed the report, so it counts for the writer too.
+        _ => {
+            times.counterparty.final_at.get_or_insert(now);
+            times.quote_author.final_at.get_or_insert(now);
+        }
+    }
+    true
+}
+
+#[test]
+fn over_any_order_of_writes_publication_never_moves_later_or_into_the_past() {
+    for seed in 0..2_000 {
+        let mut numbers = Numbers(seed);
+        let mut times = deal(party(None, None), party(None, None));
+        let mut now = SEEN;
+        for _ in 0..8 {
+            now += numbers.below(90 * DAY) + 1;
+            let was = times.resolution_end();
+            if !write_at(&mut times, numbers.below(4), now) {
+                continue;
+            }
+            let is = times.resolution_end();
+            if was == is {
+                continue;
+            }
+            let is = is.expect("an end does not disappear");
+            assert!(was.is_none_or(|was| is <= was), "seed {seed}: {was:?} moved later to {is}");
+            assert!(is >= now, "seed {seed}: {is} is before the write at {now}");
+        }
+    }
 }

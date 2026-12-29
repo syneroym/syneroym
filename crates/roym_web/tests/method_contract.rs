@@ -81,6 +81,8 @@ mod shapes_evidence;
 mod shapes_exchange;
 #[path = "method_contract/shapes_obligation.rs"]
 mod shapes_obligation;
+#[path = "method_contract/shapes_opinions.rs"]
+mod shapes_opinions;
 #[path = "method_contract/shapes_scheduling.rs"]
 mod shapes_scheduling;
 #[path = "method_contract/shapes_transaction.rs"]
