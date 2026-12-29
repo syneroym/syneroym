@@ -236,7 +236,8 @@ Write each one in the `## Deviations` section of the **RP doc**. All of them are
 - An answer to an opinion is text only (Q4).
 - "First version" means the version at the reveal (Q5).
 - A removed signer can send a final proof (Q6), and a withdrawn sealed opinion counts as written
-  (Q7). A sealed opinion that the owner of the exchange removed counts as written too (D-G2-7).
+  (Q7). A sealed opinion that the owner of the exchange removed counts as written too, and shows no
+  marker (D-G2-7).
 - When the times of a deal are removed (D-G2-7).
 - `evidence_members_only` also applies to opinions (D-G2-6).
 - `exchange.evidence` has one more cursor and one more total (D-G2-10).
@@ -382,7 +383,8 @@ time.
 `publish-evidence`, `respond` and `withdraw`. A final proof, or a final snapshot in an evidence
 record, sets `final_at`, and that makes the resolution window end earlier. Without `settle` the
 stored time would stay at the cap, and the opinions would stay closed to the public for up to a
-year. `settle` writes only on opinion rows that hold text and are not marked `removed`.
+year. `settle` writes on every opinion row of the deal, also one that shows only the "removed"
+marker. It skips a row that was taken away while sealed (D-G2-7).
 
 `settle` also runs on the no-op path of all five writes. A sender always sends the same envelope at
 least twice, because the first answer is `receipt-pending`. So a crash between 4 and 5 is healed by
@@ -392,8 +394,11 @@ so the later one sees both. All steps take one `now`, read once by the handler.
 **D-G2-5. The state is computed; one time is stored for the public queries.** `publish_at_secs` on
 an opinion row is the result of `resolution_end()`
 ([windows.rs:71](../../../../crates/roym_core/src/reputation/windows.rs#L71)). Counts, pages and
-sets match `publish_at_secs <= now` and `removed = 0` in the database. A row with no value never
-matches. No timer is needed. Later writes can only move this time earlier, and never into the past,
+sets match `publish_at_secs <= now` in the database. Counts and sets also match `removed = 0`. Pages
+do not. So a published opinion that the owner removed keeps its place on the page, with the marker
+and no text, and counts in nothing, as a removed evidence record does (RP-40,
+[read.rs:183](../../../../crates/roym_exchange/src/app/evidence/read.rs#L183)). A row with no value
+never matches. No timer is needed. Later writes can only move this time earlier, and never into the past,
 because every new time that enters the formula is "now". A property test checks this over random
 orders of writes.
 
@@ -440,12 +445,29 @@ apart from evidence.
   the signed halves.
 - The row of an opinion that was withdrawn while sealed has no publication time. It is removed when
   the cap plus 7 days has passed. Its key row stays as the marker.
-- `exchange.remove-signer` also takes away a sealed opinion of that signer: the text is deleted, the
-  row is marked `removed`, and its publication time is cleared. As for a withdrawn one (Q7), **it
-  counts as written**. So the other party's opinion opens when it arrives, or at once if it is
-  there. It does not wait for the cap for a person who can no longer write. The other party is told
-  that the opinion is not there any more (D-G2-9). The public sees nothing about it, also no
-  "removed by the owner" marker. The row is removed as the row of a withdrawn one.
+- **A withdrawal of a sealed opinion empties the text and keeps the receipt.** It sets the
+  `envelope` of the opinion's text row to empty, and does not delete the row. Anyone can send an old
+  envelope again, and the same envelope must still get its receipt
+  ([store.rs:203](../../../../crates/roym_exchange/src/app/evidence/store.rs#L203)). With the row
+  deleted, the exchange would answer an internal error, and a sender would try for 30 days.
+  `kept_text` answers nothing for an empty text. `withdraw` empties it on its no-op path too, so a
+  crash is healed. The import takes a text row with an empty envelope under an opinion key, and
+  does not check its id or its signer: there is no signed text to check.
+- `exchange.remove-signer` deletes the text of every opinion of that signer. What stays depends on
+  the state of the opinion at the time of the removal marker, not at the time when the drive gets to
+  the row.
+  - **Revealed or published:** the row is marked `removed` and keeps its publication time. From that
+    time the public page shows the marker "removed by the exchange's owner", with no text and no
+    rating (D-G2-5). The other party sees the marker at once.
+  - **Sealed:** the row is marked `removed`, and its publication time is cleared. As for a withdrawn
+    one (Q7), **it counts as written**. So the other party's opinion opens when it arrives, or at
+    once if it is there. It does not wait for the cap for a person who can no longer write. The
+    other party is told that the opinion is not there any more (D-G2-9). The public sees nothing
+    about it, also no marker. The row is removed as the row of a withdrawn one.
+  - Until the drive gets to a row, the public read makes the same test with the signer's marker.
+- A row that was **taken away while sealed**, by its author or by the owner, is marked so. It has no
+  publication time, and `settle` leaves it as it is. When the cap plus 7 days removes it, its text
+  row goes too, and the key row stays with `removed_at_secs`.
 - So the times do go with the other records (RP-46), and `seen_at` is never removed while it can
   still matter.
 
@@ -487,7 +509,9 @@ itself for a call inside the node; at most 5 minutes old (`request-expired`). Th
   `publish_may_move_earlier`, true while the exchange has no final snapshot from either party.
   Later writes can only move the date earlier (D-G2-5). Before the reveal there is no date.
 - `mine` and `theirs`, only from the reveal on. Each is an `OpinionItem`: the current version, the
-  first version when it was revised, the response, the withdrawal and the times.
+  first version when it was revised, the response, the withdrawal and the times. For an opinion that
+  the owner removed it has `removed_at_secs` and no text. One that was removed while sealed is not
+  in the answer.
 
 While sealed, the answer never says that `theirs` is an *opinion*. `other_wrote` is also true for an
 evidence record.
@@ -616,7 +640,7 @@ not grow into one large file:
 - `opinion_form.ts`: write and revise. The rating is four radio buttons with words. After the
   reveal, only allowed ratings are offered.
 - `opinion_card.ts`: one opinion with its author, rating, words, labels, first version, answer and
-  withdrawal. It is used by the deal panel and by the list, and G3 and G4 use it again.
+  withdrawal, or the marker that the owner removed it. It is used by the deal panel and by the list, and G3 and G4 use it again.
 - `opinion_words.ts`: the words of the states and codes.
 
 `outcome_slot.ts` stays small, because it is in the main script. The forms have the class
@@ -716,7 +740,8 @@ No screen calls a new method in this PR. S8 is a checkpoint between its two part
 `OpinionState`, the state function and the label function. `testing/deal/reputation.rs`: builders
 for the new records. Tests T1 to T4.
 
-**S2. Method types.** New file `crates/roym_core/src/method/exchange/opinions.rs`: `OpinionItem`,
+**S2. Method types.** New file `crates/roym_core/src/method/exchange/opinions.rs`: `OpinionItem`
+(with `removed_at_secs`, D-G2-9),
 `OpinionTotals`, `OpinionStateInput`, `OpinionStateOutput`. `EvidenceInput` and `EvidenceOutput` get
 the new fields with `serde(default)`. `ReadEvidenceInput` gets `opinions_cursor`, and
 `ReadEvidenceOutput` gets `opinions`, `opinion_totals` and `next_opinions_cursor` (D-G2-10).
@@ -736,7 +761,8 @@ function that takes `now`. The table in `api.rs`, `WIRE_REACHABLE`. Tests T5 to 
 `receipts.rs` also signs the receipts in the times rows (D-G2-8). Tests T9, T10.
 
 **S6. Answer and withdrawal.** `respond.rs` and `withdraw.rs` go by `target`. Keep the evidence path
-as it is, and put the opinion path in its own function. Test T11.
+as it is, and put the opinion path in its own function. A withdrawal of a sealed opinion empties its
+text (D-G2-7). Test T11.
 
 **S7. Public read, sets, removal, retention, backup.** `read.rs`, `sets.rs`, `limits.rs`,
 `remove.rs`, `retention.rs`, `backup.rs` (401 lines: put the new sections in `backup/times.rs`). The
@@ -830,11 +856,11 @@ tests that passed without their rule.
 | T8 | `opinions/crash.rs` | stop after each store call of a write, send again, and get the same rows as without the stop; the kept first version too |
 | T9 | `evidence/tests/report_final.rs` | an unknown agreement stores nothing; no presentation is stored; the second one gets the first receipt; an exchange with no usable certificate stores nothing; a removed signer is accepted; a proof from the counterparty also starts the 14 days of the quote author, and a proof from the quote author does not start those of the counterparty |
 | T10 | `evidence/tests/opinion_state.rs` | a wrong caller, a wrong exchange, 5 minutes and one second, a stranger, each state |
-| T11 | `opinions/closing.rs` | an answer before and after the reveal, with records; a withdrawal in each state; every new opinion after it is refused |
+| T11 | `opinions/closing.rs` | an answer before and after the reveal, with records; a withdrawal in each state; every new opinion after it is refused. After a withdrawal of a sealed opinion, the same opinion envelope sent again gets the first receipt, and no text is stored. The same after a crash between the withdrawal and the emptying. |
 | T12 | `opinions/sealed.rs` | the walk of D-G2-20. Also, for the records of `exchange.evidence` only, with a wrong `publish_at_secs` in the row (D-G2-5). |
 | T13 | `opinions/read.rs` | two cursors, the byte budget with the largest records, totals, the first version |
-| T14 | `opinions/remove.rs` | removal and retention; an evidence record that expires does not touch a sealed opinion or its times; a removed signer's sealed opinion counts as written, the other party's opinion opens, `opinion-state` says `other_removed_sealed`, and the public sees nothing about it |
-| T15 | `evidence/tests/backup.rs` | export and import with a sealed, a revealed, a withdrawn and a published opinion; an import that stops in the middle. An export of more than one part, where the part ends between the evidence record and the opinion of one publisher: the rows before the export and after the import are counted and equal. Export, import, send the same final proof again, and get its receipt. |
+| T14 | `opinions/remove.rs` | removal and retention; an evidence record that expires does not touch a sealed opinion or its times; a removed signer's sealed opinion counts as written, the other party's opinion opens, `opinion-state` says `other_removed_sealed`, and the public sees nothing about it, also before the drive got to the row. A removed signer's published opinion stays on the page with the marker, with no text and no rating, and is in no total and no counterparty set. One removed after the reveal shows the marker from its publication time. |
+| T15 | `evidence/tests/backup.rs` | export and import with a sealed, a revealed, a withdrawn (also while sealed, with its empty text row) and a published opinion; an import that stops in the middle. An export of more than one part, where the part ends between the evidence record and the opinion of one publisher: the rows before the export and after the import are counted and equal. Export, import, send the same final proof again, and get its receipt. |
 | T16 | `drive/reputation_sends/tests.rs` | both new kinds are sent; the receipt of a final proof names the signer; the receipt of a second final proof is accepted, and `already_withdrawn` stays false |
 | T17 | `reputation_client/opinion_state/tests.rs` | a changed exchange: an opinion of another deal, a wrong author, a lower rating than the first one, an answer over `MAX_STATE_ANSWER_BYTES`. The largest answer of a real exchange is read. |
 | T18 | `drive/watches/tests.rs` | the schedule; two parties get different first delays; a failed call; the end of a watch; with two sends due in each run, a watch that is more than a day late is still asked |
@@ -844,7 +870,7 @@ tests that passed without their rule.
 | T22 | `tests/outcome/sends.rs` | the backup and the restore of each state |
 | T23 | `tests/outcome/final_proof.rs` | one row for each ended deal; no row for a deal that never formed or has no home exchange; at most 5 signatures in a run; with more than 100 ended deals, a run takes at most 100, and later runs reach all of them |
 | T24 | `roym_opinions_e2e.rs`, two nodes | Deal 1: both write after the work ended, the seal opens, and each reads the other's opinion. No final proof is needed here. Deal 2: only the quote author writes. The other node's `transaction.drive` creates the watch, the test calls `exchange.read-opinion-state` there (what a person who opens the deal does), the next `transaction.drive` signs the final proof, and the test waits for "accepted". Also a backup of the exchange. **Owner signing works only on real nodes; the parity tests hide a fault here.** |
-| T25 | Hub `opinion_card.test.ts`, `shop/hook_points.test.ts` | the card; the four hook-point cases that the other texts have |
+| T25 | Hub `opinion_card.test.ts`, `shop/hook_points.test.ts` | the card, also with the removal marker; the four hook-point cases that the other texts have |
 | T26 | Hub `opinion_part.test.ts` | each state; a form stays open after a redraw and after a failed read; the date of publication with and without "at the latest"; both sentences for "the other party wrote"; the removed sealed opinion |
 | T27 | Hub `opinion_form.test.ts` | bytes, language, the offered ratings, the warnings |
 | T28 | Hub `evidence_list.test.ts` | both kinds, "low ratings first", an opinion listed twice; two pages of opinions, and a read by id on the second page |
