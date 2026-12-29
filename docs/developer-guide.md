@@ -2066,7 +2066,7 @@ The person named by a write is the issuer of the envelope, not the caller. Sendi
 
 `opinions` are the published opinions about the subject, with their own cursor and totals. When one of the two cursors is given, only that list goes on. A person whose membership records are over 96 KiB is named in `memberships_left_out` and gets none.
 
-**Backup.** Evidence records and opinions are not part of `exchange.export`. `exchange.export-evidence` answers signed parts of at most 512 KiB; call it again with `cursor` set to `next_cursor` until there is none. `exchange.import-evidence` takes one part, and skips records whose deal and publisher this node already holds in another state. It also skips the text of each record, response and withdrawal signed by a signer whom the owner removed with `exchange.remove-signer`, so an older part does not bring back a deleted text. `roymctl roym backup create` and `restore-data` do both. The Hub's Backup screen does not hold evidence records. Records restored on a new node still name the old home exchange, so a reader does not accept them as belonging to the new one.
+**Backup.** Evidence records and opinions are not part of `exchange.export`. `exchange.export-evidence` answers signed parts of at most 512 KiB; call it again with `cursor` set to `next_cursor` until there is none. `exchange.import-evidence` takes one part, and skips records whose deal and publisher this node already holds in another state. It also skips the text of each record, response and withdrawal signed by a signer whom the owner removed with `exchange.remove-signer`, so an older part does not bring back a deleted text. `roymctl roym backup create` and `restore-data` do both. The Hub's Backup screen does not hold evidence records or opinions. Records restored on a new node still name the old home exchange, so a reader does not accept them as belonging to the new one.
 
 **Opinions.** An opinion is what one party of a deal thinks of the other: a text, and a rating of `0`, `1` or `2` (higher is better) or no rating. It can name one work step of the deal. It needs both receipt halves, and it can carry the progress report.
 
@@ -2078,7 +2078,12 @@ An opinion has three states at the home exchange:
 | `revealed` | the two parties | 7 days after the reveal, or after the first final proof when that is later |
 | `published` | anyone, with `exchange.evidence` | when retention removes it |
 
-The exchange takes a party's first opinion until 14 days after it received the first final proof from that party, or from the writer of the progress report, and never later than 365 days after the deal formed or reached the exchange. A new version is taken until publication. From the reveal on, a new version cannot lower the rating, and readers also see the version that stood at the reveal. A **final proof** is a signed record that shows the complete progress report of a deal. The exchange keeps only its times.
+The exchange takes a party's first opinion until the writing time of that party ends. It ends 14 days after the time starts, and never later than 365 days after the deal formed or reached the exchange, whichever is earlier. The time starts when the exchange receives a complete progress report, in a final proof or in another record that carries one:
+
+- for the party that wrote the quote, the first such report that the exchange receives from either party. This party signs every progress report;
+- for the other party, only a report that this party sent itself.
+
+A first opinion is also refused when it carries a complete report signed more than 14 days ago and the other party wrote nothing about the deal (a final proof does not count). A new version is taken until publication. From the reveal on, a new version cannot lower the rating, and readers also see the version that stood at the reveal. A **final proof** is a signed record that shows the complete progress report of a deal. The exchange keeps only its times.
 
 `exchange.opinion-state` answers one party of the deal. The request is signed by that party, names the exchange and the caller, and is valid for 5 minutes. Before the reveal the answer says that the other party wrote, and not what. A person who is not a party gets `unknown`, as for a deal that the exchange does not hold.
 
@@ -2094,7 +2099,7 @@ The exchange takes a party's first opinion until 14 days after it received the f
 
 `transaction.respond` and `transaction.withdraw` take `target` `opinion`. A withdrawal waits while the opinion is on its way.
 
-**Final proofs.** `transaction.drive` watches every ended deal that has a home exchange, at most 100 in one run, in turns. `exchange.drive` asks the home exchange about each watched deal: first within a day, then daily while a final proof set the window or for the first 14 days, and then weekly, until the time to write ends. When the other party wrote and this node's own time has no end yet, `transaction` signs a final proof, at most 5 in one run. So the other party learns that the work ended. `exchange.drive` makes at most 2 calls in one run for sends and questions together, which is about 2 880 a day. Each watched deal takes up to 21 days of daily questions, so about 44 new ended deals a day fill that schedule. More than that makes the questions late, but a person who opens the deal asks at once.
+**Final proofs.** `transaction.drive` watches every ended deal that has a home exchange, at most 100 in one run, in turns. `exchange.drive` asks the home exchange about each watched deal: first within a day, then daily while a final proof set the window or for the first 14 days, and then weekly, until the time to write ends. When the other party wrote and this node's own time has no end yet, `transaction` signs a final proof, at most 5 in one run. So the other party learns that the work ended. `exchange.drive` makes at most 2 calls in one run for sends and questions together, which is about 2 880 a day. A watched deal that nobody writes about takes about 65 questions: daily for 14 days, then weekly until the 365-day limit. So about 44 new ended deals a day fill that schedule. More than that makes the questions late, but a person who opens the deal asks at once.
 
 **Publishing from a deal.** These are methods of `transaction`, for the owner of the node. Each one signs a record for the deal's home exchange and queues it. `agreement` is the id of the quote record.
 
@@ -2112,7 +2117,7 @@ The exchange takes a party's first opinion until 14 days after it received the f
 - `records`: at most one row for each kind (`evidence`, `response`, `withdrawal`, `opinion`, `opinion-response`, `opinion-withdrawal`, `final-proof`), with `kind`, `state`, `record_id`, `code`, `published_record_id`, `already_withdrawn` and `updated_at_secs`, and no signed text. `published_record_id` is the version that the exchange holds, as far as this node knows. It can be older than `record_id`;
 - `may_list`: the commitments that an evidence record made now may list as not received;
 - `refused`: why a record made now would be refused, when it would be;
-- `opinion`: `words` (the rating, text and step that this node signed last), `first_write_until_secs` (14 days after the report that the work ended, when the node holds one) and `refused`.
+- `opinion`: `words` (the rating, text and step of the version that the exchange holds; while it holds none, of the version on its way), `first_write_until_secs` (14 days after the report that the work ended, when the node holds one) and `refused`. A deal with no home exchange has `words` only.
 
 It refuses with `deal-not-formed`. For a deal with no home exchange it leaves `home_exchange` out, and `refused` is `no-home-exchange`. The other outcome methods of an evidence record refuse such a deal.
 
