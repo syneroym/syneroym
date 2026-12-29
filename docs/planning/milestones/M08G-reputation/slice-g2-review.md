@@ -451,7 +451,7 @@ Plan reviewed at `b435cedf`. The code facts are from `main` at `1d2557f8`. This 
 
 Reviewed at `16706190`. The base is `main` at `1d2557f8`. This is PR 1 of 2, the node work: steps S1 to S14. The Hub screens and the demo story (PR 2) are not in the diff and were not reviewed. Line numbers are at `16706190`.
 
-**Counts: 0 blockers, 2 major, 7 minor. 9 open.**
+**Counts: 0 blockers, 2 major, 7 minor. 0 open.**
 
 "A temporary test showed" means: a small test was written in this review, it showed the result, and it was removed again.
 
@@ -487,7 +487,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Mark a person as done only when the item goes into the answer. Add to `size` only what was added. Do the same in `add_evidence`, so that the two loops have one rule. Add the test above: every author on the page is in one of the two lists.
 
-*Status:* Open
+*Status:* Fixed (6c874abd). With the fix reverted, the new test fails: one author has no label and is not in `memberships_left_out`.
 
 #### R2 — major — A reader accepts an opinion of another deal as the "first version"
 
@@ -499,7 +499,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Compare `payload.agreement` of the first version with the current one in `earlier`, and fail the first version with `record-refused` when they differ. A first version that failed must not be used for the rating rule, as now. Add both cases to T17 or T19.
 
-*Status:* Open
+*Status:* Fixed (3b70e7a6). With the fix reverted, the new test fails: the first version about another deal is shown as `Checked`.
 
 #### R3 — minor — The signature limit counts too little for an opinion with a work step
 
@@ -511,7 +511,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Verify the presentation once, with the step in it. Or count the records twice when there is a step. Give the opinions of the largest-page test a step.
 
-*Status:* Open
+*Status:* Fixed (4de1101a). With the fix reverted, the new test fails: a read with 555 credentials is `Checked`. The two parity ceiling tests now use a work step.
 
 #### R4 — minor — `transaction.outcome` says "window-closed" for a deal that has no window
 
@@ -523,7 +523,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Leave out `first_write_until_secs` and `refused` when the deal has no home exchange. Use `now >= cap`. Test both.
 
-*Status:* Open
+*Status:* Fixed (fab7f340). With the fix broken, both new tests fail: a deal with no home exchange says `window-closed`, and at the second of the latest time the status does not say it.
 
 #### R5 — minor — A refused correction replaces the words that the exchange holds
 
@@ -535,7 +535,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Keep the words of the accepted version until the new one is accepted. For example, store the new words beside the old ones, and move them in `apply`. Then answer the words of `published_record_id`. The refused words can be a second field. Test a refused correction.
 
-*Status:* Open
+*Status:* Fixed (fab7f340). With the fix reverted, the new test fails: it shows the words of the refused version.
 
 #### R6 — minor — An opinion that arrives during an export is lost after the restore
 
@@ -547,7 +547,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Add the times row of the deal to the rows of each opinion key in `key_rows`, or only when the times section did not have it. `import` already keeps a row that exists. Test an opinion that is written between two parts.
 
-*Status:* Open
+*Status:* Fixed (1870b511). With the fix reverted, the new test fails with a missing `deal_times` row. One more case is in the [deferred backlog](../../deferred-backlog.md): an opinion of the second party for a deal whose times were already exported.
 
 #### R7 — minor — A closed deal with no complete report is checked again in every run, for ever
 
@@ -559,7 +559,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Skip a deal whose cap is over, before any signature check. Read the stored report before `load_deal`, and go on only when there is one that this node has not tried yet. Test that a deal older than the cap costs no check.
 
-*Status:* Open
+*Status:* Fixed (b53e3d47). With the fix reverted, the new test fails: the drive checks the two halves and gives a warning.
 
 #### R8 — minor — Four statements in the docs are wrong
 
@@ -576,7 +576,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Correct the four places.
 
-*Status:* Open
+*Status:* Fixed (4a81a4ed)
 
 #### R9 — minor — Some tests do not show what their names or the plan say
 
@@ -595,7 +595,7 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 *Fix.* Add a step to the first test, and rename the second one. Add the missing cases.
 
-*Status:* Open
+*Status:* Fixed (55a616e7). Each new case fails with its behaviour broken: a step is refused; a publication shows one second early (this needs both time checks broken); a repair does not empty the text; `exchange.info` names a stored opinion; an export skips the rest of a deal; an import drops the publication time.
 
 ### Notes, no item
 
