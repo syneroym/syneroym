@@ -219,6 +219,14 @@ async fn key_rows<H: AppHost>(
     if !with_texts {
         return Ok(rows);
     }
+    // An opinion can be written during an export, for a deal that was not here
+    // when the times were read. So each one brings the times of its deal.
+    if is_opinion_key(key) {
+        let deal_key = rows::deal_of_key(key);
+        if let Some(times) = store::read::<H, Value>(host, DEAL_TIMES, deal_key).await? {
+            rows.push((DEAL_TIMES, document(deal_key, &times)?));
+        }
+    }
     let list = if is_opinion_key(key) { OPINIONS } else { ROWS };
     if let Some(row_id) = row_id
         && let Some(row) = store::read::<H, Value>(host, list, &row_id).await?

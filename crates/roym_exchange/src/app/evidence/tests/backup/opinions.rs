@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use syneroym_roym_core::{
     deal::transition::CommitmentState,
-    method::exchange::reputation::ImportEvidenceInput,
-    reputation::records::WithdrawalLabel,
+    method::exchange::reputation::{ExportEvidenceInput, ImportEvidenceInput},
+    reputation::records::{WithdrawalLabel, deal_key},
     testing::deal::{DealFixture, OpinionOptions, record_id_of},
     transaction::DealRole,
 };
@@ -139,6 +139,53 @@ async fn an_export_of_more_than_one_part_gives_every_row_back() {
         differences(&everything(&exchange).await, &everything(&copy).await),
         Vec::<String>::new()
     );
+}
+
+/// A deal whose rows come after `key` in an export.
+async fn deal_after(exchange: &Exchange, key: &str) -> DealFixture {
+    loop {
+        let deal = exchange.deal().await;
+        if deal_key(&deal.agreement, &deal.author.did, &deal.counterparty.did).as_str() > key {
+            return deal;
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_opinion_written_between_two_parts_keeps_its_times() {
+    let exchange = Exchange::new();
+    for _ in 0..28 {
+        let deal = exchange.deal().await;
+        exchange.publish(&by_writer(&deal, 1)).await.unwrap();
+        exchange.write_opinion(&opinion(&deal, AUTHOR)).await.unwrap();
+    }
+    let ask = |cursor| ExportEvidenceInput { cursor };
+    let first = backup::export_evidence(&exchange.host, ask(None)).await.expect("a part");
+    let cursor = first.next_cursor.clone().expect("more than one part");
+    let after: Value = serde_json::from_str(&cursor).unwrap();
+    let late = deal_after(&exchange, after["key"].as_str().expect("past the times")).await;
+    let written = opinion(&late, AUTHOR);
+    exchange.write_opinion(&written).await.unwrap();
+
+    let mut parts = vec![first];
+    let mut next = Some(cursor);
+    while next.is_some() {
+        let part = backup::export_evidence(&exchange.host, ask(next)).await.expect("a part");
+        next = part.next_cursor.clone();
+        parts.push(part);
+    }
+    let copy = clean_copy(&exchange);
+    for part in &parts {
+        import(&copy, part).await;
+    }
+
+    assert!(copy.opinions().await.contains_key(&record_id_of(&written)));
+    assert_eq!(
+        differences(&everything(&exchange).await, &everything(&copy).await),
+        Vec::<String>::new()
+    );
+    let back = late.opinion_withdrawal(AUTHOR, WithdrawalLabel::ComplaintWithdrawn);
+    copy.withdraw(&back).await.expect("the new node has all it needs");
 }
 
 #[tokio::test]
