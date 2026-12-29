@@ -562,7 +562,7 @@ Reviewed at `b0b1f716`. The fixes are in `c90a3ecb`, `cc80c296`, `b51faec5` and 
 - Three more cases, as temporary tests in the copy, all passed: the part is closed and opened again during the first read; it is closed during **Look further**; the deal is drawn again during a **Check again** whose search fails.
 - Local, on the branch: Hub `npm test` 1 374 tests passed in 133 files. `tsc`, `check-change-docs` and the planning reference check are clean.
 - Sizes of the built files in this checkout, with `gzip -9`: main script 107 437 bytes (limit 108 500) and `outcome_panel` 7 886. `status.md` had 107 433 and 7 871, from before the last fix. I did not build them again.
-- CI on `b0b1f716` ([run](https://github.com/syneroym/syneroym/actions/runs/52448323663)) was not finished when this was written. The lints job had passed. The Rust test jobs and the Playwright job, which has the demo, were still running. So the demo is not proven after the fixes yet.
+- CI on `b0b1f716` ([run](https://github.com/syneroym/syneroym/actions/runs/52448323663)): the Playwright job passed with 86 and 4 tests and 26 demo tests, story 96 too. So the demo is proven after the fixes. The lints job and one of the six Rust test jobs had also passed when this was written. The other five were still running. The fixes change no Rust file.
 
 ### Small gaps, no finding
 
