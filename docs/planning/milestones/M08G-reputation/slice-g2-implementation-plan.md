@@ -79,8 +79,10 @@ For a developer:
 
 - `cargo nextest run -p syneroym-roym-exchange opinion` runs each window to its exact second, with
   the time given by the test.
-- `cargo nextest run -p syneroym-substrate --test roym_opinions_e2e` shows two real nodes: both
-  write, the seal opens, and a node sends its final proof by itself.
+- `cargo nextest run -p syneroym-substrate --test roym_opinions_e2e` shows two real nodes. In one
+  deal both write and the seal opens. In a second deal only the provider writes, and the other node
+  sends its final proof with no button. The test opens that deal once, so that it does not wait a
+  day for the first question.
 - `mise run demo` shows story 96: both people write, both opinions open, and one rating goes up. The
   last step, publication, needs 7 real days. No demo can show it, and the tests of the first bullet
   do.
@@ -166,9 +168,8 @@ RP-40 says that every later write of that signer is refused.
 - **(b) Accept only `exchange.report-final` from a removed signer (recommended).** It stores two
   times and shows nothing, so it cannot be used to publish. It helps only the honest other party.
 
-**Decided 2026-12-29, owner:** (b). Two details of it are open in the
-[plan review](slice-g2-review.md): P7, the certificate check in `report-final`, and P10, what
-happens to a sealed opinion when the owner removes its author.
+**Decided 2026-12-29, owner:** (b). D-G2-8 has the certificate check of `report-final`. D-G2-7 says
+what happens to a sealed opinion when the owner removes its author.
 
 **Q7. What happens when an author withdraws a sealed opinion?** The state table says: removed,
 nothing published. It does not say what the other party sees, or whether the seal opens.
@@ -222,8 +223,9 @@ show it on request. The showing is a contact answer, which is G3.
    higher one is better. The Hub shows "Bad", "Fair", "Good" and "No rating". The number is what is
    signed, so the words can change later.
 9. **Two opinions with no final proof stay closed to the public for up to a year.** The resolution
-   window then ends at the cap plus 7 days. This is the design (RP-20). So the Hub always shows the
-   date of publication, and says "at the latest" while a final proof can still make it earlier.
+   window then ends at the cap plus 7 days. This is the design (RP-20). So from the reveal on the
+   Hub shows the date of publication, and says "at the latest" while a final proof can still make
+   it earlier (D-G2-9).
 
 ### 2.3 Deviations the implementer writes
 
@@ -234,7 +236,7 @@ Write each one in the `## Deviations` section of the **RP doc**. All of them are
 - An answer to an opinion is text only (Q4).
 - "First version" means the version at the reveal (Q5).
 - A removed signer can send a final proof (Q6), and a withdrawn sealed opinion counts as written
-  (Q7).
+  (Q7). A sealed opinion that the owner of the exchange removed counts as written too (D-G2-7).
 - When the times of a deal are removed (D-G2-7).
 - `evidence_members_only` also applies to opinions (D-G2-6).
 - `exchange.evidence` has one more cursor and one more total (D-G2-10).
@@ -289,7 +291,7 @@ Everything that is not in this table stays the same. PR 1 is the node, and PR 2 
 | B10 | 1 | `exchange.export-evidence` and `.import-evidence` carry two new sections. The archive format of `roymctl roym backup` does not change ([backup.rs:255](../../../../apps/roymctl/src/commands/roym/backup.rs#L255)). | the owner of an exchange |
 | B11 | 1 | `exchange.send-reputation` accepts `opinion` and `final-proof` | `transaction` |
 | B12 | 1 | New local owner methods `exchange.read-opinion-state` and `exchange.deal-watches`; new sibling-only method `exchange.watch-deals` | the Hub, `transaction` |
-| B13 | 1 | `exchange.read-evidence` also answers checked opinions | the Hub |
+| B13 | 1 | `exchange.read-evidence` takes `opinions_cursor`, and also answers checked opinions, their totals and their next cursor | the Hub |
 | B14 | 1 | `exchange.drive` makes at most one state question in a run, within the 2 calls that the queue has today | nobody |
 | B15 | 1 | `transaction.write-opinion` and `transaction.delete-opinion` are new. `transaction.respond` and `.withdraw` accept `target: opinion`. | the Hub |
 | B16 | 1 | `transaction.outcome` also answers for a deal with no home exchange. Until now: `no-home-exchange`. Its `home_exchange` becomes optional, and it gets an `opinion` part. | the Hub |
@@ -297,6 +299,7 @@ Everything that is not in this table stays the same. PR 1 is the node, and PR 2 
 | B18 | 2 | The deal panel has an opinion part. It also shows for a deal with no home exchange, which today has only one line of text. | the person |
 | B19 | 2 | The list of records about a person also shows opinions | the person |
 | B20 | 2 | The publish form says when the owner of the exchange could not be checked. Two Hindi lines are corrected. | the person |
+| B21 | 1 | A backup of `exchange` or `transaction` that was made before G2 is refused, because its schema version is 14. `exchange.import-evidence` answers `bundle-version`. The other two imports answer a message that names both versions. The PR text says so. | the owner of a node |
 
 What stays: the wire form of `evidence`, `response`, `withdrawal` and `exchange-receipt`; the first
 answer to a new record (`retry-later`, `receipt-pending`); the `600` calls an hour for one caller,
@@ -327,10 +330,24 @@ Its hidden `data` stays hidden.
 No query on the public evidence rows can then find a sealed opinion by mistake. The other
 collections are shared: `evidence_keys`, `evidence_records` (the signed texts) and
 `evidence_replaced`. `DealRecord`
-([rows.rs:48](../../../../crates/roym_exchange/src/app/evidence/rows.rs#L48)) gets a `target`, and
-its `key()` ends in `:opinion` for an opinion. So the removal of an evidence record never removes
-the opinion of the same deal. `Kind::Evidence` is renamed to `Kind::Record`, because it now means
-"the record itself". `commit`, `claim`, `repair` and `receipts` are used as they are.
+([rows.rs:48](../../../../crates/roym_exchange/src/app/evidence/rows.rs#L48)) gets a `target`. For
+an opinion its `key()` is `{deal}:opinion:{publisher}`. So the removal of an evidence record never
+removes the opinion of the same deal.
+
+The word `opinion` must be before the publisher, not after it. The export walks the key rows in the
+order of their ids, and goes on after the last key of a part
+([backup.rs:112](../../../../crates/roym_exchange/src/app/evidence/backup.rs#L112)). So the rows of
+one key must be next to each other, and never between the rows of another key. Every publisher is a
+DID that starts with `did:`, so all opinion keys of a deal sort after all its evidence keys. With
+`:opinion` at the end, the two kinds would mix, and an export of more than one part could lose an
+opinion with no error.
+
+The export and the import get a section for `opinions`. `key_rows` and `parse_part` read and check
+the list row in the collection of its key: `opinions` for an opinion key, and `evidence` for the
+others.
+
+`Kind::Evidence` is renamed to `Kind::Record`, because it now means "the record itself". `claim` is
+used as it is. `commit`, `repair` and `receipts` need the changes of D-G2-21 and D-G2-8.
 
 **D-G2-3. One row holds the times of a deal.** Collection `deal_times`, row id = deal key.
 
@@ -342,12 +359,15 @@ the opinion of the same deal. `Kind::Evidence` is renamed to `Kind::Record`, bec
 | `quote_author_final_at_secs`, `counterparty_final_at_secs` | the first complete final snapshot from that party. For the quote author, from anyone. |
 | `final_signed_at_secs` | the smallest signing time of the final snapshots seen |
 | `quote_author_wrote_at_secs`, `counterparty_wrote_at_secs` | the first write of any kind by that party, not a final proof |
-| `quote_author_final_proof_id`, `counterparty_final_proof_id` | the first final proof of that party |
+| `quote_author_final_proof`, `counterparty_final_proof` | the first final proof of that party: `record_id`, `received_at_secs` and the signed `receipt`, empty until the drive signed it (D-G2-8) |
+| `quote_author_unsigned`, `counterparty_unsigned` | 1 while that receipt is empty. Both have an index. |
 
 The time of an opinion is **not** here. It is read from the opinion's own row, so it is stored in
 one place only. An opinion that was withdrawn while sealed keeps its list row, with no text and no
-publication time, so its time still counts. A function `times::load` builds the `DealTimes` of G1a
-from this row and the two opinion rows. The rules of `windows.rs` are not written a second time.
+publication time, so its time still counts. So does a sealed opinion that the owner of the exchange
+removed (D-G2-7). A function `times::load` builds the `DealTimes` of G1a from this row and the two
+opinion rows, also the rows marked `removed`. The rules of `windows.rs` are not written a second
+time.
 
 **D-G2-4. The order of a write, and what a crash leaves.** `write_opinion` runs in this order:
 
@@ -358,9 +378,15 @@ from this row and the two opinion rows. The rules of `windows.rs` are not writte
 5. `settle`: compute the publication time and store it on both opinion rows of the deal;
 6. the answer.
 
-`settle` also runs on the no-op path. A sender always sends the same envelope at least twice,
-because the first answer is `receipt-pending`. So a crash between 4 and 5 is healed by the next
-send. When both opinions arrive at the same moment, each `settle` runs after its own row is written,
+**Every write that can change the times row calls `settle`:** `write-opinion`, `report-final`,
+`publish-evidence`, `respond` and `withdraw`. A final proof, or a final snapshot in an evidence
+record, sets `final_at`, and that makes the resolution window end earlier. Without `settle` the
+stored time would stay at the cap, and the opinions would stay closed to the public for up to a
+year. `settle` writes only on opinion rows that hold text and are not marked `removed`.
+
+`settle` also runs on the no-op path of all five writes. A sender always sends the same envelope at
+least twice, because the first answer is `receipt-pending`. So a crash between 4 and 5 is healed by
+the next send. When both opinions arrive at the same moment, each `settle` runs after its own row is written,
 so the later one sees both. All steps take one `now`, read once by the handler.
 
 **D-G2-5. The state is computed; one time is stored for the public queries.** `publish_at_secs` on
@@ -371,9 +397,15 @@ matches. No timer is needed. Later writes can only move this time earlier, and n
 because every new time that enters the formula is "now". A property test checks this over random
 orders of writes.
 
-There are two locks. Before the public read puts an opinion into an answer, it also computes the
-state from the times row, and leaves the opinion out when the state is not `published`. A wrong
-stored value then hides an opinion. It never shows one.
+There are two locks for the records. Before the public read puts an opinion into an answer, it also
+computes the state from the times row, and leaves the opinion out when the state is not
+`published`. A wrong stored value then hides an opinion. It never shows its text or its rating.
+
+The counts have only one lock. `opinion_totals` and `counterparty-sets` are database counts over the
+stored `publish_at_secs`. A stored value that is too early would count a sealed opinion, with its
+rating. So they depend on `settle` being right, and T4, T7 and T12 check it. The public read has an
+inner function that takes `now`, as the new handlers do (2.2, point 2), so that a test can read at a
+given time.
 
 **D-G2-6. The checks of `write-opinion`, in order.** The codes that exist are reused.
 
@@ -408,17 +440,38 @@ apart from evidence.
   the signed halves.
 - The row of an opinion that was withdrawn while sealed has no publication time. It is removed when
   the cap plus 7 days has passed. Its key row stays as the marker.
+- `exchange.remove-signer` also takes away a sealed opinion of that signer: the text is deleted, the
+  row is marked `removed`, and its publication time is cleared. As for a withdrawn one (Q7), **it
+  counts as written**. So the other party's opinion opens when it arrives, or at once if it is
+  there. It does not wait for the cap for a person who can no longer write. The other party is told
+  that the opinion is not there any more (D-G2-9). The public sees nothing about it, also no
+  "removed by the owner" marker. The row is removed as the row of a withdrawn one.
 - So the times do go with the other records (RP-46), and `seen_at` is never removed while it can
   still matter.
 
-**D-G2-8. The final proof stores times and a receipt, never the presentation.** The receipt needs a
-row in `evidence_records`, because the drive signs from there. That row has an empty `envelope`. It
-has no key row, so `export-evidence`, which walks the key rows, never sees it. A second final proof
-of the same party gets the receipt of the first one. The sender accepts it, as it does for a second
-withdrawal
-([reputation_sends.rs:331](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L331)).
-`report-final` runs publish checks 1 to 6, needs a complete final snapshot (`snapshot-incomplete`),
-and answers `agreement-unknown` when there is no times row. It takes no daily count.
+**D-G2-8. The final proof stores times and a receipt, never the presentation.** Both are in the
+times row (D-G2-3). There is no row in `evidence_records`, no key row and no list row. So the
+receipt is in the export with the times row, and is removed only with that row. Retention of an
+evidence record cannot remove it.
+
+- `report-final` runs publish checks 1 to 6, needs a complete final snapshot
+  (`snapshot-incomplete`), and answers `agreement-unknown` when there is no times row. It takes no
+  daily count.
+- The daily count is where the other writes check that the exchange can sign
+  ([limits.rs:54](../../../../crates/roym_exchange/src/app/evidence/limits.rs#L54)). So
+  `report-final` calls `require_signing` itself, before it stores. An exchange with no usable
+  certificate then stores nothing.
+- The first answer is `receipt-pending`. `receipts::sign_pending` also signs the receipts that wait
+  in the times rows. It asks for each of the two `unsigned` flags. There is one flag for each
+  party, so that signing one receipt cannot clear the flag of a proof that arrives at the same
+  moment.
+- The `subject_did` of this receipt is the **signer** of the final proof, as for a response.
+- A second final proof of the same party gets the receipt of the first one. The sender accepts it,
+  as it does for a second withdrawal
+  ([reputation_sends.rs:331](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L331)),
+  but `already_withdrawn` stays false.
+- The receipt cannot be missing while the times row is there. When the row is gone, all windows of
+  the deal are closed (D-G2-7), and `agreement-unknown` is the right answer.
 
 **D-G2-9. `exchange.opinion-state`.** The request is an `opinion-state-request` signed by a party.
 Checks: the envelope; `exchange` is this exchange; `caller` is the verified caller, or this service
@@ -427,14 +480,24 @@ itself for a call inside the node; at most 5 minutes old (`request-expired`). Th
 
 - `state`: `unknown`, `sealed`, `revealed` or `published`. For `unknown` there is no other field. A
   person who is not a party also gets `unknown`, so the answer does not say that the deal is here.
-- `other_wrote`, and from the reveal on `other_withdrew_sealed`.
-- `window_ends_at_secs`, and `window_set_by`: `final-proof` or `cap`. Also `reveal_at_secs` and
-  `publish_at_secs`, when they are in the past or can no longer change.
+- `other_wrote`, and from the reveal on `other_withdrew_sealed` and `other_removed_sealed`.
+- `window_ends_at_secs`, and `window_set_by`: `final-proof` or `cap`. Also `reveal_at_secs`, when it
+  is in the past or can no longer change.
+- From the reveal on, always `publish_at_secs`: the latest possible date of publication. With it
+  `publish_may_move_earlier`, true while the exchange has no final snapshot from either party.
+  Later writes can only move the date earlier (D-G2-5). Before the reveal there is no date.
 - `mine` and `theirs`, only from the reveal on. Each is an `OpinionItem`: the current version, the
   first version when it was revised, the response, the withdrawal and the times.
 
 While sealed, the answer never says that `theirs` is an *opinion*. `other_wrote` is also true for an
 evidence record.
+
+One answer is at most `MAX_STATE_ANSWER_BYTES`, 512 KiB, a constant in `roym_core`. It holds at most
+four signed versions of 64 KiB each, with their answers, and JSON escaping makes them longer. The
+reader on the party's node and the drive use this limit, not the 256 KiB of the other calls of the
+drive
+([reputation_sends.rs:53](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L53)).
+A test at the exchange builds the largest records and checks that the answer stays under it.
 
 **D-G2-10. The public read is one method with two lists.** `exchange.evidence` with no cursor
 answers the first page of both lists. With `cursor` it answers only evidence, with `opinions_cursor`
@@ -443,6 +506,15 @@ method keeps G4 simple: a forwarded read is then one call and one permit. `opini
 `{ opinions, withdrawn, rated_0, rated_1, rated_2, unrated }`. The totals are in the first page and in
 every later one, as today. An opinion withdrawn after the reveal still counts, and also counts in
 `withdrawn`.
+
+`limit` applies to each list by itself. One page holds at most `limit` evidence records and at most
+`limit` opinions: 20 by default, at most 50 (RP-10). The byte budget can cut a page earlier.
+
+The Hub does not call the wire method. It calls `exchange.read-evidence`, whose input refuses
+unknown fields. So that method gets `opinions_cursor` in its input, and `opinions`, `opinion_totals`
+and `next_opinions_cursor` in its answer. It passes them to the exchange and back. It refuses a page
+with more than 50 opinions (`evidence-answer-too-large`), as it does for evidence. The Hub keeps two
+cursors, and a read by `record_ids` sends the cursor of the list that holds the record.
 
 **D-G2-11. The labels are computed by the reader.** The exchange gives the raw times: when the first
 version arrived, `final_at` and the signing time of the final snapshot. A pure function in
@@ -471,8 +543,10 @@ last answer without texts, and `final_proof_wanted`.
   this node, it calls the handler in the process, as other reads do
   ([reputation_client.rs:12](../../../../crates/roym_exchange/src/app/reputation_client.rs#L12)).
 
-The drive asks at most one due watch in a run, after the sends, and only when a call of
-`CALLS_PER_DRIVE` is left. The schedule is the one of the RP doc: first after 0 to 24 hours, then
+The drive asks at most one due watch in a run. Normally it asks after the sends, and only when a
+call of `CALLS_PER_DRIVE` is left. A watch that is more than a day late takes its call **before**
+the sends, also the owed call at the start of a drive. So sends that are due in every run cannot
+stop all questions. The call uses the answer limit of D-G2-9. The schedule is the one of the RP doc: first after 0 to 24 hours, then
 daily for 14 days, then weekly until the cap. After the own final proof: daily until the own window
 ends. The first delay comes from a hash of the agreement id and the owner's DID. The guest has no
 random source here, and the two parties get different delays. A failed call moves the next time by
@@ -485,15 +559,19 @@ come back.
 **D-G2-14. The final proof is signed by `transaction`.** A new `OutcomeKind::FinalProof` uses the
 `outcomes` collection. Its first state is a new `OutcomeState::Watching`. On each drive:
 
-1. For each ended deal with a home exchange and no such row, create one. Ended means that the final
-   snapshot is complete, not only that the state is terminal: a deal that never formed has nothing
-   to report. The drive already loads all agreements
-   ([drive.rs:204](../../../../crates/roym_transaction/src/app/drive.rs#L204)), so this needs no
-   second scan.
-2. Send the `Watching` rows to `exchange.watch-deals`, 100 at a time.
-3. For each answer with `final_proof_wanted`, sign the final proof and queue it with
+1. The drive already loads all agreements in `collect_candidates`
+   ([drive.rs:204](../../../../crates/roym_transaction/src/app/drive.rs#L204)), but it keeps only
+   the conversations of the deals that are not ended. Change it so that it also gives the loaded
+   rows to this step. There is no second scan.
+2. Each run takes at most 100 ended deals with a home exchange, from a new cursor in `DriveState`,
+   as `timed_cursor` does for conversations. The next run takes the next 100. So 1 000 ended deals
+   cost one sibling call in a run, and each deal gets its turn every ten runs.
+3. For each of them with no `FinalProof` row, create one. Ended means that the final snapshot is
+   complete, not only that the state is terminal: a deal that never formed has nothing to report.
+4. Send the `Watching` rows of these 100 to `exchange.watch-deals`, in one call.
+5. For each answer with `final_proof_wanted`, sign the final proof and queue it with
    `sign_and_queue`. At most 5 in one run.
-4. When a watch ended with nothing wanted, close the row, so it is not asked again.
+6. When a watch ended with nothing wanted, close the row, so it is not asked again.
 
 A restore keeps a `Watching` row. It sets a final proof that was on its way back to `Watching`, not
 to `send-lost`: no person would sign a new one.
@@ -555,8 +633,15 @@ What the texts must say:
 - In the publish form, when the person ticks "I did not receive this" and has written no opinion:
   "You can write your opinion first. The other person can read this list at once, and can then write
   about you." An evidence record is public at once, and an opinion is not.
-- When the other party wrote: the sentence of the RP doc, with the date. When fewer than 2 days are
-  left: a warning.
+- When the other party wrote, and the exchange accepted this node's final proof: the sentence of the
+  RP doc, with the date. When the other party wrote and no final proof of this node was accepted:
+  "<name> wrote about this deal at <exchange>. Your window to write ends on <date>." No final proof
+  is sent when the person's window already ends by a final snapshot, so the first sentence would not
+  be true then. When fewer than 2 days are left: a warning.
+- From the reveal on: the date of publication, with "at the latest" while
+  `publish_may_move_earlier` is true.
+- When the owner of the exchange removed the other's sealed opinion: "The exchange's owner removed
+  their opinion before anyone read it."
 - When the first write is no longer possible: the reason. The Hub offers it for 14 days after the
   signing time of the final snapshot, or longer when the other party wrote. `transaction.outcome`
   gives this time.
@@ -570,6 +655,42 @@ nothing: `exchange.evidence` (records, totals, both cursors, memberships),
 subject, a stranger and a wrong caller, the refusals of `respond` and `withdraw`, and the "removed
 by the owner" marker. Known and stated: the subject learns that the author wrote *something*, and
 the owner of the exchange can read their own database.
+
+**D-G2-21. How the store takes the target.** The store code is written for the evidence collection
+only: `write_row` reads and writes `ROWS` and takes a first row from `Fields::first_row`, `row`
+returns an `EvidenceRow`, and `repair` checks a stored record and its answer as evidence
+([store.rs:296](../../../../crates/roym_exchange/src/app/evidence/store.rs#L296)). There is one
+`commit` and one `repair` for both targets. No second copy.
+
+- The `target` of `DealRecord` chooses the list collection (`ROWS` or `OPINIONS`) and the key form.
+- `write_row` and `repair` read a listed row through a small type that has only the columns both
+  collections share: `removed`, `record_id`, `response_record_id` and `withdrawal_record_id`.
+  `current_id` moves to it. `store::row` stays for the readers of evidence.
+- `Fields` gets the variant `Opinion`. `first_row` answers a JSON value, so `write_row` does not
+  need the row type.
+- An opinion row uses the same column names for its answer and its withdrawal. So
+  `Fields::Response` and `Fields::Withdrawal` patch both collections as they are.
+- What a repair builds again, and how it checks a stored text:
+
+| Stored record | Checks in `stored_fields` |
+| --- | --- |
+| opinion | `open_opinion` and the check of its presentation, then D-G2-12 for `first_record_id` |
+| answer to an opinion | `open_response` only. It carries no proof of the deal (D-G2-17). |
+| withdrawal of an opinion | `open_withdrawal` |
+| the three evidence kinds | as today |
+
+- The other places that read only `evidence` today:
+
+| Place | What it does for opinions |
+| --- | --- |
+| `stored_evidence` | stays as it is. A new `stored_opinion` serves `respond` and `withdraw`, with D-G2-17. |
+| the retention pass | the evidence pass stays. A second pass removes opinions and times (D-G2-7). |
+| `clear_signer` | also clears the signer's opinions and their answers to opinions (D-G2-7) |
+| `require_room` | evidence stays. Opinions are counted apart, in `OPINIONS` (D-G2-6). |
+| the export and the import | a section of their own (D-G2-2) |
+
+`store.rs` has 423 lines. Put the parts that only opinions need in `store/opinion.rs`. If `store.rs`
+passes 600 lines, move `repair` and `follow` to `store/repair.rs`.
 
 ## 6. Step-by-step changes
 
@@ -597,26 +718,30 @@ for the new records. Tests T1 to T4.
 
 **S2. Method types.** New file `crates/roym_core/src/method/exchange/opinions.rs`: `OpinionItem`,
 `OpinionTotals`, `OpinionStateInput`, `OpinionStateOutput`. `EvidenceInput` and `EvidenceOutput` get
-the new fields with `serde(default)`.
+the new fields with `serde(default)`. `ReadEvidenceInput` gets `opinions_cursor`, and
+`ReadEvidenceOutput` gets `opinions`, `opinion_totals` and `next_opinions_cursor` (D-G2-10).
+`opinions.rs` also has the type of one checked opinion and `MAX_STATE_ANSWER_BYTES`.
 
 **S3. Rows and times.** `evidence/rows.rs`: `target`, `Kind::Record`, `OPINIONS`, `DEAL_TIMES`. New
 `evidence/opinion_rows.rs` and `evidence/times.rs`. The three existing writes call `times::note`.
 `commit` takes `now`. `SCHEMA_VERSION` 15. All G1b tests still pass with no change in what they
 expect.
 
-**S4. Writing.** New `evidence/write_opinion.rs`, with D-G2-4 to D-G2-6 and D-G2-12. `store.rs`:
-`Fields` for opinions, and the rule for the kept text. The table in `api.rs`, `WIRE_REACHABLE`.
-Tests T5 to T8.
+**S4. Writing.** New `evidence/write_opinion.rs`, with D-G2-4 to D-G2-6 and D-G2-12. `store.rs` and
+`store/opinion.rs`: D-G2-21, and the rule for the kept text. The three existing writes call
+`settle` after `times::note`, also on their no-op paths (D-G2-4). The public read gets its inner
+function that takes `now`. The table in `api.rs`, `WIRE_REACHABLE`. Tests T5 to T8.
 
-**S5. Final proof and state.** New `evidence/report_final.rs` and `evidence/opinion_state.rs`. Tests
-T9, T10.
+**S5. Final proof and state.** New `evidence/report_final.rs` and `evidence/opinion_state.rs`.
+`receipts.rs` also signs the receipts in the times rows (D-G2-8). Tests T9, T10.
 
 **S6. Answer and withdrawal.** `respond.rs` and `withdraw.rs` go by `target`. Keep the evidence path
 as it is, and put the opinion path in its own function. Test T11.
 
 **S7. Public read, sets, removal, retention, backup.** `read.rs`, `sets.rs`, `limits.rs`,
 `remove.rs`, `retention.rs`, `backup.rs` (401 lines: put the new sections in `backup/times.rs`). The
-export writes the times first, then the keys. If an import stops in the middle, an opinion without
+new sections are `deal_times` and `opinions` (D-G2-2). The export writes the times first, then the
+keys. If an import stops in the middle, an opinion without
 times is hidden, not shown. Tests T12 to T15.
 
 **S8. Checkpoint: parity and shapes for part 1**, the developer guide for the wire methods,
@@ -625,15 +750,18 @@ the architecture text for the exchange, the RP rows that are fully met. Then `mi
 #### Part 2: the party's own node
 
 **S9. Sending.** `reputation_client/sends.rs`: `SendKind::Opinion` and `SendKind::FinalProof` in
-`method()` and `open()`. `drive/reputation_sends.rs`: `write_here`, and `checked_receipt` for a
-second final proof. Test T16.
+`method()` and `open()`. The `subject_did` that `open()` expects for a final proof is its signer.
+`drive/reputation_sends.rs`: `write_here`, and `checked_receipt` accepts the earlier receipt for a
+second final proof and leaves `already_withdrawn` false (D-G2-8). Test T16.
 
 **S10. State and watch.** New `reputation_client/opinion_state.rs`, `reputation_client/watches.rs`,
 `drive/watches.rs`. The rows in `api.rs`, and the two owner methods in the router
 ([router.rs:102](../../../../crates/roym_core/src/router.rs#L102)). Tests T17, T18.
 
 **S11. Reading opinions.** `reputation_client/read/check.rs` is 285 lines: put the opinion part in
-`read/opinions.rs`. It also checks that a revised rating is not lower than the first one. Test T19.
+`read/opinions.rs`. It also checks that a revised rating is not lower than the first one. `page_of`
+in `read.rs` passes `opinions_cursor` to the exchange, gives the totals and the next cursor back,
+and checks the size of the opinion page (D-G2-10). Test T19.
 
 **S12. Writing in `transaction`.** New `outcome_ops/opinion.rs` and `outcome_ops/final_proof.rs`.
 `state.rs` (327 lines): the new kinds and states. `collect.rs`: `load_deal` gives an optional home
@@ -641,8 +769,9 @@ exchange, and the evidence path refuses a missing one with the same code as toda
 opinion part. `backup.rs`. `api.rs`. `app.rs` has 745 lines: add nothing there but the version.
 **Measure the WASM after this step.** Tests T20 to T22.
 
-**S13. The drive of `transaction`** with D-G2-14. Put it in `outcome_ops/final_proof.rs`, with one
-call in `drive.rs`. Test T23.
+**S13. The drive of `transaction`** with D-G2-14. Put it in `outcome_ops/final_proof.rs`. In
+`drive.rs`: `collect_candidates` gives its loaded agreements to it, and `DriveState` gets the new
+cursor. Test T23.
 
 **S14. Two real nodes.** New `crates/substrate/tests/roym_opinions_e2e.rs`. Move the shared helpers
 of `roym_evidence_e2e.rs` to `tests/common`, do not copy them. Test T24. Then parity, shapes, docs,
@@ -657,7 +786,7 @@ the hook-point test. Test T25.
 `agreement_panel.ts`, the line on a closed deal. Tests T26, T27.
 
 **S17. The list** `evidence_list.ts` shows both kinds, and "low ratings first" beside "disputed
-first". Test T28.
+first". It keeps one cursor for each list (D-G2-10). Test T28.
 
 **S18. Two gaps from G1c.** The publish form uses the "could not be checked" line of
 `home_notice.ts`. The Hindi lines `record-removed` and `record-failed-check` agree with a feminine
@@ -697,29 +826,29 @@ tests that passed without their rule.
 | T4 | same | the property of D-G2-5: over random orders of writes, the publication time never moves later and never into the past |
 | T5 | `roym_exchange` `evidence/tests/opinions/write.rs` | every code of D-G2-6, in that order; the same envelope uses no daily count |
 | T6 | `opinions/windows.rs` | RP-17 with given times: a deal first uploaded after years; a first opinion 15 days after the final snapshot, with and without a write of the other party |
-| T7 | `opinions/reveal.rs` | both write; one writes and the other's window ends; only one party ever sends a final proof; two new keys with the same agreement id open no seal |
+| T7 | `opinions/reveal.rs` | both write; one writes and the other's window ends; only one party ever sends a final proof; two new keys with the same agreement id open no seal. Both write with no final snapshot, then one final proof arrives: a read with `exchange.evidence` at a given time shows both opinions 7 days after `final_at`, not one second before. |
 | T8 | `opinions/crash.rs` | stop after each store call of a write, send again, and get the same rows as without the stop; the kept first version too |
-| T9 | `evidence/tests/report_final.rs` | an unknown agreement stores nothing; no presentation is stored; the second one gets the first receipt; a removed signer is accepted; a proof from the counterparty also starts the 14 days of the quote author, and a proof from the quote author does not start those of the counterparty |
+| T9 | `evidence/tests/report_final.rs` | an unknown agreement stores nothing; no presentation is stored; the second one gets the first receipt; an exchange with no usable certificate stores nothing; a removed signer is accepted; a proof from the counterparty also starts the 14 days of the quote author, and a proof from the quote author does not start those of the counterparty |
 | T10 | `evidence/tests/opinion_state.rs` | a wrong caller, a wrong exchange, 5 minutes and one second, a stranger, each state |
 | T11 | `opinions/closing.rs` | an answer before and after the reveal, with records; a withdrawal in each state; every new opinion after it is refused |
-| T12 | `opinions/sealed.rs` | the walk of D-G2-20; also with a wrong `publish_at_secs` in the row |
+| T12 | `opinions/sealed.rs` | the walk of D-G2-20. Also, for the records of `exchange.evidence` only, with a wrong `publish_at_secs` in the row (D-G2-5). |
 | T13 | `opinions/read.rs` | two cursors, the byte budget with the largest records, totals, the first version |
-| T14 | `opinions/remove.rs` | removal and retention; an evidence record that expires does not touch a sealed opinion or its times |
-| T15 | `evidence/tests/backup.rs` | export and import with a sealed, a revealed, a withdrawn and a published opinion; an import that stops in the middle |
-| T16 | `drive/reputation_sends/tests.rs` | both new kinds are sent; the receipt of a second final proof |
-| T17 | `reputation_client/opinion_state/tests.rs` | a changed exchange: an opinion of another deal, a wrong author, a lower rating than the first one, an answer that is too large |
-| T18 | `drive/watches/tests.rs` | the schedule; two parties get different first delays; a failed call; the end of a watch |
+| T14 | `opinions/remove.rs` | removal and retention; an evidence record that expires does not touch a sealed opinion or its times; a removed signer's sealed opinion counts as written, the other party's opinion opens, `opinion-state` says `other_removed_sealed`, and the public sees nothing about it |
+| T15 | `evidence/tests/backup.rs` | export and import with a sealed, a revealed, a withdrawn and a published opinion; an import that stops in the middle. An export of more than one part, where the part ends between the evidence record and the opinion of one publisher: the rows before the export and after the import are counted and equal. Export, import, send the same final proof again, and get its receipt. |
+| T16 | `drive/reputation_sends/tests.rs` | both new kinds are sent; the receipt of a final proof names the signer; the receipt of a second final proof is accepted, and `already_withdrawn` stays false |
+| T17 | `reputation_client/opinion_state/tests.rs` | a changed exchange: an opinion of another deal, a wrong author, a lower rating than the first one, an answer over `MAX_STATE_ANSWER_BYTES`. The largest answer of a real exchange is read. |
+| T18 | `drive/watches/tests.rs` | the schedule; two parties get different first delays; a failed call; the end of a watch; with two sends due in each run, a watch that is more than a day late is still asked |
 | T19 | `read/tests.rs` | opinions are checked; more than 560 signatures |
 | T20 | `roym_transaction` `tests/outcome/opinion.rs` | write, revise, a step, an opinion on its way, the kept opinion, delete |
 | T21 | `tests/outcome/status.rs` | the opinion part, also when the node can no longer sign, and with no home exchange |
 | T22 | `tests/outcome/sends.rs` | the backup and the restore of each state |
-| T23 | `tests/outcome/final_proof.rs` | one row for each ended deal; no row for a deal that never formed or has no home exchange; at most 5 signatures in a run |
-| T24 | `roym_opinions_e2e.rs`, two nodes | both write, the seal opens; the final proof is sent with no button; a backup of the exchange. **Owner signing works only on real nodes; the parity tests hide a fault here.** |
+| T23 | `tests/outcome/final_proof.rs` | one row for each ended deal; no row for a deal that never formed or has no home exchange; at most 5 signatures in a run; with more than 100 ended deals, a run takes at most 100, and later runs reach all of them |
+| T24 | `roym_opinions_e2e.rs`, two nodes | Deal 1: both write after the work ended, the seal opens, and each reads the other's opinion. No final proof is needed here. Deal 2: only the quote author writes. The other node's `transaction.drive` creates the watch, the test calls `exchange.read-opinion-state` there (what a person who opens the deal does), the next `transaction.drive` signs the final proof, and the test waits for "accepted". Also a backup of the exchange. **Owner signing works only on real nodes; the parity tests hide a fault here.** |
 | T25 | Hub `opinion_card.test.ts`, `shop/hook_points.test.ts` | the card; the four hook-point cases that the other texts have |
-| T26 | Hub `opinion_part.test.ts` | each state; a form stays open after a redraw and after a failed read |
+| T26 | Hub `opinion_part.test.ts` | each state; a form stays open after a redraw and after a failed read; the date of publication with and without "at the latest"; both sentences for "the other party wrote"; the removed sealed opinion |
 | T27 | Hub `opinion_form.test.ts` | bytes, language, the offered ratings, the warnings |
-| T28 | Hub `evidence_list.test.ts` | both kinds, "low ratings first", an opinion listed twice |
-| T29 | Parity, scenarios 352 to 355 | write and state; revise and answer; the public read of seeded published rows; `transaction.write-opinion` and the kept opinion |
+| T28 | Hub `evidence_list.test.ts` | both kinds, "low ratings first", an opinion listed twice; two pages of opinions, and a read by id on the second page |
+| T29 | Parity, scenarios 352 to 356 | write and state; revise and answer; the public read of seeded published rows; `transaction.write-opinion` and the kept opinion; a stored watch that is already due, so that `exchange.drive` asks and sets `final_proof_wanted` |
 | T30 | `method_contract/shapes_opinions.rs` (new) | the shape of every new answer. `contract.rs` has 775 lines: add nothing there. |
 | T31 | the WASM ceiling test beside `read_evidence_ceiling.rs` | the largest page with both lists stays under 70 % of the instruction limit |
 
@@ -755,9 +884,9 @@ check-roym-deps`, `cargo dupes report` filtered to the changed files, and `pytho
 | `roym_transaction/src/app.rs` | 745 | the version only |
 | `roym_transaction/src/app/backup.rs` | 693 | nothing |
 | `roym_web/tests/method_contract/contract.rs` | 775 | nothing |
-| `roym_exchange/src/app/evidence/store.rs` | 423 | the opinion `Fields`; move `repair` and `follow` to `store/repair.rs` if it passes 600 |
+| `roym_exchange/src/app/evidence/store.rs` | 423 | the target of D-G2-21; the opinion parts go in `store/opinion.rs`; move `repair` and `follow` to `store/repair.rs` if it passes 600 |
 | `roym_exchange/src/app/evidence/backup.rs` | 401 | a sibling file |
-| `roym_core/src/method/exchange/reputation.rs` | 334 | four fields; the rest in `opinions.rs` |
+| `roym_core/src/method/exchange/reputation.rs` | 334 | the new fields; the rest in `opinions.rs` |
 | `roym_web/ui/src/reputation/outcome_panel.ts` | 418 | one call to `opinion_part.ts` |
 
 | Component | Now (local build) | Estimate | Stop |
@@ -820,7 +949,8 @@ and add RP-46 to its line. All four docs stay `draft`, because each has rows tha
 1. Every row of 3.1 that says "met" has a test name in its Test cell.
 2. T12 passes: no public answer shows anything about a sealed or revealed opinion.
 3. T4 passes: publication never moves into the past.
-4. T24 passes on two real nodes: the seal opens, and a final proof is sent without a button.
+4. T24 passes on two real nodes: the seal opens when both write. After only one party wrote, the
+   other node sends its final proof without a button.
 5. An exchange with opinions in every state survives `roymctl roym backup` and a restore on a clean
    node.
 6. Every refusal code of the three new methods has words in English and Hindi.
