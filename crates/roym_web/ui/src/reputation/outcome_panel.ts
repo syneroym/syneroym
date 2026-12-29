@@ -18,7 +18,11 @@ import { kindWords } from "./record_words";
 import { answerForm } from "./response_form";
 import type { OutcomeKind, OutcomeStatus, OutcomeStatusOutput, OutcomeWriteOutput } from "./types";
 
-type Read = Search | { state: "failed"; message: string };
+/// A search as the part shows it. `reading` and `error` belong to looking
+/// further from a search that has found nothing yet.
+type Read =
+  | (Search & { reading?: boolean; error?: string })
+  | { state: "failed"; message: string };
 
 interface Loaded {
   status: OutcomeStatusOutput;
@@ -259,15 +263,29 @@ function describeIn(input: OutcomeInput) {
   return (id: string) => input.commitments.find((c) => c.id === id)?.description;
 }
 
-/// Continues a search that stopped at its page limit.
-function lookFurther(state: DealState, loaded: Loaded, side: "mine" | "theirs"): HTMLElement {
-  return button(t("outcome-look-further"), "outcome-look-further", async () => {
-    const earlier = loaded[side];
-    const asked = searchInputs(state.input, loaded.status)[side];
-    if (!asked || earlier?.state !== "not-found") return;
-    loaded[side] = await search({ ...asked, cursor: earlier.cursor, removedAt: earlier.removedAt });
-    draw(state);
+/// Continues a search that stopped at its page limit. A read that fails keeps
+/// the place it started from: the pages before it need not be read again.
+async function readFurther(state: DealState, loaded: Loaded, side: "mine" | "theirs") {
+  const earlier = loaded[side];
+  const asked = searchInputs(state.input, loaded.status)[side];
+  if (!asked || earlier?.state !== "not-found") return;
+  loaded[side] = { ...earlier, reading: true, error: undefined };
+  draw(state);
+  const next = await search({ ...asked, cursor: earlier.cursor, removedAt: earlier.removedAt });
+  loaded[side] = next.state === "failed" ? { ...earlier, error: next.message } : next;
+  draw(state);
+}
+
+/// The button that reads further, and why the last try failed.
+function lookFurther(state: DealState, loaded: Loaded, side: "mine" | "theirs"): HTMLElement[] {
+  const read = loaded[side];
+  if (read?.state !== "not-found") return [];
+  const further = button(t("outcome-look-further"), "outcome-look-further", () => {
+    void readFurther(state, loaded, side);
   });
+  further.disabled = read.reading === true;
+  if (!read.error) return [further];
+  return [further, text("p", read.error, "error-text outcome-read-failed")];
 }
 
 /// The lines for a search that found no record. `none` is the line for a search
@@ -287,7 +305,7 @@ function missingLines(
   }
   if (read.cursor) {
     const line = text("p", t("outcome-not-found-newest"), "outcome-not-found");
-    return [line, lookFurther(state, loaded, side)];
+    return [line, ...lookFurther(state, loaded, side)];
   }
   return none === undefined ? [] : [text("p", none, "outcome-not-found")];
 }

@@ -584,4 +584,31 @@ describe("reading where the records stand", () => {
     button(part, "look-further").click();
     await vi.waitFor(() => expect(n).toBeGreaterThan(asked));
   });
+
+  it("looks further again from the same place after a read that fails", async () => {
+    let limited = true;
+    const calls = stub({
+      handlers: {
+        "exchange.read-evidence": (p) => {
+          const at = Number(String(p.cursor ?? "c0").slice(1));
+          if (at < 5) return { ...page([]), next_cursor: `c${at + 1}` };
+          return limited ? new RpcError(-32602, "rate-limited", "Other") : page([theirs()]);
+        },
+      },
+    });
+    const part = await opened();
+    button(part, "look-further").click();
+    expect(button(part, "look-further").disabled).toBe(true);
+    await vi.waitFor(() => {
+      expect(textOf(part, ".outcome-read-failed")).toEqual([t("record-read-busy")]);
+    });
+    expect(part.textContent).toContain(t("outcome-not-found-newest"));
+
+    limited = false;
+    const before = calls.length;
+    button(part, "look-further").click();
+    await vi.waitFor(() => expect(part.querySelector(".evidence-record")).not.toBeNull());
+    expect(calls.slice(before).map((c) => c.params.cursor)).toEqual(["c5", "c5"]);
+    expect(part.querySelector(".outcome-read-failed")).toBeNull();
+  });
 });
