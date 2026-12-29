@@ -10,7 +10,7 @@ Plan reviewed: [slice-g2-implementation-plan.md](slice-g2-implementation-plan.md
 
 **Words used here.** *Home exchange:* the exchange where opinions and records about one deal are kept. *Writer:* the party that wrote the quote. *Final proof:* a signed record that shows the home exchange that a deal ended. *Times row:* the one row in which the home exchange keeps the times of one deal. *Watch:* the row in which a party's own node keeps when to ask the home exchange again. *Sealed:* an opinion that nobody can read yet. *Drive:* the background job that a service runs on a timer.
 
-**Summary:** 1 blocker (P1), 4 major (P2 to P5), 10 minor (P6 to P15). All 15 are open.
+**Summary:** 1 blocker (P1), 4 major (P2 to P5), 10 minor (P6 to P15). All 15 are fixed.
 
 ### What was checked and found correct
 
@@ -74,7 +74,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 2. Say that the export and the import have a section for `opinions`, and that `key_rows` and `parse_part` read the right collection for each key.
 3. T15: add a test with more than one part. The boundary must fall between the evidence record and the opinion of one publisher. Count the rows before the export and after the import.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P2 — major — A final proof does not move the publication time
 
@@ -89,7 +89,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 1. Every write that can change the times row calls `settle`: `write-opinion`, `report-final`, `publish-evidence`, `respond` and `withdraw`. Their no-op paths call it too, so a crash is healed.
 2. T7: both write with no final snapshot, then one final proof arrives. Read with `exchange.evidence` at a given time, not with the state function. The opinions are there 7 days after `final_at`.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P3 — major — The store code cannot be used "as it is" for opinions
 
@@ -107,7 +107,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Add a decision: how the store takes the target. It chooses the list collection, the row type, the fields that a repair builds again, and the checks of a stored opinion and its answer. List the other functions that read only `evidence` today, with what each does for opinions: `stored_evidence`, the retention pass, `clear_signer`, `require_room` and the export. Then check the line count of `store.rs` (423 today, the plan splits at 600).
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P4 — major — The Hub cannot read a second page of opinions
 
@@ -119,7 +119,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* S2 and S11: add `opinions_cursor` to `ReadEvidenceInput`, and `opinions`, `opinion_totals` and `next_opinions_cursor` to `ReadEvidenceOutput`. `page_of` passes them on. Set the largest number of opinions on a page, and check it in the reader as it checks evidence. S17: the list keeps two cursors, and a read by id sends the cursor of its own list. Add a two-page case to T28.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P5 — major — The two-node test cannot show the automatic final proof
 
@@ -139,7 +139,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 3. The scheduled ask in `exchange.drive` then needs its own test: a parity scenario with a stored watch that is already due.
 4. Change the words of exit criterion 4 and of the developer bullet to match.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P6 — minor — The receipt of a final proof has no clear place to live
 
@@ -155,7 +155,9 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Keep what the receipt needs, and the signed receipt, in a place that the export carries and that is removed with the times row. For example a small collection `final_proofs` with its own export section and an index on "not signed yet". Say what happens when the receipt is missing: sign it again. Add to T15: export, import, send the same final proof again, get a receipt.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
+
+The receipt is kept in the times row itself, not in a new collection. The export of the times rows then carries it, and it cannot be missing while the row is there. So nothing has to be signed again.
 
 #### P7 — minor — `report-final` skips the certificate check
 
@@ -167,7 +169,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* `report-final` calls `require_signing` before it stores. Add the case to T9.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P8 — minor — The second lock does not cover totals or counterparty sets
 
@@ -179,7 +181,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Say that the second lock covers only the records, and that the counts depend on `settle` being right. Limit that case of T12 to the records. Or say how the counts are protected too.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P9 — minor — Who is the subject of a final-proof receipt
 
@@ -191,7 +193,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Write it down, for example "the signer", as for a response. In S9, accept an "earlier" receipt for a final proof and leave `already_withdrawn` false. T16 covers both.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P10 — minor — No rule when the owner removes a signer whose opinion is sealed
 
@@ -203,7 +205,9 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* State the rule. Recommended: the same as Q7, so it counts as written, and `opinion-state` says that the opinion is not there any more. Add the case to T14.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
+
+As recommended: it counts as written, and `opinion-state` answers `other_removed_sealed`.
 
 #### P11 — minor — The plan shows a publication date that the exchange does not send
 
@@ -213,7 +217,9 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Choose one. The exchange always sends the latest possible date from the reveal on. Or the Hub computes its own bound from the deal date (at most `formed_at` plus 372 days). Say which, and add the case to T26.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
+
+The exchange sends the latest possible date from the reveal on, with `publish_may_move_earlier`.
 
 #### P12 — minor — The `opinion-state` answer has no size limit
 
@@ -225,7 +231,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Give one limit for the exchange and for the client, and test it with the largest records.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P13 — minor — The drive work has no bound
 
@@ -241,7 +247,7 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Say that the final-proof work loads the agreements itself, or takes them from a changed `collect_candidates`. Give each run a fixed share of the rows, with a cursor, as the drive does for conversations. In `exchange.drive`, keep one call for a watch that is long overdue. Add a many-rows case to T23.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
 
 #### P14 — minor — The behaviour-change audit misses the old backups
 
@@ -251,7 +257,9 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Add one row to section 4: a backup of `exchange` or `transaction` made before G2 is refused (`bundle-version`). Say it in the PR text.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
+
+Only `exchange.import-evidence` answers `bundle-version`. The imports of `exchange` and `transaction` answer a plain message about the schema version. The plan says both.
 
 #### P15 — minor — The Hub can say that a final proof was sent when it was not
 
@@ -261,4 +269,4 @@ The evidence rows and the opinion rows are mixed. To go on, the export takes the
 
 *Fix.* Show that sentence only when the node's final proof was accepted. Otherwise say "<name> wrote about this deal at <exchange>. Your window to write ends on <date>." Add both to T26.
 
-*Status:* Open
+*Status:* Fixed (c2c93cd9)
