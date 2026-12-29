@@ -53,7 +53,7 @@ impl Reader {
 
     fn holds(&self, records: Vec<EvidenceItem>, memberships: Vec<MembershipPair>) {
         let totals = EvidenceTotals { records: records.len() as u64, ..Default::default() };
-        let page = EvidenceOutput { records, totals, memberships, next_cursor: None };
+        let page = EvidenceOutput { records, totals, memberships, ..EvidenceOutput::default() };
         *self.answer.lock().unwrap() = serde_json::to_value(page).unwrap();
     }
 
@@ -67,6 +67,7 @@ impl Reader {
             exchange: HOME.to_string(),
             subject_did: subject.to_string(),
             cursor: None,
+            opinions_cursor: None,
             record_ids,
         };
         read_evidence(&self.host, input).await.unwrap()
@@ -324,6 +325,7 @@ async fn an_answer_that_is_too_large_or_missing_is_refused_with_a_code() {
         exchange: HOME.to_string(),
         subject_did: "did:key:zSubject".to_string(),
         cursor: None,
+        opinions_cursor: None,
         record_ids: ids,
     };
     let many = vec!["a".to_string(); 21];

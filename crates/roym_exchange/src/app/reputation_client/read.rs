@@ -71,6 +71,7 @@ async fn page_of<H: AppHost>(host: &H, input: &ReadEvidenceInput) -> Reply<Evide
         subject_did: input.subject_did.clone(),
         cursor: input.cursor.clone(),
         limit: None,
+        opinions_cursor: None,
     };
     let page = if is_this_node(host, &input.exchange).await {
         read::evidence(host, asked).await?

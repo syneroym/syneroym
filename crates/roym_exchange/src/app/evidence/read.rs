@@ -43,8 +43,7 @@ pub(crate) async fn evidence<H: AppHost>(host: &H, input: EvidenceInput) -> Repl
     let output = EvidenceOutput {
         records: Vec::new(),
         totals: totals(host, &input.subject_did).await?,
-        memberships: Vec::new(),
-        next_cursor: None,
+        ..EvidenceOutput::default()
     };
     fill(host, &settings, output, rows, next_cursor).await
 }

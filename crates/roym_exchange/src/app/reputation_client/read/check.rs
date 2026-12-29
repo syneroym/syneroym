@@ -50,7 +50,14 @@ pub(super) fn checked(
         full: false,
     };
     let records = page.records.iter().map(|item| reader.read(item)).collect();
-    ReadEvidenceOutput { records, totals: page.totals, next_cursor: page.next_cursor }
+    ReadEvidenceOutput {
+        records,
+        totals: page.totals,
+        next_cursor: page.next_cursor,
+        opinions: Vec::new(),
+        opinion_totals: page.opinion_totals,
+        next_opinions_cursor: page.next_opinions_cursor,
+    }
 }
 
 struct Reader<'a> {
