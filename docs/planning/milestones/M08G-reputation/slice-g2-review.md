@@ -429,3 +429,20 @@ Taking turns was not enough alone. Today a send is marked owed only when a run m
 *Status:* Fixed (b75a710f)
 
 The limit is `MAX_AUTHOR_PAIRS_BYTES`, 96 KiB, and the answer names a person over it in `memberships_left_out`. It is in the shared helper, so it also holds for publishers of evidence (B5). The detail of P21 (`ended_at_secs` on a watch) is in D-G2-13 too.
+
+## Plan review round 5 — Claude Sonnet 5.6 (Claude Code), 2026-12-29
+
+Plan reviewed at `b435cedf`. The code facts are from `main` at `1d2557f8`. This round checked P22, P23 and the text that their fix changed. Rounds 1 to 3 read the whole plan.
+
+**Summary:** P22 and P23 are confirmed. No new item. 0 open. The plan is ready for the build.
+
+### Round 4 items: confirmed
+
+- **P22.** Turns, and the new rule that only a send call counts for "owed", are enough. Without the new rule, a watch at the start would hide the waiting send. One send call in a run is enough for a send to move on, because the row keeps the identity of the exchange between runs ([step](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L203)).
+- **P23.** The reader's types allow no label, and the Hub then writes "Membership: unknown". The [labeler](../../../../crates/roym_federated_query/src/trust.rs#L115) alone would say "no credential" for a person with no pairs, so the skip in S11 and T19 is needed. The largest state answer has four versions and two responses of up to 64 KiB each, two small withdrawals, and 192 KiB of pairs. That is about 576 KiB before JSON escaping, so 768 KiB leaves room.
+- **P21, the detail.** A send already has the index on `ended_at_secs`.
+
+### Two notes for the build, no item
+
+- D-G2-13 links line 153 of `reputation_sends.rs`. The line that counts the calls is 155.
+- T13 checks the cut with an opinion author. A second case with a publisher of evidence would cover that part of B5.
