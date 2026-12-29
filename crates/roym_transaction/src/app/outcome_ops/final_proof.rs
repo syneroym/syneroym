@@ -7,6 +7,7 @@
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    deal::transition,
     envelope::Response,
     method::{
         call_sibling,
@@ -18,6 +19,7 @@ use syneroym_roym_core::{
     reputation::{
         check::{self, OpenedFinalProof},
         records::{FINAL_PROOF_VERSION, FinalProofPayload},
+        windows::OPINION_CAP_SECS,
     },
     services, signing,
 };
@@ -26,7 +28,13 @@ use super::{
     collect,
     state::{self, Draft, OutcomeKind, OutcomeRow, OutcomeState},
 };
-use crate::app::{AgreementRow, OUTCOMES, get_row, refusal::refusal, resolve_principal_and_owner};
+use crate::app::{
+    AGREEMENT_PROGRESS, AgreementRow, OUTCOMES,
+    decide::{SnapshotRow, snapshot_id},
+    get_row,
+    refusal::refusal,
+    resolve_principal_and_owner,
+};
 
 const MAX_PROOFS_PER_RUN: usize = 5;
 /// The code of a row whose watch ended with nothing to sign. The deal is not
@@ -94,6 +102,9 @@ async fn watched<H: AppHost>(
     owner: &str,
     now: u64,
 ) -> Result<Option<DealToWatch>, Response> {
+    let halves = [&agreement.quote_author, &agreement.counterparty];
+    let formed_at_secs =
+        halves.into_iter().flatten().map(|h| h.issued_at_secs).max().unwrap_or_default();
     let id = state::row_id(&agreement.quote_record_id, OutcomeKind::FinalProof);
     let held: Option<OutcomeRow> =
         get_row(host, OUTCOMES, &id).await.map_err(Response::internal_error)?;
@@ -101,6 +112,10 @@ async fn watched<H: AppHost>(
         Some(row) if row.state == OutcomeState::Watching && row.code.is_none() => {}
         Some(_) => return Ok(None),
         None => {
+            let over = now >= formed_at_secs.saturating_add(OPINION_CAP_SECS);
+            if over || !holds_a_complete_report(host, agreement).await? {
+                return Ok(None);
+            }
             let deal = collect::load_deal(host, &agreement.quote_record_id, owner, now).await?;
             if collect::final_report(host, &deal, now).await?.is_none() {
                 return Ok(None);
@@ -109,12 +124,33 @@ async fn watched<H: AppHost>(
             state::save(host, &row).await.map_err(Response::internal_error)?;
         }
     }
-    let halves = [&agreement.quote_author, &agreement.counterparty];
-    let formed_at_secs = halves.into_iter().flatten().map(|h| h.issued_at_secs).max();
     Ok(agreement.terms.home_exchange.clone().map(|home_exchange| DealToWatch {
         agreement: agreement.quote_record_id.clone(),
         home_exchange,
-        formed_at_secs: formed_at_secs.unwrap_or_default(),
+        formed_at_secs,
+    }))
+}
+
+/// Whether the newest report that this node stored says that the work ended.
+/// It reads what the report says and checks no signature, which the node did
+/// before it stored it. So a deal with nothing to prove costs no check, in any
+/// run.
+async fn holds_a_complete_report<H: AppHost>(
+    host: &H,
+    agreement: &AgreementRow,
+) -> Result<bool, Response> {
+    let Some(seq) = agreement.seq else { return Ok(false) };
+    let row: Option<SnapshotRow> =
+        get_row(host, AGREEMENT_PROGRESS, &snapshot_id(&agreement.quote_record_id, seq))
+            .await
+            .map_err(Response::internal_error)?;
+    Ok(row.is_some_and(|row| {
+        agreement.terms.commitments.iter().all(|commitment| {
+            row.snapshot.commitments.iter().any(|reported| {
+                reported.commitment_id == commitment.commitment_id
+                    && transition::is_final(reported.state)
+            })
+        })
     }))
 }
 

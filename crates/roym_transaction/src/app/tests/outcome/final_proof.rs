@@ -9,10 +9,11 @@ use std::{
 use serde_json::json;
 use syneroym_roym_core::{
     clock,
+    deal::transition::CommitmentState,
     method::exchange::opinions::{DealWatch, DealWatchesOutput, WatchDealsInput},
     paging,
     progress::AgreementState,
-    reputation::records::FinalProofPayload,
+    reputation::{records::FinalProofPayload, windows::OPINION_CAP_SECS},
     testing::deal::{DealFixture, Party},
     transaction::DealRole,
 };
@@ -176,6 +177,38 @@ async fn a_deal_that_did_not_end_or_names_no_exchange_gets_no_row() {
     let mut node = answer_watch_calls(rig);
     node.run().await;
     assert!(node.calls().is_empty());
+}
+
+#[tokio::test]
+async fn a_deal_with_nothing_to_prove_costs_no_signature_check() {
+    let past_the_cap = |held: &mut AgreementRow| {
+        let halves = [&mut held.quote_author, &mut held.counterparty];
+        for half in halves.into_iter().flatten() {
+            half.issued_at_secs = clock::now_secs() - OPINION_CAP_SECS - 1;
+        }
+    };
+    // Past the latest time with a complete report, and in time with one that
+    // is not complete.
+    let cases: [(CommitmentState, fn(&mut AgreementRow)); 2] =
+        [(CommitmentState::Fulfilled, past_the_cap), (CommitmentState::Claimed, |_| {})];
+    for (state, change) in cases {
+        let rig = Rig::new(DealRole::Counterparty, &[(DealRole::QuoteAuthor, DONE)]).await;
+        rig.snapshot_of(&rig.deal.all(state)).await;
+        close(&rig).await;
+        let mut held = held_agreement(&rig, &rig.deal.agreement).await;
+        // A check of these halves would fail, and give a warning.
+        for half in [&mut held.quote_author, &mut held.counterparty].into_iter().flatten() {
+            half.envelope = "not a signed record".to_string();
+        }
+        change(&mut held);
+        put_row(&rig.fix.host, AGREEMENTS, &rig.deal.agreement, &held).await.unwrap();
+        let mut node = answer_watch_calls(rig);
+
+        node.run().await;
+
+        assert!(node.calls().is_empty(), "{state:?}");
+        assert!(node.proof_of(&node.rig.deal.agreement).await.is_none(), "{state:?}");
+    }
 }
 
 #[tokio::test]
