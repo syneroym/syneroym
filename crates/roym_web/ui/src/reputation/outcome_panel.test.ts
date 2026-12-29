@@ -140,6 +140,39 @@ describe("the outcome part of a deal", () => {
     expect(calls).toHaveLength(asked);
   });
 
+  it("stays closed when it is closed during a read", async () => {
+    let answer = () => {};
+    const drive = new Promise<object>((resolve) => {
+      answer = () => resolve({});
+    });
+    const calls = stub({ handlers: { "transaction.drive": () => drive } });
+    const part = outcomeSlot(INPUT);
+    document.body.appendChild(part);
+    button(part, "open").click();
+    await vi.waitFor(() => expect(part.querySelector(".outcome-reading")).not.toBeNull());
+
+    button(part, "open").click();
+    answer();
+    await vi.waitFor(() => expect(methods(calls)).toContain("exchange.read-evidence"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(q(part, ".outcome-body").children).toHaveLength(0);
+
+    button(part, "open").click();
+    await vi.waitFor(() => expect(part.querySelector(".outcome-actions")).not.toBeNull());
+  });
+
+  it("asks nothing when it is closed before its script arrives", async () => {
+    const calls = stub();
+    const part = outcomeSlot(INPUT);
+    button(part, "open").click();
+    button(part, "open").click();
+    await import("./outcome_panel");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(q(part, ".outcome-body").children).toHaveLength(0);
+    expect(calls).toEqual([]);
+  });
+
   it("keeps a redraw of the thread away while a form is open", async () => {
     stub();
     const part = await opened();

@@ -11,7 +11,7 @@ import { type ListState, newList, openList, renderList } from "./evidence_list";
 import { findRecord, type Search, type SearchInput } from "./find_record";
 import { button } from "./form_parts";
 import { publishForm, withdrawForm } from "./outcome_form";
-import type { OutcomeInput } from "./outcome_slot";
+import { isOpened, type OutcomeInput } from "./outcome_slot";
 import { earlierVersionWords, isOpen, readErrorWords, stateWords, writeWords } from "./outcome_words";
 import { recordCard } from "./record_card";
 import { kindWords } from "./record_words";
@@ -374,6 +374,8 @@ function keepForms(content: HTMLElement[], forms: Element[]): void {
 
 /// `from` is where the part was drawn last, which holds the open forms.
 function draw(state: DealState, from: HTMLElement = state.host): void {
+  // What was read is kept, and is drawn when the part is opened again.
+  if (!isOpened(state.input.agreement)) return;
   const forms = [...from.querySelectorAll(".outcome-form")];
   const content = contents(state);
   keepForms(content, forms);

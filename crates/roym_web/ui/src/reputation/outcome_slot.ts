@@ -25,11 +25,18 @@ export interface OutcomeInput {
 /// the thread does not close them.
 const opened = new Set<string>();
 
+/// A read that ends after the person closed the part must not draw it again.
+export function isOpened(agreement: string): boolean {
+  return opened.has(agreement);
+}
+
 function load(host: HTMLElement, input: OutcomeInput): void {
   import("./outcome_panel")
-    .then(({ renderOutcome }) => renderOutcome(host, input))
+    .then(({ renderOutcome }) => {
+      if (isOpened(input.agreement)) renderOutcome(host, input);
+    })
     .catch((err: unknown) => {
-      host.replaceChildren(text("p", errText(err), "error-text"));
+      if (isOpened(input.agreement)) host.replaceChildren(text("p", errText(err), "error-text"));
     });
 }
 
