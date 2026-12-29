@@ -298,3 +298,87 @@ Two gaps that round 1 did not find. The fix session of round 1 saw them, and the
 *Fix.* The withdrawal empties the text and keeps the row with its receipt. The import takes such a row.
 
 *Status:* Fixed (3d213d83)
+
+## Plan review round 3 — Claude Sonnet 5.6 (Claude Code), 2026-12-29
+
+Plan reviewed at `33df5949`. The code facts are from `main` at `1d2557f8`. This round checked P1 to P17, and then the whole plan again.
+
+**Summary:** P1 to P17 are confirmed. 1 major (P18) and 3 minor (P19 to P21) are new and open. No blocker.
+
+### Round 1 and 2 items: confirmed
+
+All 17 are confirmed. These ones needed a check against the code:
+
+- **P1.** All evidence keys of a deal start with `{deal}:did:`, so they sort before `{deal}:opinion:`. The export goes on after `{key}:withdrawal`, so it loses no row.
+- **P3.** Confirmed. One detail for the implementer: `Fields::patch` reads `previous.not_received` for an evidence record. So the small row type of D-G2-21 must give that field too. The compiler shows it.
+- **P5.** The first author's write does not set the other party's `final_at`. So `final_proof_wanted` becomes true in deal 2 of T24.
+- **P9.** It fits `checked_receipt`: an earlier final-proof receipt names the same signer and agreement.
+- **P13.** The work now has a bound. How much it can carry is P21.
+- **P17.** `receipts::sign` uses only `about`, so an emptied text can still get its receipt.
+
+The split into two PRs is written in all places. The Hub stays safe between them: for a deal with no home exchange, [outcomeSlot](../../../../crates/roym_web/ui/src/reputation/outcome_slot.ts) calls nothing.
+
+### Owner questions
+
+None is open. The owner answered all eight on 2026-12-29.
+
+### New findings
+
+#### P18 — major — An opinion has no membership label
+
+*Where:* D-G2-10, D-G2-18, S2, S11, section 3.1 (rows RP-7 and VX-39). Code: [fill](../../../../crates/roym_exchange/src/app/evidence/read.rs#L112), [add_source](../../../../crates/roym_exchange/src/app/reputation_client/read/check.rs#L39).
+
+*Problem.* [RP-7](../../changes/roym-reputation/change.md) says that every evidence record **and opinion** that a reader fetches carries its author's `memberships`. Its row ends with "Labels on opinions come with G2". `task.md`, W3, lists credential labels for the store in G2. The plan never says that the exchange adds these pairs for opinion authors, or that the reader labels opinions. Today the exchange adds pairs only for publishers of evidence records. Round 1 missed this.
+
+*Failure case.* A customer has a credential from an authority that the reader trusts. The customer writes an opinion and no evidence record. The page has no pairs for this author. The card shows no label, or "no credential".
+
+*Fix.*
+
+1. `exchange.evidence` adds the pairs of each opinion author to `memberships`, with the same `Memberships` helper, so that one author is listed once. This also holds for a page with only opinions. The bytes count in the 768 KiB, and in the 384 KiB of the opinions.
+2. S11 labels each checked opinion, and its type gets `membership`. The signatures of the pairs count in the 560. D-G2-18 counts none today.
+3. S15: the card shows the label.
+4. `opinion-state` (`mine`, `theirs`): do the same inside `MAX_STATE_ANSWER_BYTES`, or write a deviation that says why not.
+5. T13, T19 and T25: an opinion author with a credential and no evidence record.
+
+*Status:* Open
+
+#### P19 — minor — Two tests cannot pass in their step
+
+*Where:* section 6: S4 ("Tests T5 to T8"), T5, T7.
+
+*Problem.* T7 sends a final proof, which S5 builds, and reads opinions with `exchange.evidence`, which S7 builds. T5 checks `withdrawn`, and S6 builds the withdrawal of an opinion. The plan says that the tests of each step pass.
+
+*Failure case.* At the end of S4 these cases cannot be written.
+
+*Fix.* Move the cases of T7 that need a final proof or the public read to S7. Move the `withdrawn` case of T5 to S6.
+
+*Status:* Open
+
+#### P20 — minor — The cleanup of old rows can stop making progress
+
+*Where:* D-G2-7. Code: [step](../../../../crates/roym_exchange/src/app/evidence/retention.rs#L41) and [query](../../../../crates/roym_exchange/src/app/evidence/remove.rs#L130), which reads the first rows that match, in the order of the ids, with no cursor.
+
+*Problem.* The plan says when a times row and a taken-away opinion row are removed, but not how the pass finds them. A row can match a search and still have to stay. One example is a times row whose deal still has an evidence record (retention can be 5 years). Another is a taken-away row before its cap, if the search is by a flag. With the pattern of today, the same rows are read in each run.
+
+*Failure case.* On an exchange with a long retention, 100 such times rows fill each batch. The pass never reaches another times row. Taken-away opinion rows also stay in the 50 000 limit.
+
+*Fix.* Keep `remove_after_secs` (the cap plus 7 days) on the times row and on a taken-away row, with an index. Search for values up to now. When a row is due but must stay, move the value later, for example by one day. Add to T14: more blocked rows than one batch, with one row behind them that can go.
+
+*Status:* Open
+
+#### P21 — minor — The schedule has no stated limit and no order
+
+*Where:* D-G2-13, B14.
+
+*Problem.* `exchange.drive` asks at most one watch in a run, so about 1 440 questions a day. More runs happen only when events wake the drive. One ended deal with no write needs about 65 questions: 1, then 14 daily, then about 50 weekly. So about 22 new ended deals a day fill the schedule. The plan also does not say which due watch goes first.
+
+*Failure case.* A busy seller ends 50 deals a day. Watches run days late, or some never, if the query goes by id. The seller learns late that a buyer wrote, and can miss the 14 days to write. A busy buyer's node sends its final proof late, and the seller's opinion waits longer, up to the cap.
+
+*Fix.*
+
+1. Ask the watch with the oldest due time first, and say how the query does this.
+2. Use every free call of `CALLS_PER_DRIVE` for watches, not only one.
+3. State the limit that is left, in the developer guide and in section 8.
+4. T18: more due watches than one run takes, and each one gets its turn.
+
+*Status:* Open
