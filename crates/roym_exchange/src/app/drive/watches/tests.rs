@@ -1,6 +1,7 @@
 //! When a node asks about its ended deals, and which of them it asks first.
 
 use std::{
+    mem,
     sync::{Arc, Mutex},
     thread,
     time::Duration,
@@ -121,7 +122,7 @@ impl Node {
     }
 
     fn calls(&self) -> Vec<String> {
-        std::mem::take(&mut *self.calls.lock().unwrap())
+        mem::take(&mut *self.calls.lock().unwrap())
     }
 }
 

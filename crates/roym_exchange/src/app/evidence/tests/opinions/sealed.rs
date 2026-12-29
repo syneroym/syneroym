@@ -4,6 +4,7 @@ use serde_json::json;
 use syneroym_app_host::AppDataLayer;
 use syneroym_roym_core::{
     clock,
+    deal::transition::CommitmentState,
     method::exchange::reputation::{CounterpartySetsInput, EvidenceInput},
     reputation::{records::WithdrawalLabel, windows::OpinionState},
     testing::deal::{DealFixture, ResponseOptions},
@@ -91,8 +92,7 @@ async fn a_final_proof_moves_the_publication_earlier() {
     let before = read_at(&exchange, about.clone(), later).await;
     assert!(before.opinions.is_empty(), "without a report of the end the cap holds");
 
-    let end = deal
-        .snapshot(2, &deal.all(syneroym_roym_core::deal::transition::CommitmentState::Fulfilled));
+    let end = deal.snapshot(2, &deal.all(CommitmentState::Fulfilled));
     exchange.report_final(&deal.final_proof(AUTHOR, end)).await.expect("accepted");
 
     let after = read_at(&exchange, about, later).await;

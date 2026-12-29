@@ -1,6 +1,6 @@
 //! The public page of published opinions.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, slice};
 
 use syneroym_identity::Identity;
 use syneroym_roym_core::{
@@ -130,7 +130,7 @@ async fn pairs_that_are_too_large_are_left_out_and_the_person_is_named() {
 
     assert_eq!(answer.opinions.len(), 1);
     assert!(answer.memberships.is_empty());
-    assert_eq!(answer.memberships_left_out, std::slice::from_ref(&deal.author.did));
+    assert_eq!(answer.memberships_left_out, slice::from_ref(&deal.author.did));
 }
 
 #[tokio::test]

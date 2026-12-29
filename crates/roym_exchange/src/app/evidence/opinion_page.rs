@@ -11,7 +11,12 @@ use syneroym_roym_core::{
     reputation::windows::OpinionState,
 };
 
-use super::{opinion_item, opinion_rows::OpinionRow, rows::OPINIONS, times};
+use super::{
+    opinion_item,
+    opinion_rows::OpinionRow,
+    rows::{self, OPINIONS},
+    times,
+};
 
 /// What the public sees of the opinions about `subject_did` at `now`.
 fn published(subject_did: &str, now: u64) -> Value {
@@ -50,7 +55,7 @@ pub(super) async fn item<H: AppHost>(
     row: &OpinionRow,
     now: u64,
 ) -> Result<Option<OpinionItem>, Response> {
-    let deal_key = super::rows::deal_of_key(&row.key);
+    let deal_key = rows::deal_of_key(&row.key);
     let Some(loaded) = times::load_all(host, deal_key).await? else { return Ok(None) };
     if loaded.times.state_at(now) != OpinionState::Published {
         return Ok(None);
