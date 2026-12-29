@@ -303,7 +303,7 @@ Two gaps that round 1 did not find. The fix session of round 1 saw them, and the
 
 Plan reviewed at `33df5949`. The code facts are from `main` at `1d2557f8`. This round checked P1 to P17, and then the whole plan again.
 
-**Summary:** P1 to P17 are confirmed. 1 major (P18) and 3 minor (P19 to P21) are new and open. No blocker.
+**Summary:** P1 to P17 are confirmed. 1 major (P18) and 3 minor (P19 to P21) are new. All four are fixed. No blocker.
 
 ### Round 1 and 2 items: confirmed
 
@@ -340,7 +340,9 @@ None is open. The owner answered all eight on 2026-12-29.
 4. `opinion-state` (`mine`, `theirs`): do the same inside `MAX_STATE_ANSWER_BYTES`, or write a deviation that says why not.
 5. T13, T19 and T25: an opinion author with a credential and no evidence record.
 
-*Status:* Open
+*Status:* Fixed (dda4f6f2)
+
+`opinion-state` carries the pairs too. So `MAX_STATE_ANSWER_BYTES` is now 768 KiB, not the 512 KiB of P12: two authors can have two pairs each, with up to 16 signed records in a pair.
 
 #### P19 — minor — Two tests cannot pass in their step
 
@@ -352,7 +354,7 @@ None is open. The owner answered all eight on 2026-12-29.
 
 *Fix.* Move the cases of T7 that need a final proof or the public read to S7. Move the `withdrawn` case of T5 to S6.
 
-*Status:* Open
+*Status:* Fixed (dda4f6f2)
 
 #### P20 — minor — The cleanup of old rows can stop making progress
 
@@ -364,7 +366,7 @@ None is open. The owner answered all eight on 2026-12-29.
 
 *Fix.* Keep `remove_after_secs` (the cap plus 7 days) on the times row and on a taken-away row, with an index. Search for values up to now. When a row is due but must stay, move the value later, for example by one day. Add to T14: more blocked rows than one batch, with one row behind them that can go.
 
-*Status:* Open
+*Status:* Fixed (dda4f6f2)
 
 #### P21 — minor — The schedule has no stated limit and no order
 
@@ -381,4 +383,6 @@ None is open. The owner answered all eight on 2026-12-29.
 3. State the limit that is left, in the developer guide and in section 8.
 4. T18: more due watches than one run takes, and each one gets its turn.
 
-*Status:* Open
+*Status:* Fixed (dda4f6f2)
+
+The limit is about 44 new ended deals a day. The plan writes it in the developer guide and in section 8. The note on P3 in this round is also in D-G2-21: the small row type has `not_received`.
