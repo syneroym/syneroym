@@ -179,6 +179,8 @@ async fn a_deal_that_did_not_end_or_names_no_exchange_gets_no_row() {
     assert!(node.calls().is_empty());
 }
 
+type AgreementChange = fn(&mut AgreementRow);
+
 #[tokio::test]
 async fn a_deal_with_nothing_to_prove_costs_no_signature_check() {
     let past_the_cap = |held: &mut AgreementRow| {
@@ -189,7 +191,7 @@ async fn a_deal_with_nothing_to_prove_costs_no_signature_check() {
     };
     // Past the latest time with a complete report, and in time with one that
     // is not complete.
-    let cases: [(CommitmentState, fn(&mut AgreementRow)); 2] =
+    let cases: [(CommitmentState, AgreementChange); 2] =
         [(CommitmentState::Fulfilled, past_the_cap), (CommitmentState::Claimed, |_| {})];
     for (state, change) in cases {
         let rig = Rig::new(DealRole::Counterparty, &[(DealRole::QuoteAuthor, DONE)]).await;
