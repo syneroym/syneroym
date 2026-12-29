@@ -40,9 +40,16 @@ impl<'a, H: AppHost> Memberships<'a, H> {
         Self { host, settings, views, now, cache: CacheRowMap::new(), done: HashSet::new() }
     }
 
-    /// The pairs of a person the first time they are asked for, then nothing.
+    /// Says that the pairs of a person are in the answer, so that they are not
+    /// given again. Not before that: an item that does not fit takes its pairs
+    /// with it, and a later item of the same person must still bring them.
+    pub(super) fn given(&mut self, did: &str) {
+        self.done.insert(did.to_string());
+    }
+
+    /// The pairs of a person, or nothing when the answer holds them already.
     pub(super) async fn of(&mut self, did: &str) -> Result<AuthorPairs, Response> {
-        if !self.done.insert(did.to_string()) {
+        if self.done.contains(did) {
             return Ok(AuthorPairs::default());
         }
         let pairs = status_cache::valid_pairs_for(

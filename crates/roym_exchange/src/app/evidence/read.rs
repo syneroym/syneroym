@@ -107,15 +107,16 @@ impl<'a, H: AppHost> Answer<'a, H> {
                 continue;
             };
             let pairs = self.memberships.of(&row.publisher_did).await?;
-            used += json_len(&item)? + json_len(&pairs.pairs)?;
-            if used > OPINION_BYTES && !self.output.opinions.is_empty() {
+            let more = json_len(&item)? + json_len(&pairs.pairs)?;
+            if used + more > OPINION_BYTES && !self.output.opinions.is_empty() {
                 // A cursor of the data layer is the id of the last row it gave.
                 self.output.next_opinions_cursor = last;
                 self.size += used;
                 return Ok(());
             }
+            used += more;
             self.output.opinions.push(item);
-            self.add_pairs(pairs);
+            self.add_pairs(&row.publisher_did, pairs);
             last = Some(row_id);
         }
         self.size += used;
@@ -131,20 +132,22 @@ impl<'a, H: AppHost> Answer<'a, H> {
         for (row_id, row) in rows {
             let Some(item) = item(self.host, &row).await? else { continue };
             let pairs = self.memberships.of(&row.publisher_did).await?;
-            self.size += json_len(&item)? + json_len(&pairs.pairs)?;
-            if self.size > MAX_ANSWER_BYTES && !self.output.records.is_empty() {
+            let more = json_len(&item)? + json_len(&pairs.pairs)?;
+            if self.size + more > MAX_ANSWER_BYTES && !self.output.records.is_empty() {
                 self.output.next_cursor = last;
                 return Ok(());
             }
+            self.size += more;
             self.output.records.push(item);
-            self.add_pairs(pairs);
+            self.add_pairs(&row.publisher_did, pairs);
             last = Some(row_id);
         }
         self.output.next_cursor = next_cursor;
         Ok(())
     }
 
-    fn add_pairs(&mut self, pairs: AuthorPairs) {
+    fn add_pairs(&mut self, did: &str, pairs: AuthorPairs) {
+        self.memberships.given(did);
         self.output.memberships.extend(pairs.pairs);
         self.output.memberships_left_out.extend(pairs.left_out);
     }

@@ -79,6 +79,7 @@ async fn add_pairs<H: AppHost>(
     let mut memberships = Memberships::new(host, settings, &views, now);
     for author in authors {
         let pairs = memberships.of(&author).await?;
+        memberships.given(&author);
         output.memberships.extend(pairs.pairs);
         output.memberships_left_out.extend(pairs.left_out);
     }

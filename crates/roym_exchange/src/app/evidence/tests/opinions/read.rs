@@ -16,7 +16,7 @@ use super::{DAY, read_at, replacing, with_end};
 use crate::app::{
     evidence::tests::{
         limits::members_only,
-        support::{EXCHANGE, Exchange, seed_pairs},
+        support::{EXCHANGE, Exchange, by_writer, seed_pairs},
     },
     status_cache::tests::member_did,
 };
@@ -131,6 +131,40 @@ async fn pairs_that_are_too_large_are_left_out_and_the_person_is_named() {
     assert_eq!(answer.opinions.len(), 1);
     assert!(answer.memberships.is_empty());
     assert_eq!(answer.memberships_left_out, slice::from_ref(&deal.author.did));
+}
+
+#[tokio::test]
+async fn every_author_on_a_cut_page_is_labelled_or_named_as_left_out() {
+    let exchange = Exchange::new();
+    let authority = Identity::generate().unwrap();
+    let subject = Party::new();
+    let mut deals = Vec::new();
+    for _ in 0..6 {
+        let deal = deal_about(&exchange, &subject).await;
+        written(&exchange, &deal, 2).await;
+        exchange.publish(&by_writer(&deal, 1)).await.expect("published");
+        deals.push(deal);
+    }
+    exchange.set_settings(members_only(&member_did(&authority)));
+    for deal in &deals {
+        seed_pairs(&exchange, &authority, &deal.author.did, 150);
+    }
+
+    let answer = all_about(&exchange, &subject.did).await;
+
+    // The opinions are cut, so some author is left for the evidence list.
+    assert!(answer.opinions.len() < 6 && answer.records.len() == 6);
+    let labelled: BTreeSet<&str> =
+        answer.memberships.iter().map(|pair| pair.member_did.as_str()).collect();
+    let authors = answer
+        .opinions
+        .iter()
+        .map(|item| &item.author_did)
+        .chain(answer.records.iter().map(|item| &item.publisher_did));
+    for author in authors {
+        let left_out = answer.memberships_left_out.contains(author);
+        assert!(labelled.contains(author.as_str()) || left_out, "{author} has neither");
+    }
 }
 
 #[tokio::test]
