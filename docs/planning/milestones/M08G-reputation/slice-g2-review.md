@@ -601,3 +601,38 @@ On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/525344577
 
 - When a correction arrives in the same second as the reveal, and one more follows, the kept first version is the second text, and the first text stays in the store with no row. A temporary test showed it. It needs two writes in one second, so it is no item. A small guard in [kept_first](../../../../crates/roym_exchange/src/app/evidence/store/opinion.rs#L17) removes it: keep a `first_record_id` that is already set.
 - After a restore, a deal whose final proof was accepted is not watched again. The Hub then has no stored state for it until the person opens the deal. D-G2-13 says that the rows of open deals come back.
+
+## Code review round 2 — Claude Opus 5.6 (Claude Code), 2026-12-29
+
+Reviewed at `32c2c872`: the fixes of round 1 (`6c874abd` to `1dd252ec`). This is still PR 1 of 2, the node work.
+
+**Counts: 0 blockers, 0 major, 0 minor new. R1 to R9 confirmed. 0 open.**
+
+### The items of round 1
+
+"Broken again" means: the fix was undone in the working tree, the named test failed, and the fix was put back.
+
+| Item | Result |
+|---|---|
+| R1 | Confirmed. A person counts as given only when the pairs go into the answer, in both lists. `size` counts only what was added. Broken again: `every_author_on_a_cut_page_is_labelled_or_named_as_left_out` fails. |
+| R2 | Confirmed. A first version about another agreement fails with `record-refused` and is not used for the rating rule. Broken again: `a_first_version_about_another_deal_fails_and_decides_nothing` fails. |
+| R3 | Confirmed. A version with three records and a step counts 8. Broken again: `a_step_has_the_deal_verified_twice_and_each_signature_counts` fails. The largest-page test now has a step in each opinion and passes at the same instruction limit. |
+| R4 | Confirmed. A deal with no home exchange has `words` only, and the limit is `now >= cap`. Each of the two parts broken again: its test fails. |
+| R5 | Confirmed. The words that the exchange holds stay until it holds the new version. No second version can start while one is on its way, so the kept words belong to `published_record_id`. Broken again: `a_refused_correction_leaves_the_words_that_the_exchange_holds` fails. |
+| R6 | Confirmed. Each opinion key brings the times of its deal in the same part. Broken again: `an_opinion_written_between_two_parts_keeps_its_times` fails. The case that stays (older times of a deal that was already exported) loses no opinion and is in the backlog. |
+| R7 | Confirmed. The latest time and the stored report are read before any signature. The stored report is the one that `final_report` uses, and the condition is the same. Each of the two parts broken again: `a_deal_with_nothing_to_prove_costs_no_signature_check` fails. |
+| R8 | Confirmed. The four places agree with `times.rs` and `check_window`. 2 880 calls a day and 65 questions for one deal give 44. |
+| R9 | Confirmed. The step goes to an exchange, the test has a true name, and the missing cases of T7, T11, T12 and T15 are there. |
+
+### What else was checked
+
+- **Tests run here.** Exchange and transaction: `853 tests run: 853 passed, 0 skipped`. The backup tests of opinions use random deals, so they ran 15 times: all passed. The evidence, opinion and final proof tests of `syneroym-roym-web`, with new WASM: `27 tests run: 27 passed`.
+- **Sizes.** A new local build gives 3 892 324 bytes for `transaction` and 4 153 226 for `exchange`, as in the RP doc.
+- **Docs.** The three deviations are in the RP doc, which owns the design. The new backlog row is there.
+- **CI.** On `32c2c872` ([run](https://github.com/syneroym/syneroym/actions/runs/52566231604)) all jobs that ran pass, with all six test parts and `Playwright E2E`. So the full suite is proven for this commit.
+
+### Notes, no item
+
+- When a send stopped with no answer, but the exchange did store the opinion, the node does not know it. The next version is then refused, and the status shows no words, because the words of the first one were dropped. This needs a restore from a backup made before the receipt came, or an exchange that was away for 30 days.
+- An evidence record of a new deal that arrives during an export still comes back without the times of its deal. It is shown as before. Only the record of when its parties wrote is lost, as in the new backlog row.
+- The two notes of round 1 stay as they are.
