@@ -21,7 +21,9 @@ use syneroym_roym_core::{
     reputation::records::{EXCHANGE_RECEIPT_VERSION, ExchangeReceiptPayload, WithdrawalLabel},
     testing::{
         TestHost,
-        deal::{DealFixture, EvidenceOptions, Party, ResponseOptions, record_id_of},
+        deal::{
+            DealFixture, EvidenceOptions, OpinionOptions, Party, ResponseOptions, record_id_of,
+        },
     },
     transaction::DealRole,
 };
@@ -145,7 +147,14 @@ fn author_at(home_of_deal: &str) -> Author {
         info.calls.lock().unwrap().push("exchange.info".to_string());
         Ok(json!({ "issuer_did": issuer }).to_string())
     });
-    for method in ["exchange.publish-evidence", "exchange.respond", "exchange.withdraw"] {
+    let writes = [
+        "exchange.publish-evidence",
+        "exchange.respond",
+        "exchange.withdraw",
+        "exchange.write-opinion",
+        "exchange.report-final",
+    ];
+    for method in writes {
         let home = home.clone();
         host.on_call(HOME, method, move |params| {
             home.calls.lock().unwrap().push(method.to_string());
@@ -331,7 +340,14 @@ async fn a_receipt_for_another_record_stops_the_send() {
 
 #[tokio::test]
 async fn a_receipt_that_names_another_deal_or_person_stops_the_send() {
-    for kind in [SendKind::Evidence, SendKind::Response, SendKind::Withdrawal] {
+    let kinds = [
+        SendKind::Evidence,
+        SendKind::Response,
+        SendKind::Withdrawal,
+        SendKind::Opinion,
+        SendKind::FinalProof,
+    ];
+    for kind in kinds {
         for other_person in [false, true] {
             let mut author = author();
             let envelope = match kind {
@@ -342,6 +358,10 @@ async fn a_receipt_that_names_another_deal_or_person_stops_the_send() {
                 SendKind::Withdrawal => {
                     author.deal.withdrawal(DealRole::QuoteAuthor, WithdrawalLabel::Forgiven)
                 }
+                SendKind::Opinion => {
+                    author.deal.opinion(DealRole::QuoteAuthor, OpinionOptions::default())
+                }
+                SendKind::FinalProof => final_proof(&author.deal),
             };
             author.queue(&envelope).await;
             if other_person {
@@ -395,6 +415,53 @@ async fn a_second_withdrawal_is_accepted_with_the_first_receipt() {
         assert_eq!(row.state, state, "another deal: {other_deal}");
         assert_eq!(row.already_withdrawn, !other_deal);
     }
+}
+
+fn final_proof(deal: &DealFixture) -> String {
+    let end = deal.snapshot(2, &deal.all(CommitmentState::Fulfilled));
+    deal.final_proof(DealRole::Counterparty, end)
+}
+
+#[tokio::test]
+async fn an_opinion_and_a_final_proof_are_sent() {
+    for proof in [false, true] {
+        let author = author();
+        // The receipt of a final proof names the person who signed it, who is
+        // also the subject of the other records here.
+        let envelope = if proof {
+            final_proof(&author.deal)
+        } else {
+            author.deal.opinion(DealRole::QuoteAuthor, OpinionOptions::default())
+        };
+        let home = author.home.clone();
+        let method = if proof { SendKind::FinalProof } else { SendKind::Opinion }.method();
+        author.host.on_call(HOME, method, move |params| {
+            home.calls.lock().unwrap().push(method.to_string());
+            home.answer(&params)
+        });
+        author.queue(&envelope).await;
+
+        author.drive().await;
+
+        assert_eq!(author.row(&envelope).await.state, SendState::Accepted, "{method}");
+        assert_eq!(author.home.calls(), ["exchange.info", method]);
+    }
+}
+
+#[tokio::test]
+async fn a_second_final_proof_is_accepted_with_the_first_receipt() {
+    let author = author();
+    let envelope = final_proof(&author.deal);
+    let home = author.home.clone();
+    author.host.on_call(HOME, "exchange.report-final", move |params| home.answer(&params));
+    author.queue(&envelope).await;
+    author.home.then(Answer::ReceiptFor("c".repeat(64)));
+
+    author.drive().await;
+
+    let row = author.row(&envelope).await;
+    assert_eq!(row.state, SendState::Accepted);
+    assert!(!row.already_withdrawn);
 }
 
 #[tokio::test]

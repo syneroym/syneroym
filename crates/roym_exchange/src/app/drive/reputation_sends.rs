@@ -23,7 +23,7 @@ use syneroym_roym_core::{
 
 use super::super::{
     NODE_STATE, REPUTATION_SENDS, client_sources, ensure_coll,
-    evidence::{publish, respond, withdraw},
+    evidence::{publish, report_final, respond, withdraw, write_opinion},
     get_json, put_json, remote_call,
     reputation_client::{
         is_this_node,
@@ -283,6 +283,8 @@ async fn write_here<H: AppHost>(
         SendKind::Evidence => publish::publish(host, input).await,
         SendKind::Response => respond::respond(host, input).await,
         SendKind::Withdrawal => withdraw::withdraw(host, input).await,
+        SendKind::Opinion => write_opinion::write_opinion(host, input).await,
+        SendKind::FinalProof => report_final::report_final(host, input).await,
     }
 }
 
@@ -327,7 +329,8 @@ fn failure(row: &mut SendRow, response: Response) -> Failure {
 }
 
 /// Whether the receipt proves that the exchange took this record, and then
-/// whether it is for an earlier withdrawal of the same deal.
+/// whether it is for an earlier withdrawal of the same deal. The receipt of an
+/// earlier final proof of the same party is good too.
 fn checked_receipt(row: &SendRow, receipt: &str, issuer: &str) -> Option<bool> {
     if receipt.len() > MAX_RECEIPT_BYTES {
         return None;
@@ -336,8 +339,9 @@ fn checked_receipt(row: &SendRow, receipt: &str, issuer: &str) -> Option<bool> {
         .ok()
         .and_then(|e| e.payload.get("record_id").and_then(Value::as_str).map(str::to_string))?;
     let earlier = named != row.record_id;
-    // The exchange answers a second withdrawal with the receipt of the first.
-    if earlier && row.kind != SendKind::Withdrawal {
+    // The exchange answers a second withdrawal, and a second final proof, with
+    // the receipt of the first.
+    if earlier && !matches!(row.kind, SendKind::Withdrawal | SendKind::FinalProof) {
         return None;
     }
     let expect =
@@ -346,5 +350,6 @@ fn checked_receipt(row: &SendRow, receipt: &str, issuer: &str) -> Option<bool> {
     if payload.agreement != row.about.agreement || payload.subject_did != row.about.subject_did {
         return None;
     }
-    Some(earlier)
+    // Only a withdrawal tells the person that theirs was there already.
+    Some(earlier && row.kind == SendKind::Withdrawal)
 }
