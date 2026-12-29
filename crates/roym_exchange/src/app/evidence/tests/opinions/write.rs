@@ -3,9 +3,9 @@
 use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
-    deal::CommitmentKind,
+    deal::{CommitmentKind, ExtensionRef},
     method::exchange::reputation::RemoveSignerInput,
-    testing::deal::{DealFixture, OpinionOptions, record_id_of},
+    testing::deal::{DealFixture, OpinionOptions, Party, record_id_of},
     transaction::DealRole,
 };
 
@@ -18,7 +18,7 @@ use crate::app::{
         rows::{OPINIONS, TEXTS},
         tests::{
             limits::{members_only, set_day_count},
-            support::{Exchange, work_deal},
+            support::{EXCHANGE, Exchange, work_deal},
         },
     },
     status_cache::tests::member_did,
@@ -28,7 +28,7 @@ const AUTHOR: DealRole = DealRole::QuoteAuthor;
 const OTHER: DealRole = DealRole::Counterparty;
 
 #[tokio::test]
-async fn an_opinion_is_stored_with_its_receipt_and_no_publication_date() {
+async fn an_opinion_is_stored_with_its_receipt_and_a_latest_publication_date() {
     let exchange = Exchange::new();
     let deal = exchange.deal().await;
     let written = opinion(&deal, AUTHOR, Some(2));
@@ -45,9 +45,15 @@ async fn an_opinion_is_stored_with_its_receipt_and_no_publication_date() {
 #[tokio::test]
 async fn an_opinion_of_the_writer_needs_no_report_and_may_name_a_step() {
     let exchange = Exchange::new();
-    let deal = exchange.deal().await;
+    let owed = [(AUTHOR, CommitmentKind::Fulfilment), (OTHER, CommitmentKind::Fulfilment)];
+    let deal = DealFixture::with_terms(Party::new(), Party::new(), EXCHANGE, &owed, 1, |terms| {
+        terms.commitments[0].extension =
+            Some(ExtensionRef { id: "future".to_string(), version: 1 });
+    });
+    let deal = exchange.listed(deal).await;
+    let options = OpinionOptions { step: Some(deal.step(0)), ..OpinionOptions::default() };
 
-    exchange.write_opinion(&opinion(&deal, AUTHOR, None)).await.unwrap();
+    exchange.write_opinion(&deal.opinion(AUTHOR, options)).await.unwrap();
     exchange.write_opinion(&opinion(&deal, OTHER, Some(0))).await.unwrap();
 
     assert_eq!(exchange.count(OPINIONS).await, 2);

@@ -4,8 +4,11 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 use syneroym_roym_core::{
+    clock,
     deal::transition::CommitmentState,
-    method::exchange::reputation::{ExportEvidenceInput, ImportEvidenceInput},
+    method::exchange::reputation::{
+        EvidenceInput, EvidenceOutput, ExportEvidenceInput, ImportEvidenceInput,
+    },
     reputation::records::{WithdrawalLabel, deal_key},
     testing::deal::{DealFixture, OpinionOptions, record_id_of},
     transaction::DealRole,
@@ -13,7 +16,7 @@ use syneroym_roym_core::{
 
 use super::{clean_copy, export, import};
 use crate::app::evidence::{
-    backup,
+    backup, read as public,
     rows::{DEAL_TIMES, KEYS, OPINIONS, REPLACED, ROWS, TEXTS},
     tests::support::{Exchange, by_writer},
 };
@@ -94,6 +97,13 @@ async fn every_state(exchange: &Exchange) -> (DealFixture, DealFixture) {
     (sealed, revealed)
 }
 
+/// The public page about `subject` when every publication time has passed.
+async fn published_about(exchange: &Exchange, subject: &str) -> EvidenceOutput {
+    let about = EvidenceInput { subject_did: subject.to_string(), ..EvidenceInput::default() };
+    let later = clock::now_secs() + 8 * 24 * 60 * 60;
+    public::evidence_at(&exchange.host, about, later).await.expect("a page")
+}
+
 #[tokio::test]
 async fn opinions_and_their_times_come_back_on_a_clean_node() {
     let exchange = Exchange::new();
@@ -110,6 +120,9 @@ async fn opinions_and_their_times_come_back_on_a_clean_node() {
         Vec::<String>::new()
     );
     assert_eq!(copy.opinions().await.len(), 3 + 1);
+    let shown = published_about(&exchange, &revealed.counterparty.did).await;
+    assert_eq!(shown.opinions.len(), 1);
+    assert_eq!(published_about(&copy, &revealed.counterparty.did).await, shown);
     copy.listed(revealed).await;
     assert_eq!(copy.report_final(&report).await.unwrap(), receipt);
     let written = opinion(&sealed, AUTHOR);
@@ -120,16 +133,43 @@ async fn opinions_and_their_times_come_back_on_a_clean_node() {
     assert!(copy.opinions().await.contains_key(&record_id_of(&written)));
 }
 
+/// A deal where one party published an evidence record and wrote an opinion.
+async fn both_records(exchange: &Exchange) {
+    let deal = exchange.deal().await;
+    exchange.publish(&by_writer(&deal, 1)).await.unwrap();
+    exchange.write_opinion(&opinion(&deal, AUTHOR)).await.unwrap();
+}
+
+/// Whether one of the parts ends with an evidence record, so that the next one
+/// starts with the opinion of the same publisher.
+async fn a_part_ends_before_an_opinion(exchange: &Exchange) -> bool {
+    let mut cursor = None;
+    loop {
+        let input = ExportEvidenceInput { cursor };
+        let part = backup::export_evidence(&exchange.host, input).await.expect("a part");
+        let Some(next) = part.next_cursor else { return false };
+        let after: Value = serde_json::from_str(&next).unwrap();
+        if after["key"].as_str().is_some_and(|key| !key.is_empty() && !key.contains(":opinion:")) {
+            return true;
+        }
+        cursor = Some(next);
+    }
+}
+
 #[tokio::test]
-async fn an_export_of_more_than_one_part_gives_every_row_back() {
+async fn a_part_that_ends_between_two_records_of_a_publisher_gives_both_back() {
     let exchange = Exchange::new();
     for _ in 0..28 {
-        let deal = exchange.deal().await;
-        exchange.publish(&by_writer(&deal, 1)).await.unwrap();
-        exchange.write_opinion(&opinion(&deal, AUTHOR)).await.unwrap();
+        both_records(&exchange).await;
+    }
+    // Each new deal moves the place where a part ends.
+    let mut more = 0;
+    while !a_part_ends_before_an_opinion(&exchange).await {
+        assert!(more < 60, "no part ended before an opinion");
+        both_records(&exchange).await;
+        more += 1;
     }
     let parts = export(&exchange).await;
-    assert!(parts.len() > 1, "{} parts", parts.len());
     let copy = clean_copy(&exchange);
     for part in &parts {
         import(&copy, part).await;

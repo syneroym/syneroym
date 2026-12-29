@@ -10,7 +10,7 @@ use syneroym_roym_core::{
 
 use super::{opinion, replacing, with_end};
 use crate::app::evidence::{
-    rows::{DEAL_TIMES, TEXTS, TextRow},
+    rows::{DEAL_TIMES, OPINIONS, TEXTS, TextRow},
     tests::support::Exchange,
 };
 
@@ -92,6 +92,30 @@ async fn a_sealed_opinion_that_is_taken_back_loses_its_text_and_keeps_its_receip
     let again = replacing(&deal, AUTHOR, Some(2), &mine);
     assert_eq!(exchange.write_opinion(&again).await.unwrap_err(), "withdrawn");
     assert_eq!(exchange.respond(&answer(&deal, None)).await.unwrap_err(), "no-such-record");
+}
+
+#[tokio::test]
+async fn a_withdrawal_that_stopped_before_the_text_was_emptied_is_finished() {
+    // The mark on the list row, and the text itself.
+    for collection in [OPINIONS, TEXTS] {
+        let exchange = Exchange::new();
+        let deal = exchange.deal().await;
+        let mine = with_end(&deal, AUTHOR, Some(0));
+        let receipt = exchange.write_opinion(&mine).await.unwrap();
+
+        // The first write to each stores the withdrawal.
+        exchange.host.crash_on_write_skip(collection, "*", 1);
+        exchange.withdraw(&taken_back(&deal)).await.expect_err("the crash");
+        assert!(exchange.host.was_crashed_write_hit(), "{collection}");
+        assert_eq!(text_of(&exchange, &mine).await, mine, "{collection}");
+        exchange.host.restart();
+        exchange.withdraw(&taken_back(&deal)).await.expect("the next try finishes it");
+
+        assert_eq!(text_of(&exchange, &mine).await, "", "{collection}");
+        assert_eq!(exchange.write_opinion(&mine).await.unwrap(), receipt, "{collection}");
+        let row = exchange.opinions().await.remove(&record_id_of(&mine)).expect("the row");
+        assert_eq!((row.taken_sealed, row.publish_at_secs), (1, None), "{collection}");
+    }
 }
 
 #[tokio::test]

@@ -5,14 +5,23 @@ use syneroym_app_host::AppDataLayer;
 use syneroym_roym_core::{
     clock,
     deal::transition::CommitmentState,
-    method::exchange::reputation::{CounterpartySetsInput, EvidenceInput},
+    method::{
+        WireNoParams,
+        exchange::{
+            SearchInput,
+            reputation::{CounterpartySetsInput, EvidenceInput},
+        },
+    },
     reputation::{records::WithdrawalLabel, windows::OpinionState},
-    testing::deal::{DealFixture, ResponseOptions},
+    testing::deal::{DealFixture, ResponseOptions, record_id_of},
     transaction::DealRole,
 };
 
 use super::{DAY, opinion, read_at, with_end};
-use crate::app::evidence::{rows::OPINIONS, sets, tests::support::Exchange};
+use crate::app::{
+    evidence::{rows::OPINIONS, sets, tests::support::Exchange},
+    forward_search, synorg,
+};
 
 const AUTHOR: DealRole = DealRole::QuoteAuthor;
 const OTHER: DealRole = DealRole::Counterparty;
@@ -24,6 +33,25 @@ async fn sealed_by_one() -> (Exchange, DealFixture, String) {
     let mine = with_end(&deal, AUTHOR, Some(0));
     exchange.write_opinion(&mine).await.expect("written");
     (exchange, deal, mine)
+}
+
+/// What the exchange says about itself and what a search finds name nothing of
+/// the deal or of the opinion `mine`.
+async fn assert_not_in_info_or_search(exchange: &Exchange, deal: &DealFixture, mine: &str) {
+    let info = synorg::info(&exchange.host, WireNoParams {}).await.expect("info");
+    let search = forward_search::search(&exchange.host, SearchInput::default());
+    let shown = serde_json::to_string(&(info, search.await.expect("a search"))).unwrap();
+
+    let hidden = [
+        record_id_of(mine),
+        deal.agreement.clone(),
+        "fine work".to_string(),
+        deal.author.did.clone(),
+        deal.counterparty.did.clone(),
+    ];
+    for value in hidden {
+        assert!(!shown.contains(&value), "{value} in {shown}");
+    }
 }
 
 /// What the public sees of the person that the sealed opinion is about.
@@ -45,8 +73,9 @@ async fn assert_nothing_public(exchange: &Exchange, deal: &DealFixture) {
 
 #[tokio::test]
 async fn a_sealed_opinion_is_nowhere_in_what_others_read() {
-    let (exchange, deal, _) = sealed_by_one().await;
+    let (exchange, deal, mine) = sealed_by_one().await;
     assert_nothing_public(&exchange, &deal).await;
+    assert_not_in_info_or_search(&exchange, &deal, &mine).await;
 
     let now = clock::now_secs();
     let asked = exchange.state(deal.state_request(OTHER, CALLER, now), CALLER, now).await.unwrap();
@@ -95,6 +124,14 @@ async fn a_final_proof_moves_the_publication_earlier() {
     let end = deal.snapshot(2, &deal.all(CommitmentState::Fulfilled));
     exchange.report_final(&deal.final_proof(AUTHOR, end)).await.expect("accepted");
 
-    let after = read_at(&exchange, about, later).await;
+    let after = read_at(&exchange, about.clone(), later).await;
     assert_eq!(after.opinions.len(), 1);
+
+    let rows = exchange.opinions().await.into_values();
+    let mine = rows.into_iter().find(|row| row.publisher_did == deal.author.did).expect("a row");
+    let publish_at = mine.publish_at_secs.expect("a date");
+    let early = read_at(&exchange, about.clone(), publish_at - 1).await;
+    assert!(early.opinions.is_empty(), "one second before its time");
+    let due = read_at(&exchange, about, publish_at).await;
+    assert_eq!(due.opinions.len(), 1);
 }
