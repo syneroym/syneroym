@@ -53,8 +53,12 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
     let view = checked(host, &opened, now).await?;
     check_standing(host, &opened, &view, stored.as_ref()).await?;
     take_room(host, &settings, &deal.publisher_did, stored.is_none(), now).await?;
-    let noted =
-        Noted { deal_key: &deal.deal_key, signer_did: &deal.publisher_did, proof: Some(&view) };
+    let noted = Noted {
+        deal_key: &deal.deal_key,
+        signer_did: &deal.publisher_did,
+        proof: Some(&view),
+        wrote: true,
+    };
     times::note(host, &noted, now).await?;
     let deal_key = deal.deal_key.clone();
     let write = Write {

@@ -4,12 +4,15 @@
 
 pub mod backup;
 pub mod limits;
+mod opinion_item;
 pub(in crate::app) mod opinion_rows;
+pub mod opinion_state;
 pub mod publish;
 pub mod publishers;
 pub mod read;
 pub mod receipts;
 pub mod remove;
+pub mod report_final;
 pub mod respond;
 pub mod retention;
 pub(in crate::app) mod rows;

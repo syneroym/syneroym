@@ -71,8 +71,12 @@ pub(super) async fn write_at<H: AppHost>(
     let view = checked(host, &opened, now).await?;
     check_standing(host, &deal, &opened, &view, stored.as_ref(), now).await?;
     take_room(host, &settings, &deal.publisher_did, stored.is_none(), now).await?;
-    let noted =
-        Noted { deal_key: &deal.deal_key, signer_did: &deal.publisher_did, proof: Some(&view) };
+    let noted = Noted {
+        deal_key: &deal.deal_key,
+        signer_did: &deal.publisher_did,
+        proof: Some(&view),
+        wrote: true,
+    };
     times::note(host, &noted, now).await?;
     let deal_key = deal.deal_key.clone();
     let write = Write {
@@ -165,10 +169,7 @@ async fn check_window<H: AppHost>(
     } else {
         DealRole::Counterparty
     };
-    let other_wrote = row.is_some_and(|row| match role {
-        DealRole::QuoteAuthor => row.counterparty_wrote_at_secs.is_some(),
-        DealRole::Counterparty => row.quote_author_wrote_at_secs.is_some(),
-    });
+    let other_wrote = row.is_some_and(|row| row.wrote_at(role.other()).is_some());
     let times = match times {
         Some(times) => times,
         None => first_times(view, now)?,

@@ -50,7 +50,12 @@ pub(crate) async fn withdraw<H: AppHost>(
         return Ok(ReceiptOutput { receipt: receipt? });
     }
     limits::take_daily(host, &opened.signer_did, now).await?;
-    let noted = Noted { deal_key: &deal.deal_key, signer_did: &opened.signer_did, proof: None };
+    let noted = Noted {
+        deal_key: &deal.deal_key,
+        signer_did: &opened.signer_did,
+        proof: None,
+        wrote: true,
+    };
     times::note(host, &noted, now).await?;
     let deal_key = deal.deal_key.clone();
     let write = Write {

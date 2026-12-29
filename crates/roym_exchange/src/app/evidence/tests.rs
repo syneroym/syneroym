@@ -3,12 +3,14 @@
 
 mod backup;
 mod limits;
+mod opinion_state;
 mod opinions;
 mod publish;
 mod read;
 mod receipts;
 mod remove;
 mod replace;
+mod report_final;
 mod respond;
 mod sets;
 mod support;

@@ -1,5 +1,6 @@
 //! The time each party has to write, checked at its exact ends.
 
+use syneroym_app_host::AppDataLayer;
 use syneroym_roym_core::{
     clock,
     deal::transition::CommitmentState,
@@ -20,6 +21,13 @@ use crate::app::evidence::{
 
 const AUTHOR: DealRole = DealRole::QuoteAuthor;
 const OTHER: DealRole = DealRole::Counterparty;
+
+async fn see_earlier(exchange: &Exchange, deal: &DealFixture, by: u64) {
+    let seen_at = times_of(exchange, deal).await.seen_at_secs - by;
+    let key = deal_key(&deal.agreement, &deal.author.did, &deal.counterparty.did);
+    let patch = serde_json::json!({ "seen_at_secs": seen_at }).to_string().into_bytes();
+    AppDataLayer::patch(&exchange.host, DEAL_TIMES.to_string(), key, patch).await.unwrap();
+}
 
 async fn times_of(exchange: &Exchange, deal: &DealFixture) -> TimesRow {
     let key = deal_key(&deal.agreement, &deal.author.did, &deal.counterparty.did);
@@ -46,6 +54,9 @@ async fn the_longest_time_to_write_ends_at_the_cap() {
     let exchange = Exchange::new();
     let deal = exchange.deal().await;
     exchange.write_opinion(&opinion(&deal, OTHER, Some(1))).await.unwrap();
+    // Seen a day ago, so the cap falls inside the life of the exchange's
+    // certificate, and the write one second before it can be signed.
+    see_earlier(&exchange, &deal, DAY).await;
     let end = cap(&times_of(&exchange, &deal).await);
     let mine = opinion(&deal, AUTHOR, Some(1));
 

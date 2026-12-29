@@ -60,8 +60,12 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
         return Err(refused("older-record"));
     }
     limits::take_daily(host, &opened.signer_did, now).await?;
-    let noted =
-        Noted { deal_key: &deal.deal_key, signer_did: &opened.signer_did, proof: Some(&view) };
+    let noted = Noted {
+        deal_key: &deal.deal_key,
+        signer_did: &opened.signer_did,
+        proof: Some(&view),
+        wrote: true,
+    };
     times::note(host, &noted, now).await?;
     let deal_key = deal.deal_key.clone();
     let write = Write {

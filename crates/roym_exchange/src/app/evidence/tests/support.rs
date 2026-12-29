@@ -5,14 +5,20 @@ use std::collections::HashMap;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use syneroym_app_host::{AppDataLayer, types::data_layer::QueryOptions};
+use syneroym_app_host::{
+    AppDataLayer,
+    types::{data_layer::QueryOptions, invocation::CallerOrigin},
+};
 use syneroym_roym_core::{
     clock,
     deal::{CommitmentKind, transition::CommitmentState},
     envelope::Response,
     method::{
         Reply,
-        exchange::reputation::{ReceiptOutput, WriteRecordInput},
+        exchange::{
+            opinions::{OpinionStateInput, OpinionStateOutput},
+            reputation::{ReceiptOutput, WriteRecordInput},
+        },
     },
     reputation::{
         check::{self, ExpectedReceipt},
@@ -27,7 +33,7 @@ use syneroym_roym_core::{
 
 use super::super::{
     opinion_rows::OpinionRow,
-    publish, receipts, respond,
+    opinion_state, publish, receipts, report_final, respond,
     rows::{EvidenceRow, OPINIONS, ROWS, TextRow},
     withdraw, write_opinion,
 };
@@ -117,6 +123,26 @@ impl Exchange {
             reply = write_opinion::write_at(&self.host, input(envelope), now).await;
         }
         outcome(reply, self, envelope)
+    }
+
+    pub(super) async fn report_final(&self, envelope: &str) -> Result<String, String> {
+        let mut reply = report_final::report_final(&self.host, input(envelope)).await;
+        if self.signed_what_waited(&reply).await {
+            reply = report_final::report_final(&self.host, input(envelope)).await;
+        }
+        outcome(reply, self, envelope)
+    }
+
+    /// Asks where the opinions of a deal stand, as `caller` does at `now`.
+    pub(super) async fn state(
+        &self,
+        request: String,
+        caller: &str,
+        now: u64,
+    ) -> Result<OpinionStateOutput, String> {
+        self.host.set_caller_origin(CallerOrigin::Verified(caller.to_string()));
+        let asked = OpinionStateInput { request };
+        opinion_state::state_at(&self.host, asked, now).await.map_err(|e| code(&e))
     }
 
     /// The opinion rows, by the record id they hold now.

@@ -13,6 +13,7 @@ use syneroym_roym_core::{
             ExchangeSettings, HideDecisionsInput, HideInput, PublishInput, PublishOutput,
             SearchInput, ShopBrowseInput, UnhideInput,
             friends::{ForwardWantInput, ForwardedMatchInput},
+            opinions::{OpinionStateInput, OpinionStateOutput},
             reputation::{
                 CounterpartySetsInput, CounterpartySetsOutput, EvidenceInput, EvidenceOutput,
                 ExportEvidenceInput, ExportEvidenceOutput, ImportEvidenceInput,
@@ -41,7 +42,8 @@ use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
     drive,
     evidence::{
-        backup as evidence_backup, publish, read, remove, respond, sets, withdraw, write_opinion,
+        backup as evidence_backup, opinion_state, publish, read, remove, report_final, respond,
+        sets, withdraw, write_opinion,
     },
     forward_search,
     friends::{matches, wants},
@@ -69,6 +71,8 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("exchange.counterparty-sets", WireRule::VerifiedOnly),
     ("exchange.publish-evidence", WireRule::VerifiedOnly),
     ("exchange.write-opinion", WireRule::VerifiedOnly),
+    ("exchange.report-final", WireRule::VerifiedOnly),
+    ("exchange.opinion-state", WireRule::VerifiedOnly),
     ("exchange.respond", WireRule::VerifiedOnly),
     ("exchange.withdraw", WireRule::VerifiedOnly),
 ];
@@ -106,6 +110,8 @@ syneroym_roym_core::service_methods! {
     "exchange.respond": respond::respond [WriteRecordInput => ReceiptOutput],
     "exchange.withdraw": withdraw::withdraw [WriteRecordInput => ReceiptOutput],
     "exchange.write-opinion": write_opinion::write_opinion [WriteRecordInput => ReceiptOutput],
+    "exchange.report-final": report_final::report_final [WriteRecordInput => ReceiptOutput],
+    "exchange.opinion-state": opinion_state::opinion_state [OpinionStateInput => OpinionStateOutput],
     "exchange.remove-signer": remove::remove_signer [RemoveSignerInput => RemoveSignerOutput],
     "exchange.send-reputation": sends::send_reputation [SendReputationInput => ReputationSend],
     "exchange.reputation-sends": sends::reputation_sends [ReputationSendsInput => ReputationSendsOutput],

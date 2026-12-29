@@ -6,17 +6,19 @@
 use serde_json::json;
 use syneroym_app_host::{AppEvents, AppHost};
 use syneroym_roym_core::{
-    clock,
+    admit, clock,
     envelope::Response,
     record::RECORD_EXCHANGE_RECEIPT,
-    reputation::records::EXCHANGE_RECEIPT_VERSION,
+    reputation::records::{EXCHANGE_RECEIPT_VERSION, ExchangeReceiptPayload},
     signing::{self, CertificateError},
+    transaction::DealRole,
 };
 
 use super::{
     remove,
-    rows::{self, TEXTS, TextRow},
+    rows::{self, DEAL_TIMES, TEXTS, TextRow},
     store,
+    times::{self, FinalProofSlot, TimesRow},
 };
 use crate::app::warning_log;
 
@@ -78,6 +80,14 @@ fn now_ms() -> u64 {
 
 async fn step<H: AppHost>(host: &H, deadline_ms: u64) -> Result<bool, Response> {
     rows::ensure(host).await.map_err(Response::internal_error)?;
+    let mut more = sign_texts(host, deadline_ms).await?;
+    for role in [DealRole::QuoteAuthor, DealRole::Counterparty] {
+        more |= sign_final_proofs(host, role, deadline_ms).await?;
+    }
+    Ok(more)
+}
+
+async fn sign_texts<H: AppHost>(host: &H, deadline_ms: u64) -> Result<bool, Response> {
     let waiting = json!({ "unsigned": 1 });
     let (found, more) =
         remove::query::<H, TextRow>(host, TEXTS, &waiting, RECEIPTS_PER_DRIVE).await?;
@@ -91,15 +101,52 @@ async fn step<H: AppHost>(host: &H, deadline_ms: u64) -> Result<bool, Response> 
 }
 
 async fn sign<H: AppHost>(host: &H, record_id: &str, text: &TextRow) -> Result<(), Response> {
+    let receipt = signed(host, &text.about).await?;
+    store::patch(host, TEXTS, record_id, &json!({ "receipt": receipt, "unsigned": 0 })).await
+}
+
+/// Signs the receipts of the final proofs of one side that wait.
+async fn sign_final_proofs<H: AppHost>(
+    host: &H,
+    role: DealRole,
+    deadline_ms: u64,
+) -> Result<bool, Response> {
+    let flag = match role {
+        DealRole::QuoteAuthor => "quote_author_unsigned",
+        DealRole::Counterparty => "counterparty_unsigned",
+    };
+    let waiting = json!({ flag: 1 });
+    let (found, more) =
+        remove::query::<H, TimesRow>(host, DEAL_TIMES, &waiting, RECEIPTS_PER_DRIVE).await?;
+    for (deal_key, row) in found {
+        if now_ms() >= deadline_ms {
+            return Ok(true);
+        }
+        let Some(slot) = row.final_proof(role) else { continue };
+        let about = ExchangeReceiptPayload {
+            record_id: slot.record_id.clone(),
+            subject_did: row.did_of(role).to_string(),
+            agreement: row.agreement.clone(),
+            received_at_secs: slot.received_at_secs,
+            exchange: admit::service_id(host).await,
+        };
+        let receipt = signed(host, &about).await?;
+        let slot = FinalProofSlot { receipt, ..slot.clone() };
+        store::patch(host, DEAL_TIMES, &deal_key, &times::slot_patch(role, &slot, false)?).await?;
+    }
+    Ok(more)
+}
+
+async fn signed<H: AppHost>(host: &H, about: &ExchangeReceiptPayload) -> Result<String, Response> {
     let (receipt, _, _) = signing::sign_synorg_record(
         host,
         RECORD_EXCHANGE_RECEIPT,
         EXCHANGE_RECEIPT_VERSION,
-        &text.about.subject_did,
-        &text.about,
+        &about.subject_did,
+        about,
         None,
         None,
     )
     .await?;
-    store::patch(host, TEXTS, record_id, &json!({ "receipt": receipt, "unsigned": 0 })).await
+    Ok(receipt)
 }
