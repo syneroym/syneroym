@@ -130,7 +130,7 @@ Syneroym is a truly peer-to-peer, locality-first ecosystem for autonomous mini-a
 
 **Reputation.** A party to a deal can publish signed evidence about it, and an opinion about the other party, at one exchange. Roym computes no score. See [Trust & Reputation](#trust--reputation).
 
-> **Envisioned.** Not built yet. Opinions in the Hub, a reputation view in the Hub, and reputation from more than one source. Today trust comes from the signed membership credentials of a SynOrg.
+> **Envisioned.** Not built yet. A reputation view in the Hub, and reputation from more than one source. Today trust comes from the signed membership credentials of a SynOrg.
 
 This document defines the architecture, technology stack, and component design for:
 
@@ -1059,7 +1059,7 @@ The time to write ends 365 days after the deal formed or reached the exchange. A
 
 Anyone can read the records about one person (`exchange.evidence`). The exchange gives no score and does not say that a record is true: a reader checks every signed part.
 
-**In the Hub.** Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. After the deal formed, the deal panel publishes how it ended, answers the other party's record and withdraws the person's own record. It shows where each send stands, the record of each party for that deal, and, page by page, every record that the home exchange holds about the other party. The exchange has no read by deal, so the Hub reads pages and checks them until it finds the record. Nothing is read before the person opens that part of the panel. Each line about a commitment names who signed it; the writer's progress report is shown as a report, and only where no signed record says the same. The Hub cannot write or show an opinion yet; it only names the opinion records among the records that a deal sent.
+**In the Hub.** Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. After the deal formed, the deal panel publishes how it ended, answers the other party's record and withdraws the person's own record. It shows where each send stands, the record of each party for that deal, and, page by page, every record that the home exchange holds about the other party. The exchange has no read by deal, so the Hub reads pages and checks them until it finds the record. Nothing is read before the person opens that part of the panel. Each line about a commitment names who signed it; the writer's progress report is shown as a report, and only where no signed record says the same. The same part writes, changes, takes back and answers opinions, shows where they stand (closed, open to the two parties, or published) and, on request, lists the published opinions about the other party. Before anything is signed it says who will read it. A closed deal says when the other party wrote, from the watch of that deal, so no exchange is asked.
 
 > **Envisioned.** Not built yet. No vouch, `ReputationRecord` or score exists. The design below is a candidate. The independent halves and the moving average in [P2P-REP](#p2p-rep-satisfaction-signal-mechanics) are another candidate. Neither is final. Of the five layers below, only layer 1 is built, and layers 3 and 5 are built in part (see SynOrg membership status above).
 

@@ -879,11 +879,36 @@ names no exchange says that nothing can be published.
   with the reason, and says whether an earlier version is still public. A send
   takes some minutes; **Check again** reads the state.
 - **Read.** The part shows the record of each party for this deal, and on
-  request every record that the exchange holds about the other party. A line
-  says who signed what. A record that this node did not check says so.
+  request every record and published opinion that the exchange holds about the
+  other party. A line says who signed what. A record that this node did not
+  check says so. The person can put disputed records first, and low ratings
+  first.
 
 The words of a record name the signer of each fact. Where no signed record shows
 a state, the Hub says that it is the writer's report, with its date.
+
+### Writing an opinion about a deal
+
+The same part of the deal has the opinions. A person gives a text and, if they
+want, a rating: Bad, Fair, Good, or no rating.
+
+- **Before sending,** the form says who will read the opinion and when, and asks
+  the person not to show it in a chat before it is published. It warns when the
+  other person runs the exchange, or when that could not be checked.
+- **Kept closed.** Until both people wrote, or the time of the one who did not
+  write ended, only the writer can read it. The Hub says so.
+- **The other person wrote.** The deal says by when this person can still write,
+  and warns when less than two days are left. A closed deal shows one line
+  about it.
+- **Open to both.** Each person reads the other's opinion, answers it, and can
+  change their own or take it back. A rating can be raised and not lowered. The
+  Hub says from when everyone can read the opinions.
+- **Published.** Anyone can read them. A changed opinion shows the first version
+  too.
+- **A deal that names no exchange** keeps the opinion on the writer's node. Only
+  the writer can see it, change it or delete it.
+
+A form that the person is typing in stays open when the thread is drawn again.
 
 ### Earnest effort promises in the Hub
 
