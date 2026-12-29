@@ -446,6 +446,29 @@ describe("a record that the owner of the exchange removed", () => {
   });
 });
 
+describe("a removed record of the other person on the newest pages", () => {
+  it("does not stop the person from looking further", async () => {
+    const removed = { ...uncheckedItem({ publisher: "author" }), removed_at_secs: day(9) };
+    stub({
+      handlers: {
+        "exchange.read-evidence": (p) => {
+          const at = Number(String(p.cursor ?? "c0").slice(1));
+          if (at === 5) return page([theirs()]);
+          return { ...page(at === 0 ? [removed] : []), next_cursor: `c${at + 1}` };
+        },
+      },
+    });
+    const part = await opened();
+    expect(textOf(part, ".outcome-removed")).toEqual([
+      t("outcome-removed-of-person", { date: formatUtcDate(day(9)) }),
+    ]);
+    expect(textOf(part, ".outcome-not-found")).toEqual([t("outcome-not-found-newest")]);
+
+    button(part, "look-further").click();
+    await vi.waitFor(() => expect(part.querySelector(".evidence-record")).not.toBeNull());
+  });
+});
+
 describe("answering the other person's record", () => {
   async function answering() {
     const calls = stub({

@@ -299,15 +299,19 @@ function missingLines(
   const read = loaded[side];
   if (read?.state === "failed") return [text("p", read.message, "error-text outcome-read-failed")];
   if (read?.state !== "not-found") return [];
+  const removed: HTMLElement[] = [];
   if (side === "theirs" && read.removedAt !== undefined) {
     const line = t("outcome-removed-of-person", { date: formatUtcDate(read.removedAt) });
-    return [text("p", line, "outcome-removed")];
+    removed.push(text("p", line, "outcome-removed"));
   }
+  // A removed record cannot be tied to a deal, so the record of this deal can
+  // still be on a page that was not read.
   if (read.cursor) {
     const line = text("p", t("outcome-not-found-newest"), "outcome-not-found");
-    return [line, ...lookFurther(state, loaded, side)];
+    return [...removed, line, ...lookFurther(state, loaded, side)];
   }
-  return none === undefined ? [] : [text("p", none, "outcome-not-found")];
+  if (removed.length > 0 || none === undefined) return removed;
+  return [text("p", none, "outcome-not-found")];
 }
 
 function mySection(state: DealState, loaded: Loaded): HTMLElement[] {
