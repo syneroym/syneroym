@@ -446,3 +446,158 @@ Plan reviewed at `b435cedf`. The code facts are from `main` at `1d2557f8`. This 
 
 - D-G2-13 links line 153 of `reputation_sends.rs`. The line that counts the calls is 155.
 - T13 checks the cut with an opinion author. A second case with a publisher of evidence would cover that part of B5.
+
+## Code review round 1 — Claude Opus 5.6 (Claude Code), 2026-12-29
+
+Reviewed at `16706190`. The base is `main` at `1d2557f8`. This is PR 1 of 2, the node work: steps S1 to S14. The Hub screens and the demo story (PR 2) are not in the diff and were not reviewed. Line numbers are at `16706190`.
+
+**Counts: 0 blockers, 2 major, 7 minor. 9 open.**
+
+"A temporary test showed" means: a small test was written in this review, it showed the result, and it was removed again.
+
+### What was checked and found correct
+
+- **Wire surface.** `exchange.write-opinion`, `.report-final` and `.opinion-state` are `VerifiedOnly`. `exchange.read-opinion-state` and `.deal-watches` are for the owner. `exchange.watch-deals` has no router row, so only a sibling reaches it.
+- **Order of the checks (D-G2-6).** `write_opinion` runs them in the order of the plan. The same envelope again gets its receipt, uses no daily count, and repairs the publication time.
+- **Evidence paths.** `publish`, `respond` and `withdraw` keep the checks, the order and the codes that they have on `main`. The new part is the times row and the publication time. `check_deal` is split, and evidence still refuses a missing report.
+- **Windows and state.** The ends are half open. The state comes from the stored times at each read. Over random orders of writes, publication never moves later or into the past.
+- **Sealed (D-G2-20).** The public read tests the state again, so a wrong stored time shows nothing. The other party learns only that an opinion was written. An answer to a sealed opinion gets the same code as one to an opinion that does not exist.
+- **Taken away while sealed.** The text is emptied, the receipt stays, and the opinion counts as written. A temporary test stopped a withdrawal after each of its writes. The next send finished it each time.
+- **Removed signers and retention.** The marker rule also holds before the drive reaches the row. Rows that must stay move one day later, so they do not hide the others.
+- **Final proof.** No presentation is stored. A second one gets the first receipt. A removed signer may still send one. Each party has its own receipt flag.
+- **The drive.** A late question and an owed send take the early call in turn, and only a send counts as a send. The oldest question goes first.
+- **Backup.** Import accepts an empty text only under an opinion key. After a restore, a final proof that was on its way is watched again.
+- **Change docs.** Each deviation is in the RP doc, which owns the design. The VX and EX docs only point to it. The ML doc does not change, because ML-26 is in PR 2. The planned backlog rows are there.
+- **Numbers.** The four crates list 2572 tests, which is the 2571 run and 1 skipped of `status.md`. Core, exchange and transaction ran here: 1919 passed. The web, Hub and two-node tests and the component sizes were not run or measured again.
+- **Gates run here.** File lengths, lint suppressions, duplication, module layout, dependency versions, Roym dependencies, change docs and planning references pass.
+
+### CI
+
+On `16706190` ([run](https://github.com/syneroym/syneroym/actions/runs/52534457728)): `Lints, licenses & checks`, `Playwright E2E` and `Test 1/6`, `2/6`, `4/6`, `5/6` and `6/6` pass. **`Test 3/6` was still running when this round was written.** So the full suite is not proven yet.
+
+### New findings
+
+#### R1 — major — An author can lose the membership label on the first page
+
+*Where:* [read.rs:109-116](../../../../crates/roym_exchange/src/app/evidence/read.rs#L109) and [pairs.rs:45](../../../../crates/roym_exchange/src/app/evidence/pairs.rs#L45).
+
+*Problem.* `Memberships::of` gives the pairs of a person once, and then nothing. `add_opinions` calls it before it knows that the opinion fits in its half of the answer. When the opinion does not fit, its pairs are dropped. `add_evidence` then runs for the same answer. If the same person also has an evidence record, `of` gives nothing for it, and the person is not in `memberships_left_out`. On `main` this did no harm, because there was only one list. Also, `size` counts the opinion that was not added, so evidence gets less room.
+
+*Failure case.* A temporary test had six members with one opinion and one evidence record each about the same person, and large membership records. The answer had 3 opinions and all 6 evidence records. One of the six publishers was in neither `memberships` nor `memberships_left_out`. A reader labels this member "no credential", which is false. RP-7 and D-G2-10 forbid this.
+
+*Fix.* Mark a person as done only when the item goes into the answer. Add to `size` only what was added. Do the same in `add_evidence`, so that the two loops have one rule. Add the test above: every author on the page is in one of the two lists.
+
+*Status:* Open
+
+#### R2 — major — A reader accepts an opinion of another deal as the "first version"
+
+*Where:* [opinions.rs:94-100 and 108](../../../../crates/roym_exchange/src/app/reputation_client/read/check/opinions.rs#L94) of the reader.
+
+*Problem.* `earlier` checks the record id, the author, the subject and the exchange of the first version. It does not check that the first version is about the same agreement as the current one. `only_if` in `read_opinion_state` looks at the current version only. The file says that nothing is shown as checked before its tie to the deal holds.
+
+*Failure case.* The same two people had two deals. A changed exchange sends the opinion of deal 1 as the first version of the opinion of deal 2. A temporary test showed both results. With an old rating of `0`, the reader shows "checked", so people read that the author changed `0` to `1`. With an old rating of `2`, the good opinion fails with `rating-lowered`.
+
+*Fix.* Compare `payload.agreement` of the first version with the current one in `earlier`, and fail the first version with `record-refused` when they differ. A first version that failed must not be used for the rating rule, as now. Add both cases to T17 or T19.
+
+*Status:* Open
+
+#### R3 — minor — The signature limit counts too little for an opinion with a work step
+
+*Where:* [opinions.rs:44-54](../../../../crates/roym_exchange/src/app/reputation_client/read/check/opinions.rs#L44) of the reader, and [opinion.rs:88-91](../../../../crates/roym_core/src/reputation/check/opinion.rs#L88) in `roym_core`.
+
+*Problem.* With a step, `check_opinion_contents` verifies the whole presentation again. The cost counts each record once, and the step once. The comment of the limit says "Each signature counts each time it is checked".
+
+*Failure case.* An opinion with a progress report and a step costs 5 in the budget, and 8 signatures are checked. With a first version of the same form it is 10 and 16. So a read of 560 can check about 900. The test of the largest page has no step, so it does not see this.
+
+*Fix.* Verify the presentation once, with the step in it. Or count the records twice when there is a step. Give the opinions of the largest-page test a step.
+
+*Status:* Open
+
+#### R4 — minor — `transaction.outcome` says "window-closed" for a deal that has no window
+
+*Where:* [status.rs:136](../../../../crates/roym_transaction/src/app/outcome_ops/status.rs#L136).
+
+*Problem.* A deal with no home exchange keeps its opinion on the node, and `write_opinion` takes it at any time. `opinion_part` uses the times of an exchange for this deal too. Also, the test is `now > cap`, but the exchange refuses from `now == cap` on.
+
+*Failure case.* A deal with no home exchange is one year old. `transaction.outcome` answers `refused: window-closed` (a temporary test showed it), so the Hub of PR 2 would say that no opinion can be written. `transaction.write-opinion` still takes the opinion.
+
+*Fix.* Leave out `first_write_until_secs` and `refused` when the deal has no home exchange. Use `now >= cap`. Test both.
+
+*Status:* Open
+
+#### R5 — minor — A refused correction replaces the words that the exchange holds
+
+*Where:* [state.rs:293-308](../../../../crates/roym_transaction/src/app/outcome_ops/state.rs#L293).
+
+*Problem.* The node keeps one copy of the words. A new version writes over it before the exchange answers. When the exchange refuses the version, the old words are gone, and nothing says which version the words belong to. D-G2-15 says that the Hub shows these words while the opinion is sealed, and fills the correction form from them.
+
+*Failure case.* A person's opinion "On time.", rating `2`, is accepted. A correction to "Revenge.", rating `0`, is refused with `rating-lowered`. A temporary test showed that `transaction.outcome` gives "Revenge." and `0` as the words, next to a `published_record_id` that names the first opinion. While an opinion is sealed, for example after `members-only`, the author cannot read the accepted words anywhere, because the exchange does not show them to the author either.
+
+*Fix.* Keep the words of the accepted version until the new one is accepted. For example, store the new words beside the old ones, and move them in `apply`. Then answer the words of `published_record_id`. The refused words can be a second field. Test a refused correction.
+
+*Status:* Open
+
+#### R6 — minor — An opinion that arrives during an export is lost after the restore
+
+*Where:* [backup.rs:130-133](../../../../crates/roym_exchange/src/app/evidence/backup.rs#L130) and [times.rs:1-3](../../../../crates/roym_exchange/src/app/evidence/backup/times.rs#L1).
+
+*Problem.* An export of many parts gives all times rows first, and then the keys. A deal that first arrives after the times are done has its opinion in a later part, but not its times. An import makes no times for it.
+
+*Failure case.* `roymctl roym backup create` runs on a live exchange with more than 512 KiB of records. An opinion of a new deal arrives between two parts. A temporary test restored such a backup. The old node shows the opinion after publication, and the new node does not. `exchange.respond` and `exchange.withdraw` answer an internal error, "an opinion with no times", so the senders try again for 30 days. The author's node has a receipt, so it does not send the opinion again. Only a later write about the deal that carries its proof makes the times again.
+
+*Fix.* Add the times row of the deal to the rows of each opinion key in `key_rows`, or only when the times section did not have it. `import` already keeps a row that exists. Test an opinion that is written between two parts.
+
+*Status:* Open
+
+#### R7 — minor — A closed deal with no complete report is checked again in every run, for ever
+
+*Where:* [final_proof.rs:103-107](../../../../crates/roym_transaction/src/app/outcome_ops/final_proof.rs#L103).
+
+*Problem.* A deal gets its row only when the node holds a complete progress report. A deal that is closed or cancelled, and has none, gets no row. So each turn verifies its signatures again: 2 without a report, 5 with one that is not complete. There is no end, also not after the 365 days in which a final proof can help.
+
+*Failure case.* The other party's node went away before it sent the last report. Each such deal stays in the list. With 100 of them, every run of `transaction.drive` can check up to 500 signatures and find nothing. The same call also syncs conversations and signs, and it has 10 seconds.
+
+*Fix.* Skip a deal whose cap is over, before any signature check. Read the stored report before `load_deal`, and go on only when there is one that this node has not tried yet. Test that a deal older than the cap costs no check.
+
+*Status:* Open
+
+#### R8 — minor — Four statements in the docs are wrong
+
+*Where:* [developer guide, line 2081](../../../developer-guide.md#L2081) and [line 2097](../../../developer-guide.md#L2097); [backlog, line 625](../../deferred-backlog.md#L625); [RP doc, line 708](../../changes/roym-reputation/change.md#L708).
+
+*Problem.*
+
+1. The guide says that a party's 14 days start with a final proof "from that party, or from the writer of the progress report". This is the wrong way round. A proof from the writer does not start the time of the other party. For the writer, a proof from either party starts it. The guide also does not name the extra rule: a first opinion that carries a complete report older than 14 days is refused when the other party wrote nothing.
+2. The guide and the backlog say that a watched deal takes "up to 21 days of daily questions, so about 44" deals a day. The 44 comes from about 65 questions for one deal: daily for 14 days, then weekly until the cap. With 21 questions the number would be 137.
+3. The RP doc says that the times of a deal go when "the longest retention time passed". The code and D-G2-7 use the cap plus 7 days.
+4. The guide says that the Hub's Backup screen does not hold evidence records. It does not hold opinions either.
+
+*Failure case.* A developer of another client tells a customer that 14 days are left, because the provider sent a final proof. The customer has up to a year.
+
+*Fix.* Correct the four places.
+
+*Status:* Open
+
+#### R9 — minor — Some tests do not show what their names or the plan say
+
+*Where:* [write.rs:31 and 46](../../../../crates/roym_exchange/src/app/evidence/tests/opinions/write.rs#L31), and the tests below.
+
+*Problem.*
+
+- `an_opinion_of_the_writer_needs_no_report_and_may_name_a_step` has no step. RP-16 names it as the service test for a step. No test sends an opinion with a step to an exchange.
+- `an_opinion_is_stored_with_its_receipt_and_no_publication_date` checks that there **is** a date.
+- T7 asks for a read one second before publication. `a_final_proof_moves_the_publication_earlier` reads only one day after it.
+- T11 asks for a crash between a withdrawal and the emptying of the text. There is no such test. The code is right (see above).
+- T12 asks for the walk of D-G2-20. `exchange.info` and `exchange.search` are not in it.
+- T15 asks for a part that ends between the evidence record and the opinion of one publisher, and for a published opinion. The test checks only that there is more than one part, and no opinion in it is published.
+
+*Failure case.* A later change breaks a step at the exchange, or shows an opinion one second early, and all tests pass.
+
+*Fix.* Add a step to the first test, and rename the second one. Add the missing cases.
+
+*Status:* Open
+
+### Notes, no item
+
+- When a correction arrives in the same second as the reveal, and one more follows, the kept first version is the second text, and the first text stays in the store with no row. A temporary test showed it. It needs two writes in one second, so it is no item. A small guard in [kept_first](../../../../crates/roym_exchange/src/app/evidence/store/opinion.rs#L17) removes it: keep a `first_record_id` that is already set.
+- After a restore, a deal whose final proof was accepted is not watched again. The Hub then has no stored state for it until the person opens the deal. D-G2-13 says that the rows of open deals come back.
