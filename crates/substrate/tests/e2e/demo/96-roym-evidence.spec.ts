@@ -269,6 +269,8 @@ test('Roym evidence story: a deal ends, and both write what they think of it', a
     await step(bobPage, "Bob's screen: write his own, without seeing hers", async () => {
       await bobPage.bringToFront();
       const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
+      await expect(panel.locator('.opinion-write')).toBeEnabled({ timeout: DELIVERY_WAIT_MS });
+      await expect(panel).not.toContainText(aliceOpinion);
       await sendOpinion(panel, '.opinion-write', '2', bobOpinion);
     });
 
