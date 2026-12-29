@@ -100,6 +100,34 @@ fn sum(rows: &[Value], argument: &Value) -> Result<SqlValue, DataLayerError> {
     }
 }
 
+/// `$min` over whole numbers.
+fn least(rows: &[Value], argument: &Value) -> Result<SqlValue, DataLayerError> {
+    let field = argument.as_str().ok_or_else(|| unsupported("this $min argument"))?;
+    let values = rows.iter().filter_map(|row| row.get(field).and_then(Value::as_i64));
+    Ok(values.min().map_or(SqlValue::Null, SqlValue::Integer))
+}
+
+/// `$sort` on one column of whole numbers.
+fn sort_rows(
+    rows: &mut [Vec<SqlValue>],
+    columns: &[String],
+    sort: &Value,
+) -> Result<(), DataLayerError> {
+    let spec = sort.as_object().filter(|spec| spec.len() == 1);
+    let (name, direction) =
+        spec.and_then(|spec| spec.iter().next()).ok_or_else(|| unsupported("this $sort"))?;
+    let at = columns.iter().position(|c| c == name).ok_or_else(|| unsupported("this $sort"))?;
+    let number = |row: &Vec<SqlValue>| match row[at] {
+        SqlValue::Integer(value) => Some(value),
+        _ => None,
+    };
+    rows.sort_by_key(number);
+    if direction.as_i64() == Some(-1) {
+        rows.reverse();
+    }
+    Ok(())
+}
+
 pub(crate) fn aggregate<'a>(
     rows: impl Iterator<Item = &'a Vec<u8>>,
     pipeline: &str,
@@ -107,7 +135,7 @@ pub(crate) fn aggregate<'a>(
     let document: Map<String, Value> =
         serde_json::from_str(pipeline).map_err(|e| unsupported(&e.to_string()))?;
     if let Some(stage) =
-        document.keys().find(|k| !matches!(k.as_str(), "$match" | "$group" | "$limit"))
+        document.keys().find(|k| !matches!(k.as_str(), "$match" | "$group" | "$sort" | "$limit"))
     {
         return Err(unsupported(stage));
     }
@@ -125,10 +153,16 @@ pub(crate) fn aggregate<'a>(
     for (key, group_rows) in group(rows, document.get("$match"), by) {
         let mut row: Vec<SqlValue> = key.map(GroupKey::into_sql).into_iter().collect();
         for (_, accumulator) in &accumulators {
-            let argument = accumulator.get("$sum").ok_or_else(|| unsupported("this operator"))?;
-            row.push(sum(&group_rows, argument)?);
+            row.push(match (accumulator.get("$sum"), accumulator.get("$min")) {
+                (Some(argument), _) => sum(&group_rows, argument)?,
+                (None, Some(argument)) => least(&group_rows, argument)?,
+                (None, None) => return Err(unsupported("this operator")),
+            });
         }
         out.push(row);
+    }
+    if let Some(sort) = document.get("$sort") {
+        sort_rows(&mut out, &columns, sort)?;
     }
     if let Some(limit) = document.get("$limit") {
         let limit = limit.as_u64().ok_or_else(|| unsupported("this $limit"))?;

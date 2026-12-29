@@ -13,7 +13,10 @@ use syneroym_roym_core::{
             ExchangeSettings, HideDecisionsInput, HideInput, PublishInput, PublishOutput,
             SearchInput, ShopBrowseInput, UnhideInput,
             friends::{ForwardWantInput, ForwardedMatchInput},
-            opinions::{OpinionStateInput, OpinionStateOutput},
+            opinions::{
+                DealWatchesInput, DealWatchesOutput, OpinionStateInput, OpinionStateOutput,
+                ReadOpinionStateInput, ReadOpinionStateOutput, WatchDealsInput,
+            },
             reputation::{
                 CounterpartySetsInput, CounterpartySetsOutput, EvidenceInput, EvidenceOutput,
                 ExportEvidenceInput, ExportEvidenceOutput, ImportEvidenceInput,
@@ -48,7 +51,9 @@ use crate::app::{
     forward_search,
     friends::{matches, wants},
     held, hide_ops, publication_ops,
-    reputation_client::{read as evidence_read, sends},
+    reputation_client::{
+        opinion_state as client_opinion_state, read as evidence_read, sends, watches,
+    },
     search_ops, shop_browse, shop_call, synorg, trust,
 };
 
@@ -117,6 +122,9 @@ syneroym_roym_core::service_methods! {
     "exchange.reputation-sends": sends::reputation_sends [ReputationSendsInput => ReputationSendsOutput],
     "exchange.read-evidence": evidence_read::read_evidence [ReadEvidenceInput => ReadEvidenceOutput],
     "exchange.read-counterparty-sets": evidence_read::read_counterparty_sets [ReadCounterpartySetsInput => ReadCounterpartySetsOutput],
+    "exchange.read-opinion-state": client_opinion_state::read_opinion_state [ReadOpinionStateInput => ReadOpinionStateOutput],
+    "exchange.watch-deals": watches::watch_deals [WatchDealsInput => DealWatchesOutput],
+    "exchange.deal-watches": watches::deal_watches [DealWatchesInput => DealWatchesOutput],
     "exchange.browse-source": browse_ops::browse_source [BrowseSourceInput => BrowseSourceOutput],
     "exchange.shop-browse": shop_browse::shop_browse [ShopBrowseInput => BrowseSourceOutput],
     "exchange.shop-call": shop_call::shop_call [ShopCallInput => ShopAnswer],

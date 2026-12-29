@@ -153,6 +153,112 @@ impl OpinionStateOutput {
     }
 }
 
+/// Where the opinions of one deal stand, without any of their text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpinionStanding {
+    pub state: OpinionState,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_wrote: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_withdrew_sealed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub other_removed_sealed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_ends_at_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_set_by: Option<WindowSetBy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reveal_at_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish_at_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub publish_may_move_earlier: bool,
+}
+
+impl From<&OpinionStateOutput> for OpinionStanding {
+    fn from(answer: &OpinionStateOutput) -> Self {
+        Self {
+            state: answer.state,
+            other_wrote: answer.other_wrote,
+            other_withdrew_sealed: answer.other_withdrew_sealed,
+            other_removed_sealed: answer.other_removed_sealed,
+            window_ends_at_secs: answer.window_ends_at_secs,
+            window_set_by: answer.window_set_by,
+            reveal_at_secs: answer.reveal_at_secs,
+            publish_at_secs: answer.publish_at_secs,
+            publish_may_move_earlier: answer.publish_may_move_earlier,
+        }
+    }
+}
+
+/// Asks this node to ask a deal's home exchange now, and to check what it says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadOpinionStateInput {
+    pub agreement: String,
+    pub home_exchange: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadOpinionStateOutput {
+    #[serde(flatten)]
+    pub standing: OpinionStanding,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine: Option<ReadOpinionItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theirs: Option<ReadOpinionItem>,
+}
+
+/// The most deals that one call names.
+pub const MAX_WATCHED_DEALS: usize = 100;
+
+/// An ended deal whose opinions this node should keep asking about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DealToWatch {
+    pub agreement: String,
+    pub home_exchange: String,
+    pub formed_at_secs: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WatchDealsInput {
+    pub deals: Vec<DealToWatch>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DealWatchesInput {
+    pub agreements: Vec<String>,
+}
+
+/// What this node knows about one deal that it asks about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DealWatch {
+    pub agreement: String,
+    pub home_exchange: String,
+    /// The other party wrote, and the own time to write still runs to the
+    /// cap, so a final proof would tell the exchange that the deal ended.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub final_proof_wanted: bool,
+    /// The last answer of the home exchange.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing: Option<OpinionStanding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_at_secs: Option<u64>,
+    /// Absent once the watch ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_ask_at_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at_secs: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DealWatchesOutput {
+    pub watches: Vec<DealWatch>,
+}
+
 /// What a checked version of an opinion says.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReadOpinion {

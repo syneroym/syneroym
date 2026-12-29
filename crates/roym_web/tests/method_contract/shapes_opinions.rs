@@ -4,14 +4,15 @@ use serde_json::json;
 use syneroym_roym_core::{
     deal::transition::CommitmentState,
     services,
-    testing::deal::{DealFixture, OpinionOptions, ResponseOptions},
+    testing::deal::{DealFixture, OpinionOptions, Party, ResponseOptions},
     transaction::DealRole,
 };
 
 use super::{
-    evidence_fixtures::{listed_deal, seed_published_opinion, write},
+    evidence_fixtures::{listed_deal, listed_deal_by, seed_published_opinion, write},
     fixtures::{both_rpc, env},
-    helpers::{Harness, harness, owner_did},
+    fixtures_status::seed_service_rows,
+    helpers::{Harness, harness, owner_did, owner_identity},
     shapes::{assert_shape, rpc},
 };
 
@@ -63,4 +64,36 @@ async fn published_opinion_shapes() {
     let found = rpc(&h, "exchange.evidence", about).await;
 
     assert_shape("exchange_evidence_with_opinion", &found);
+}
+
+/// The answers of this node about the opinions of its own deal.
+#[tokio::test]
+async fn own_opinion_state_shapes() {
+    let h = harness().await;
+    let deal = listed_deal_by(&h, Party::of(&owner_identity())).await;
+    for author in [DealRole::QuoteAuthor, DealRole::Counterparty] {
+        write(&h, "exchange.write-opinion", &opinion(&deal, author)).await;
+    }
+    let about = json!({ "agreement": deal.agreement, "home_exchange": deal.home_exchange });
+
+    let read = rpc(&h, "exchange.read-opinion-state", about).await;
+    assert_shape("exchange_read_opinion_state", &read);
+
+    let asked = json!({ "agreements": [deal.agreement] });
+    rpc(&h, "exchange.deal-watches", asked.clone()).await;
+    let row = json!({
+        "agreement": deal.agreement,
+        "home_exchange": deal.home_exchange,
+        "standing": { "state": "sealed", "other_wrote": true, "window_set_by": "cap" },
+        "final_proof_wanted": true,
+        "asked_at_secs": DealFixture::now(),
+        "next_ask_at_secs": DealFixture::now(),
+        "formed_at_secs": DealFixture::now(),
+        "created_at_secs": DealFixture::now(),
+    });
+    let rows = [(deal.agreement.clone(), serde_json::to_vec(&row).unwrap())];
+    seed_service_rows(&h, false, "exchange", "deal_watches", &rows).await;
+
+    let watches = rpc(&h, "exchange.deal-watches", asked).await;
+    assert_shape("exchange_deal_watches", &watches);
 }

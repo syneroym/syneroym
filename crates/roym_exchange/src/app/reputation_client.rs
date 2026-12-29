@@ -11,8 +11,13 @@ use syneroym_roym_core::{
 
 use super::{client_sources, remote_call};
 
+pub mod opinion_state;
 pub mod read;
 pub mod sends;
+pub mod watches;
+
+/// The longest agreement id that a method here takes.
+const MAX_AGREEMENT_ID_BYTES: usize = 128;
 
 /// A deal's home exchange is often this node, which is then asked in process.
 pub(in crate::app) async fn is_this_node<H: AppHost>(host: &H, exchange: &str) -> bool {
@@ -22,6 +27,13 @@ pub(in crate::app) async fn is_this_node<H: AppHost>(host: &H, exchange: &str) -
 fn check_address(exchange: &str) -> Result<(), Response> {
     if !person::is_did_key(exchange) || exchange.len() > MAX_SHOP_ADDRESS_LEN {
         return Err(Response::invalid_params("exchange must be a did:key within the length limit"));
+    }
+    Ok(())
+}
+
+fn check_agreement(agreement: &str) -> Result<(), Response> {
+    if agreement.is_empty() || agreement.len() > MAX_AGREEMENT_ID_BYTES {
+        return Err(Response::invalid_params("agreement must be an id within the length limit"));
     }
     Ok(())
 }

@@ -28,7 +28,10 @@ use syneroym_roym_core::{
     transaction::DealRole,
 };
 
-use super::{super::drive_until, run, run_owed};
+use super::{
+    super::{drive_until, record_calls::Calls},
+    run, run_owed,
+};
 use crate::app::{
     SETTINGS, SETTINGS_KEY, backup,
     evidence::{publishers, receipts},
@@ -182,7 +185,8 @@ impl Author {
 
     async fn drive(&self) -> bool {
         let mut warnings = Vec::new();
-        let more = run(&self.host, clock::now_ms() as u64 + 3_000, 0, &mut warnings).await;
+        let deadline = clock::now_ms() as u64 + 3_000;
+        let more = run(&self.host, deadline, &mut Calls::default(), &mut warnings).await;
         assert_eq!(warnings, Vec::<String>::new());
         more
     }
@@ -500,7 +504,7 @@ async fn a_send_that_got_no_time_goes_first_in_the_next_drive() {
     author.queue(&envelope).await;
     let mut warnings = Vec::new();
     let short = clock::now_ms() as u64 + 1_000;
-    let more = run(&author.host, short, 0, &mut warnings).await;
+    let more = run(&author.host, short, &mut Calls::default(), &mut warnings).await;
     assert!(more);
     assert_eq!(author.home.calls(), Vec::<String>::new());
 

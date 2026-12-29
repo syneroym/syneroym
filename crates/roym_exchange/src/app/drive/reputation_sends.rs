@@ -21,24 +21,23 @@ use syneroym_roym_core::{
     services,
 };
 
-use super::super::{
-    NODE_STATE, REPUTATION_SENDS, client_sources, ensure_coll,
-    evidence::{publish, report_final, respond, withdraw, write_opinion},
-    get_json, put_json, remote_call,
-    reputation_client::{
-        is_this_node,
-        sends::{self, SendKind, SendRow},
+use super::{
+    super::{
+        NODE_STATE, REPUTATION_SENDS, client_sources, ensure_coll,
+        evidence::{publish, report_final, respond, withdraw, write_opinion},
+        get_json, put_json, remote_call,
+        reputation_client::{
+            is_this_node,
+            sends::{self, SendKind, SendRow},
+        },
+        synorg,
     },
-    synorg,
+    record_calls::{CALLS_PER_DRIVE, Calls, has_time},
 };
 
 #[cfg(test)]
 mod tests;
 
-const CALLS_PER_DRIVE: u32 = 2;
-/// A call starts only with this much of the drive's time left: the longest
-/// wait for a reply, and a little more.
-const CALL_FLOOR_MS: u64 = 2_100;
 const FIRST_RETRY_SECS: u64 = 60;
 const MAX_RETRY_SECS: u64 = 6 * 3_600;
 const RETRY_FOR_SECS: u64 = 30 * 86_400;
@@ -72,13 +71,16 @@ struct InfoRead {
     issuer_did: Option<String>,
 }
 
-fn has_time(deadline_ms: u64) -> bool {
-    deadline_ms.saturating_sub(clock::now_ms().max(0) as u64) >= CALL_FLOOR_MS
-}
-
 async fn ensure<H: AppHost>(host: &H) -> Result<(), String> {
     sends::ensure(host).await?;
     ensure_coll(host, NODE_STATE, &[]).await
+}
+
+/// Whether an earlier drive had no time for a send that was due.
+pub(super) async fn is_owed<H: AppHost>(host: &H) -> Result<bool, String> {
+    ensure(host).await?;
+    let owed: Option<Value> = get_json(host, NODE_STATE, OWED_KEY).await?;
+    Ok(owed.is_some())
 }
 
 /// The one call that an earlier drive had no time for. Answers how many calls
@@ -98,9 +100,7 @@ pub(super) async fn run_owed<H: AppHost>(
 }
 
 async fn owed_step<H: AppHost>(host: &H, deadline_ms: u64) -> Result<u32, String> {
-    ensure(host).await?;
-    let owed: Option<Value> = get_json(host, NODE_STATE, OWED_KEY).await?;
-    if owed.is_none() || !has_time(deadline_ms) {
+    if !is_owed(host).await? || !has_time(deadline_ms) {
         return Ok(0);
     }
     let due = next_due(host, clock::now_secs()).await?;
@@ -114,12 +114,12 @@ async fn owed_step<H: AppHost>(host: &H, deadline_ms: u64) -> Result<u32, String
     Ok(1)
 }
 
-/// The sends at the end of a drive, after `made` calls at its start. Answers
+/// The sends at the end of a drive, after the calls made at its start. Answers
 /// whether a due send still waits.
 pub(super) async fn run<H: AppHost>(
     host: &H,
     deadline_ms: u64,
-    made: u32,
+    made: &mut Calls,
     warnings: &mut Vec<String>,
 ) -> bool {
     match end_steps(host, deadline_ms, made).await {
@@ -131,12 +131,15 @@ pub(super) async fn run<H: AppHost>(
     }
 }
 
-async fn end_steps<H: AppHost>(host: &H, deadline_ms: u64, made: u32) -> Result<bool, String> {
+async fn end_steps<H: AppHost>(
+    host: &H,
+    deadline_ms: u64,
+    made: &mut Calls,
+) -> Result<bool, String> {
     ensure(host).await?;
     delete_old_rows(host, clock::now_secs()).await?;
-    let mut calls = made;
     let mut current: Option<SendRow> = None;
-    while calls < CALLS_PER_DRIVE && has_time(deadline_ms) {
+    while made.total < CALLS_PER_DRIVE && has_time(deadline_ms) {
         let next = match current.take() {
             Some(row) => Some(row),
             None => next_due(host, clock::now_secs()).await?,
@@ -145,14 +148,16 @@ async fn end_steps<H: AppHost>(host: &H, deadline_ms: u64, made: u32) -> Result<
             break;
         };
         step(host, &mut row).await?;
-        calls += 1;
+        made.total += 1;
+        made.sends += 1;
         // The write follows at once, while the answer about the signer is new.
         if row.state == SendState::Waiting && row.issuer_did.is_some() {
             current = Some(row);
         }
     }
     let due = next_due(host, clock::now_secs()).await?.is_some();
-    if due && calls == 0 {
+    // A question of a watch is not a send, so it does not count here.
+    if due && made.sends == 0 {
         put_json(host, NODE_STATE, OWED_KEY, &json!({})).await?;
     }
     Ok(due)

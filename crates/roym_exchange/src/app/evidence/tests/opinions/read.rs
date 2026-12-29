@@ -6,7 +6,6 @@ use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
     deal::CommitmentKind,
-    membership::{self, MembershipEvidence},
     method::exchange::reputation::{EvidenceInput, EvidenceOutput},
     reputation::records::WithdrawalLabel,
     testing::deal::{DealFixture, Party, record_id_of},
@@ -15,15 +14,11 @@ use syneroym_roym_core::{
 
 use super::{DAY, read_at, replacing, with_end};
 use crate::app::{
-    STATUS_CACHE,
     evidence::tests::{
         limits::members_only,
-        support::{EXCHANGE, Exchange},
+        support::{EXCHANGE, Exchange, seed_pairs},
     },
-    status_cache::{
-        CacheRow, cache_key,
-        tests::{member_did, signed_credential},
-    },
+    status_cache::tests::member_did,
 };
 
 const AUTHOR: DealRole = DealRole::QuoteAuthor;
@@ -57,31 +52,6 @@ async fn page(exchange: &Exchange, subject: &str, cursor: Option<String>) -> Evi
 async fn all_about(exchange: &Exchange, subject: &str) -> EvidenceOutput {
     let input = EvidenceInput { subject_did: subject.to_string(), ..EvidenceInput::default() };
     read_at(exchange, input, clock::now_secs() + 8 * DAY).await
-}
-
-/// Puts a member of `authority` in the cache with `copies` credentials.
-fn seed(exchange: &Exchange, authority: &Identity, member: &str, copies: usize) {
-    let issuer = member_did(authority);
-    let now = clock::now_secs();
-    // It must still be valid when the page is read after the publication.
-    let credential = signed_credential(authority, &issuer, member, now + 30 * DAY, now - 10);
-    let evidence = MembershipEvidence {
-        credentials: vec![credential; copies],
-        ..MembershipEvidence::default()
-    };
-    let summary = membership::listed_window_summary(&evidence, &issuer, member, now);
-    let row = CacheRow {
-        issuer_did: issuer.clone(),
-        member_did: member.to_string(),
-        evidence,
-        authority_updated_at_secs: now,
-        read_at_secs: now,
-        listed_windows_synced: true,
-        valid_from_secs: summary.valid_from_secs,
-        valid_until_secs: summary.valid_until_secs,
-        intent_suspensions: summary.intent_suspensions,
-    };
-    exchange.host.set_storage_row(STATUS_CACHE, &cache_key(&issuer, member), &row);
 }
 
 #[tokio::test]
@@ -133,8 +103,8 @@ async fn an_author_with_a_credential_and_no_evidence_record_has_a_label() {
     exchange.set_settings(members_only(&member_did(&authority)));
     let subject = Party::new();
     let deal = deal_about(&exchange, &subject).await;
-    seed(&exchange, &authority, &deal.author.did, 1);
-    seed(&exchange, &authority, &subject.did, 1);
+    seed_pairs(&exchange, &authority, &deal.author.did, 1);
+    seed_pairs(&exchange, &authority, &subject.did, 1);
     written(&exchange, &deal, 2).await;
 
     let answer = all_about(&exchange, &subject.did).await;
@@ -152,8 +122,8 @@ async fn pairs_that_are_too_large_are_left_out_and_the_person_is_named() {
     exchange.set_settings(members_only(&member_did(&authority)));
     let subject = Party::new();
     let deal = deal_about(&exchange, &subject).await;
-    seed(&exchange, &authority, &deal.author.did, 400);
-    seed(&exchange, &authority, &subject.did, 1);
+    seed_pairs(&exchange, &authority, &deal.author.did, 400);
+    seed_pairs(&exchange, &authority, &subject.did, 1);
     written(&exchange, &deal, 2).await;
 
     let answer = all_about(&exchange, &subject.did).await;
@@ -177,7 +147,7 @@ async fn opinions_fill_no_more_than_their_half_of_an_answer() {
     }
     exchange.set_settings(members_only(&member_did(&authority)));
     for deal in &deals {
-        seed(&exchange, &authority, &deal.author.did, 150);
+        seed_pairs(&exchange, &authority, &deal.author.did, 150);
     }
 
     let mut cursor = None;

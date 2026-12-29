@@ -9,10 +9,12 @@ use syneroym_app_host::{
     AppDataLayer,
     types::{data_layer::QueryOptions, invocation::CallerOrigin},
 };
+use syneroym_identity::Identity;
 use syneroym_roym_core::{
     clock,
     deal::{CommitmentKind, transition::CommitmentState},
     envelope::Response,
+    membership::{self, MembershipEvidence},
     method::{
         Reply,
         exchange::{
@@ -37,7 +39,14 @@ use super::super::{
     rows::{EvidenceRow, OPINIONS, ROWS, TextRow},
     withdraw, write_opinion,
 };
-use crate::app::{SETTINGS, SETTINGS_KEY, evidence::publishers};
+use crate::app::{
+    SETTINGS, SETTINGS_KEY, STATUS_CACHE,
+    evidence::publishers,
+    status_cache::{
+        CacheRow, cache_key,
+        tests::{member_did, signed_credential},
+    },
+};
 
 pub(super) const EXCHANGE: &str = "did:key:zExchange";
 
@@ -251,4 +260,29 @@ pub(super) fn report(deal: &DealFixture, seq: u32, state: CommitmentState) -> Ev
 /// The writer's evidence record with a report at `seq`.
 pub(super) fn by_writer(deal: &DealFixture, seq: u32) -> String {
     deal.evidence(DealRole::QuoteAuthor, report(deal, seq, CommitmentState::Claimed))
+}
+
+/// Puts a member of `authority` in the cache with `copies` credentials.
+pub(super) fn seed_pairs(exchange: &Exchange, authority: &Identity, member: &str, copies: usize) {
+    let issuer = member_did(authority);
+    let now = clock::now_secs();
+    // It must still be valid when the page is read after the publication.
+    let credential = signed_credential(authority, &issuer, member, now + 30 * 86_400, now - 10);
+    let evidence = MembershipEvidence {
+        credentials: vec![credential; copies],
+        ..MembershipEvidence::default()
+    };
+    let summary = membership::listed_window_summary(&evidence, &issuer, member, now);
+    let row = CacheRow {
+        issuer_did: issuer.clone(),
+        member_did: member.to_string(),
+        evidence,
+        authority_updated_at_secs: now,
+        read_at_secs: now,
+        listed_windows_synced: true,
+        valid_from_secs: summary.valid_from_secs,
+        valid_until_secs: summary.valid_until_secs,
+        intent_suspensions: summary.intent_suspensions,
+    };
+    exchange.host.set_storage_row(STATUS_CACHE, &cache_key(&issuer, member), &row);
 }

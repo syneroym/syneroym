@@ -18,6 +18,11 @@ use super::{
 /// One piece of work from each party, at an exchange that can sign its
 /// receipts and holds an offering of the writer.
 pub(crate) async fn listed_deal(h: &Harness) -> DealFixture {
+    listed_deal_by(h, Party::new()).await
+}
+
+/// The same, with a writer that the test chose.
+pub(crate) async fn listed_deal_by(h: &Harness, author: Party) -> DealFixture {
     let settings = json!({
         "name": "Guild",
         "rules": "r",
@@ -31,12 +36,15 @@ pub(crate) async fn listed_deal(h: &Harness) -> DealFixture {
     let (w, n) = both_rpc(h, "exchange.set-settings", settings).await;
     assert!(w["result"].is_object() && n["result"].is_object(), "{w} {n}");
     enrol_signing(h, "exchange").await;
-    let deal = DealFixture::new(
+    let deal = DealFixture::between(
+        author,
+        Party::new(),
         &did_for_service(services::EXCHANGE.name),
         &[
             (DealRole::QuoteAuthor, CommitmentKind::Fulfilment),
             (DealRole::Counterparty, CommitmentKind::Fulfilment),
         ],
+        1,
     );
     let (w, n) = publish_signed_offering(h, &deal.author.offering("repairs")).await;
     assert!(w["result"]["intent_id"].is_string(), "publish failed: {w}");
