@@ -30,6 +30,10 @@ pub enum CheckError {
     OlderRecord,
     #[error("the exchange receipt is not valid")]
     ReceiptNotValid,
+    #[error("a rating may only be raised, and no rating only becomes the best one")]
+    RatingLowered,
+    #[error("the request is too old")]
+    RequestExpired,
     #[error(transparent)]
     Proof(#[from] ProofError),
     #[error(transparent)]
@@ -54,6 +58,8 @@ impl CheckError {
             Self::NotTheSubject => "not-the-subject",
             Self::OlderRecord => "older-record",
             Self::ReceiptNotValid => "receipt-not-valid",
+            Self::RatingLowered => "rating-lowered",
+            Self::RequestExpired => "request-expired",
             Self::Proof(e) => e.code(),
             Self::Presentation(e) => e.code(),
         }

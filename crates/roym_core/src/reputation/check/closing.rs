@@ -24,9 +24,6 @@ pub struct OpenedWithdrawal {
 pub fn open_withdrawal(envelope: &str, now: u64) -> Result<OpenedWithdrawal, CheckError> {
     let (verified, payload): (_, WithdrawalPayload) =
         open_record(envelope, RECORD_WITHDRAWAL, WITHDRAWAL_VERSION, now)?;
-    if payload.target != Target::Evidence {
-        return Err(CheckError::RecordNotAllowed);
-    }
     if verified.subject != payload.subject_did {
         return Err(CheckError::RecordRefused(
             "the envelope subject is not the subject of the withdrawal".to_string(),
@@ -47,6 +44,9 @@ pub fn check_withdrawal(
     evidence: &OpenedEvidence,
 ) -> Result<(), CheckError> {
     let payload = &opened.payload;
+    if payload.target != Target::Evidence {
+        return Err(CheckError::RecordNotAllowed);
+    }
     if opened.signer_did != evidence.publisher_did
         || payload.agreement != evidence.payload.agreement
         || payload.subject_did != evidence.payload.subject_did

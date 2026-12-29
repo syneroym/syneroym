@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::{
-    presentation::{self, PresentationView},
+    presentation::{self, Presentation, PresentationView},
     record::{self, RECORD_EVIDENCE, VerifiedRecord, VerifyOptions},
     reputation::{
         eep_records::{self, CheckedEeps},
@@ -20,10 +20,18 @@ use crate::{
 };
 
 mod closing;
+mod final_proof;
+mod opinion;
 mod response;
 
 pub use closing::{
     ExpectedReceipt, OpenedWithdrawal, check_receipt, check_withdrawal, open_withdrawal,
+};
+pub use final_proof::{
+    OpenedFinalProof, OpenedStateRequest, check_final_proof, check_state_request, open_final_proof,
+};
+pub use opinion::{
+    OpenedOpinion, check_opinion, check_opinion_contents, check_revision, open_opinion,
 };
 pub use response::{
     OpenedResponse, check_newer_snapshot, check_response, check_response_records,
@@ -88,27 +96,59 @@ pub fn check_deal(
     now: u64,
 ) -> Result<PresentationView, CheckError> {
     let payload = &opened.payload;
-    if !payload.presentation.disclosures.is_empty() {
-        return Err(CheckError::DisclosureNotAllowed);
-    }
-    let view = presentation::verify_presentation(&payload.presentation, now)?;
-    proof::check_proof(&view)?;
+    let view = proved_view(&payload.presentation, now)?;
     if opened.publisher_did == view.deal.quote_author_did && view.snapshot.is_none() {
         return Err(CheckError::SnapshotMissing);
     }
-    if payload.agreement != view.deal.agreement {
+    let named = Named {
+        agreement: &payload.agreement,
+        exchange: Some(&payload.home_exchange),
+        parties: [&opened.publisher_did, &payload.subject_did],
+    };
+    check_tie(&view, &named, Some(exchange))?;
+    Ok(view)
+}
+
+/// The deal that a presentation proves, with no hidden field shown.
+fn proved_view(presentation: &Presentation, now: u64) -> Result<PresentationView, CheckError> {
+    if !presentation.disclosures.is_empty() {
+        return Err(CheckError::DisclosureNotAllowed);
+    }
+    let view = presentation::verify_presentation(presentation, now)?;
+    proof::check_proof(&view)?;
+    Ok(view)
+}
+
+/// What a signed record says about the deal it shows.
+struct Named<'a> {
+    agreement: &'a str,
+    /// The exchange that the record names. None for a deal that has none.
+    exchange: Option<&'a str>,
+    /// The signer and the person the record is about.
+    parties: [&'a str; 2],
+}
+
+/// That the record is about this deal, names the exchange of the deal, and is
+/// between its two parties.
+fn check_tie(
+    view: &PresentationView,
+    named: &Named<'_>,
+    exchange: Option<&str>,
+) -> Result<(), CheckError> {
+    if named.agreement != view.deal.agreement {
         return Err(CheckError::RecordRefused(
             "the agreement is not the one that the records show".to_string(),
         ));
     }
     let home = view.terms.get("home_exchange").and_then(Value::as_str);
-    if home != Some(exchange) || payload.home_exchange != exchange {
+    if home != exchange || named.exchange != exchange {
         return Err(CheckError::NotHomeExchange);
     }
-    if !are_the_parties(&view, &opened.publisher_did, &payload.subject_did) {
+    let [a, b] = named.parties;
+    if !are_the_parties(view, a, b) {
         return Err(CheckError::NotAParty);
     }
-    Ok(view)
+    Ok(())
 }
 
 /// Whether `a` and `b` are the two different parties of the deal.

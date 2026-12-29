@@ -40,7 +40,7 @@ mod host;
 mod records;
 mod reputation;
 
-pub use reputation::{EvidenceOptions, ResponseOptions};
+pub use reputation::{EvidenceOptions, OpinionOptions, ResponseOptions};
 
 pub const CONVERSATION: &str = "conv_0123456789abcdef0123456789abcdef";
 pub const FACE_VALUE_MINOR: i64 = 50_000;
