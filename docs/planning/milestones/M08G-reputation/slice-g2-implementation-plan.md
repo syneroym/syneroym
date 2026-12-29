@@ -89,7 +89,8 @@ For a developer:
 
 ### 2.1 Questions
 
-Each question has a recommendation. The plan is written as if every recommendation is accepted.
+All eight are answered. On 2026-12-29 the owner accepted the recommendations of Q2 to Q8, and chose
+two pull requests in Q1. The rest of this plan follows these answers.
 
 **Q1. How many pull requests?** G2 is the largest slice of M08G.
 
@@ -100,6 +101,10 @@ Each question has a recommendation. The plan is written as if every recommendati
   nothing half visible, because no screen calls a new method before PR 3. G1b and G1c each had two
   PRs, and review still needed two rounds. PR 469 is then the first of three.
 
+**Decided 2026-12-29, owner:** (b). PR 1 is all the node work, S1 to S14. PR 2 is the Hub, the
+story and the close-out, S15 to S20. One PR would mix the sealing and backup rules with screen code,
+in the largest slice of M08G. PR 469 is the first of the two.
+
 **Q2. The size limit of `transaction`.** The limit is 3 850 000 bytes, and 57 471 bytes are left
 ([G1c plan, 7.4](slice-g1c-implementation-plan.md#74-size)). G2 must sign opinions, withdrawals,
 responses and final proofs there, because only `transaction` holds the deal records.
@@ -107,9 +112,11 @@ responses and final proofs there, because only `transaction` holds the deal reco
 - (a) Keep 3 850 000. Stop when it is passed.
 - **(b) Set 3 900 000 now (recommended).** The estimate for G2 is 35 to 70 KB with Q3 (b). That can
   pass the old limit. G3 also adds to `transaction`, so tell the owner how many bytes are left at
-  the end of PR 2.
+  the end of the node work.
 - (c) Move the outcome code to a new service. This is a large change, and a new service costs about
   as much again in shared code.
+
+**Decided 2026-12-29, owner:** (b), 3 900 000 bytes.
 
 **Q3. Which service asks the home exchange for the state?** The RP doc lets `transaction` sign the
 request and `exchange` send it. But the request must name its `caller`, the routing id of the
@@ -125,6 +132,8 @@ service that sends it. That is the `exchange` service, and only it knows its own
   `transaction.opinion-state` is not built, and the input of `exchange.read-opinion-state` changes
   (D-G2-13).
 
+**Decided 2026-12-29, owner:** (b). `exchange` signs and sends.
+
 **Q4. What may an answer to an opinion hold?** The `response` record has room for up to 16 deal
 records and 8 EEP records.
 
@@ -134,6 +143,8 @@ records and 8 EEP records.
   no new proof checks, shows nothing more of the deal, and is small. An exchange refuses records
   with `record-not-allowed`. It can be opened later without a format change.
 - (c) No answer to opinions in v1. RP-37 asks for one, so this would be a cut.
+
+**Decided 2026-12-29, owner:** (b), text only.
 
 **Q5. Which version is "the first version" beside a revised opinion?** The state table says that a
 sealed opinion can be replaced with no rating rule, because nobody has read it. RP-19 says that the
@@ -145,13 +156,19 @@ first version is published beside the current one.
   that was fixed before anyone read it becomes public for years, and the free replacement in the
   state table is useless.
 
+**Decided 2026-12-29, owner:** (b), the version that stood when both parties could first read it.
+
 **Q6. May a removed signer still send a final proof?** The owner of an exchange can remove a signer.
 RP-40 says that every later write of that signer is refused.
 
-- (a) Yes, refuse it too. Then the other party's sealed opinion waits up to a year, because the
+- (a) No, refuse it too. Then the other party's sealed opinion waits up to a year, because the
   removed person's time to write never ends early.
 - **(b) Accept only `exchange.report-final` from a removed signer (recommended).** It stores two
   times and shows nothing, so it cannot be used to publish. It helps only the honest other party.
+
+**Decided 2026-12-29, owner:** (b). Two details of it are open in the
+[plan review](slice-g2-review.md): P7, the certificate check in `report-final`, and P10, what
+happens to a sealed opinion when the owner removes its author.
 
 **Q7. What happens when an author withdraws a sealed opinion?** The state table says: removed,
 nothing published. It does not say what the other party sees, or whether the seal opens.
@@ -164,6 +181,8 @@ nothing published. It does not say what the other party sees, or whether the sea
   took their opinion back before anyone read it", and never the text. The public sees nothing about
   it.
 
+**Decided 2026-12-29, owner:** (b). It counts as written.
+
 **Q8. An opinion about a deal with no home exchange.** RP-21 says that the author keeps it and can
 show it on request. The showing is a contact answer, which is G3.
 
@@ -171,6 +190,8 @@ show it on request. The showing is a contact answer, which is G3.
   (recommended).** The Hub says so in one line. The author can replace or delete it, because nobody
   else has it.
 - (b) Build nothing for such deals until G3.
+
+**Decided 2026-12-29, owner:** (a). G2 keeps it, and G3 shows it to contacts.
 
 ### 2.2 Points found while reading
 
@@ -189,7 +210,7 @@ show it on request. The showing is a contact answer, which is G3.
    ([closing.rs:27](../../../../crates/roym_core/src/reputation/check/closing.rs#L27)) and
    `withdraw`/`respond` in `transaction`
    ([outcome_ops.rs:132](../../../../crates/roym_transaction/src/app/outcome_ops.rs#L132)). All of
-   them must change, and each in the PR that needs it.
+   them must change, and each in the step that needs it.
 5. **`load_deal` refuses a deal with no home exchange** (`no-home-exchange`,
    [collect.rs:41](../../../../crates/roym_transaction/src/app/outcome_ops/collect.rs#L41)). A kept
    opinion needs the deal without it.
@@ -217,7 +238,7 @@ Write each one in the `## Deviations` section of the **RP doc**. All of them are
 - When the times of a deal are removed (D-G2-7).
 - `evidence_members_only` also applies to opinions (D-G2-6).
 - `exchange.evidence` has one more cursor and one more total (D-G2-10).
-- The new size limit, if Q2 (b) is accepted.
+- The new size limit of `transaction`, 3 900 000 bytes (Q2).
 
 ## 3. What G2 meets
 
@@ -252,7 +273,7 @@ Write the test names into the Test cell of the doc that defines the row, and onl
 
 ## 4. Behaviour-change audit
 
-Everything that is not in this table stays the same. PR numbers are those of Q1 (c).
+Everything that is not in this table stays the same. PR 1 is the node, and PR 2 is the Hub (Q1).
 
 | # | PR | What changes | Who notices |
 | --- | --- | --- | --- |
@@ -266,16 +287,16 @@ Everything that is not in this table stays the same. PR numbers are those of Q1 
 | B8 | 1 | The daily limit of 20 records per signer and 2 000 per exchange now also counts opinions. The numbers stay. | writers |
 | B9 | 1 | `exchange.remove-signer` also clears opinions and answers to opinions. Retention also removes published opinions and old times. | the owner of an exchange |
 | B10 | 1 | `exchange.export-evidence` and `.import-evidence` carry two new sections. The archive format of `roymctl roym backup` does not change ([backup.rs:255](../../../../apps/roymctl/src/commands/roym/backup.rs#L255)). | the owner of an exchange |
-| B11 | 2 | `exchange.send-reputation` accepts `opinion` and `final-proof` | `transaction` |
-| B12 | 2 | New local owner methods `exchange.read-opinion-state` and `exchange.deal-watches`; new sibling-only method `exchange.watch-deals` | the Hub, `transaction` |
-| B13 | 2 | `exchange.read-evidence` also answers checked opinions | the Hub |
-| B14 | 2 | `exchange.drive` makes at most one state question in a run, within the 2 calls that the queue has today | nobody |
-| B15 | 2 | `transaction.write-opinion` and `transaction.delete-opinion` are new. `transaction.respond` and `.withdraw` accept `target: opinion`. | the Hub |
-| B16 | 2 | `transaction.outcome` also answers for a deal with no home exchange. Until now: `no-home-exchange`. Its `home_exchange` becomes optional, and it gets an `opinion` part. | the Hub |
-| B17 | 2 | `transaction.drive` tells `exchange` about ended deals, and signs a final proof when asked. **A node now sends a record that the person did not press a button for.** The Hub says so. | both parties |
-| B18 | 3 | The deal panel has an opinion part. It also shows for a deal with no home exchange, which today has only one line of text. | the person |
-| B19 | 3 | The list of records about a person also shows opinions | the person |
-| B20 | 3 | The publish form says when the owner of the exchange could not be checked. Two Hindi lines are corrected. | the person |
+| B11 | 1 | `exchange.send-reputation` accepts `opinion` and `final-proof` | `transaction` |
+| B12 | 1 | New local owner methods `exchange.read-opinion-state` and `exchange.deal-watches`; new sibling-only method `exchange.watch-deals` | the Hub, `transaction` |
+| B13 | 1 | `exchange.read-evidence` also answers checked opinions | the Hub |
+| B14 | 1 | `exchange.drive` makes at most one state question in a run, within the 2 calls that the queue has today | nobody |
+| B15 | 1 | `transaction.write-opinion` and `transaction.delete-opinion` are new. `transaction.respond` and `.withdraw` accept `target: opinion`. | the Hub |
+| B16 | 1 | `transaction.outcome` also answers for a deal with no home exchange. Until now: `no-home-exchange`. Its `home_exchange` becomes optional, and it gets an `opinion` part. | the Hub |
+| B17 | 1 | `transaction.drive` tells `exchange` about ended deals, and signs a final proof when asked. **A node now sends a record that the person did not press a button for.** The Hub says so. | both parties |
+| B18 | 2 | The deal panel has an opinion part. It also shows for a deal with no home exchange, which today has only one line of text. | the person |
+| B19 | 2 | The list of records about a person also shows opinions | the person |
+| B20 | 2 | The publish form says when the owner of the exchange could not be checked. Two Hindi lines are corrected. | the person |
 
 What stays: the wire form of `evidence`, `response`, `withdrawal` and `exchange-receipt`; the first
 answer to a new record (`retry-later`, `receipt-pending`); the `600` calls an hour for one caller,
@@ -556,13 +577,16 @@ Each step builds, and its tests pass. Commit after each one.
 
 ### S0. Checks before code
 
-- Read this plan's review and the owner's answers to 2.1. If Q3, Q5 or Q7 is answered differently,
-  change section 5 first.
+- Read this plan's review and the owner's answers in 2.1.
 - Build all WASM components in one folder and write down the sizes. Compare only builds from this
   folder.
 - Run `mise run build:roym` before every parity run.
 
-### PR 1: `roym_core` and the home exchange
+### PR 1: the node (S1 to S14)
+
+No screen calls a new method in this PR. S8 is a checkpoint between its two parts.
+
+#### Part 1: `roym_core` and the home exchange
 
 **S1. Records and pure checks.** `records.rs`: `OpinionPayload`, `FinalProofPayload`,
 `OpinionStateRequestPayload`, `agreement_key`, versions. `record.rs`: the types. `check/opinion.rs`,
@@ -595,10 +619,10 @@ as it is, and put the opinion path in its own function. Test T11.
 export writes the times first, then the keys. If an import stops in the middle, an opinion without
 times is hidden, not shown. Tests T12 to T15.
 
-**S8. Parity and shapes for PR 1**, the developer guide for the wire methods, the architecture text
-for the exchange, the RP rows that are fully met. Then `mise run verify`.
+**S8. Checkpoint: parity and shapes for part 1**, the developer guide for the wire methods,
+the architecture text for the exchange, the RP rows that are fully met. Then `mise run verify`.
 
-### PR 2: the party's own node
+#### Part 2: the party's own node
 
 **S9. Sending.** `reputation_client/sends.rs`: `SendKind::Opinion` and `SendKind::FinalProof` in
 `method()` and `open()`. `drive/reputation_sends.rs`: `write_here`, and `checked_receipt` for a
@@ -624,7 +648,7 @@ call in `drive.rs`. Test T23.
 of `roym_evidence_e2e.rs` to `tests/common`, do not copy them. Test T24. Then parity, shapes, docs,
 `mise run verify`. Tell the owner the sizes.
 
-### PR 3: the Hub, the story and the close-out
+### PR 2: the Hub, the story and the close-out (S15 to S20)
 
 **S15. Words and card.** `opinion_words.ts`, `opinion_card.ts`, the types, English and Hindi texts,
 the hook-point test. Test T25.
@@ -739,7 +763,7 @@ check-roym-deps`, `cargo dupes report` filtered to the changed files, and `pytho
 | Component | Now (local build) | Estimate | Stop |
 | --- | --- | --- | --- |
 | `exchange` WASM | 3 787 257 | + 150 to 320 KB | 4 200 000 on the Linux build (owner, 2026-12-28) |
-| `transaction` WASM | 3 792 529 | + 35 to 70 KB | 3 900 000 with Q2 (b), else 3 850 000 |
+| `transaction` WASM | 3 792 529 | + 35 to 70 KB | 3 900 000 (owner, 2026-12-29) |
 | `web` WASM | 320 178 | small | baseline plus 1 % |
 | Hub main script, `gzip -9` | 107 437 | + 2 000 to 3 000, almost all texts | **110 500 in this slice**; 112 640 for the Hub |
 
