@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use syneroym_roym_core::{
     clock,
-    deal::CommitmentKind,
+    deal::{CommitmentKind, ExtensionRef},
     membership::MembershipPair,
     method::exchange::{
         opinions::{EarlierOpinion, OpinionItem, ReadOpinionItem},
@@ -259,6 +259,32 @@ async fn membership_records_count_in_the_signatures_of_one_read() {
         let read = reader.opinions(&subject, &page).await;
 
         assert_eq!(read[0].state, state, "{credentials} credentials");
+    }
+}
+
+#[tokio::test]
+async fn a_step_has_the_deal_verified_twice_and_each_signature_counts() {
+    let owed = [(DealRole::QuoteAuthor, CommitmentKind::Fulfilment)];
+    let deal = DealFixture::with_terms(Party::new(), Party::new(), HOME, &owed, 1, |terms| {
+        terms.commitments[0].extension =
+            Some(ExtensionRef { id: "future".to_string(), version: 1 });
+    });
+    let step = OpinionOptions { step: Some(deal.step(0)), ..OpinionOptions::default() };
+    let envelope = deal.opinion(DealRole::QuoteAuthor, step);
+    let writer = &deal.author.did;
+    // Its own signature, the two receipt halves, and then those two and the step.
+    for (credentials, state) in [(554, CheckState::Checked), (555, CheckState::NotChecked)] {
+        let reader = Reader::new();
+        let trusted = Party::new();
+        reader.trusts(&trusted);
+        let mut pair = credential(&trusted, writer);
+        pair.evidence.credentials = vec![pair.evidence.credentials[0].clone(); credentials];
+        let mut page = page(vec![listed(&envelope, writer)]);
+        page.memberships = vec![pair];
+
+        let read = reader.opinions(&deal.counterparty.did, &page).await;
+
+        assert_eq!(read[0].state, state, "{credentials} credentials {:?}", read[0].code);
     }
 }
 

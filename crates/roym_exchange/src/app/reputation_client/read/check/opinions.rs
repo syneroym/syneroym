@@ -43,7 +43,10 @@ impl Reader<'_> {
 
     fn opinion_cost(&self, item: &OpinionItem, envelope: &str) -> usize {
         let version = |text: &str| {
-            OWN_SIGNATURE + listed(text, "/presentation/records") + usize::from(has_step(text))
+            let records = listed(text, "/presentation/records");
+            // With a step the deal is verified a second time, with the step in it.
+            let again = if has_step(text) { records + 1 } else { 0 };
+            OWN_SIGNATURE + records + again
         };
         let first = item.first.as_ref().map_or(0, |first| version(&first.envelope));
         let attached = [&item.response, &item.withdrawal]

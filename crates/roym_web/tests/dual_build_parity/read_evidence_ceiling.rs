@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use syneroym_roym_core::{
-    deal::transition::CommitmentState,
+    deal::{ExtensionRef, transition::CommitmentState},
     reputation::records::{MAX_REPUTATION_TEXT_BYTES, WithdrawalLabel},
     services,
     testing::deal::{DealFixture, OpinionOptions, Party, ResponseOptions},
@@ -12,7 +12,8 @@ use syneroym_roym_core::{
 
 use super::{
     evidence_ceiling::{
-        DEALS, INSTRUCTION_LIMIT, full_deal, full_records, member, members_exchange, records_of,
+        DEALS, INSTRUCTION_LIMIT, full_deal_with, full_records, member, members_exchange,
+        records_of,
     },
     evidence_fixtures::{seed_published_opinions, write},
     fixtures::{both_rpc, drive_exchange},
@@ -77,11 +78,23 @@ async fn read_all_checked(h: &Harness, subject: &Party) -> (Value, Value) {
     both_rpc(h, "exchange.read-evidence", asked).await
 }
 
-/// An opinion with the longest text and the report of the most commitments.
+/// A full deal whose first commitment takes a work step, which a reader has to
+/// verify the deal a second time for.
+fn deal_with_step(publisher: Party, subject: Party, sequence: u32) -> DealFixture {
+    full_deal_with(publisher, subject, sequence, |terms| {
+        terms.commitments[0].extension =
+            Some(ExtensionRef { id: "future".to_string(), version: 1 });
+    })
+}
+
+/// An opinion with the longest text, the report of the most commitments and a
+/// work step.
 fn full_opinion(deal: &DealFixture) -> String {
     let records = vec![deal.snapshot(40, &deal.all(CommitmentState::Failed))];
     let text = "a".repeat(MAX_REPUTATION_TEXT_BYTES);
-    let options = OpinionOptions { rating: Some(2), text, records, ..OpinionOptions::default() };
+    let step = Some(deal.step(0));
+    let options =
+        OpinionOptions { rating: Some(2), text, records, step, ..OpinionOptions::default() };
     deal.opinion(DealRole::QuoteAuthor, options)
 }
 
@@ -102,7 +115,7 @@ async fn the_largest_page_with_both_lists_is_checked_within_the_instruction_limi
     for sequence in 1..=OPINIONS {
         let publisher = Party::new();
         member(&h, &publisher).await;
-        deals.push(full_deal(publisher, subject.clone(), sequence));
+        deals.push(deal_with_step(publisher, subject.clone(), sequence));
     }
     // The first read makes the collections that the opinions go into.
     both_rpc(&h, "exchange.evidence", json!({ "subject_did": subject.did })).await;

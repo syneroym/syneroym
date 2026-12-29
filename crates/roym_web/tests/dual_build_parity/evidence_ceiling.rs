@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use syneroym_roym_core::{
     browse::MAX_ANSWER_BYTES,
-    deal::{CommitmentKind, MAX_COMMITMENTS, transition::CommitmentState},
+    deal::{CommitmentKind, DealTerms, MAX_COMMITMENTS, transition::CommitmentState},
     reputation::records::WithdrawalLabel,
     services,
     testing::deal::{DealFixture, EvidenceOptions, Party, ResponseOptions},
@@ -67,6 +67,16 @@ pub(super) fn full_records(
 
 /// A deal of the most commitments, with this node's exchange as its home.
 pub(super) fn full_deal(publisher: Party, subject: Party, sequence: u32) -> DealFixture {
+    full_deal_with(publisher, subject, sequence, |_| {})
+}
+
+/// The same, with terms that `change` edits before both parties sign.
+pub(super) fn full_deal_with(
+    publisher: Party,
+    subject: Party,
+    sequence: u32,
+    change: impl FnOnce(&mut DealTerms),
+) -> DealFixture {
     let owed: Vec<_> = (0..MAX_COMMITMENTS)
         .map(|n| {
             let giver = if n % 2 == 0 { DealRole::QuoteAuthor } else { DealRole::Counterparty };
@@ -74,7 +84,7 @@ pub(super) fn full_deal(publisher: Party, subject: Party, sequence: u32) -> Deal
         })
         .collect();
     let home = did_for_service(services::EXCHANGE.name);
-    DealFixture::between(publisher, subject, &home, &owed, sequence)
+    DealFixture::with_terms(publisher, subject, &home, &owed, sequence, change)
 }
 
 /// The evidence of a deal about its counterparty, the answer to it and its
