@@ -270,3 +270,31 @@ Only `exchange.import-evidence` answers `bundle-version`. The imports of `exchan
 *Fix.* Show that sentence only when the node's final proof was accepted. Otherwise say "<name> wrote about this deal at <exchange>. Your window to write ends on <date>." Add both to T26.
 
 *Status:* Fixed (c2c93cd9)
+
+## Plan review round 2 — Claude Sonnet 5.6 (Claude Code), 2026-12-29
+
+Two gaps that round 1 did not find. The fix session of round 1 saw them, and the owner asked for both fixes. This round checked only these two points, not the whole plan.
+
+#### P16 — major — A published opinion of a removed signer loses its marker
+
+*Where:* D-G2-5 (pages match `removed = 0`), against RP-40. Code: [page_rows](../../../../crates/roym_exchange/src/app/evidence/read.rs#L81).
+
+*Problem.* Public pages left out every removed row. So the marker "removed by the exchange's owner" would not show. RP-40 says that every read shows it. A removed evidence record keeps its place with the marker.
+
+*Failure case.* The owner of an exchange removes a real reviewer after publication. The opinion is not on the page any more, and no reader can see that the owner removed something.
+
+*Fix.* Pages keep removed rows that were published. Counts and counterparty sets leave them out. An opinion that was sealed at the removal shows nothing (P10).
+
+*Status:* Fixed (3d213d83)
+
+#### P17 — major — A withdrawn sealed opinion can make the exchange answer an internal error
+
+*Where:* D-G2-4 step 1 and the state table. Code: [receipt_of](../../../../crates/roym_exchange/src/app/evidence/store.rs#L203).
+
+*Problem.* The withdrawal of a sealed opinion removes its text. The receipt is in the same row. The same opinion envelope sent again is a no-op that answers with this receipt.
+
+*Failure case.* A node is restored from a backup and sends the opinion again, or another caller sends the old envelope. The exchange answers "a current record has no stored text". A sender tries for 30 days.
+
+*Fix.* The withdrawal empties the text and keeps the row with its receipt. The import takes such a row.
+
+*Status:* Fixed (3d213d83)
