@@ -16,7 +16,7 @@ use syneroym_roym_core::{
 use super::{
     AGREEMENTS, AgreementRow, DRIVE_PENDING, DRIVE_STATE, as_listed_ops, decide, delete_row,
     ensure_collections, get_row,
-    outcome_ops::state,
+    outcome_ops::{final_proof, state},
     put_row,
     sync::{SyncError, sync_direct},
     want_bids,
@@ -54,6 +54,9 @@ pub(crate) struct DriveState {
     pub(crate) rescan_offset: Option<u64>,
     #[serde(default)]
     pub(crate) timed_cursor: usize,
+    /// Where the next run goes on in the ended deals.
+    #[serde(default)]
+    pub(crate) ended_cursor: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,11 +102,14 @@ pub(crate) async fn drive_at<H: AppHost>(
     poll_events(host, &mut state, now, &mut warnings).await?;
     rescan_conversations(host, &mut state, now, &mut warnings).await?;
 
-    let candidates = collect_candidates(host, &mut state, now).await?;
+    let (candidates, agreements) = collect_candidates(host, &mut state, now).await?;
     let batch: Vec<(String, PendingRow)> =
         candidates.into_iter().take(MAX_DRIVE_CONVERSATIONS).collect();
 
     let synced_count = sync_batch(host, batch, now, &mut warnings).await?;
+    // On the heap, so that signing does not deepen the stack of the drive.
+    Box::pin(final_proof::watch(host, &agreements, &mut state.ended_cursor, now, &mut warnings))
+        .await;
 
     let pending_count =
         paging::count(host, DRIVE_PENDING, None).await.map_err(Response::internal_error)? as u32;
@@ -205,7 +211,7 @@ async fn collect_candidates<H: AppHost>(
     host: &H,
     state: &mut DriveState,
     now: u64,
-) -> Result<Vec<(String, PendingRow)>, Response> {
+) -> Result<(Vec<(String, PendingRow)>, Vec<AgreementRow>), Response> {
     let mut candidates: Vec<(String, PendingRow)> =
         paging::query_all_with_ids(host, DRIVE_PENDING, None)
             .await
@@ -214,9 +220,9 @@ async fn collect_candidates<H: AppHost>(
     let agreements: Vec<AgreementRow> =
         paging::query_all(host, AGREEMENTS, None).await.unwrap_or_default();
     let mut unfinalized_convs: Vec<String> = agreements
-        .into_iter()
+        .iter()
         .filter(|a| a.state.as_ref().is_none_or(|s| !s.is_terminal()))
-        .map(|a| a.conversation)
+        .map(|a| a.conversation.clone())
         .collect();
     unfinalized_convs.sort_unstable();
     unfinalized_convs.dedup();
@@ -237,7 +243,7 @@ async fn collect_candidates<H: AppHost>(
     }
 
     candidates.sort_by_key(|(_, r)| r.since);
-    Ok(candidates)
+    Ok((candidates, agreements))
 }
 
 async fn sync_batch<H: AppHost>(

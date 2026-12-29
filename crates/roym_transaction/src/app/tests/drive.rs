@@ -48,6 +48,7 @@ async fn seed_drive_cursor(host: &TestHost) {
         event_cursor: Some("0000000000000000-0".to_string()),
         rescan_offset: None,
         timed_cursor: 0,
+        ..DriveState::default()
     };
     put_row(host, DRIVE_STATE, "drive", &state).await.unwrap();
 }

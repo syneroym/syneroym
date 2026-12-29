@@ -130,6 +130,26 @@ pub(crate) fn row_id(agreement: &str, kind: OutcomeKind) -> String {
 }
 
 impl OutcomeRow {
+    /// The row of a final proof that nothing asks for yet.
+    pub(super) fn watching(deal: &Deal, now: u64) -> Self {
+        Self {
+            agreement: deal.agreement.clone(),
+            kind: OutcomeKind::FinalProof,
+            record_id: String::new(),
+            home_exchange: deal.home_exchange.clone(),
+            state: OutcomeState::Watching,
+            code: None,
+            envelope: None,
+            receipt: None,
+            issuer_did: None,
+            stored_record_id: None,
+            already_withdrawn: false,
+            latest_record_id: None,
+            updated_at_secs: now,
+            words: None,
+        }
+    }
+
     fn id(&self) -> String {
         row_id(&self.agreement, self.kind)
     }

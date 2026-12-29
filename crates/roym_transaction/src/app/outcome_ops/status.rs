@@ -7,12 +7,8 @@ use syneroym_roym_core::{
     clock,
     envelope::Response,
     method::Reply,
-    presentation::{self, PRESENTATION_VERSION, Presentation},
     record::Envelope,
-    reputation::{
-        proof,
-        windows::{OPINION_CAP_SECS, OPINION_WRITE_SECS},
-    },
+    reputation::windows::{OPINION_CAP_SECS, OPINION_WRITE_SECS},
     signing,
 };
 
@@ -135,23 +131,8 @@ async fn opinion_part<H: AppHost>(
         |half: &String| Envelope::from_json(half).map(|e| e.issued_at_secs).unwrap_or_default();
     let formed_at = deal.halves.iter().map(signed_at).max().unwrap_or_default();
     let cap = formed_at.saturating_add(OPINION_CAP_SECS);
-    let ended_at = ended_at(host, deal, now).await?;
-    let until = ended_at.map(|at| at.saturating_add(OPINION_WRITE_SECS).min(cap));
+    let report = collect::final_report(host, deal, now).await?;
+    let until = report.map(|r| r.ended_at_secs.saturating_add(OPINION_WRITE_SECS).min(cap));
     let refused = (words.is_none() && now > cap).then(|| "window-closed".to_string());
     Ok(OpinionPart { words, first_write_until_secs: until, refused })
-}
-
-/// The signing time of the report that says the work ended, when this node
-/// holds one that checks out.
-async fn ended_at<H: AppHost>(host: &H, deal: &Deal, now: u64) -> Result<Option<u64>, Response> {
-    let Some(snapshot) = collect::snapshot(host, deal).await? else { return Ok(None) };
-    let mut records = deal.halves.to_vec();
-    records.push(snapshot.envelope);
-    let presentation = Presentation {
-        presentation_version: PRESENTATION_VERSION,
-        records,
-        disclosures: Vec::new(),
-    };
-    let view = presentation::verify_presentation(&presentation, now).ok();
-    Ok(view.as_ref().and_then(proof::final_snapshot_at_secs))
 }

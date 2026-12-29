@@ -5,6 +5,7 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     envelope::Response,
     presentation::{self, PRESENTATION_VERSION, Presentation, PresentationView},
+    reputation::proof,
     transaction::{DealRole, ReceiptHalf},
 };
 
@@ -90,6 +91,33 @@ pub(super) async fn snapshot<H: AppHost>(
             .await
             .map_err(Response::internal_error)?;
     Ok(row.map(|r| Record { id: r.record_id, envelope: r.envelope }))
+}
+
+/// The report that says the work of a deal ended, and what shows it.
+pub(super) struct FinalReport {
+    /// The two receipt halves and the progress record.
+    pub presentation: Presentation,
+    pub ended_at_secs: u64,
+}
+
+/// Nothing until this node holds a progress record of the deal's writer with
+/// every commitment final.
+pub(super) async fn final_report<H: AppHost>(
+    host: &H,
+    deal: &Deal,
+    now: u64,
+) -> Result<Option<FinalReport>, Response> {
+    let Some(snapshot) = snapshot(host, deal).await? else { return Ok(None) };
+    let mut records = deal.halves.to_vec();
+    records.push(snapshot.envelope);
+    let presentation = Presentation {
+        presentation_version: PRESENTATION_VERSION,
+        records,
+        disclosures: Vec::new(),
+    };
+    let view = presentation::verify_presentation(&presentation, now).ok();
+    let ended = view.as_ref().and_then(proof::final_snapshot_at_secs);
+    Ok(ended.map(|ended_at_secs| FinalReport { presentation, ended_at_secs }))
 }
 
 /// The settlement records of one commitment and its failure.

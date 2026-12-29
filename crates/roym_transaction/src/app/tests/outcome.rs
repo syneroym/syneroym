@@ -3,6 +3,7 @@
 
 mod choice;
 mod eeps;
+mod final_proof;
 mod opinion;
 mod sends;
 mod status;

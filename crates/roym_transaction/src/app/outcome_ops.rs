@@ -6,6 +6,7 @@ pub(crate) mod backup;
 mod collect;
 mod eeps;
 mod evidence;
+pub(super) mod final_proof;
 mod opinion;
 mod pieces;
 mod response;
