@@ -1,0 +1,26 @@
+{
+  "memberships": [],
+  "opinion_totals": {
+    "opinions": "number",
+    "rated_0": "number",
+    "rated_1": "number",
+    "rated_2": "number",
+    "unrated": "number",
+    "withdrawn": "number"
+  },
+  "opinions": [
+    {
+      "author_did": "string",
+      "envelope": "string",
+      "first_received_at_secs": "number",
+      "received_at_secs": "number",
+      "record_id": "string"
+    }
+  ],
+  "records": [],
+  "totals": {
+    "records": "number",
+    "with_not_received": "number",
+    "withdrawn": "number"
+  }
+}

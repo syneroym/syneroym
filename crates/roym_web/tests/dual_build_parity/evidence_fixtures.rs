@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use syneroym_roym_core::{
     deal::CommitmentKind,
+    reputation::records::{agreement_key, deal_key},
     services,
     testing::deal::{DealFixture, Party, record_id_of},
     transaction::DealRole,
@@ -54,6 +55,55 @@ pub(crate) async fn write(h: &Harness, method: &str, envelope: &str) -> (Value, 
     assert_eq!(n["error"]["data"]["code"], "receipt-pending", "native: {n}");
     drive_exchange(h).await;
     h.wire_invoke(services::EXCHANGE, &call).await
+}
+
+/// Puts an opinion that has been public for some days into the exchange of
+/// both builds: its row, the key that names it, its text and the times of its
+/// deal, as a deal of over a year ago left them.
+pub(crate) async fn seed_published_opinion(h: &Harness, deal: &DealFixture, envelope: &str) {
+    const DAY: u64 = 24 * 60 * 60;
+    let long_ago = DealFixture::now() - 400 * DAY;
+    let published = DealFixture::now() - 10 * DAY;
+    let (author, subject) = (&deal.author.did, &deal.counterparty.did);
+    let key = format!("{}:opinion:{author}", deal_key(&deal.agreement, author, subject));
+    let record_id = record_id_of(envelope);
+    let row_id = format!("row-{record_id}");
+    let times = json!({
+        "agreement": deal.agreement,
+        "quote_author_did": author,
+        "counterparty_did": subject,
+        "quote_author_key": agreement_key(&deal.agreement, author),
+        "counterparty_key": agreement_key(&deal.agreement, subject),
+        "seen_at_secs": long_ago,
+        "formed_at_secs": long_ago,
+        "remove_after_secs": published,
+    });
+    let row = json!({
+        "subject_did": subject, "publisher_did": author, "agreement": deal.agreement,
+        "key": key, "record_id": record_id, "rating": 2,
+        "received_at_secs": long_ago, "first_received_at_secs": long_ago,
+        "publish_at_secs": published, "withdrawn": 0, "removed": 0,
+    });
+    let about = json!({
+        "record_id": record_id, "subject_did": subject, "agreement": deal.agreement,
+        "received_at_secs": long_ago, "exchange": deal.home_exchange,
+    });
+    let text = json!({
+        "envelope": envelope, "key": key, "about": about, "receipt": "signed", "unsigned": 0,
+    });
+    let times_id = deal_key(&deal.agreement, author, subject);
+    let key_row = json!({ "record_id": record_id, "key": key, "row_id": row_id });
+    for wasm in [true, false] {
+        for (collection, id, value) in [
+            ("deal_times", &times_id, &times),
+            ("opinions", &row_id, &row),
+            ("evidence_keys", &key, &key_row),
+            ("evidence_records", &record_id, &text),
+        ] {
+            let rows = vec![(id.clone(), serde_json::to_vec(value).unwrap())];
+            seed_service_rows(h, wasm, "exchange", collection, &rows).await;
+        }
+    }
 }
 
 /// The row of a formed deal in which this node's owner has `owner`, with this

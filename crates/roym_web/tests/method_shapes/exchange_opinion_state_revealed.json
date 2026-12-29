@@ -1,0 +1,32 @@
+{
+  "mine": {
+    "author_did": "string",
+    "envelope": "string",
+    "final_at_secs": "number",
+    "final_signed_at_secs": "number",
+    "first_received_at_secs": "number",
+    "received_at_secs": "number",
+    "record_id": "string"
+  },
+  "other_wrote": "boolean",
+  "publish_at_secs": "number",
+  "reveal_at_secs": "number",
+  "state": "revealed",
+  "theirs": {
+    "author_did": "string",
+    "envelope": "string",
+    "final_at_secs": "number",
+    "final_signed_at_secs": "number",
+    "first_received_at_secs": "number",
+    "received_at_secs": "number",
+    "record_id": "string",
+    "response": {
+      "envelope": "string",
+      "for_record_id": "string",
+      "received_at_secs": "number",
+      "record_id": "string"
+    }
+  },
+  "window_ends_at_secs": "number",
+  "window_set_by": "string"
+}

@@ -1,0 +1,6 @@
+{
+  "other_wrote": "boolean",
+  "state": "sealed",
+  "window_ends_at_secs": "number",
+  "window_set_by": "string"
+}
