@@ -51,6 +51,28 @@ async function openOutcome(page: Page, quoteRecordId: string): Promise<Locator> 
   return panel;
 }
 
+/** Send an opinion with a rating from the form that a button of the deal panel opens. */
+async function sendOpinion(panel: Locator, button: string, rating: '1' | '2', words: string) {
+  const open = panel.locator(button);
+  await expect(open).toBeEnabled({ timeout: DELIVERY_WAIT_MS });
+  await open.click();
+  const form = panel.locator('.opinion-write-form');
+  await form.locator(`.opinion-rating input[value="${rating}"]`).check();
+  await form.locator('.opinion-text').fill(words);
+  await form.locator('.outcome-send').click();
+  await expect(form).toHaveCount(0, { timeout: 30_000 });
+}
+
+/** Wait until the exchange has this person's newest opinion. */
+async function opinionTaken(panel: Locator) {
+  await checkUntil(panel, async () => {
+    await expect(panel.locator('.outcome-row-opinion .outcome-state').first()).toHaveText(
+      hubMessage('en', 'outcome-opinion-taken'),
+      { timeout: 2_000 },
+    );
+  });
+}
+
 /** Search no exchange yet, so that the one added next is where an offering is found. */
 async function forgetExchanges(page: Page) {
   const listed = await rpcCall(page, 'exchange.sources', {});
@@ -60,8 +82,8 @@ async function forgetExchanges(page: Page) {
   await page.reload();
 }
 
-test('Roym evidence story: Alice publishes how a deal ended and Bob answers', async ({ browser, page }, testInfo) => {
-  // Three records each wait for the timers of both nodes.
+test('Roym evidence story: a deal ends, and both write what they think of it', async ({ browser, page }, testInfo) => {
+  // Each record and opinion waits for the timers of both nodes.
   test.setTimeout(900_000);
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
@@ -77,6 +99,9 @@ test('Roym evidence story: Alice publishes how a deal ended and Bob answers', as
   const enquiryText = `Tamil lessons for my daughter (${runTag})`;
   const quoteScope = `Tamil lessons (${runTag})`;
   const answerText = `I gave the lesson on Sunday (${runTag})`;
+  const aliceOpinion = `The lesson was moved twice (${runTag})`;
+  const bobOpinion = `They were ready on time (${runTag})`;
+  const aliceSecondOpinion = `It was moved, but the lesson was good (${runTag})`;
   let listingId = '';
   let quoteRecordId = '';
 
@@ -231,6 +256,57 @@ test('Roym evidence story: Alice publishes how a deal ended and Bob answers', as
           `${hubMessage('en', 'outcome-taken-back')}: ${label}`,
           { timeout: 2_000 },
         );
+      });
+    });
+
+    await step(page, "Alice's screen: write an opinion that nobody can read yet", async () => {
+      await page.bringToFront();
+      const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
+      await sendOpinion(panel, '.opinion-write', '1', aliceOpinion);
+    });
+
+    // Bob writes before anyone waits, so that neither time to write runs out.
+    await step(bobPage, "Bob's screen: write his own, without seeing hers", async () => {
+      await bobPage.bringToFront();
+      const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
+      await sendOpinion(panel, '.opinion-write', '2', bobOpinion);
+    });
+
+    await step(page, "Alice's screen: both opinions open, and she reads Bob's", async () => {
+      await page.bringToFront();
+      const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
+      await opinionTaken(panel);
+      // Hers is kept closed while it is alone. Bob's can be there already.
+      await expect(panel.locator('.opinion-line-sealed, .opinion-line-revealed')).toBeVisible();
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.opinion-part')).toContainText(bobOpinion, { timeout: 2_000 });
+      });
+    });
+
+    await step(bobPage, "Bob's screen: read Alice's opinion", async () => {
+      await bobPage.bringToFront();
+      const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.opinion-part')).toContainText(aliceOpinion, { timeout: 2_000 });
+      });
+    });
+
+    await step(page, "Alice's screen: raise her rating", async () => {
+      await page.bringToFront();
+      const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
+      await sendOpinion(panel, '.opinion-change', '2', aliceSecondOpinion);
+      await opinionTaken(panel);
+    });
+
+    await step(bobPage, "Bob's screen: the new version, the first one, and the label", async () => {
+      await bobPage.bringToFront();
+      const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
+      await checkUntil(panel, async () => {
+        const theirs = panel.locator('.opinion-card', { hasText: aliceSecondOpinion });
+        await expect(theirs.locator('.opinion-card-revised')).toBeVisible({ timeout: 2_000 });
+        await expect(theirs.locator('.opinion-card-first')).toContainText(aliceOpinion, {
+          timeout: 2_000,
+        });
       });
     });
   } finally {
