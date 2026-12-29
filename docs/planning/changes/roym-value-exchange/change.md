@@ -18,6 +18,7 @@ demo:
   - crates/substrate/tests/e2e/demo/91-roym-want-bid.spec.ts
   - crates/substrate/tests/e2e/demo/92-roym-cross-synorg.spec.ts
   - crates/substrate/tests/e2e/demo/95-roym-friend-exchange.spec.ts
+  - crates/substrate/tests/e2e/demo/96-roym-evidence.spec.ts
   - none: the revocation change adds a new option on `roymctl identity revoke-key`; no screen or demo story changes.
   - none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows).
 ---
@@ -169,7 +170,7 @@ These are overview criteria. Each module change document refines them into tests
 | VX-10 | A booking reserves its slot under the slot owner's single-writer fence, through the scheduling extension's reserve hook, also when the slot owner is not the quote author. If the reserve fails, the agreement is not formed. | Through AG-14, AG-15. |
 | VX-11 | A party can show a quote or an agreement with chosen fields hidden (for example the price), and the signatures still verify. Neither record carries the hidden terms in plain form. | Through AG-17, AG-18, AG-34. |
 | VX-12 | Reputation shows which party failed which commitment, not only that a deal failed. | Through AG-7, AG-8. |
-| VX-55 | Each party can settle, in one action, every commitment of an agreement that it gives (a claim) or receives (a confirmation). Closing is optional. A commitment that nobody confirms ends `ended-unconfirmed` at the end of its track, and the agreement still counts as a recorded deal. Evidence shows that commitment as unconfirmed, not as failed. | Through AG-46. Service: `crates/roym_transaction/src/app/tests/close.rs`; Parity: `crates/roym_web/tests/dual_build_parity/statement.rs` (scenarios 271-273); Substrate: `crates/substrate/tests/roym_statement_e2e.rs`. |
+| VX-55 | Each party can settle, in one action, every commitment of an agreement that it gives (a claim) or receives (a confirmation). Closing is optional. A commitment that nobody confirms ends `ended-unconfirmed` at the end of its track, and the agreement still counts as a recorded deal. Evidence shows that commitment as unconfirmed, not as failed. | Through AG-46. Service: `crates/roym_transaction/src/app/tests/close.rs`; Parity: `crates/roym_web/tests/dual_build_parity/statement.rs` (scenarios 271-273); Substrate: `crates/substrate/tests/roym_statement_e2e.rs`. What evidence shows: through RP-13. |
 | **EEPs between two parties** | | |
 | VX-13 | A participant with no published offering cannot issue an EEP. | Service, on the issuer's node: `crates/roym_obligation/src/app/issue/tests.rs` (`can_issue_refuses_no_offering_then_another_currency_then_allows`); the signing refusal: `crates/roym_transaction/src/app/tests/eep/filing.rs` (`quote_set_refuses_with_the_issue_code_and_signs_nothing`). |
 | VX-14 | An EEP's face value is in a currency that appears in the issuer's own offerings, in integer minor units. | Service: `crates/roym_obligation/src/app/issue/tests.rs` (`an_offering_with_no_price_offers_no_currency`); unit: `crates/roym_core/src/deal/tests/eep.rs` (`the_face_value_is_one_to_ten_to_the_fifteen`). |
@@ -201,10 +202,10 @@ These are overview criteria. Each module change document refines them into tests
 | VX-36 | The client can also search a friend exchange directly. | Through EM-36. Hub: `crates/roym_web/ui/src/exchanges/friend_parts.test.ts`, `search.test.ts`; `roymctl`: `apps/roymctl/src/commands/roym/tests/friends.rs`. |
 | VX-51 | A read of evidence and opinions about a party is forwarded one hop to friend exchanges, and each answer keeps its source exchange and original signatures. | |
 | **Reputation, evidence and opinions** | | |
-| VX-37 | A counterparty can publish evidence or an opinion about a participant to an exchange only with an agreement that names both of them. | |
-| VX-38 | Published evidence shows the outcome of each commitment. It shows amounts and payment details only with the subject's grant. | |
-| VX-39 | Every published evidence record and opinion shows whether its publisher holds a credential from an authority the reader trusts. | |
-| VX-40 | The subject can attach a signed response. A withdrawal by the publisher stays visible as a withdrawal. | |
+| VX-37 | A counterparty can publish evidence or an opinion about a participant to an exchange only with an agreement that names both of them. | Evidence part: through RP-4, RP-5, RP-40 and RP-42. Opinions are not built yet. |
+| VX-38 | Published evidence shows the outcome of each commitment. It shows amounts and payment details only with the subject's grant. | Evidence part: through RP-1, RP-6 and RP-13. The first version has no grant, so no deal evidence shows an amount; an EEP record shows its face value (ADR-0032). The screen that shows a deal to a third person (RP-2) is not built yet. |
+| VX-39 | Every published evidence record and opinion shows whether its publisher holds a credential from an authority the reader trusts. | Evidence part: through RP-7. Opinions are not built yet. |
+| VX-40 | The subject can attach a signed response. A withdrawal by the publisher stays visible as a withdrawal. | Evidence part: through RP-5, RP-8 and RP-9; E2E demo: `crates/substrate/tests/e2e/demo/96-roym-evidence.spec.ts`. Opinions are not built yet. |
 | VX-41 | The reader sees evidence from the three sources side by side, with each source labelled, and opinions apart from evidence. They are never merged into one number. | |
 | VX-42 | Both parties to an agreement can sign an opinion of the other. A held opinion is shown to a third party only when its author agrees. The subject cannot block it. | |
 | VX-43 | An opinion sent to the home exchange stays hidden from everyone until the other party has also written one, or the writing window ends. Then each party sees the other's opinion, and the public does not. | |

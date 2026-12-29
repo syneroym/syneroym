@@ -753,13 +753,13 @@ is seen. Every Hub test that checks a sentence reads it from `en.ftl`. Do not sl
 | `roym_web/ui/src/screens/messages.ts` | 1 270 | small; no tool checks `.ts` files, but put new code in `reputation/` |
 | `roym_web/ui/src/deals/agreement_panel.ts` | 563 | a host element and a button |
 
-| Component | Before (G1b, local) | Estimate | Stop |
-| --- | --- | --- | --- |
-| `transaction` WASM | 3 780 523 | + 15 to 30 KB: the checks are in it already | 3 850 000 |
-| `exchange` WASM | 3 787 257 | 0 | 3 800 000 |
-| `web` WASM | 320 178 | small | baseline plus 1 % |
-| every other component | see the G1b plan | 0 | baseline plus 1 % |
-| Hub main script, `gzip -9` | 104 836 | + 3 000 to 4 000, almost all texts. The words of the codes (D-G1c-5) are about 1 000 of it. The upper end passes the stop. | 108 500 in this slice; 112 640 for the Hub |
+| Component | Before (G1b, local) | Estimate | Stop | After (G1c, local) |
+| --- | --- | --- | --- | --- |
+| `transaction` WASM | 3 780 523 | + 15 to 30 KB: the checks are in it already | 3 850 000 | 3 792 529 (57 471 left for G2) |
+| `exchange` WASM | 3 787 257 | 0 | 3 800 000 | 3 787 257 |
+| `web` WASM | 320 178 | small | baseline plus 1 % | 320 178 |
+| every other component | see the G1b plan | 0 | baseline plus 1 % | the same as in the G1b plan |
+| Hub main script, `gzip -9` | 104 836 | + 3 000 to 4 000, almost all texts. The words of the codes (D-G1c-5) are about 1 000 of it. The upper end passes the stop. | 108 500 in this slice; 112 640 for the Hub | 107 437 |
 
 The estimates are not measured. Measure the main script after S8, before the story: if it passes its stop, ask
 the owner then. Compare only builds from one folder. If a component passes its stop,
@@ -809,17 +809,28 @@ Living docs cite no change doc and no slice.
 
 ## 10. Exit criteria
 
-- [ ] The owner's answers of section 2.1 are in the RP doc where they change a rule.
-- [ ] Every test of section 7.1 exists and passes, and each Test cell names a test that proves it.
+Checked at the slice close, 2026-12-29.
+
+- [x] The owner's answers of section 2.1 are in the RP doc where they change a rule. *Proof:* RP doc,
+      "Deviations": Q1 (RP-2), Q2 (RP-10), Q3 and Q4 (RP-44). Q5 and Q6 change no rule.
+- [x] Every test of section 7.1 exists and passes, and each Test cell names a test that proves it. *Proof:*
+      every file and test name in the RP rows was looked up in the code; CI on `b0b1f716`.
 - [ ] `mise run verify` passes with no `--skip`, after a fresh `mise run build:roym`, for each PR, and
-      `status.md` says when and on which commit.
-- [ ] Every row of section 4 is true, and the diff has no other behaviour change.
-- [ ] No file under `crates/roym_exchange/src` is changed.
-- [ ] No TypeScript code decides which commitment may be listed as not received.
-- [ ] Every sentence of D-G1c-4 to D-G1c-8 is in English and in Hindi, the words of the codes too.
-- [ ] The size table is filled, and no stop is passed without the owner's answer.
-- [ ] Story 96 passes three times in a row.
-- [ ] Sections 8 and 9 are done.
+      `status.md` says when and on which commit. **Not met as written:** no full local run was made for
+      either PR. In its place: full CI passed for both, and `outbound-calls`, the gate that CI does not run
+      by name, passed locally at the close. `status.md` says so.
+- [x] Every row of section 4 is true, and the diff has no other behaviour change. *Proof:* both code reviews
+      compared the diff with the plan; the differences are in the RP doc, "Deviations".
+- [x] No file under `crates/roym_exchange/src` is changed. *Proof:* `git diff --name-only 15951cea HEAD --
+      crates/roym_exchange` is empty.
+- [x] No TypeScript code decides which commitment may be listed as not received. *Proof:* the form's boxes
+      come from `may_list` of the node's answer only (`outcome_panel.ts`, `outcome_form.ts`).
+- [x] Every sentence of D-G1c-4 to D-G1c-8 is in English and in Hindi, the words of the codes too. *Proof:*
+      `en.ftl` and `hi.ftl` have the same 1 623 message ids.
+- [x] The size table is filled, and no stop is passed without the owner's answer.
+- [x] Story 96 passes three times in a row. *Proof:* three local runs, and four CI runs in a row (`b1d17d7c`,
+      `9e7d11e8`, `16af8e75`, `b0b1f716`).
+- [x] Sections 8 and 9 are done.
 
 ## 11. What G1c does not do
 

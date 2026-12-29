@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a and G1b are done. No later slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0 and G1a to G1c are done. No later slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -19,7 +19,7 @@ The reader sees three **sources** in three columns: records that the other party
 
 A **slice** is one part of this sub-milestone, built and merged on its own. **EEP**, **exchange** and **authority** are defined in the change docs below and in [TERMINOLOGY.md](../../../TERMINOLOGY.md).
 
-**Demo:** decided when G1c is planned. It is a new story in `crates/substrate/tests/e2e/demo/` for publishing an outcome and for the three-source view. G1c starts it. Later slices extend it.
+**Demo:** story 96, `crates/substrate/tests/e2e/demo/96-roym-evidence.spec.ts`. G1c built it for publishing an outcome. Later slices extend it with opinions and the three-source view.
 
 ## Change docs
 
@@ -129,9 +129,7 @@ Change docs: roym-reputation, roym-value-exchange, roym-exchange-membership, roy
 
 Change docs: roym-reputation, roym-value-exchange, roym-exchange-membership.
 
-**G1c result, part 1 of 2 (2026-12-28):** done in [PR #467](https://github.com/syneroym/syneroym/pull/467). Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. A deal agreed as listed needs the exchange where the offering was found. The quote card has no forward action. `transaction.outcome` reads where a deal's records stand, with no Hub caller yet. Still open: the outcome form, responses and withdrawals, the labels on records and the demo story.
-
-**G1c result, part 2 of 2 (2026-12-28):** the deal panel publishes how a deal ended, answers the other party's record and takes the person's own record back. It shows where each send stands, the record of each party, and every record that the home exchange holds about the other party. Each line about a commitment names who signed it. Demo story 96 shows publish, answer and withdrawal on two nodes. The screen that shows a deal to a third person is not built (G4).
+**G1c result (2026-12-29):** done in [PR #467](https://github.com/syneroym/syneroym/pull/467) and [PR #468](https://github.com/syneroym/syneroym/pull/468). Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. A deal agreed as listed needs the exchange where the offering was found. From the deal, a person publishes how it ended, answers the other party's record and takes their own record back. They see where each send stands, and every record that the home exchange holds about the other party. Each line about a commitment names who signed it. `RP-13` is met. `RP-4` and `RP-8` are now met with their label words. `RP-7` and `RP-10` are met for evidence. `RP-44` is met except the warning before writing an opinion (G2). `RP-2` is met for the forward actions; the screen that shows a deal to a third person is not built (G4). Demo: story 96.
 
 ### G2: Opinions (L)
 
@@ -199,7 +197,7 @@ None of them blocks the G1a plan.
 | No Hub screen shows a deal to a third party | G4 part 1. |
 | `docs/reputation-design-note.md` still says provider and consumer | G4 close-out rewrites the note. |
 | Times of failure and cancel events can differ between the two nodes | Not planned. See question 2 in section 5. |
-| More demo stories | The G1c plan decides the story. |
+| More demo stories | Story 96, built in G1c. |
 
 ## 7. Not in this plan
 
