@@ -257,12 +257,13 @@ pub(super) async fn text_of<H: AppHost>(host: &H, record_id: &str) -> Result<Str
         .ok_or_else(|| Response::internal_error("a current record has no stored text"))
 }
 
-/// The text of a record, or `None` when it was deleted.
+/// The text of a record, or `None` when it was deleted or emptied.
 pub(super) async fn kept_text<H: AppHost>(
     host: &H,
     record_id: &str,
 ) -> Result<Option<String>, Response> {
-    Ok(read::<H, TextRow>(host, TEXTS, record_id).await?.map(|row| row.envelope))
+    let text = read::<H, TextRow>(host, TEXTS, record_id).await?;
+    Ok(text.map(|row| row.envelope).filter(|envelope| !envelope.is_empty()))
 }
 
 pub(super) async fn row<H: AppHost>(

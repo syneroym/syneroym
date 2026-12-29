@@ -1,5 +1,6 @@
 //! What an exchange takes, keeps and shows of the opinions of a deal.
 
+mod closing;
 mod crash;
 mod reveal;
 mod windows;
