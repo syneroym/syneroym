@@ -1607,16 +1607,16 @@ record-no-answer = इस रिकॉर्ड में कोई जवाब
 record-answer-heading = जवाब
 record-removed =
     एक्सचेंज के मालिक ने { $date } को { $what ->
-        [answer] जवाब
-        [withdrawal] वापसी
-       *[record] यह रिकॉर्ड
-    } हटाया
+        [answer] जवाब हटाया
+        [withdrawal] वापसी हटाई
+       *[record] यह रिकॉर्ड हटाया
+    }
 record-failed-check =
     { $what ->
-        [answer] जवाब
-        [withdrawal] वापसी
-       *[record] यह रिकॉर्ड
-    } हमारी जाँच में पास नहीं हुआ: { $code }
+        [answer] जवाब हमारी जाँच में पास नहीं हुआ
+        [withdrawal] वापसी हमारी जाँच में पास नहीं हुई
+       *[record] यह रिकॉर्ड हमारी जाँच में पास नहीं हुआ
+    }: { $code }
 record-not-checked = अभी जाँचा नहीं गया
 record-read-button = यह रिकॉर्ड जाँचें
 outcome-open = नतीजा प्रकाशित करें
