@@ -1,19 +1,24 @@
-//! Scenarios 352 to 354: the opinions of a deal at its home exchange, on both
-//! builds.
+//! Scenarios 352 to 356: the opinions of a deal, at its home exchange and on
+//! the node of a party, on both builds.
 
 use serde_json::{Value, json};
 use syneroym_roym_core::{
     deal::transition::CommitmentState,
     reputation::records::WithdrawalLabel,
-    testing::deal::{DealFixture, OpinionOptions, ResponseOptions, record_id_of},
+    services,
+    testing::deal::{DealFixture, OpinionOptions, Party, ResponseOptions, record_id_of},
     transaction::DealRole,
 };
 
 use super::{
     evidence::{asked, comparable, taken},
-    evidence_fixtures::{listed_deal, seed_published_opinion, write},
-    fixtures::both_rpc,
-    helpers::{Harness, harness, owner_did},
+    evidence_fixtures::{
+        hold_deal_with_no_exchange, hold_formed_deal, listed_deal, listed_deal_by,
+        seed_published_opinion, write,
+    },
+    fixtures::{both_rpc, drive_exchange, enrol_signing},
+    fixtures_status::seed_service_rows,
+    helpers::{Harness, did_for_service, harness, owner_did, owner_identity},
 };
 
 const AUTHOR: DealRole = DealRole::QuoteAuthor;
@@ -108,4 +113,71 @@ async fn scenario_354_published_opinions_are_read_counted_and_named_parity() {
     let signers = json!({ "signer_dids": [deal.author.did] });
     let (w, n) = both_rpc(&h, "exchange.remove-signer", signers).await;
     assert_eq!(comparable(&w), comparable(&n), "remove-signer parity");
+}
+
+#[tokio::test]
+async fn scenario_355_the_owner_writes_and_keeps_opinions_parity() {
+    let h = harness().await;
+    listed_deal(&h).await;
+    enrol_signing(&h, "transaction").await;
+    let sent = hold_formed_deal(&h, DealRole::Counterparty).await;
+
+    let params =
+        json!({ "agreement": sent, "rating": 2, "text": { "lang": "en", "text": "On time." } });
+    let (w, n) = both_rpc(&h, "transaction.write-opinion", params).await;
+    for answer in [&w, &n] {
+        assert_eq!(answer["result"]["state"], "waiting", "{answer}");
+    }
+    let (w, n) = both_rpc(&h, "transaction.outcome", json!({ "agreement": sent })).await;
+    for answer in [&w, &n] {
+        assert_eq!(answer["result"]["records"][0]["kind"], "opinion", "{answer}");
+        assert_eq!(answer["result"]["opinion"]["words"]["rating"], 2, "{answer}");
+    }
+
+    let kept = hold_deal_with_no_exchange(&h, DealRole::Counterparty).await;
+    let params = json!({ "agreement": kept, "text": { "lang": "en", "text": "Kept here." } });
+    let (w, n) = both_rpc(&h, "transaction.write-opinion", params).await;
+    for answer in [&w, &n] {
+        assert_eq!(answer["result"]["state"], "kept", "{answer}");
+    }
+    let about = json!({ "agreement": kept });
+    let (w, n) = both_rpc(&h, "transaction.outcome", about.clone()).await;
+    assert_eq!(comparable(&w), comparable(&n), "kept opinion parity");
+    assert_eq!(w["result"]["home_exchange"], Value::Null, "{w}");
+    let (w, n) = both_rpc(&h, "transaction.delete-opinion", about).await;
+    assert_eq!(comparable(&w), comparable(&n), "delete parity");
+    assert!(w["result"].is_object(), "{w}");
+}
+
+#[tokio::test]
+async fn scenario_356_a_due_watch_is_asked_about_and_wants_a_final_proof_parity() {
+    let h = harness().await;
+    let deal = listed_deal_by(&h, Party::of(&owner_identity())).await;
+    // With no report that the work ended, the owner's time to write has no end.
+    let theirs = deal.opinion(OTHER, OpinionOptions::default());
+    taken(&h, "exchange.write-opinion", &theirs).await;
+    let asked_for = json!({ "agreements": [deal.agreement] });
+    // The first read makes the collection that the row goes into.
+    both_rpc(&h, "exchange.deal-watches", asked_for.clone()).await;
+    let now = DealFixture::now();
+    let row = json!({
+        "agreement": deal.agreement,
+        "home_exchange": did_for_service(services::EXCHANGE.name),
+        "final_proof_wanted": false,
+        "next_ask_at_secs": now - 60,
+        "formed_at_secs": now,
+        "created_at_secs": now,
+    });
+    let rows = [(deal.agreement.clone(), serde_json::to_vec(&row).unwrap())];
+    for wasm in [true, false] {
+        seed_service_rows(&h, wasm, "exchange", "deal_watches", &rows).await;
+    }
+
+    drive_exchange(&h).await;
+
+    let (w, n) = both_rpc(&h, "exchange.deal-watches", asked_for).await;
+    assert_eq!(comparable(&w), comparable(&n), "watch parity");
+    let watch = &w["result"]["watches"][0];
+    assert_eq!(watch["final_proof_wanted"], true, "{w}");
+    assert_eq!(watch["standing"]["other_wrote"], true, "{w}");
 }

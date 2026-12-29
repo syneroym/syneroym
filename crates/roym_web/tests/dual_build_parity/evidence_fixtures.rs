@@ -65,15 +65,44 @@ pub(crate) async fn write(h: &Harness, method: &str, envelope: &str) -> (Value, 
     h.wire_invoke(services::EXCHANGE, &call).await
 }
 
-/// Puts an opinion that has been public for some days into the exchange of
-/// both builds: its row, the key that names it, its text and the times of its
-/// deal, as a deal of over a year ago left them.
+/// Puts one opinion that has been public for some days into the exchange of
+/// both builds.
 pub(crate) async fn seed_published_opinion(h: &Harness, deal: &DealFixture, envelope: &str) {
+    seed_published_opinions(h, &[(deal, envelope.to_string())]).await;
+}
+
+/// Puts opinions that have been public for some days into the exchange of both
+/// builds: for each its row, the key that names it, its text and the times of
+/// its deal, as deals of over a year ago left them. It replaces the rows that
+/// these collections held, so it comes before the other writes of a test.
+pub(crate) async fn seed_published_opinions(h: &Harness, opinions: &[(&DealFixture, String)]) {
+    let mut collections = [
+        ("deal_times", Vec::new()),
+        ("opinions", Vec::new()),
+        ("evidence_keys", Vec::new()),
+        ("evidence_records", Vec::new()),
+    ];
+    for (deal, envelope) in opinions {
+        for (into, (id, value)) in collections.iter_mut().zip(published_rows(deal, envelope)) {
+            into.1.push((id, serde_json::to_vec(&value).unwrap()));
+        }
+    }
+    for wasm in [true, false] {
+        for (collection, rows) in &collections {
+            seed_service_rows(h, wasm, "exchange", collection, rows).await;
+        }
+    }
+}
+
+/// The four rows of one published opinion, in the order of the collections
+/// above.
+fn published_rows(deal: &DealFixture, envelope: &str) -> [(String, Value); 4] {
     const DAY: u64 = 24 * 60 * 60;
     let long_ago = DealFixture::now() - 400 * DAY;
     let published = DealFixture::now() - 10 * DAY;
     let (author, subject) = (&deal.author.did, &deal.counterparty.did);
-    let key = format!("{}:opinion:{author}", deal_key(&deal.agreement, author, subject));
+    let times_id = deal_key(&deal.agreement, author, subject);
+    let key = format!("{times_id}:opinion:{author}");
     let record_id = record_id_of(envelope);
     let row_id = format!("row-{record_id}");
     let times = json!({
@@ -84,6 +113,7 @@ pub(crate) async fn seed_published_opinion(h: &Harness, deal: &DealFixture, enve
         "counterparty_key": agreement_key(&deal.agreement, subject),
         "seen_at_secs": long_ago,
         "formed_at_secs": long_ago,
+        "quote_author_wrote_at_secs": long_ago,
         "remove_after_secs": published,
     });
     let row = json!({
@@ -99,31 +129,27 @@ pub(crate) async fn seed_published_opinion(h: &Harness, deal: &DealFixture, enve
     let text = json!({
         "envelope": envelope, "key": key, "about": about, "receipt": "signed", "unsigned": 0,
     });
-    let times_id = deal_key(&deal.agreement, author, subject);
     let key_row = json!({ "record_id": record_id, "key": key, "row_id": row_id });
-    for wasm in [true, false] {
-        for (collection, id, value) in [
-            ("deal_times", &times_id, &times),
-            ("opinions", &row_id, &row),
-            ("evidence_keys", &key, &key_row),
-            ("evidence_records", &record_id, &text),
-        ] {
-            let rows = vec![(id.clone(), serde_json::to_vec(value).unwrap())];
-            seed_service_rows(h, wasm, "exchange", collection, &rows).await;
-        }
-    }
+    [(times_id, times), (row_id, row), (key, key_row), (record_id, text)]
 }
 
 /// The row of a formed deal in which this node's owner has `owner`, with this
 /// node's exchange as its home. The quote author gives the one piece of work.
 pub(crate) async fn hold_formed_deal(h: &Harness, owner: DealRole) -> String {
-    seed_formed_deal(h, owner).await.agreement
+    let home = did_for_service(services::EXCHANGE.name);
+    seed_formed_deal(h, owner, &home).await.agreement
+}
+
+/// The same, for a deal that names no home exchange.
+pub(crate) async fn hold_deal_with_no_exchange(h: &Harness, owner: DealRole) -> String {
+    seed_formed_deal(h, owner, "").await.agreement
 }
 
 /// The same deal, in which the quote author has said that the work is done and
 /// this node's owner has not. So the owner may say it did not receive it.
 pub(crate) async fn hold_claimed_deal(h: &Harness) -> String {
-    let deal = seed_formed_deal(h, DealRole::Counterparty).await;
+    let home = did_for_service(services::EXCHANGE.name);
+    let deal = seed_formed_deal(h, DealRole::Counterparty, &home).await;
     let row = json!({
         "agreement": deal.agreement,
         "commitment_id": deal.commitment_id(0),
@@ -151,7 +177,7 @@ async fn seed_on_both(h: &Harness, collection: &str, id: String, row: &Value) {
     }
 }
 
-async fn seed_formed_deal(h: &Harness, owner: DealRole) -> DealFixture {
+async fn seed_formed_deal(h: &Harness, owner: DealRole, home: &str) -> DealFixture {
     // The service makes its collections on its first call.
     both_rpc(h, "transaction.drive", json!({})).await;
     let mut terms = Value::Null;
@@ -163,7 +189,7 @@ async fn seed_formed_deal(h: &Harness, owner: DealRole) -> DealFixture {
     let deal = DealFixture::with_terms(
         author,
         counterparty,
-        &did_for_service(services::EXCHANGE.name),
+        home,
         &[(DealRole::QuoteAuthor, CommitmentKind::Fulfilment)],
         1,
         |t| terms = serde_json::to_value(t).unwrap(),
