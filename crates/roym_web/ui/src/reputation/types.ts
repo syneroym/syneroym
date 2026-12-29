@@ -127,7 +127,14 @@ export interface ReadEvidenceOutput {
   next_cursor?: string;
 }
 
-export type OutcomeKind = "evidence" | "response" | "withdrawal";
+export type OutcomeKind =
+  | "evidence"
+  | "response"
+  | "withdrawal"
+  | "opinion"
+  | "opinion-response"
+  | "opinion-withdrawal"
+  | "final-proof";
 export type OutcomeState = "not-queued" | "waiting" | "accepted" | "stopped";
 
 export interface OutcomeStatus {

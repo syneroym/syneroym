@@ -26,9 +26,6 @@ pub(super) async fn build<H: AppHost>(
     input: &RespondInput,
     now: u64,
 ) -> Result<Built<ResponsePayload>, Response> {
-    if input.target != Target::Evidence {
-        return Err(refusal("record-not-allowed"));
-    }
     if input.author_did != deal.other {
         return Err(refusal("not-a-party"));
     }

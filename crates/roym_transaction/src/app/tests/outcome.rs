@@ -3,6 +3,7 @@
 
 mod choice;
 mod eeps;
+mod opinion;
 mod sends;
 mod status;
 
@@ -76,6 +77,16 @@ impl Rig {
         owed: &[(DealRole, CommitmentKind)],
         with_home_exchange: bool,
     ) -> Self {
+        Self::with(owner, owed, with_home_exchange, |_| {}).await
+    }
+
+    /// The same, with terms that `change` edits before both parties sign.
+    pub(super) async fn with(
+        owner: DealRole,
+        owed: &[(DealRole, CommitmentKind)],
+        with_home_exchange: bool,
+        change: impl FnOnce(&mut DealTerms),
+    ) -> Self {
         let master = Arc::new(Identity::generate().unwrap());
         let fix = fixture_with_master(Arc::clone(&master));
         let (mine, other) = (Party::of(&master), Party::new());
@@ -86,6 +97,7 @@ impl Rig {
         let exchange = if with_home_exchange { Party::new().did } else { String::new() };
         let mut terms = None;
         let deal = DealFixture::with_terms(author, counterparty, &exchange, owed, 1, |t| {
+            change(t);
             terms = Some(t.clone());
         });
         let rig = Self {
@@ -313,7 +325,7 @@ pub(super) fn payload_of<P: DeserializeOwned>(envelope: &str) -> P {
     serde_json::from_value(payload).unwrap()
 }
 
-fn half(envelope: &str) -> ReceiptHalf {
+pub(super) fn half(envelope: &str) -> ReceiptHalf {
     let parsed = Envelope::from_json(envelope).unwrap();
     ReceiptHalf {
         envelope: envelope.to_string(),
@@ -427,8 +439,6 @@ async fn a_response_is_refused_before_it_is_signed() {
     assert_eq!(rig.respond(unknown).await.unwrap_err(), "no-such-record");
     let mine = RespondInput { author_did: rig.fix.master_did.clone(), ..base.clone() };
     assert_eq!(rig.respond(mine).await.unwrap_err(), "not-a-party");
-    let opinion = RespondInput { target: Target::Opinion, ..base.clone() };
-    assert_eq!(rig.respond(opinion).await.unwrap_err(), "record-not-allowed");
     assert!(rig.sent.lock().unwrap().is_empty());
 
     rig.respond(named(vec![claim.clone()])).await.unwrap();
@@ -439,8 +449,6 @@ async fn a_response_is_refused_before_it_is_signed() {
 #[tokio::test]
 async fn a_withdrawal_names_the_subject_and_waits_like_the_others() {
     let rig = Rig::new(DealRole::Counterparty, &[(DealRole::QuoteAuthor, DONE)]).await;
-    assert_eq!(rig.withdraw(Target::Opinion).await.unwrap_err(), "record-not-allowed");
-
     let out = rig.withdraw(Target::Evidence).await.unwrap();
 
     assert_eq!(out.state, OutcomeState::Waiting);

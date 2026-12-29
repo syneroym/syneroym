@@ -2,13 +2,14 @@
 //!
 //! An export is one answer of bounded size, and a signed record is large. So no
 //! row carries its signed text. A record that was still on its way is stopped
-//! by the import, and the owner signs a new one.
+//! by the import, and the owner signs a new one. A final proof on its way is
+//! watched again instead.
 
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{envelope::Response, paging};
 
-use super::state::{OutcomeRow, SEND_LOST, row_id};
+use super::state::{OutcomeKind, OutcomeRow, SEND_LOST, row_id};
 use crate::app::{OUTCOMES, put_row, refusal::refusal};
 
 pub(crate) async fn export_rows<H: AppHost>(host: &H) -> Result<Vec<Value>, String> {
@@ -29,7 +30,11 @@ pub(crate) fn validate_section(rows: &[Value]) -> Result<Vec<OutcomeRow>, Respon
                 return Err(refusal("bad-outcome"));
             }
             if row.state.is_open() {
-                row.stop(SEND_LOST);
+                match row.kind {
+                    // No person would sign a new one, so the drive does.
+                    OutcomeKind::FinalProof => row.watch_again(),
+                    _ => row.stop(SEND_LOST),
+                }
             }
             row.envelope = None;
             Ok(row)

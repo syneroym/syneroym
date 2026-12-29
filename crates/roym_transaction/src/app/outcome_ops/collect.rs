@@ -26,13 +26,20 @@ pub(super) struct Deal {
     pub agreement: String,
     pub owner: String,
     pub other: String,
-    pub home_exchange: String,
+    /// Absent for a deal that names no exchange. Its parties can only keep
+    /// what they write about it.
+    pub home_exchange: Option<String>,
     pub halves: [String; 2],
     /// What the two halves say.
     pub view: PresentationView,
 }
 
 impl Deal {
+    /// The exchange of the deal, for what only an exchange can keep.
+    pub(super) fn require_home(&self) -> Result<&str, Response> {
+        self.home_exchange.as_deref().ok_or_else(|| refusal("no-home-exchange"))
+    }
+
     pub(super) fn owner_role(&self) -> DealRole {
         self.row.owner_role_and_counterparty(&self.owner).0
     }
@@ -52,8 +59,7 @@ pub(super) async fn load_deal<H: AppHost>(
         return Err(refusal("deal-not-formed"));
     };
     let halves = [author.envelope.clone(), counterparty.envelope.clone()];
-    let home_exchange =
-        row.terms.home_exchange.clone().ok_or_else(|| refusal("no-home-exchange"))?;
+    let home_exchange = row.terms.home_exchange.clone();
     let presentation = Presentation {
         presentation_version: PRESENTATION_VERSION,
         records: halves.to_vec(),

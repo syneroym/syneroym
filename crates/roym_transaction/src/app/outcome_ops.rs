@@ -6,6 +6,7 @@ pub(crate) mod backup;
 mod collect;
 mod eeps;
 mod evidence;
+mod opinion;
 mod pieces;
 mod response;
 pub(crate) mod state;
@@ -22,9 +23,17 @@ use syneroym_roym_core::{
 };
 
 use self::state::{Draft, OutcomeKind, OutcomeState};
-pub(crate) use self::status::outcome;
-pub use self::status::{OutcomeStatusInput, OutcomeStatusOutput};
-use crate::app::{refusal::refusal, resolve_principal_and_owner};
+#[cfg(test)]
+pub(crate) use self::status::outcome_at;
+pub use self::{
+    opinion::{DeleteOpinionInput, DeleteOpinionOutput, WriteOpinionInput},
+    status::{OpinionPart, OutcomeStatusInput, OutcomeStatusOutput},
+};
+pub(crate) use self::{
+    opinion::{delete_opinion, write_opinion},
+    status::outcome,
+};
+use crate::app::resolve_principal_and_owner;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -113,6 +122,7 @@ pub(crate) async fn publish_outcome<H: AppHost>(
     let now = clock::now_secs();
     let (principal, owner) = resolve_principal_and_owner(host, now).await?;
     let deal = collect::load_deal(host, &input.agreement, &owner, now).await?;
+    deal.require_home()?;
     let prior = state::ready(host, &deal.agreement, OutcomeKind::Evidence).await?;
     let built = evidence::build(host, &deal, &input.not_received, now).await?;
     let draft = Draft::evidence(&deal, &built.payload, prior.as_ref())?;
@@ -123,6 +133,10 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: RespondInput) -> Reply<
     let now = clock::now_secs();
     let (principal, owner) = resolve_principal_and_owner(host, now).await?;
     let deal = collect::load_deal(host, &input.agreement, &owner, now).await?;
+    deal.require_home()?;
+    if input.target == Target::Opinion {
+        return opinion::respond(host, &deal, &input, principal).await;
+    }
     let prior = state::ready(host, &deal.agreement, OutcomeKind::Response).await?;
     let built = response::build(host, &deal, &input, now).await?;
     let draft = Draft::response(&deal, &built.payload, prior.as_ref())?;
@@ -133,8 +147,9 @@ pub(crate) async fn withdraw<H: AppHost>(host: &H, input: WithdrawInput) -> Repl
     let now = clock::now_secs();
     let (principal, owner) = resolve_principal_and_owner(host, now).await?;
     let deal = collect::load_deal(host, &input.agreement, &owner, now).await?;
-    if input.target != Target::Evidence {
-        return Err(refusal("record-not-allowed"));
+    deal.require_home()?;
+    if input.target == Target::Opinion {
+        return opinion::withdraw(host, &deal, input.label, principal).await;
     }
     // A withdrawal that arrives before its evidence record is refused for good,
     // and the record would then be public without it.

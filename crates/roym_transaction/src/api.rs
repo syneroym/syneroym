@@ -98,6 +98,8 @@ syneroym_roym_core::service_methods! {
     "transaction.publish-outcome": outcome_ops::publish_outcome [outcome_ops::PublishOutcomeInput => outcome_ops::OutcomeOutput],
     "transaction.respond": outcome_ops::respond [outcome_ops::RespondInput => outcome_ops::OutcomeOutput],
     "transaction.withdraw": outcome_ops::withdraw [outcome_ops::WithdrawInput => outcome_ops::OutcomeOutput],
+    "transaction.write-opinion": outcome_ops::write_opinion [outcome_ops::WriteOpinionInput => outcome_ops::OutcomeOutput],
+    "transaction.delete-opinion": outcome_ops::delete_opinion [outcome_ops::DeleteOpinionInput => outcome_ops::DeleteOpinionOutput],
     "transaction.export": backup::export [NoParams => Bundle],
     "transaction.import": backup::import [ImportInput => backup::TransactionImportOutput],
     "transaction.signing-status": signing_status [NoParams => SigningStatusOutput],

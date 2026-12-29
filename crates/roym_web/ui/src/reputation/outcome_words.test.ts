@@ -93,6 +93,10 @@ describe("where a record stands", () => {
     ["evidence", "outcome-published"],
     ["response", "outcome-answer-published"],
     ["withdrawal", "outcome-taken-back"],
+    ["opinion", "outcome-published"],
+    ["opinion-response", "outcome-answer-published"],
+    ["opinion-withdrawal", "outcome-taken-back"],
+    ["final-proof", "outcome-final-proof-taken"],
   ] as const)("says that an accepted %s is in place", (kind, key) => {
     expect(stateWords(row("accepted", {}, kind))).toEqual([t(key)]);
   });

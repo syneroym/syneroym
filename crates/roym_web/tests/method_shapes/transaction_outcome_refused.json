@@ -1,6 +1,7 @@
 {
   "home_exchange": "string",
   "may_list": [],
+  "opinion": {},
   "other_did": "string",
   "records": [],
   "refused": "string"
