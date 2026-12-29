@@ -285,7 +285,7 @@ Everything that is not in this table stays the same. PR 1 is the node, and PR 2 
 | B2 | 1 | New wire method `exchange.report-final { envelope }`, `VerifiedOnly`, answers `{ receipt }` | other nodes |
 | B3 | 1 | New wire method `exchange.opinion-state { request }`, `VerifiedOnly`. From the reveal on it also carries the membership pairs of the two authors. | other nodes |
 | B4 | 1 | `exchange.respond` and `exchange.withdraw` accept `target: opinion`. Until now: `record-not-allowed`. | other nodes |
-| B5 | 1 | `exchange.evidence` takes `opinions_cursor`, and answers `opinions`, `opinion_totals` and `next_opinions_cursor`. `memberships` also lists the authors of opinions. An older reader ignores the new fields. | other nodes, `exchange.read-evidence` |
+| B5 | 1 | `exchange.evidence` takes `opinions_cursor`, and answers `opinions`, `opinion_totals` and `next_opinions_cursor`. `memberships` also lists the authors of opinions. A person whose pairs are over 96 KiB is in `memberships_left_out` and has none, also a publisher of evidence. An older reader ignores the new fields. | other nodes, `exchange.read-evidence` |
 | B6 | 1 | `exchange.counterparty-sets` also counts the parties of published opinions | other nodes |
 | B7 | 1 | `exchange.publish-evidence`, `.respond` and `.withdraw` also write the times row. Their answers do not change. | nobody |
 | B8 | 1 | The daily limit of 20 records per signer and 2 000 per exchange now also counts opinions. The numbers stay. | writers |
@@ -528,13 +528,12 @@ evidence record.
 
 One answer is at most `MAX_STATE_ANSWER_BYTES`, 768 KiB, a constant in `roym_core`. It holds at most
 four signed versions of 64 KiB each, with their answers, and JSON escaping makes them longer. It
-also holds at most two membership pairs for each author
-([status_cache.rs:527](../../../../crates/roym_exchange/src/app/status_cache.rs#L527)), and one pair
-can hold 16 signed records. The reader on the party's node and the drive use this limit, not the 256
-KiB of the other calls of the drive
+also holds the membership pairs of two authors, at most `MAX_AUTHOR_PAIRS_BYTES` for each (D-G2-10).
+The reader on the party's node and the drive use this limit, not the 256 KiB of the other calls of
+the drive
 ([reputation_sends.rs:53](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L53)).
-A test at the exchange builds the largest records and membership pairs, and checks that the answer
-stays under it.
+A test at the exchange builds the largest records, and pairs at the limit, and checks that the
+answer stays under it.
 
 **D-G2-10. The public read is one method with two lists.** `exchange.evidence` with no cursor
 answers the first page of both lists. With `cursor` it answers only evidence, with `opinions_cursor`
@@ -551,6 +550,15 @@ author, as it does for a publisher of evidence
 opinions. The bytes count in the 768 KiB. For an opinion author they also count in the 384 KiB.
 Opinions are filled first, so a person with both kinds counts there. As for evidence, the first
 opinion of a page always goes in. A sealed or revealed opinion adds no pairs.
+
+**The limit for one author.** The pairs of one person are at most `MAX_AUTHOR_PAIRS_BYTES`, 96 KiB
+of JSON, a constant in `roym_core`. Without it, one pair can be as large as the whole state answer
+([exchange.rs:124](../../../../crates/roym_core/src/exchange.rs#L124) allows 16 records of up to 160
+KiB). When the pairs of a person are larger, the answer has none of them, and names the person in
+`memberships_left_out`. The reader gives that person no label, so the card says that the membership
+is unknown, and not "no credential". The `Memberships` helper does this, so it holds in the public
+read, for evidence publishers too, and in `opinion-state`. A record or an opinion is never refused
+because of its author's pairs.
 
 `limit` applies to each list by itself. One page holds at most `limit` evidence records and at most
 `limit` opinions: 20 by default, at most 50 (RP-10). The byte budget can cut a page earlier.
@@ -577,7 +585,8 @@ repair give the same result.
 **D-G2-13. The local side: a watch at `exchange`** (Q3). New collection `deal_watches`, one row for
 each ended deal with a home exchange: the agreement, the home exchange, the next time to ask, the
 last answer without texts, and `final_proof_wanted`. The row id is the agreement id. The next time
-is `next_ask_at_secs`, with an index. A watch that ended has no value.
+is `next_ask_at_secs`, with an index. A watch that ended has no value. It has `ended_at_secs`,
+with an index, as a send has. So the removal after 30 days can find it.
 
 - `exchange.watch-deals { deals: [{ agreement, home_exchange, formed_at_secs }] }`, sibling only, at
   most 100. It creates missing rows and answers the rows as they are. The same call again changes
@@ -593,10 +602,19 @@ is `next_ask_at_secs`, with an index. A watch that ended has no value.
 **Which watches, and how many.** The drive asks due watches with every call of `CALLS_PER_DRIVE`
 that the sends did not use, so up to two in a run. It does this in both paths of `drive_until`, also
 on a node that runs no exchange
-([drive.rs:94](../../../../crates/roym_exchange/src/app/drive.rs#L94)). A watch that is more than a
-day late takes its call **before** the sends, also the owed call at the start of a drive. At most
-one watch in a run does this, so sends that are due in every run cannot stop all questions, and
-late watches cannot stop all sends.
+([drive.rs:94](../../../../crates/roym_exchange/src/app/drive.rs#L94)).
+
+**The early call.** The end of a run can have no time for a call, because a call needs 2 100 ms of
+the 3 000 ms. So one call can be made at the start of a run. Two things can wait for it: an owed
+send, and a watch that is more than a day late. If only one waits, it takes the call. If both wait,
+they take it in turn. A value in the node state says which one had it last. At most one watch in a
+run uses the early call.
+
+For this, a send is **owed** when a run ends with a due send and no *send* got a call in it. The
+call of a watch does not count. Today's code counts every call
+([reputation_sends.rs:153](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L153)),
+so a watch at the start would stop the send from being marked. Thus late watches cannot stop all
+sends, and sends that are due in every run cannot stop all questions.
 
 The oldest due time goes first. A query of the data layer cannot order rows by a field
 ([data-layer.wit:39](../../../../crates/wit_interfaces/wit/data-layer/data-layer.wit#L39)). So the
@@ -786,12 +804,12 @@ No screen calls a new method in this PR. S8 is a checkpoint between its two part
 for the new records. Tests T1 to T4.
 
 **S2. Method types.** New file `crates/roym_core/src/method/exchange/opinions.rs`: `OpinionItem`
-(with `removed_at_secs`, D-G2-9),
-`OpinionTotals`, `OpinionStateInput`, `OpinionStateOutput`. `EvidenceInput` and `EvidenceOutput` get
-the new fields with `serde(default)`. `ReadEvidenceInput` gets `opinions_cursor`, and
-`ReadEvidenceOutput` gets `opinions`, `opinion_totals` and `next_opinions_cursor` (D-G2-10).
-`opinions.rs` also has the type of one checked opinion, with `membership`, and
-`MAX_STATE_ANSWER_BYTES`. `OpinionStateOutput` has `memberships`.
+(with `removed_at_secs`, D-G2-9), `OpinionTotals`, `OpinionStateInput`, `OpinionStateOutput`.
+`EvidenceInput` and `EvidenceOutput` get the new fields with `serde(default)`. `ReadEvidenceInput`
+gets `opinions_cursor`, and `ReadEvidenceOutput` gets `opinions`, `opinion_totals` and
+`next_opinions_cursor` (D-G2-10). `opinions.rs` also has the type of one checked opinion, with
+`membership`, and `MAX_STATE_ANSWER_BYTES`. `OpinionStateOutput` has `memberships`. It and
+`EvidenceOutput` get `memberships_left_out`, with `MAX_AUTHOR_PAIRS_BYTES` beside them (D-G2-10).
 
 **S3. Rows and times.** `evidence/rows.rs`: `target`, `Kind::Record`, `OPINIONS`, `DEAL_TIMES`. New
 `evidence/opinion_rows.rs` and `evidence/times.rs`. The three existing writes call `times::note`.
@@ -814,11 +832,11 @@ text (D-G2-7). Test T11, and the `withdrawn` case of T5.
 
 **S7. Public read, sets, removal, retention, backup.** `read.rs`, `sets.rs`, `limits.rs`,
 `remove.rs`, `retention.rs`, `backup.rs` (401 lines: put the new sections in `backup/times.rs`). The
-new sections are `deal_times` and `opinions` (D-G2-2). `read.rs` adds the pairs of opinion authors
-(D-G2-10), and `opinion_state.rs` adds them to its answer. The retention pass uses
-`remove_after_secs` (D-G2-7). The export writes the times first, then the keys. If an import stops
-in the middle, an opinion without times is hidden, not shown. Tests T12 to T15, and the cases of T5
-and T7 that S4 left.
+new sections are `deal_times` and `opinions` (D-G2-2). `read.rs` adds the pairs of opinion authors,
+with the limit for one author (D-G2-10), and `opinion_state.rs` adds them to its answer. The
+retention pass uses `remove_after_secs` (D-G2-7). The export writes the times first, then the keys.
+If an import stops in the middle, an opinion without times is hidden, not shown. Tests T12 to T15,
+and the cases of T5 and T7 that S4 left.
 
 **S8. Checkpoint: parity and shapes for part 1**, the developer guide for the wire methods,
 the architecture text for the exchange, the RP rows that are fully met. Then `mise run verify`.
@@ -831,14 +849,16 @@ the architecture text for the exchange, the RP rows that are fully met. Then `mi
 second final proof and leaves `already_withdrawn` false (D-G2-8). Test T16.
 
 **S10. State and watch.** New `reputation_client/opinion_state.rs`, `reputation_client/watches.rs`,
-`drive/watches.rs`. The rows in `api.rs`, and the two owner methods in the router
+`drive/watches.rs`. The early call and the rule for an owed send are in `drive.rs` and
+`drive/reputation_sends.rs` (D-G2-13). The rows in `api.rs`, and the two owner methods in the router
 ([router.rs:102](../../../../crates/roym_core/src/router.rs#L102)). Tests T17, T18.
 
 **S11. Reading opinions.** `reputation_client/read/check.rs` is 285 lines: put the opinion part in
 `read/opinions.rs`. It also checks that a revised rating is not lower than the first one. `page_of`
 in `read.rs` passes `opinions_cursor` to the exchange, gives the totals and the next cursor back,
 and checks the size of the opinion page (D-G2-10). Each checked opinion gets the label of its
-author, and the records of the pairs count in the 560 (D-G2-18). Test T19.
+author, and the records of the pairs count in the 560 (D-G2-18). A person in `memberships_left_out`
+gets no label. Test T19.
 
 **S12. Writing in `transaction`.** New `outcome_ops/opinion.rs` and `outcome_ops/final_proof.rs`.
 `state.rs` (327 lines): the new kinds and states. `collect.rs`: `load_deal` gives an optional home
@@ -909,13 +929,13 @@ tests that passed without their rule.
 | T10 | `evidence/tests/opinion_state.rs` | a wrong caller, a wrong exchange, 5 minutes and one second, a stranger, each state |
 | T11 | `opinions/closing.rs` | an answer before and after the reveal, with records; a withdrawal in each state; every new opinion after it is refused. After a withdrawal of a sealed opinion, the same opinion envelope sent again gets the first receipt, and no text is stored. The same after a crash between the withdrawal and the emptying. |
 | T12 | `opinions/sealed.rs` | the walk of D-G2-20. Also, for the records of `exchange.evidence` only, with a wrong `publish_at_secs` in the row (D-G2-5). |
-| T13 | `opinions/read.rs` | two cursors, the byte budget with the largest records, totals, the first version; an opinion author with a credential and no evidence record has pairs on the page |
+| T13 | `opinions/read.rs` | two cursors, the byte budget with the largest records, totals, the first version; an opinion author with a credential and no evidence record has pairs on the page; pairs over `MAX_AUTHOR_PAIRS_BYTES` are left out and the person is named, and the opinion is still on the page |
 | T14 | `opinions/remove.rs` | removal and retention; an evidence record that expires does not touch a sealed opinion or its times; a removed signer's sealed opinion counts as written, the other party's opinion opens, `opinion-state` says `other_removed_sealed`, and the public sees nothing about it, also before the drive got to the row. More times rows that must stay than one batch, with one row behind them that can go: it goes in a later run. A removed signer's published opinion stays on the page with the marker, with no text and no rating, and is in no total and no counterparty set. One removed after the reveal shows the marker from its publication time. |
 | T15 | `evidence/tests/backup.rs` | export and import with a sealed, a revealed, a withdrawn (also while sealed, with its empty text row) and a published opinion; an import that stops in the middle. An export of more than one part, where the part ends between the evidence record and the opinion of one publisher: the rows before the export and after the import are counted and equal. Export, import, send the same final proof again, and get its receipt. |
 | T16 | `drive/reputation_sends/tests.rs` | both new kinds are sent; the receipt of a final proof names the signer; the receipt of a second final proof is accepted, and `already_withdrawn` stays false |
-| T17 | `reputation_client/opinion_state/tests.rs` | a changed exchange: an opinion of another deal, a wrong author, a lower rating than the first one, an answer over `MAX_STATE_ANSWER_BYTES`. The largest answer of a real exchange, with the largest membership pairs, is read and each author is labelled. |
-| T18 | `drive/watches/tests.rs` | the schedule; two parties get different first delays; a failed call; the end of a watch; with two sends due in each run, a watch that is more than a day late is still asked; with no sends, two watches are asked in one run; with more due watches than one run takes, the oldest go first and each one gets its turn |
-| T19 | `read/tests.rs` | opinions are checked; more than 560 signatures, membership records included; an opinion author with a credential and no evidence record is labelled |
+| T17 | `reputation_client/opinion_state/tests.rs` | a changed exchange: an opinion of another deal, a wrong author, a lower rating than the first one, an answer over `MAX_STATE_ANSWER_BYTES`. The largest answer of a real exchange, with pairs at the limit, is read and each author is labelled. With pairs over the limit, the opinions are read and that author has no label. |
+| T18 | `drive/watches/tests.rs` | the schedule; two parties get different first delays; a failed call; the end of a watch; with two sends due in each run, a watch that is more than a day late is still asked; with no sends, two watches are asked in one run; with more due watches than one run takes, the oldest go first and each one gets its turn; with no time left at the end of each run, one due send and one late watch both get a call within two runs |
+| T19 | `read/tests.rs` | opinions are checked; more than 560 signatures, membership records included; an opinion author with a credential and no evidence record is labelled; a person in `memberships_left_out` gets no label |
 | T20 | `roym_transaction` `tests/outcome/opinion.rs` | write, revise, a step, an opinion on its way, the kept opinion, delete |
 | T21 | `tests/outcome/status.rs` | the opinion part, also when the node can no longer sign, and with no home exchange |
 | T22 | `tests/outcome/sends.rs` | the backup and the restore of each state |
