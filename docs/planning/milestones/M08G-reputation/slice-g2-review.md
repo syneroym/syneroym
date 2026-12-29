@@ -31,8 +31,13 @@ I ran no build and no test.
 
 I raise no new owner question.
 
-- **Q1 (c).** Agree. No screen calls a new method before PR 3, so nothing is half visible to a person. Other nodes can call the new wire methods after PR 1.
-- **Q2 (b).** Agree. Tell the owner the bytes that are left at the end of PR 2, as the question says.
+- **Q1 (b), two PRs.** The owner noted on 2026-12-29 that fewer PRs are better if the quality of the feature does not suffer, because each PR needs the owner's own monitoring and review. This is a suggestion, not a decision.
+  - Join PR 1 and PR 2 of the plan (S1 to S14) into one node PR. Neither shows anything to a person, so the split between them protects little.
+  - Keep the Hub as a second PR. A mistake is costly in the seal, the windows and the backup (P1, P2). A reviewer sees these better with no screen code and texts in the same change.
+  - Not (a): one PR would hold all of G2, the largest slice of M08G.
+  - The cost of (b): the node PR is large, so its code review can need more rounds.
+  - If the owner picks (b), change 2.1, the PR column of section 4 and the headings of section 6.
+- **Q2 (b).** Agree. Tell the owner the bytes that are left when the node work ends.
 - **Q3 (b).** Agree. Only `exchange` knows its own routing id. The plan already lists the change to the local methods as a deviation.
 - **Q4 (b).** Agree.
 - **Q5 (b).** Agree.
