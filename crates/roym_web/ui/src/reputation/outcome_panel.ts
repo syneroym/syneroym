@@ -191,6 +191,7 @@ function publishButton(state: DealState, loaded: Loaded, slot: HTMLElement): HTM
         agreement: state.input.agreement,
         homeExchange: status.home_exchange,
         otherDid: status.other_did,
+        commitments: state.input.commitments,
         mayList: status.may_list,
         nameOf: (id) => nameOf(state.input, id),
         previous: mine?.state === "found" ? mine.item.record : undefined,
@@ -228,7 +229,7 @@ function answerButton(state: DealState, loaded: Loaded, slot: HTMLElement): HTML
   const label = response ? t("outcome-answer-again") : t("outcome-answer");
   const el = button(label, "outcome-answer", () => {
     toggleForm(slot, "outcome-response-form", () =>
-      answerForm(state.input.agreement, loaded.status.other_did, onSent(state)),
+      answerForm(state.input, loaded.status.other_did, onSent(state)),
     );
   });
   el.disabled = isOpen(response) || removedOwnAt(loaded) !== undefined;

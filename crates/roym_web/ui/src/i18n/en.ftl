@@ -1706,7 +1706,9 @@ outcome-left-out =
        *[other] { $count } records were not added.
     }
 outcome-left-out-ids = Which ones
-outcome-form-content = The record says how each part of this deal ended. It shows no price and no description.
+outcome-form-content = The record names both of you and says how each part of this deal ended. It shows no description.
+outcome-form-no-price = It shows no price.
+outcome-form-promise = This deal has a promise (EEP). Its amount and its holder become public.
 outcome-form-public = Everyone can read it.
 outcome-form-report = It also holds the seller's latest progress report, even when you are the buyer.
 outcome-form-ticked = A box that you tick is public at once.
@@ -1718,6 +1720,7 @@ outcome-withdraw-about = Your record stays visible, marked as taken back.
 outcome-withdraw-label = Why you take it back
 outcome-withdraw-confirm = Take it back
 outcome-answer-about = Your answer stands next to their record. Everyone can read it.
+outcome-answer-records = Signed records of this deal go with your text.
 outcome-answer-text = Your answer
 outcome-answer-language = Language of the answer
 outcome-answer-bytes = { $bytes } of { $max } bytes

@@ -768,6 +768,11 @@ Each row is a rule of the overview or a sibling document that this design change
 - **A newer report in the answer is shown beside the record's own report,** also when a signed record shows one of the two states. A reader then sees that the two differ. The line "the writer sent no progress report" is left out when the answer brings a report.
 - **The part has a line for a search that read everything and found no record.** The plan named a line only for a search that stopped at its page limit.
 - **The records that a write left out are named after each write,** and not only after an answer.
+- **The publish form says "It shows no price" only for a deal with no EEP commitment.** The plan
+  said it for every deal. An EEP version has no hidden fields (ADR-0032, decision 5), so for a deal
+  with `eep-issue` or `eep-return` both forms say that the amount and the holder become public. The
+  forms go by the commitments of the deal, not by the records that go. So they can warn of more than
+  one send shows, for example in an answer from the person who receives the promise.
 - **A read that fails after an earlier one keeps what was read.** So an open form keeps the text that the person typed.
 
 ## Close-out

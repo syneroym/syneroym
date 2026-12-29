@@ -1676,7 +1676,9 @@ outcome-left-out =
        *[other] { $count } रिकॉर्ड नहीं जोड़े गए।
     }
 outcome-left-out-ids = कौन से
-outcome-form-content = रिकॉर्ड बताता है कि इस सौदे का हर हिस्सा कैसे खत्म हुआ। इसमें न दाम दिखता है, न विवरण।
+outcome-form-content = रिकॉर्ड आप दोनों की पहचान बताता है और यह भी कि इस सौदे का हर हिस्सा कैसे खत्म हुआ। इसमें कोई विवरण नहीं दिखता।
+outcome-form-no-price = इसमें कोई दाम नहीं दिखता।
+outcome-form-promise = इस सौदे में एक वादा (EEP) है। उसकी रकम और वह किसके पास है, यह सार्वजनिक हो जाता है।
 outcome-form-public = इसे हर कोई पढ़ सकता है।
 outcome-form-report = इसमें विक्रेता की नई प्रगति रिपोर्ट भी होती है, चाहे आप खरीदार हों।
 outcome-form-ticked = जिस डिब्बे पर आप निशान लगाते हैं वह तुरंत सार्वजनिक होता है।
@@ -1688,6 +1690,7 @@ outcome-withdraw-about = आपका रिकॉर्ड दिखता र�
 outcome-withdraw-label = आप इसे क्यों वापस ले रहे हैं
 outcome-withdraw-confirm = वापस लें
 outcome-answer-about = आपका जवाब उनके रिकॉर्ड के पास रहता है। इसे हर कोई पढ़ सकता है।
+outcome-answer-records = इस सौदे के हस्ताक्षरित रिकॉर्ड आपके जवाब के साथ जाते हैं।
 outcome-answer-text = आपका जवाब
 outcome-answer-language = जवाब की भाषा
 outcome-answer-bytes = { $max } में से { $bytes } बाइट

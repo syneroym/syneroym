@@ -3,6 +3,7 @@
 
 import { text } from "../dom";
 import { t } from "../i18n/i18n";
+import type { OutcomeCommitment } from "./outcome_slot";
 import { writeErrorWords } from "./outcome_words";
 import type { OutcomeWriteOutput } from "./types";
 
@@ -11,6 +12,12 @@ export function button(label: string, className: string, onClick: () => void): H
   el.type = "button";
   el.onclick = onClick;
   return el;
+}
+
+/// Whether a record of the deal can carry an EEP. An EEP version has no hidden
+/// field, so a record that holds one shows its amount and its holder.
+export function hasPromise(commitments: OutcomeCommitment[]): boolean {
+  return commitments.some((c) => c.kind === "eep-issue" || c.kind === "eep-return");
 }
 
 export interface SendButtons {

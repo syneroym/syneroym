@@ -862,12 +862,16 @@ closed until then, so a thread with many deals asks no exchange. A deal that
 names no exchange says that nothing can be published.
 
 - **Publish.** The form says what becomes public: both people, what each agreed
-  to give, what was signed about it and the progress report. It warns when the
-  other person runs the exchange. The person can tick what they did not receive.
+  to give, what was signed about it and the progress report. For a deal with an
+  EEP it also says that the amount and the holder of the promise become public.
+  For any other deal it says that no price is shown. It warns when the other
+  person runs the exchange. The person can tick what they did not receive.
   Publishing again replaces the whole record, and starts with the ticks of the
   record that is public now.
 - **Answer.** The person the record is about can add a text of at most 2 000
   bytes, in a language they choose. They can replace it, and cannot take it back.
+  The form says that signed records of the deal go with the text, and gives the
+  same line about an EEP.
 - **Take back.** The writer says why: settled another way, forgiven, or the
   complaint is withdrawn. The record stays visible with that label.
 - **Where it stands.** Each send shows as waiting, published or not published,

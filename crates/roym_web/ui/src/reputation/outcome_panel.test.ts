@@ -249,6 +249,46 @@ describe("publishing how a deal ended", () => {
   });
 });
 
+const PROMISE_INPUT: slots.OutcomeInput = {
+  ...INPUT,
+  commitments: [...INPUT.commitments, { id: "c3", kind: "eep-return", description: "" }],
+};
+
+describe("what a form says becomes public", () => {
+  it.each([
+    ["a deal with no promise", INPUT, "outcome-form-no-price", "outcome-form-promise"],
+    ["a deal with a returned EEP", PROMISE_INPUT, "outcome-form-promise", "outcome-form-no-price"],
+    [
+      "a deal with a new EEP",
+      { ...INPUT, commitments: [{ id: "c1", kind: "eep-issue", description: "" }] },
+      "outcome-form-promise",
+      "outcome-form-no-price",
+    ],
+  ] satisfies Array<[string, slots.OutcomeInput, Parameters<typeof t>[0], Parameters<typeof t>[0]]>)("in the publish form of %s", async (_, input, said, unsaid) => {
+    stub();
+    const part = await opened(input);
+    button(part, "publish").click();
+    const lines = textOf(part, ".outcome-publish-form .outcome-form-about");
+    expect(lines).toContain(t("outcome-form-content"));
+    expect(lines).toContain(t(said));
+    expect(lines).not.toContain(t(unsaid));
+  });
+
+  it.each([
+    ["a deal with no promise", INPUT, false],
+    ["a deal with a returned EEP", PROMISE_INPUT, true],
+  ])("in the answer form of %s", async (_, input, promise) => {
+    stub({ theirs: [theirs()] });
+    const part = await opened(input);
+    button(part, "answer").click();
+    expect(textOf(part, ".outcome-response-form .outcome-form-about")).toEqual([
+      t("outcome-answer-about"),
+      t("outcome-answer-records"),
+      ...(promise ? [t("outcome-form-promise")] : []),
+    ]);
+  });
+});
+
 describe("the buttons of the part", () => {
   it("are off while a record is on its way", async () => {
     stub({

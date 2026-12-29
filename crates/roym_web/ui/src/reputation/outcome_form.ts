@@ -4,8 +4,9 @@
 import { checkbox, codeOptions, field, select, text } from "../dom";
 import { t } from "../i18n/i18n";
 import { call } from "../rpc";
-import { formBox, sendButtons } from "./form_parts";
+import { formBox, hasPromise, sendButtons } from "./form_parts";
 import { homeNoticeLines } from "./home_notice";
+import type { OutcomeCommitment } from "./outcome_slot";
 import { WITHDRAWAL_WORDS } from "./record_words";
 import type { OutcomeWriteOutput, ReadRecord } from "./types";
 
@@ -13,6 +14,7 @@ export interface PublishInput {
   agreement: string;
   homeExchange: string;
   otherDid: string;
+  commitments: OutcomeCommitment[];
   /// The commitments that a record made now may list as not received.
   mayList: string[];
   /// What a commitment is called, by its id.
@@ -34,9 +36,10 @@ function ownerWarning(homeExchange: string, otherDid: string): HTMLElement {
   return box;
 }
 
-function aboutText(): HTMLElement[] {
+function aboutText(commitments: OutcomeCommitment[]): HTMLElement[] {
   return [
     t("outcome-form-content"),
+    hasPromise(commitments) ? t("outcome-form-promise") : t("outcome-form-no-price"),
     t("outcome-form-public"),
     t("outcome-form-report"),
     t("outcome-form-ticked"),
@@ -69,7 +72,7 @@ export function publishForm(input: PublishInput): HTMLElement {
   const choices = notReceivedBoxes(input);
   const form = formBox(
     "outcome-publish-form",
-    ...aboutText(),
+    ...aboutText(input.commitments),
     ownerWarning(input.homeExchange, input.otherDid),
     choices.box,
   );
