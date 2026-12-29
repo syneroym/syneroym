@@ -447,7 +447,7 @@ Reviewed at `7e3ca99f`. The fixes are in `ee7a5fab`, `d7cca804`, `3171941c` and 
 
 Reviewed at `b1d17d7c`. The base is `main` at `c08a1c6e`, which has part 1. This is [PR #468](https://github.com/syneroym/syneroym/pull/468): stages 3, 4 and 5 (steps S6 to S11). The review prompt named PR #467, but that one is part 1 and it is merged. The two code review rounds above are about part 1. All their findings are fixed. Line numbers are at `b1d17d7c`.
 
-**Counts: 0 blockers, 1 major, 3 minor. 4 open (R5 to R8).**
+**Counts: 0 blockers, 1 major, 3 minor.** All 4 were fixed after this round. No review checked the fixes yet.
 
 ### What was checked and found correct
 
@@ -485,7 +485,7 @@ Two more places have the same cause:
 
 *Fix.* Change `outcome-form-content` so that it is true for every deal, for example: "The record names both of you and says how each part of this deal ended. It shows no description." When `input.commitments` has an `eep-issue` or an `eep-return`, add a line: "This deal has a promise (EEP). Its amount and its holder become public." For any other deal, add "It shows no price." The answer form gets one line that signed records of the deal go with the text, and the same EEP line. Give the forms what they need through `OutcomeInput`, which has the kinds already. Test a deal with an EEP and one without, in both forms. Then the sentence in the spec is true, with the EEP added.
 
-*Status:* Open
+*Status:* Fixed (c90a3ecb): both forms say what an EEP shows, and only a deal with no EEP commitment says "It shows no price". The answer form says that signed records of the deal go with the text. The spec names the EEP, and the RP doc has the difference from the plan. Proof: with the check for an EEP commitment always false, 3 of the new tests fail.
 
 #### R6 — minor — A half-written answer is lost in two cases
 
@@ -504,7 +504,7 @@ The RP doc says in "Deviations" (line 771) that "an open form keeps the text tha
 
 *Fix.* For case 1, always draw the answer slot while an answer form is open, or keep the earlier `found` result when a later search fails and show the error beside it. For case 2, collect the open forms from the old host before `state.host` changes, and pass them to `draw`. A second redraw (`refresh`) follows the first one, so test both redraws. Test the two cases.
 
-*Status:* Open
+*Status:* Fixed (cc80c296): the place of the answer form is drawn also when no record is found, and a new drawing takes the open forms from the old one. Proof: without the place, the 2 tests of a later search fail; without taking the forms from the old drawing, the test of two redraws fails.
 
 #### R7 — minor — A part that is closed while it reads opens again by itself
 
@@ -518,7 +518,7 @@ The RP doc says in "Deviations" (line 771) that "an open form keeps the text tha
 
 *Fix.* Tell the panel about the close, for example with a `closeOutcome(agreement)` that clears the host, so `draw` only keeps the result. In `load`, check `opened` again after the `import()`. Test the close during the read.
 
-*Status:* Open
+*Status:* Fixed (b51faec5): a closed part is not drawn, and the script that arrives after the close draws nothing. There is no `closeOutcome`: the panel asks the slot whether the part is open. Proof: without the check in `draw`, the test of a close during the read fails; without the check after the `import()`, the test of a close before the script fails.
 
 #### R8 — minor — **Look further** is gone after one failed read
 
@@ -532,7 +532,7 @@ The RP doc says in "Deviations" (line 771) that "an open form keeps the text tha
 
 *Fix.* Keep the earlier `not-found` result when `lookFurther` fails, and show the error beside the button. Turn the button off while it reads. Test a failed read and then a good one from the same cursor.
 
-*Status:* Open
+*Status:* Fixed (3e59b8e1): a failed read keeps the earlier result, shows why beside the button, and the button is off while it reads. Proof: when a failed read replaces the result, the new test fails; it also fails when the button stays on.
 
 ### Small gaps, no finding
 
