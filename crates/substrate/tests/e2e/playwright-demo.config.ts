@@ -14,7 +14,8 @@ export default defineConfig({
   retries: 0,
   workers: 1, // The stories are cumulative and share two nodes.
   // Two nodes boot and Roym deploys twice, so this is longer than the main suite's.
-  globalTimeout: 900_000,
+  // The sends of story 96 also wait for a timer on each node.
+  globalTimeout: 1_800_000,
   timeout: 180_000,
   reporter: [['list'], ['html', { open: 'never' }]],
   globalSetup: require.resolve('./demo-global-setup.ts'),

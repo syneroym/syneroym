@@ -1575,6 +1575,134 @@ home-notice-checking = इस सौदे के बारे में रा�
 home-notice-unchecked = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। हम जाँच नहीं सके कि इसे कौन चलाता है।
 home-notice-no-owner = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। एक्सचेंज यह नहीं बताता कि इसे कौन चलाता है।
 home-notice-other-runs = इस सौदे का दूसरा व्यक्ति इस एक्सचेंज को चलाता है। वह वहाँ से रिकॉर्ड हटा सकता है।
+record-label-settled-otherwise = किसी और तरीके से सुलझा
+record-label-forgiven = माफ़ किया
+record-label-complaint-withdrawn = शिकायत वापस ली
+record-giver-done = देने वाला कहता है कि हो गया, { $date }
+record-receiver-confirmed = पाने वाले ने { $date } को पुष्टि की
+record-version-issued = देने वाले ने इस वादे पर हस्ताक्षर किए
+record-version-returned = पाने वाले ने हस्ताक्षर किए कि यह वादा लौट आया और बंद है
+record-version-reinstated = पाने वाले ने हस्ताक्षर किए कि यह वादा फिर से मान्य है
+record-failed =
+    { $side ->
+        [giver] देने वाले
+       *[receiver] पाने वाले
+    } ने हस्ताक्षर किए कि यह विफल रहा: { $reason }, { $date }
+record-report = { $state }। यह लिखने वाले की { $date } की रिपोर्ट है
+record-nobody-signed = इस पर किसी ने कुछ हस्ताक्षर नहीं किए
+record-disputed = विवादित
+record-not-received = पाने वाला कहता है कि नहीं मिला
+record-may-not-be-due = सौदा { $date } को हुआ था। हो सकता है काम का समय अभी न आया हो।
+record-heading =
+    { $n }. { $kind }, { $who ->
+        [publisher] यह रिकॉर्ड प्रकाशित करने वाले की ओर से
+       *[other] दूसरे व्यक्ति की ओर से
+    }
+record-kind-eep-issue = नया वादा (EEP)
+record-no-report = लिखने वाले ने कोई प्रगति रिपोर्ट नहीं भेजी
+record-list-changed = न मिली चीज़ों की सूची { $date } को बदली
+record-withdrawn = वापस लिया गया: { $label }, { $date }
+record-answer-earlier = इस रिकॉर्ड के पुराने संस्करण के लिए लिखा गया
+record-no-answer = इस रिकॉर्ड में कोई जवाब नहीं है
+record-answer-heading = जवाब
+record-removed =
+    एक्सचेंज के मालिक ने { $date } को { $what ->
+        [answer] जवाब
+        [withdrawal] वापसी
+       *[record] यह रिकॉर्ड
+    } हटाया
+record-failed-check =
+    { $what ->
+        [answer] जवाब
+        [withdrawal] वापसी
+       *[record] यह रिकॉर्ड
+    } हमारी जाँच में पास नहीं हुआ: { $code }
+record-not-checked = अभी जाँचा नहीं गया
+record-read-button = यह रिकॉर्ड जाँचें
+outcome-open = नतीजा प्रकाशित करें
+outcome-heading = नतीजा प्रकाशित करें
+outcome-no-exchange = इस सौदे की राय और नतीजे प्रकाशित नहीं हो सकते, क्योंकि इसमें कोई एक्सचेंज नहीं लिखा है।
+outcome-reading = पढ़ा जा रहा है…
+outcome-row-evidence = आपका रिकॉर्ड
+outcome-row-response = आपका जवाब
+outcome-row-withdrawal = आपके रिकॉर्ड की वापसी
+outcome-waiting = भेजने का इंतज़ार है। इसमें कुछ मिनट लग सकते हैं।
+outcome-published = प्रकाशित
+outcome-answer-published = जवाब प्रकाशित
+outcome-taken-back = वापस लिया गया
+outcome-unconfirmed = हम पुष्टि नहीं कर सके कि यह प्रकाशित है
+outcome-not-published = प्रकाशित नहीं हुआ: { $why }
+outcome-earlier-still = पुराना संस्करण अब भी प्रकाशित है
+outcome-earlier-maybe = पुराना संस्करण अब भी प्रकाशित हो सकता है
+outcome-send-receipt-pending = एक्सचेंज के पास रिकॉर्ड है। उसकी रसीद पर अभी हस्ताक्षर नहीं हुए।
+outcome-send-busy = एक्सचेंज व्यस्त है, या दिन की सीमा पूरी हो गई।
+outcome-send-unreachable = एक्सचेंज जवाब नहीं दे रहा।
+outcome-send-cannot-sign = एक्सचेंज अभी रसीद पर हस्ताक्षर नहीं कर सकता।
+outcome-send-no-exchange = इस पते पर कोई एक्सचेंज नहीं है।
+outcome-send-receipt-not-valid = एक्सचेंज की रसीद मान्य नहीं है।
+outcome-send-lost = इस नोड के पास अब हस्ताक्षर किया रिकॉर्ड नहीं है। इसे फिर बनाएँ।
+outcome-send-other-version = एक्सचेंज के पास दूसरा संस्करण है। रिकॉर्ड फिर बनाएँ।
+outcome-send-older = एक्सचेंज के पास इस सौदे की नई प्रगति रिपोर्ट है।
+outcome-send-withdrawn = आपने अपना रिकॉर्ड वापस ले लिया, इसलिए एक्सचेंज नया संस्करण नहीं लेता।
+outcome-send-store-full = एक्सचेंज में और रिकॉर्ड के लिए जगह नहीं है।
+outcome-send-members-only = यह एक्सचेंज केवल अपने सदस्यों से रिकॉर्ड लेता है।
+outcome-send-no-publication = आप दोनों में से किसी का भी इस एक्सचेंज पर प्रकाशन नहीं है।
+outcome-send-signer-removed = एक्सचेंज का मालिक आपसे कोई रिकॉर्ड नहीं लेता।
+outcome-send-already-removed = एक्सचेंज ने इस सौदे का रिकॉर्ड हटा दिया, इसलिए वह इसके बारे में नया कुछ नहीं लेता।
+outcome-send-no-such-record = एक्सचेंज के पास वह रिकॉर्ड नहीं है जिसके बारे में यह है।
+outcome-send-other = एक्सचेंज ने जवाब दिया: { $code }
+outcome-refused-in-progress = इस सौदे का एक रिकॉर्ड अभी रास्ते में है।
+outcome-refused-too-large = रिकॉर्ड प्रकाशित करने के लिए बहुत बड़ा है।
+outcome-refused-snapshot = प्रस्ताव आपने लिखा था, इसलिए रिकॉर्ड में आपकी प्रगति रिपोर्ट होनी चाहिए। इस नोड के पास कोई रिपोर्ट नहीं है।
+outcome-refused-not-received = इनमें से एक चीज़ अब सूची में नहीं रख सकते। फ़ॉर्म फिर खोलें।
+outcome-refused-signing = इस उपकरण पर हस्ताक्षर करना अभी तैयार नहीं है।
+outcome-refused-other = आपके नोड ने इसे ठुकराया: { $code }
+outcome-publish = प्रकाशित करें
+outcome-publish-again = फिर प्रकाशित करें
+outcome-withdraw = वापस लें
+outcome-check-again = फिर जाँचें
+outcome-answer = जवाब दें
+outcome-answer-again = फिर जवाब दें
+outcome-look-further = और आगे देखें
+outcome-your-record = आपका रिकॉर्ड
+outcome-their-record = उनका रिकॉर्ड
+outcome-not-found-newest = सबसे नए रिकॉर्डों में नहीं मिला
+outcome-none-of-yours = इस एक्सचेंज पर इस सौदे का आपका कोई रिकॉर्ड नहीं दिखता।
+outcome-none-of-theirs = इस एक्सचेंज पर इस सौदे का दूसरे व्यक्ति का कोई रिकॉर्ड नहीं दिखता।
+outcome-removed-of-person = एक्सचेंज के मालिक ने { $date } को इस व्यक्ति के रिकॉर्ड हटाए
+outcome-left-out =
+    { $count ->
+        [one] { $count } रिकॉर्ड नहीं जोड़ा गया।
+       *[other] { $count } रिकॉर्ड नहीं जोड़े गए।
+    }
+outcome-left-out-ids = कौन से
+outcome-form-content = रिकॉर्ड आप दोनों की पहचान बताता है और यह भी कि इस सौदे का हर हिस्सा कैसे खत्म हुआ। इसमें कोई विवरण नहीं दिखता।
+outcome-form-no-price = इसमें कोई दाम नहीं दिखता।
+outcome-form-promise = इस सौदे में एक वादा (EEP) है। उसकी रकम और वह किसके पास है, यह सार्वजनिक हो जाता है।
+outcome-form-public = इसे हर कोई पढ़ सकता है।
+outcome-form-report = इसमें विक्रेता की नई प्रगति रिपोर्ट भी होती है, चाहे आप खरीदार हों।
+outcome-form-ticked = जिस डिब्बे पर आप निशान लगाते हैं वह तुरंत सार्वजनिक होता है।
+outcome-form-not-received = मुझे यह नहीं मिला
+outcome-form-unreadable = हम नहीं पढ़ सके कि आपने पहले क्या लिखा था। जो चीज़ नहीं मिली, उस पर फिर निशान लगाएँ।
+outcome-form-cannot-keep = { $name }: इसे अब सूची में नहीं रख सकते, इसलिए यह छोड़ा जाएगा।
+outcome-publish-confirm = प्रकाशित करें
+outcome-withdraw-about = आपका रिकॉर्ड दिखता रहेगा, "वापस लिया गया" के निशान के साथ।
+outcome-withdraw-label = आप इसे क्यों वापस ले रहे हैं
+outcome-withdraw-confirm = वापस लें
+outcome-answer-about = आपका जवाब उनके रिकॉर्ड के पास रहता है। इसे हर कोई पढ़ सकता है।
+outcome-answer-records = इस सौदे के हस्ताक्षरित रिकॉर्ड आपके जवाब के साथ जाते हैं।
+outcome-answer-text = आपका जवाब
+outcome-answer-language = जवाब की भाषा
+outcome-answer-bytes = { $max } में से { $bytes } बाइट
+outcome-answer-send = जवाब भेजें
+record-read-busy = एक्सचेंज व्यस्त है। बाद में फिर कोशिश करें।
+evidence-list-open = इस व्यक्ति के बारे में रिकॉर्ड
+evidence-list-totals = एक्सचेंज के अनुसार: { $records } रिकॉर्ड, { $withdrawn } वापस लिए गए, { $disputed } में चीज़ें न मिलने की बात
+evidence-list-disputed-first = विवादित पहले
+evidence-list-sort-loaded = यह केवल यहाँ लोड हुए रिकॉर्डों को क्रम में रखता है।
+evidence-list-shown = यहाँ दिखाए गए: { $count }
+evidence-list-twice = एक्सचेंज ने यह रिकॉर्ड दो बार भेजा
+evidence-list-more = और रिकॉर्ड
 want-bid-notice-home = बोली उस एक्सचेंज का नाम लेती है जहाँ चाहत प्रकाशित नहीं थी।
 want-bid-notice-overflow = योग बहुत बड़े हो गए और पूरे नहीं दिखाए गए।
 want-bid-notice-category = इस बोली में आपकी चाहत से अलग श्रेणी लिखी है।

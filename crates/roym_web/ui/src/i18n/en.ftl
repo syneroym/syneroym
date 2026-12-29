@@ -1605,6 +1605,134 @@ home-notice-checking = Opinions about this deal will be published at { $name }. 
 home-notice-unchecked = Opinions about this deal will be published at { $name }. We could not check who runs it.
 home-notice-no-owner = Opinions about this deal will be published at { $name }. The exchange does not say who runs it.
 home-notice-other-runs = The other person in this deal runs this exchange. They can remove records there.
+record-label-settled-otherwise = settled in another way
+record-label-forgiven = forgiven
+record-label-complaint-withdrawn = complaint taken back
+record-giver-done = The giver says done, { $date }
+record-receiver-confirmed = The receiver confirmed on { $date }
+record-version-issued = The giver signed this promise
+record-version-returned = The receiver signed that this promise came back and is closed
+record-version-reinstated = The receiver signed that this promise is valid again
+record-failed =
+    { $side ->
+        [giver] The giver
+       *[receiver] The receiver
+    } signed that it failed: { $reason }, { $date }
+record-report = { $state }. This is the writer's report of { $date }
+record-nobody-signed = Nobody signed anything about this
+record-disputed = Disputed
+record-not-received = The receiver says not received
+record-may-not-be-due = The deal was made on { $date }. The work may not be due yet.
+record-heading =
+    { $n }. { $kind }, from { $who ->
+        [publisher] the person who published this record
+       *[other] the other person
+    }
+record-kind-eep-issue = A new promise (EEP)
+record-no-report = The writer sent no progress report
+record-list-changed = The list of things not received changed on { $date }
+record-withdrawn = Taken back: { $label }, { $date }
+record-answer-earlier = Written for an earlier version of this record
+record-no-answer = This record shows no answer
+record-answer-heading = Answer
+record-removed =
+    The owner of the exchange removed { $what ->
+        [answer] the answer
+        [withdrawal] the taking back
+       *[record] this record
+    } on { $date }
+record-failed-check =
+    { $what ->
+        [answer] The answer
+        [withdrawal] The taking back
+       *[record] This record
+    } did not pass our check: { $code }
+record-not-checked = Not checked yet
+record-read-button = Check this record
+outcome-open = Publish the outcome
+outcome-heading = Publish the outcome
+outcome-no-exchange = Opinions and outcomes of this deal cannot be published, because it names no exchange.
+outcome-reading = Reading…
+outcome-row-evidence = Your record
+outcome-row-response = Your answer
+outcome-row-withdrawal = Taking your record back
+outcome-waiting = Waiting to send. This can take a few minutes.
+outcome-published = Published
+outcome-answer-published = Answer published
+outcome-taken-back = Taken back
+outcome-unconfirmed = We could not confirm that this is published
+outcome-not-published = Not published: { $why }
+outcome-earlier-still = An earlier version is still published
+outcome-earlier-maybe = An earlier version may still be published
+outcome-send-receipt-pending = The exchange has the record. Its receipt is not signed yet.
+outcome-send-busy = The exchange is busy, or a daily limit is reached.
+outcome-send-unreachable = The exchange does not answer.
+outcome-send-cannot-sign = The exchange cannot sign a receipt now.
+outcome-send-no-exchange = There is no exchange at this address.
+outcome-send-receipt-not-valid = The receipt from the exchange is not valid.
+outcome-send-lost = This node does not have the signed record any more. Make it again.
+outcome-send-other-version = The exchange holds another version. Make the record again.
+outcome-send-older = The exchange holds a newer progress report of this deal.
+outcome-send-withdrawn = You took your record back, so the exchange takes no new version.
+outcome-send-store-full = The exchange has no room for more records.
+outcome-send-members-only = This exchange takes records only from its members.
+outcome-send-no-publication = Neither of you has a publication at this exchange.
+outcome-send-signer-removed = The owner of the exchange takes no records from you.
+outcome-send-already-removed = The exchange removed the record of this deal, so it takes nothing new about it.
+outcome-send-no-such-record = The exchange does not hold the record that this is about.
+outcome-send-other = The exchange answered: { $code }
+outcome-refused-in-progress = A record of this deal is still on its way.
+outcome-refused-too-large = The record is too large to publish.
+outcome-refused-snapshot = You wrote the quote, so your progress report must be in the record. This node has none.
+outcome-refused-not-received = You cannot list one of these things any more. Open the form again.
+outcome-refused-signing = Signing is not ready on this device.
+outcome-refused-other = Your node refused this: { $code }
+outcome-publish = Publish
+outcome-publish-again = Publish again
+outcome-withdraw = Withdraw
+outcome-check-again = Check again
+outcome-answer = Answer
+outcome-answer-again = Answer again
+outcome-look-further = Look further
+outcome-your-record = Your record
+outcome-their-record = Their record
+outcome-not-found-newest = Not found among the newest records
+outcome-none-of-yours = This exchange shows no record of this deal from you.
+outcome-none-of-theirs = This exchange shows no record of this deal from the other person.
+outcome-removed-of-person = The owner of the exchange removed records of this person on { $date }
+outcome-left-out =
+    { $count ->
+        [one] { $count } record was not added.
+       *[other] { $count } records were not added.
+    }
+outcome-left-out-ids = Which ones
+outcome-form-content = The record names both of you and says how each part of this deal ended. It shows no description.
+outcome-form-no-price = It shows no price.
+outcome-form-promise = This deal has a promise (EEP). Its amount and its holder become public.
+outcome-form-public = Everyone can read it.
+outcome-form-report = It also holds the seller's latest progress report, even when you are the buyer.
+outcome-form-ticked = A box that you tick is public at once.
+outcome-form-not-received = I did not receive this
+outcome-form-unreadable = We could not read what you listed before. Tick again each thing that you did not receive.
+outcome-form-cannot-keep = { $name }: you cannot list this any more, so it is left out.
+outcome-publish-confirm = Publish
+outcome-withdraw-about = Your record stays visible, marked as taken back.
+outcome-withdraw-label = Why you take it back
+outcome-withdraw-confirm = Take it back
+outcome-answer-about = Your answer stands next to their record. Everyone can read it.
+outcome-answer-records = Signed records of this deal go with your text.
+outcome-answer-text = Your answer
+outcome-answer-language = Language of the answer
+outcome-answer-bytes = { $bytes } of { $max } bytes
+outcome-answer-send = Send the answer
+record-read-busy = The exchange is busy. Try again later.
+evidence-list-open = Records about this person
+evidence-list-totals = The exchange says: { $records } records, { $withdrawn } taken back, { $disputed } with things not received
+evidence-list-disputed-first = Disputed first
+evidence-list-sort-loaded = This sorts only the records that are loaded here.
+evidence-list-shown = Shown here: { $count }
+evidence-list-twice = The exchange sent this record twice
+evidence-list-more = More records
 want-bid-notice-home = The bid names an exchange where the want was not published.
 want-bid-notice-overflow = The totals overflow and are not shown in full.
 want-bid-notice-category = This bid names another category than your want.
