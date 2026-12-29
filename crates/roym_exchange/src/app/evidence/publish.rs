@@ -14,7 +14,7 @@ use syneroym_roym_core::{
     presentation::PresentationView,
     reputation::{
         check::{self, OpenedEvidence},
-        records::deal_key,
+        records::{Target, deal_key},
     },
 };
 
@@ -23,6 +23,7 @@ use super::{
     rows::{self, DealRecord, KeyRow, Kind},
     settings,
     store::{self, Fields, Write},
+    times::{self, Noted},
 };
 
 pub(crate) async fn publish<H: AppHost>(host: &H, input: WriteRecordInput) -> Reply<ReceiptOutput> {
@@ -38,8 +39,9 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
             &opened.payload.subject_did,
         ),
         publisher_did: opened.publisher_did.clone(),
+        target: Target::Evidence,
     };
-    let stored = store::repair(host, &deal, Kind::Evidence).await?;
+    let stored = store::repair(host, &deal, Kind::Record).await?;
     if let Some(key) = &stored
         && key.record_id == opened.record_id
         && key.removed_at_secs.is_none()
@@ -50,6 +52,9 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
     let view = checked(host, &opened, now).await?;
     check_standing(host, &opened, &view, stored.as_ref()).await?;
     take_room(host, &settings, &deal.publisher_did, stored.is_none(), now).await?;
+    let noted =
+        Noted { deal_key: &deal.deal_key, signer_did: &deal.publisher_did, proof: Some(&view) };
+    times::note(host, &noted, now).await?;
     let write = Write {
         envelope: &input.envelope,
         subject_did: opened.payload.subject_did.clone(),
@@ -59,7 +64,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
         fields: Fields::evidence(&opened, &view),
         deal,
     };
-    Ok(ReceiptOutput { receipt: store::commit(host, write).await? })
+    Ok(ReceiptOutput { receipt: store::commit(host, write, now).await? })
 }
 
 /// The checks of the record itself, and that one of the parties is here.

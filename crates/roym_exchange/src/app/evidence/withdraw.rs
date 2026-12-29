@@ -8,7 +8,10 @@ use syneroym_roym_core::{
         Reply,
         exchange::reputation::{ReceiptOutput, WriteRecordInput},
     },
-    reputation::{check, records::deal_key},
+    reputation::{
+        check,
+        records::{Target, deal_key},
+    },
 };
 
 use super::{
@@ -17,6 +20,7 @@ use super::{
     settings,
     store::{self, Fields, Write},
     stored_evidence,
+    times::{self, Noted},
 };
 
 pub(crate) async fn withdraw<H: AppHost>(
@@ -35,6 +39,7 @@ pub(crate) async fn withdraw<H: AppHost>(
             &opened.payload.subject_did,
         ),
         publisher_did: opened.signer_did.clone(),
+        target: Target::Evidence,
     };
     let evidence = stored_evidence(host, &deal, now).await?;
     check::check_withdrawal(&opened, &evidence.opened).map_err(check_refusal)?;
@@ -44,6 +49,8 @@ pub(crate) async fn withdraw<H: AppHost>(
         return Ok(ReceiptOutput { receipt });
     }
     limits::take_daily(host, &opened.signer_did, now).await?;
+    let noted = Noted { deal_key: &deal.deal_key, signer_did: &opened.signer_did, proof: None };
+    times::note(host, &noted, now).await?;
     let write = Write {
         envelope: &input.envelope,
         subject_did: opened.payload.subject_did.clone(),
@@ -56,5 +63,5 @@ pub(crate) async fn withdraw<H: AppHost>(
         },
         deal,
     };
-    Ok(ReceiptOutput { receipt: store::commit(host, write).await? })
+    Ok(ReceiptOutput { receipt: store::commit(host, write, now).await? })
 }

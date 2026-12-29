@@ -16,6 +16,7 @@ pub mod sets;
 mod store;
 #[cfg(test)]
 mod tests;
+pub(in crate::app) mod times;
 pub mod withdraw;
 
 use rows::{REMOVED_SIGNERS, RemovedSigner};
@@ -111,7 +112,7 @@ async fn stored_evidence<H: AppHost>(
     deal: &DealRecord,
     now: u64,
 ) -> Result<Stored, Response> {
-    let Some(key) = store::repair(host, deal, Kind::Evidence).await? else {
+    let Some(key) = store::repair(host, deal, Kind::Record).await? else {
         return Err(refused("no-such-record"));
     };
     let row = store::row(host, &key.row_id).await?;

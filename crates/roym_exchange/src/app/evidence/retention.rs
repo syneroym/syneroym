@@ -76,7 +76,7 @@ async fn expire<H: AppHost>(
         row_id: row_id.to_string(),
         removed_at_secs: Some(now),
     };
-    put_json(host, KEYS, &key_row_id(&row.key, Kind::Evidence), &marker)
+    put_json(host, KEYS, &key_row_id(&row.key, Kind::Record), &marker)
         .await
         .map_err(Response::internal_error)?;
     let by_key = json!({ "key": row.key });

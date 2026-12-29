@@ -192,7 +192,7 @@ async fn key_rows<H: AppHost>(
 ) -> Result<Vec<(&'static str, Value)>, Response> {
     let mut rows = Vec::new();
     let mut row_id = None;
-    for kind in [Kind::Evidence, Kind::Response, Kind::Withdrawal] {
+    for kind in [Kind::Record, Kind::Response, Kind::Withdrawal] {
         let id = key_row_id(key, kind);
         if let Some(row) = store::read::<H, KeyRow>(host, KEYS, &id).await? {
             row_id.get_or_insert_with(|| row.row_id.clone());
@@ -293,7 +293,7 @@ fn parse_part(bundle: &Bundle) -> Result<BTreeMap<String, KeyPart>, Response> {
     }
     let mut parts: BTreeMap<String, KeyPart> = BTreeMap::new();
     for (id, row) in section::<KeyRow>(bundle, KEYS)? {
-        let kinds = [Kind::Evidence, Kind::Response, Kind::Withdrawal];
+        let kinds = [Kind::Record, Kind::Response, Kind::Withdrawal];
         if !kinds.iter().any(|kind| key_row_id(&row.key, *kind) == id) {
             return Err(wrong_id(&id));
         }
@@ -349,7 +349,7 @@ async fn import_key<H: AppHost>(
     part: &KeyPart,
     output: &mut ImportEvidenceOutput,
 ) -> Result<(), Response> {
-    let main_id = key_row_id(key, Kind::Evidence);
+    let main_id = key_row_id(key, Kind::Record);
     let main = part.keys.iter().find(|(id, _)| *id == main_id);
     let stored = store::read::<H, KeyRow>(host, KEYS, &main_id).await?;
     if let (Some(stored), Some((_, main))) = (&stored, main)

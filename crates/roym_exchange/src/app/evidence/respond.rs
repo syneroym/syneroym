@@ -9,7 +9,10 @@ use syneroym_roym_core::{
         exchange::reputation::{ReceiptOutput, WriteRecordInput},
     },
     presentation,
-    reputation::{check, records::deal_key},
+    reputation::{
+        check,
+        records::{Target, deal_key},
+    },
 };
 
 use super::{
@@ -18,6 +21,7 @@ use super::{
     settings,
     store::{self, Fields, Write},
     stored_evidence,
+    times::{self, Noted},
 };
 
 pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Reply<ReceiptOutput> {
@@ -33,6 +37,7 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
     let deal = DealRecord {
         deal_key: deal_key(&opened.payload.agreement, &author, &opened.signer_did),
         publisher_did: author,
+        target: Target::Evidence,
     };
     let evidence = stored_evidence(host, &deal, now).await?;
     let stored = store::repair(host, &deal, Kind::Response).await?;
@@ -54,6 +59,9 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
         return Err(refused("older-record"));
     }
     limits::take_daily(host, &opened.signer_did, now).await?;
+    let noted =
+        Noted { deal_key: &deal.deal_key, signer_did: &opened.signer_did, proof: Some(&view) };
+    times::note(host, &noted, now).await?;
     let write = Write {
         envelope: &input.envelope,
         subject_did: opened.signer_did.clone(),
@@ -63,5 +71,5 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
         fields: Fields::response(&opened, &view, &evidence.key.record_id),
         deal,
     };
-    Ok(ReceiptOutput { receipt: store::commit(host, write).await? })
+    Ok(ReceiptOutput { receipt: store::commit(host, write, now).await? })
 }

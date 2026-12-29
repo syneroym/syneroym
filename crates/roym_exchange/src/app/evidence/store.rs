@@ -73,7 +73,7 @@ impl Fields {
 
     fn kind(&self) -> Kind {
         match self {
-            Self::Evidence { .. } => Kind::Evidence,
+            Self::Evidence { .. } => Kind::Record,
             Self::Response { .. } => Kind::Response,
             Self::Withdrawal { .. } => Kind::Withdrawal,
         }
@@ -312,9 +312,12 @@ async fn write_row<H: AppHost>(
 
 /// Stores the record. The first answer for a new record is that its receipt is
 /// not signed yet.
-pub(super) async fn commit<H: AppHost>(host: &H, write: Write<'_>) -> Result<String, Response> {
+pub(super) async fn commit<H: AppHost>(
+    host: &H,
+    write: Write<'_>,
+    now: u64,
+) -> Result<String, Response> {
     let record_id = write.fields.record_id().to_string();
-    let now = clock::now_secs();
     let about = ExchangeReceiptPayload {
         record_id: record_id.clone(),
         subject_did: write.subject_did.clone(),
@@ -354,7 +357,7 @@ async fn stored_fields<H: AppHost>(
     let broken = |e: &dyn fmt::Display| Response::internal_error(format!("a stored record: {e}"));
     let current = || listed.map(|row| row.record_id.as_str()).unwrap_or_default();
     match kind {
-        Kind::Evidence => {
+        Kind::Record => {
             let opened = check::open_evidence(envelope, now).map_err(|e| broken(&e))?;
             let view = presentation::verify_presentation(&opened.payload.presentation, now)
                 .map_err(|e| broken(&e))?;
