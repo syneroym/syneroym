@@ -485,6 +485,52 @@ describe("reading where the records stand", () => {
     expect(part.querySelector(".evidence-record")).not.toBeNull();
   });
 
+  it.each([
+    ["fails", () => new RpcError(-32000, "gone", "Other", { code: "source-unreachable" })],
+    ["finds no record", () => page([])],
+  ])("keeps a half-written answer when the later search %s", async (_, later) => {
+    let changed = false;
+    stub({
+      handlers: {
+        "exchange.read-evidence": () => (changed ? later() : page([theirs()])),
+      },
+    });
+    const part = await opened();
+    button(part, "answer").click();
+    q<HTMLTextAreaElement>(part, ".outcome-response-text").value = "half a sentence";
+
+    changed = true;
+    button(part, "check").click();
+    await vi.waitFor(() => expect(part.querySelector(".evidence-record")).toBeNull());
+    await vi.waitFor(() => expect(part.querySelector(".outcome-reading")).toBeNull());
+
+    expect(q<HTMLTextAreaElement>(part, ".outcome-response-text").value).toBe("half a sentence");
+  });
+
+  // An action in the deal panel draws the panel again, and then the thread.
+  it("keeps the open forms through two redraws of the deal", async () => {
+    stub({ may_list: ["c2"], theirs: [theirs()] });
+    const first = await opened();
+    const redraw = async (old: HTMLElement) => {
+      const part = outcomeSlot(INPUT);
+      old.replaceWith(part);
+      await vi.waitFor(() => expect(part.querySelector(".outcome-form")).not.toBeNull());
+      return part;
+    };
+
+    button(first, "answer").click();
+    q<HTMLTextAreaElement>(first, ".outcome-response-text").value = "half a sentence";
+    const answered = await redraw(await redraw(first));
+    expect(q<HTMLTextAreaElement>(answered, ".outcome-response-text").value).toBe(
+      "half a sentence",
+    );
+
+    button(answered, "publish").click();
+    q<HTMLInputElement>(answered, ".outcome-boxes input").click();
+    const ticked = await redraw(await redraw(answered));
+    expect(q<HTMLInputElement>(ticked, ".outcome-boxes input").checked).toBe(true);
+  });
+
   it("offers to try again when the first read fails", async () => {
     stub({ handlers: { "transaction.outcome": () => new RpcError(-32000, "node is busy", "Other") } });
     const part = await opened();

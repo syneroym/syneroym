@@ -312,7 +312,9 @@ function theirSection(state: DealState, loaded: Loaded): HTMLElement[] {
   const head = text("h5", t("outcome-their-record"));
   const found = loaded.theirs.state === "found" ? loaded.theirs.item : undefined;
   if (!found) {
-    return [head, ...missingLines(state, loaded, "theirs", t("outcome-none-of-theirs"))];
+    // The place stays, so an answer that the person is typing is not lost when
+    // a later search fails or finds no record.
+    return [head, ...missingLines(state, loaded, "theirs", t("outcome-none-of-theirs")), slot];
   }
   const source = exchangeName(loaded.status.home_exchange);
   const card = recordCard(found, { source, describe: describeIn(state.input) });
@@ -370,8 +372,9 @@ function keepForms(content: HTMLElement[], forms: Element[]): void {
   }
 }
 
-function draw(state: DealState): void {
-  const forms = [...state.host.querySelectorAll(".outcome-form")];
+/// `from` is where the part was drawn last, which holds the open forms.
+function draw(state: DealState, from: HTMLElement = state.host): void {
+  const forms = [...from.querySelectorAll(".outcome-form")];
   const content = contents(state);
   keepForms(content, forms);
   state.host.replaceChildren(...content);
@@ -384,7 +387,8 @@ export function renderOutcome(host: HTMLElement, input: OutcomeInput): void {
     deals.set(input.agreement, state);
   }
   state.input = input;
+  const drawnAt = state.host;
   state.host = host;
   if (!state.loaded && !state.loading && !state.error) void reload(state);
-  else draw(state);
+  else draw(state, drawnAt);
 }

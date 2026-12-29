@@ -773,7 +773,7 @@ Each row is a rule of the overview or a sibling document that this design change
   with `eep-issue` or `eep-return` both forms say that the amount and the holder become public. The
   forms go by the commitments of the deal, not by the records that go. So they can warn of more than
   one send shows, for example in an answer from the person who receives the promise.
-- **A read that fails after an earlier one keeps what was read.** So an open form keeps the text that the person typed.
+- **A read that fails after an earlier one keeps what was read.** So an open form keeps the text that the person typed. When only the search of the exchange fails, or finds no record, the card of the other party goes, but an open answer form stays. Open forms also stay when the deal panel is drawn again.
 
 ## Close-out
 
