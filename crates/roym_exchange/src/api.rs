@@ -40,7 +40,9 @@ use syneroym_roym_core::{
 use crate::app::{
     self, backup, browse_ops, client_find, client_find_for_want, client_runs, client_sources,
     drive,
-    evidence::{backup as evidence_backup, publish, read, remove, respond, sets, withdraw},
+    evidence::{
+        backup as evidence_backup, publish, read, remove, respond, sets, withdraw, write_opinion,
+    },
     forward_search,
     friends::{matches, wants},
     held, hide_ops, publication_ops,
@@ -66,6 +68,7 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("exchange.evidence", WireRule::Open),
     ("exchange.counterparty-sets", WireRule::VerifiedOnly),
     ("exchange.publish-evidence", WireRule::VerifiedOnly),
+    ("exchange.write-opinion", WireRule::VerifiedOnly),
     ("exchange.respond", WireRule::VerifiedOnly),
     ("exchange.withdraw", WireRule::VerifiedOnly),
 ];
@@ -102,6 +105,7 @@ syneroym_roym_core::service_methods! {
     "exchange.publish-evidence": publish::publish [WriteRecordInput => ReceiptOutput],
     "exchange.respond": respond::respond [WriteRecordInput => ReceiptOutput],
     "exchange.withdraw": withdraw::withdraw [WriteRecordInput => ReceiptOutput],
+    "exchange.write-opinion": write_opinion::write_opinion [WriteRecordInput => ReceiptOutput],
     "exchange.remove-signer": remove::remove_signer [RemoveSignerInput => RemoveSignerOutput],
     "exchange.send-reputation": sends::send_reputation [SendReputationInput => ReputationSend],
     "exchange.reputation-sends": sends::reputation_sends [ReputationSendsInput => ReputationSendsOutput],

@@ -30,7 +30,7 @@ use crate::app::{
     },
 };
 
-fn set_day_count(exchange: &Exchange, key: &str, n: u64) {
+pub(super) fn set_day_count(exchange: &Exchange, key: &str, n: u64) {
     let bucket = clock::now_secs() / DAY_SECS;
     exchange.host.set_storage_row(WIRE_SLOTS, &counter_key(key, bucket), &CounterRow { n });
 }

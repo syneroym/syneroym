@@ -4,6 +4,7 @@
 
 pub mod backup;
 pub mod limits;
+pub(in crate::app) mod opinion_rows;
 pub mod publish;
 pub mod publishers;
 pub mod read;
@@ -18,6 +19,7 @@ mod store;
 mod tests;
 pub(in crate::app) mod times;
 pub mod withdraw;
+pub mod write_opinion;
 
 use rows::{REMOVED_SIGNERS, RemovedSigner};
 use serde_json::json;

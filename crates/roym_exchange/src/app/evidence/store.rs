@@ -1,6 +1,8 @@
 //! The one way a record is written, and the repair of a write that a crash cut
-//! short. All three kinds are written in the same order: the text, then the
-//! row that decides which record counts, then the list row.
+//! short. All kinds are written in the same order: the text, then the row that
+//! decides which record counts, then the list row.
+
+mod opinion;
 
 use std::{fmt, mem};
 
@@ -12,17 +14,19 @@ use syneroym_roym_core::{
     envelope::Response,
     presentation::{self, PresentationView},
     reputation::{
-        check::{self, OpenedEvidence, OpenedResponse},
-        records::ExchangeReceiptPayload,
+        check::{self, OpenedEvidence, OpenedOpinion, OpenedResponse},
+        records::{ExchangeReceiptPayload, Target},
     },
     wire_slot,
 };
 
 use super::{
     super::get_json,
+    opinion_rows::OpinionRow,
     receipts,
     rows::{
-        DealRecord, EvidenceRow, KEYS, KeyRow, Kind, REPLACED, ROWS, ReplacedRow, TEXTS, TextRow,
+        DealRecord, EvidenceRow, KEYS, KeyRow, Kind, ListedRow, REPLACED, ROWS, ReplacedRow, TEXTS,
+        TextRow,
     },
 };
 
@@ -36,6 +40,12 @@ pub(super) enum Fields {
         record_id: String,
         snapshot_seq: Option<u32>,
         not_received: Vec<String>,
+    },
+    Opinion {
+        subject_did: String,
+        agreement: String,
+        record_id: String,
+        rating: Option<u8>,
     },
     Response {
         record_id: String,
@@ -59,6 +69,15 @@ impl Fields {
         }
     }
 
+    pub(super) fn opinion(opened: &OpenedOpinion) -> Self {
+        Self::Opinion {
+            subject_did: opened.payload.subject_did.clone(),
+            agreement: opened.payload.agreement.clone(),
+            record_id: opened.record_id.clone(),
+            rating: opened.payload.rating,
+        }
+    }
+
     pub(super) fn response(
         opened: &OpenedResponse,
         view: &PresentationView,
@@ -73,7 +92,7 @@ impl Fields {
 
     fn kind(&self) -> Kind {
         match self {
-            Self::Evidence { .. } => Kind::Record,
+            Self::Evidence { .. } | Self::Opinion { .. } => Kind::Record,
             Self::Response { .. } => Kind::Response,
             Self::Withdrawal { .. } => Kind::Withdrawal,
         }
@@ -82,36 +101,56 @@ impl Fields {
     fn record_id(&self) -> &str {
         match self {
             Self::Evidence { record_id, .. }
+            | Self::Opinion { record_id, .. }
             | Self::Response { record_id, .. }
             | Self::Withdrawal { record_id, .. } => record_id,
         }
     }
 
-    /// The row of a first evidence record. `None` for the other kinds, which
-    /// only add to a row.
-    fn first_row(&self, deal: &DealRecord, received_at: u64) -> Option<EvidenceRow> {
-        let Self::Evidence { subject_did, agreement, record_id, snapshot_seq, not_received } = self
-        else {
-            return None;
+    /// The list row of the first record of a deal and publisher. `None` for
+    /// the other kinds, which only add to a row.
+    fn first_row(
+        &self,
+        deal: &DealRecord,
+        received_at: u64,
+    ) -> Result<Option<Value>, serde_json::Error> {
+        let row = match self {
+            Self::Evidence { subject_did, agreement, record_id, snapshot_seq, not_received } => {
+                serde_json::to_value(EvidenceRow {
+                    subject_did: subject_did.clone(),
+                    publisher_did: deal.publisher_did.clone(),
+                    agreement: agreement.clone(),
+                    key: deal.key(),
+                    record_id: record_id.clone(),
+                    received_at_secs: received_at,
+                    first_received_at_secs: received_at,
+                    snapshot_seq: *snapshot_seq,
+                    with_not_received: u8::from(!not_received.is_empty()),
+                    not_received: not_received.clone(),
+                    ..EvidenceRow::default()
+                })?
+            }
+            Self::Opinion { subject_did, agreement, record_id, rating } => {
+                serde_json::to_value(OpinionRow {
+                    subject_did: subject_did.clone(),
+                    publisher_did: deal.publisher_did.clone(),
+                    agreement: agreement.clone(),
+                    key: deal.key(),
+                    record_id: record_id.clone(),
+                    received_at_secs: received_at,
+                    first_received_at_secs: received_at,
+                    rating: *rating,
+                    ..OpinionRow::default()
+                })?
+            }
+            Self::Response { .. } | Self::Withdrawal { .. } => return Ok(None),
         };
-        Some(EvidenceRow {
-            subject_did: subject_did.clone(),
-            publisher_did: deal.publisher_did.clone(),
-            agreement: agreement.clone(),
-            key: deal.key(),
-            record_id: record_id.clone(),
-            received_at_secs: received_at,
-            first_received_at_secs: received_at,
-            snapshot_seq: *snapshot_seq,
-            with_not_received: u8::from(!not_received.is_empty()),
-            not_received: not_received.clone(),
-            ..EvidenceRow::default()
-        })
+        Ok(Some(row))
     }
 
     /// The merge patch for a row that exists. A `null` clears a field that the
     /// new record no longer has.
-    fn patch(&self, previous: &EvidenceRow, received_at: u64) -> Value {
+    fn patch(&self, previous: &ListedRow, received_at: u64) -> Value {
         match self {
             Self::Evidence { record_id, snapshot_seq, not_received, .. } => {
                 let mut patch = json!({
@@ -126,6 +165,11 @@ impl Fields {
                 }
                 patch
             }
+            Self::Opinion { record_id, rating, .. } => json!({
+                "record_id": record_id,
+                "received_at_secs": received_at,
+                "rating": rating,
+            }),
             Self::Response { record_id, for_record_id, snapshot_seq } => json!({
                 "response_record_id": record_id,
                 "response_received_at_secs": received_at,
@@ -293,20 +337,29 @@ async fn claim<H: AppHost>(host: &H, write: &Write<'_>, row_id: &str) -> Result<
     Err(retry_later("retry-later"))
 }
 
+/// Writes the list row. `kept` is an earlier version of an opinion that stays
+/// readable beside the new one.
 async fn write_row<H: AppHost>(
     host: &H,
     deal: &DealRecord,
     row_id: &str,
     fields: &Fields,
     received_at: u64,
+    kept: Option<&str>,
 ) -> Result<(), Response> {
-    let previous = row(host, row_id).await?;
-    match (previous, fields.first_row(deal, received_at)) {
+    let list = deal.list();
+    let first =
+        fields.first_row(deal, received_at).map_err(|e| Response::internal_error(e.to_string()))?;
+    match (read::<H, ListedRow>(host, list, row_id).await?, first) {
         (Some(previous), _) => {
-            patch(host, ROWS, row_id, &fields.patch(&previous, received_at)).await
+            let mut changes = fields.patch(&previous, received_at);
+            if let Some(kept) = kept {
+                changes["first_record_id"] = json!(kept);
+            }
+            patch(host, list, row_id, &changes).await
         }
-        (None, Some(first)) => create(host, ROWS, row_id, &first).await.map(|_| ()),
-        (None, None) => Err(Response::internal_error("the evidence row is missing")),
+        (None, Some(first)) => create(host, list, row_id, &first).await.map(|_| ()),
+        (None, None) => Err(Response::internal_error("the list row is missing")),
     }
 }
 
@@ -336,11 +389,19 @@ pub(super) async fn commit<H: AppHost>(
     let received_at = text.about.received_at_secs;
     let row_id = write.row_id.clone().unwrap_or_else(|| write.deal.row_id(received_at));
     claim(host, &write, &row_id).await?;
-    write_row(host, &write.deal, &row_id, &write.fields, received_at).await?;
+    let kept = match &write.replaces {
+        Some(old) => {
+            opinion::kept_first(host, &write.deal, write.fields.kind(), old, received_at).await?
+        }
+        None => None,
+    };
+    write_row(host, &write.deal, &row_id, &write.fields, received_at, kept.as_deref()).await?;
     if let Some(old) = &write.replaces {
         let key_row_id = write.deal.key_row_id(write.fields.kind());
         patch(host, KEYS, &key_row_id, &json!({ "record_id": record_id })).await?;
-        delete(host, TEXTS, old).await?;
+        if kept.as_ref() != Some(old) {
+            delete(host, TEXTS, old).await?;
+        }
     }
     receipts::ask_for_signing(host, &record_id).await;
     receipts::answer(&text)
@@ -349,28 +410,44 @@ pub(super) async fn commit<H: AppHost>(
 /// The list row fields of a stored record, read back from its text.
 async fn stored_fields<H: AppHost>(
     host: &H,
+    target: Target,
     kind: Kind,
     envelope: &str,
-    listed: Option<&EvidenceRow>,
+    listed: Option<&ListedRow>,
 ) -> Result<Fields, Response> {
     let now = clock::now_secs();
     let broken = |e: &dyn fmt::Display| Response::internal_error(format!("a stored record: {e}"));
     let current = || listed.map(|row| row.record_id.as_str()).unwrap_or_default();
-    match kind {
-        Kind::Record => {
+    match (target, kind) {
+        (Target::Evidence, Kind::Record) => {
             let opened = check::open_evidence(envelope, now).map_err(|e| broken(&e))?;
             let view = presentation::verify_presentation(&opened.payload.presentation, now)
                 .map_err(|e| broken(&e))?;
             Ok(Fields::evidence(&opened, &view))
         }
-        Kind::Response => {
+        (Target::Opinion, Kind::Record) => {
+            let opened = check::open_opinion(envelope, now).map_err(|e| broken(&e))?;
+            presentation::verify_presentation(&opened.payload.presentation, now)
+                .map_err(|e| broken(&e))?;
+            Ok(Fields::opinion(&opened))
+        }
+        (Target::Evidence, Kind::Response) => {
             let opened = check::open_response(envelope, now).map_err(|e| broken(&e))?;
             let evidence = check::open_evidence(&text_of(host, current()).await?, now)
                 .map_err(|e| broken(&e))?;
             let view = check::check_response(&opened, &evidence, now).map_err(|e| broken(&e))?;
             Ok(Fields::response(&opened, &view, current()))
         }
-        Kind::Withdrawal => {
+        // An answer to an opinion carries no proof of the deal.
+        (Target::Opinion, Kind::Response) => {
+            let opened = check::open_response(envelope, now).map_err(|e| broken(&e))?;
+            Ok(Fields::Response {
+                record_id: opened.record_id,
+                for_record_id: current().to_string(),
+                snapshot_seq: None,
+            })
+        }
+        (_, Kind::Withdrawal) => {
             let opened = check::open_withdrawal(envelope, now).map_err(|e| broken(&e))?;
             Ok(Fields::Withdrawal {
                 record_id: opened.record_id,
@@ -401,7 +478,7 @@ pub(super) async fn repair<H: AppHost>(
     let Some(mut key_row) = read::<H, KeyRow>(host, KEYS, &key_row_id).await? else {
         return Ok(None);
     };
-    let listed = row(host, &key_row.row_id).await?;
+    let listed = read::<H, ListedRow>(host, deal.list(), &key_row.row_id).await?;
     let cleared = listed.as_ref().is_some_and(|row| row.removed != 0);
     if key_row.removed_at_secs.is_some() || cleared {
         return Ok(Some(key_row));
@@ -411,15 +488,18 @@ pub(super) async fn repair<H: AppHost>(
     if listed_id != Some(last.as_str())
         && let Some(text) = read::<H, TextRow>(host, TEXTS, &last).await?
     {
-        let fields = stored_fields(host, kind, &text.envelope, listed.as_ref()).await?;
+        let fields =
+            stored_fields(host, deal.target, kind, &text.envelope, listed.as_ref()).await?;
         let received_at = text.about.received_at_secs;
-        write_row(host, deal, &key_row.row_id, &fields, received_at).await?;
+        let kept = match older.last() {
+            Some(old) => opinion::kept_first(host, deal, kind, old, received_at).await?,
+            None => None,
+        };
+        write_row(host, deal, &key_row.row_id, &fields, received_at, kept.as_deref()).await?;
     }
     if last != key_row.record_id {
         patch(host, KEYS, &key_row_id, &json!({ "record_id": last })).await?;
-        for id in older {
-            delete(host, TEXTS, &id).await?;
-        }
+        opinion::drop_replaced(host, deal, &key_row.row_id, older).await?;
         key_row.record_id = last;
     }
     Ok(Some(key_row))

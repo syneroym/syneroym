@@ -42,8 +42,9 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
     let evidence = stored_evidence(host, &deal, now).await?;
     let stored = store::repair(host, &deal, Kind::Response).await?;
     if stored.as_ref().is_some_and(|key| key.record_id == opened.record_id) {
-        let receipt = store::receipt_of(host, &opened.record_id).await?;
-        return Ok(ReceiptOutput { receipt });
+        let receipt = store::receipt_of(host, &opened.record_id).await;
+        times::settle(host, &deal.deal_key).await?;
+        return Ok(ReceiptOutput { receipt: receipt? });
     }
     let view = check::check_response(&opened, &evidence.opened, now).map_err(check_refusal)?;
     let answered = presentation::verify_presentation(&evidence.opened.payload.presentation, now)
@@ -62,6 +63,7 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
     let noted =
         Noted { deal_key: &deal.deal_key, signer_did: &opened.signer_did, proof: Some(&view) };
     times::note(host, &noted, now).await?;
+    let deal_key = deal.deal_key.clone();
     let write = Write {
         envelope: &input.envelope,
         subject_did: opened.signer_did.clone(),
@@ -71,5 +73,7 @@ pub(crate) async fn respond<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
         fields: Fields::response(&opened, &view, &evidence.key.record_id),
         deal,
     };
-    Ok(ReceiptOutput { receipt: store::commit(host, write, now).await? })
+    let receipt = store::commit(host, write, now).await;
+    times::settle(host, &deal_key).await?;
+    Ok(ReceiptOutput { receipt: receipt? })
 }

@@ -45,12 +45,14 @@ pub(crate) async fn withdraw<H: AppHost>(
     check::check_withdrawal(&opened, &evidence.opened).map_err(check_refusal)?;
     // A second withdrawal changes nothing and gets the first receipt.
     if let Some(stored) = store::repair(host, &deal, Kind::Withdrawal).await? {
-        let receipt = store::receipt_of(host, &stored.record_id).await?;
-        return Ok(ReceiptOutput { receipt });
+        let receipt = store::receipt_of(host, &stored.record_id).await;
+        times::settle(host, &deal.deal_key).await?;
+        return Ok(ReceiptOutput { receipt: receipt? });
     }
     limits::take_daily(host, &opened.signer_did, now).await?;
     let noted = Noted { deal_key: &deal.deal_key, signer_did: &opened.signer_did, proof: None };
     times::note(host, &noted, now).await?;
+    let deal_key = deal.deal_key.clone();
     let write = Write {
         envelope: &input.envelope,
         subject_did: opened.payload.subject_did.clone(),
@@ -63,5 +65,7 @@ pub(crate) async fn withdraw<H: AppHost>(
         },
         deal,
     };
-    Ok(ReceiptOutput { receipt: store::commit(host, write, now).await? })
+    let receipt = store::commit(host, write, now).await;
+    times::settle(host, &deal_key).await?;
+    Ok(ReceiptOutput { receipt: receipt? })
 }

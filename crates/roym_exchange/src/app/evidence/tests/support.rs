@@ -26,9 +26,10 @@ use syneroym_roym_core::{
 };
 
 use super::super::{
+    opinion_rows::OpinionRow,
     publish, receipts, respond,
-    rows::{EvidenceRow, ROWS, TextRow},
-    withdraw,
+    rows::{EvidenceRow, OPINIONS, ROWS, TextRow},
+    withdraw, write_opinion,
 };
 use crate::app::{SETTINGS, SETTINGS_KEY, evidence::publishers};
 
@@ -99,6 +100,32 @@ impl Exchange {
             reply = withdraw::withdraw(&self.host, input(envelope)).await;
         }
         reply.map(|output| output.receipt).map_err(|e| code(&e))
+    }
+
+    pub(super) async fn write_opinion(&self, envelope: &str) -> Result<String, String> {
+        self.write_opinion_at(envelope, clock::now_secs()).await
+    }
+
+    /// Writes as the handler does when the clock says `now`.
+    pub(super) async fn write_opinion_at(
+        &self,
+        envelope: &str,
+        now: u64,
+    ) -> Result<String, String> {
+        let mut reply = write_opinion::write_at(&self.host, input(envelope), now).await;
+        if self.signed_what_waited(&reply).await {
+            reply = write_opinion::write_at(&self.host, input(envelope), now).await;
+        }
+        outcome(reply, self, envelope)
+    }
+
+    /// The opinion rows, by the record id they hold now.
+    pub(super) async fn opinions(&self) -> HashMap<String, OpinionRow> {
+        self.stored::<OpinionRow>(OPINIONS)
+            .await
+            .into_values()
+            .map(|row| (row.record_id.clone(), row))
+            .collect()
     }
 
     /// Signs as the drive does, when the reply waits for a receipt.

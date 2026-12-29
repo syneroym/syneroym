@@ -86,11 +86,19 @@ impl DealRecord {
         }
     }
 
+    /// The collection of the list row.
+    pub(super) fn list(&self) -> &'static str {
+        match self.target {
+            Target::Evidence => ROWS,
+            Target::Opinion => OPINIONS,
+        }
+    }
+
     pub(super) fn key_row_id(&self, kind: Kind) -> String {
         key_row_id(&self.key(), kind)
     }
 
-    /// The id of the row in [`ROWS`]. The first receive time is inverted, so
+    /// The id of the list row. The first receive time is inverted, so
     /// the order of the ids is newest first.
     pub(super) fn row_id(&self, first_received_at_secs: u64) -> String {
         let inverted = u64::MAX - first_received_at_secs;
@@ -116,7 +124,7 @@ pub(super) fn key_row_id(key: &str, kind: Kind) -> String {
 pub(in crate::app) struct KeyRow {
     pub record_id: String,
     pub key: String,
-    /// The row in [`ROWS`].
+    /// The list row.
     pub row_id: String,
     /// Set when retention removed the record. It then refuses the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -191,7 +199,24 @@ pub(in crate::app) struct EvidenceRow {
     pub removed: u8,
 }
 
-impl EvidenceRow {
+/// The columns that the writes read, which the list rows of both targets have.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub(super) struct ListedRow {
+    pub record_id: String,
+    pub removed: u8,
+    #[serde(default)]
+    pub response_record_id: Option<String>,
+    #[serde(default)]
+    pub withdrawal_record_id: Option<String>,
+    /// Only an evidence row has it.
+    #[serde(default)]
+    pub not_received: Vec<String>,
+    /// Only an opinion row has it.
+    #[serde(default)]
+    pub first_record_id: Option<String>,
+}
+
+impl ListedRow {
     pub(super) fn current_id(&self, kind: Kind) -> Option<&str> {
         match kind {
             Kind::Record => Some(&self.record_id),

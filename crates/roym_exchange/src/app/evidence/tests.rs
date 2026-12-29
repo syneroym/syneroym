@@ -3,6 +3,7 @@
 
 mod backup;
 mod limits;
+mod opinions;
 mod publish;
 mod read;
 mod receipts;

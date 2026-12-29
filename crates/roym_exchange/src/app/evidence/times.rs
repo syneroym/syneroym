@@ -9,12 +9,16 @@ use syneroym_roym_core::{
     presentation::PresentationView,
     reputation::{
         proof,
-        records::agreement_key,
-        windows::{OPINION_CAP_SECS, OPINION_RESOLUTION_SECS},
+        records::{Target, agreement_key},
+        windows::{DealTimes, OPINION_CAP_SECS, OPINION_RESOLUTION_SECS, PartyTimes},
     },
 };
 
-use super::{rows::DEAL_TIMES, store};
+use super::{
+    opinion_rows::OpinionRow,
+    rows::{DEAL_TIMES, DealRecord, KEYS, KeyRow, Kind, OPINIONS},
+    store,
+};
 
 /// The row of one deal. Every field that is set once stays.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,4 +138,84 @@ fn changes(row: &TimesRow, noted: &Noted<'_>, now: u64) -> Map<String, Value> {
         changes.insert("counterparty_final_at_secs".to_string(), json!(now));
     }
     changes
+}
+
+/// The opinion of one party, as far as it is stored.
+#[derive(Debug, Default)]
+struct Side {
+    /// The id and content of the list row.
+    listed: Option<(String, OpinionRow)>,
+    /// Retention removed the opinion, so its times are not known any more.
+    gone: bool,
+}
+
+async fn side<H: AppHost>(host: &H, deal_key: &str, author_did: &str) -> Result<Side, Response> {
+    let deal = DealRecord {
+        deal_key: deal_key.to_string(),
+        publisher_did: author_did.to_string(),
+        target: Target::Opinion,
+    };
+    let key_row_id = deal.key_row_id(Kind::Record);
+    let Some(key) = store::read::<H, KeyRow>(host, KEYS, &key_row_id).await? else {
+        return Ok(Side::default());
+    };
+    let row = store::read::<H, OpinionRow>(host, OPINIONS, &key.row_id).await?;
+    let gone = row.is_none() && key.removed_at_secs.is_some();
+    Ok(Side { listed: row.map(|row| (key.row_id, row)), gone })
+}
+
+/// The times of a deal as the window rules read them, with the two opinion rows
+/// that they come from.
+struct Loaded {
+    times: DealTimes,
+    sides: [Side; 2],
+}
+
+async fn load_sides<H: AppHost>(host: &H, deal_key: &str) -> Result<Option<Loaded>, Response> {
+    let Some(row) = store::read::<H, TimesRow>(host, DEAL_TIMES, deal_key).await? else {
+        return Ok(None);
+    };
+    let sides = [
+        side(host, deal_key, &row.quote_author_did).await?,
+        side(host, deal_key, &row.counterparty_did).await?,
+    ];
+    let party = |side: &Side, final_at| PartyTimes {
+        first_opinion_at: side.listed.as_ref().map(|(_, row)| row.first_received_at_secs),
+        final_at,
+    };
+    let times = DealTimes {
+        seen_at: row.seen_at_secs,
+        formed_at: row.formed_at_secs,
+        quote_author: party(&sides[0], row.quote_author_final_at_secs),
+        counterparty: party(&sides[1], row.counterparty_final_at_secs),
+    };
+    Ok(Some(Loaded { times, sides }))
+}
+
+/// The times of a deal, when the exchange saw it.
+pub(super) async fn load<H: AppHost>(
+    host: &H,
+    deal_key: &str,
+) -> Result<Option<DealTimes>, Response> {
+    Ok(load_sides(host, deal_key).await?.map(|loaded| loaded.times))
+}
+
+/// Stores from when each opinion of the deal is public. Every write that can
+/// change a time calls it, also when it changed nothing, so the next send heals
+/// a write that stopped before this.
+pub(super) async fn settle<H: AppHost>(host: &H, deal_key: &str) -> Result<(), Response> {
+    let Some(loaded) = load_sides(host, deal_key).await? else { return Ok(()) };
+    // Without one side's times the result could be later than the stored one,
+    // and a published opinion would close again.
+    if loaded.sides.iter().any(|side| side.gone) {
+        return Ok(());
+    }
+    let publish_at = loaded.times.resolution_end();
+    for (row_id, row) in loaded.sides.iter().filter_map(|side| side.listed.as_ref()) {
+        if row.taken_sealed == 0 && row.publish_at_secs != publish_at {
+            let patch = json!({ "publish_at_secs": publish_at });
+            store::patch(host, OPINIONS, row_id, &patch).await?;
+        }
+    }
+    Ok(())
 }

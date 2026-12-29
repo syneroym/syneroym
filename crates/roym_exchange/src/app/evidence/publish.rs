@@ -46,8 +46,9 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
         && key.record_id == opened.record_id
         && key.removed_at_secs.is_none()
     {
-        let receipt = store::receipt_of(host, &opened.record_id).await?;
-        return Ok(ReceiptOutput { receipt });
+        let receipt = store::receipt_of(host, &opened.record_id).await;
+        times::settle(host, &deal.deal_key).await?;
+        return Ok(ReceiptOutput { receipt: receipt? });
     }
     let view = checked(host, &opened, now).await?;
     check_standing(host, &opened, &view, stored.as_ref()).await?;
@@ -55,6 +56,7 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
     let noted =
         Noted { deal_key: &deal.deal_key, signer_did: &deal.publisher_did, proof: Some(&view) };
     times::note(host, &noted, now).await?;
+    let deal_key = deal.deal_key.clone();
     let write = Write {
         envelope: &input.envelope,
         subject_did: opened.payload.subject_did.clone(),
@@ -64,7 +66,9 @@ pub(crate) async fn publish<H: AppHost>(host: &H, input: WriteRecordInput) -> Re
         fields: Fields::evidence(&opened, &view),
         deal,
     };
-    Ok(ReceiptOutput { receipt: store::commit(host, write, now).await? })
+    let receipt = store::commit(host, write, now).await;
+    times::settle(host, &deal_key).await?;
+    Ok(ReceiptOutput { receipt: receipt? })
 }
 
 /// The checks of the record itself, and that one of the parties is here.
@@ -124,7 +128,7 @@ async fn take_room<H: AppHost>(
         limits::require_member(host, settings, publisher, now).await?;
     }
     if first {
-        limits::require_room(host).await?;
+        limits::require_room(host, rows::ROWS).await?;
     }
     limits::take_daily(host, publisher, now).await
 }
