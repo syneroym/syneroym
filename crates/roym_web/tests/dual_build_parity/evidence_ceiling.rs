@@ -62,6 +62,11 @@ pub(super) fn full_records(
     subject: Party,
     sequence: u32,
 ) -> [(&'static str, String); 3] {
+    records_of(&full_deal(publisher, subject, sequence))
+}
+
+/// A deal of the most commitments, with this node's exchange as its home.
+pub(super) fn full_deal(publisher: Party, subject: Party, sequence: u32) -> DealFixture {
     let owed: Vec<_> = (0..MAX_COMMITMENTS)
         .map(|n| {
             let giver = if n % 2 == 0 { DealRole::QuoteAuthor } else { DealRole::Counterparty };
@@ -69,8 +74,12 @@ pub(super) fn full_records(
         })
         .collect();
     let home = did_for_service(services::EXCHANGE.name);
-    let deal = DealFixture::between(publisher, subject, &home, &owed, sequence);
+    DealFixture::between(publisher, subject, &home, &owed, sequence)
+}
 
+/// The evidence of a deal about its counterparty, the answer to it and its
+/// withdrawal.
+pub(super) fn records_of(deal: &DealFixture) -> [(&'static str, String); 3] {
     let mut records = vec![deal.snapshot(40, &deal.all(CommitmentState::Failed))];
     records.extend((0..MAX_COMMITMENTS).map(|n| deal.confirm(n)));
     let eep_records = (0..8).map(|n| deal.returned_eep(n, true)).collect();
