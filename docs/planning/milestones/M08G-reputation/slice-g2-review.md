@@ -391,7 +391,7 @@ The limit is about 44 new ended deals a day. The plan writes it in the developer
 
 Plan reviewed at `4a9b21ab`. The code facts are from `main` at `1d2557f8`. This round checked P18 to P21, and the text that their fix changed.
 
-**Summary:** P18 to P21 are confirmed. 2 minor items (P22, P23) are new and open. No blocker and no major. My view: both fixes are a few lines, and they need no new plan review round. The code review can check them.
+**Summary:** P18 to P21 are confirmed. 2 minor items (P22, P23) are new. Both are fixed. No blocker and no major. My view: both fixes are a few lines, and they need no new plan review round. The code review can check them.
 
 ### Round 3 items: confirmed
 
@@ -412,7 +412,9 @@ Plan reviewed at `4a9b21ab`. The code facts are from `main` at `1d2557f8`. This 
 
 *Fix.* At the start of a run, when an owed send and a late watch both wait, give the call to them in turn. One value in the node state is enough. Change the sentence in D-G2-13. T18: runs with no time left at their end, with one due send and one late watch. Both get a call within two runs.
 
-*Status:* Open
+*Status:* Fixed (b75a710f)
+
+Taking turns was not enough alone. Today a send is marked owed only when a run made no call at all (`reputation_sends.rs:153`), and a status question is a call. So D-G2-13 now counts only send calls for this.
 
 #### P23 — minor — The 768 KiB limit does not bound the membership pairs
 
@@ -424,4 +426,6 @@ Plan reviewed at `4a9b21ab`. The code facts are from `main` at `1d2557f8`. This 
 
 *Fix.* Give the pairs of one author a size limit, for example 96 KiB. Leave a larger set out, in `opinion-state` and in the public read, and mark it, so that the reader does not show "no credential". Never refuse an opinion because of its pairs. T13 and T17 check the cut.
 
-*Status:* Open
+*Status:* Fixed (b75a710f)
+
+The limit is `MAX_AUTHOR_PAIRS_BYTES`, 96 KiB, and the answer names a person over it in `memberships_left_out`. It is in the shared helper, so it also holds for publishers of evidence (B5). The detail of P21 (`ended_at_secs` on a watch) is in D-G2-13 too.
