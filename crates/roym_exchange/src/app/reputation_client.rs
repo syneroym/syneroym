@@ -2,8 +2,14 @@
 //! deal's home exchange and keeps each one until the exchange signs for it.
 //! The other exchange's answers are never trusted without a check.
 
-use syneroym_app_host::AppHost;
-use syneroym_roym_core::admit;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use syneroym_app_host::{AppHost, types::proxy::ProxyError};
+use syneroym_roym_core::{
+    admit, envelope::Response, intent::MAX_SHOP_ADDRESS_LEN, person, services,
+};
+
+use super::{client_sources, remote_call};
 
 pub mod read;
 pub mod sends;
@@ -11,4 +17,44 @@ pub mod sends;
 /// A deal's home exchange is often this node, which is then asked in process.
 pub(in crate::app) async fn is_this_node<H: AppHost>(host: &H, exchange: &str) -> bool {
     admit::service_id(host).await == exchange
+}
+
+fn check_address(exchange: &str) -> Result<(), Response> {
+    if !person::is_did_key(exchange) || exchange.len() > MAX_SHOP_ADDRESS_LEN {
+        return Err(Response::invalid_params("exchange must be a did:key within the length limit"));
+    }
+    Ok(())
+}
+
+fn internal(error: serde_json::Error) -> Response {
+    Response::internal_error(error.to_string())
+}
+
+fn too_large() -> Response {
+    Response::invalid_params("the exchange answered more than this method may")
+        .with_data(json!({ "code": "evidence-answer-too-large" }))
+}
+
+/// One question to another node's exchange, with a limit on its answer.
+async fn ask<H: AppHost, O: DeserializeOwned>(
+    host: &H,
+    exchange: &str,
+    method: &str,
+    params: Value,
+    cap: usize,
+) -> Result<O, Response> {
+    let frame = json!({ "method": method, "params": params }).to_string();
+    let raw = remote_call::call_remote(host, exchange, services::EXCHANGE, &frame, true)
+        .await
+        .map_err(|e| unreachable(&e))?;
+    if raw.len() > cap {
+        return Err(too_large());
+    }
+    client_sources::remote_reply(&raw)
+}
+
+fn unreachable(error: &ProxyError) -> Response {
+    let reason = remote_call::unreachable_reason(error);
+    Response::internal_error(format!("the exchange could not be reached: {reason}"))
+        .with_data(json!({ "code": "source-unreachable", "reason": reason }))
 }

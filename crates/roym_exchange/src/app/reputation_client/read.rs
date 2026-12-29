@@ -5,13 +5,10 @@
 //! The counterparty sets carry no signatures, so they stay the exchange's own
 //! statement.
 
-use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
-use syneroym_app_host::{AppHost, types::proxy::ProxyError};
+use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
     envelope::Response,
-    intent::MAX_SHOP_ADDRESS_LEN,
     method::{
         Reply,
         exchange::reputation::{
@@ -21,21 +18,19 @@ use syneroym_roym_core::{
             ReadEvidenceInput, ReadEvidenceOutput,
         },
     },
-    person, services,
 };
 
 use super::{
     super::{
-        client_sources,
         evidence::{read, refused, sets},
-        remote_call, trust,
+        trust,
     },
-    is_this_node,
+    ask, check_address, internal, is_this_node, too_large,
 };
 
-mod check;
+pub(super) mod check;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// The largest answer of another exchange that is read. A page of records
 /// stays under it, also when its first record is a large one.
@@ -58,20 +53,13 @@ pub(crate) async fn read_evidence<H: AppHost>(
     Ok(check::checked(page, &input, &trusted, clock::now_secs()))
 }
 
-fn check_address(exchange: &str) -> Result<(), Response> {
-    if !person::is_did_key(exchange) || exchange.len() > MAX_SHOP_ADDRESS_LEN {
-        return Err(Response::invalid_params("exchange must be a did:key within the length limit"));
-    }
-    Ok(())
-}
-
 /// The page that the exchange holds, not yet checked.
 async fn page_of<H: AppHost>(host: &H, input: &ReadEvidenceInput) -> Reply<EvidenceOutput> {
     let asked = EvidenceInput {
         subject_did: input.subject_did.clone(),
         cursor: input.cursor.clone(),
         limit: None,
-        opinions_cursor: None,
+        opinions_cursor: input.opinions_cursor.clone(),
     };
     let page = if is_this_node(host, &input.exchange).await {
         read::evidence(host, asked).await?
@@ -79,42 +67,11 @@ async fn page_of<H: AppHost>(host: &H, input: &ReadEvidenceInput) -> Reply<Evide
         let params = serde_json::to_value(&asked).map_err(internal)?;
         ask(host, &input.exchange, "exchange.evidence", params, MAX_PAGE_ANSWER_BYTES).await?
     };
-    if page.records.len() > MAX_EVIDENCE_PAGE as usize {
+    let most = MAX_EVIDENCE_PAGE as usize;
+    if page.records.len() > most || page.opinions.len() > most {
         return Err(too_large());
     }
     Ok(page)
-}
-
-fn internal(error: serde_json::Error) -> Response {
-    Response::internal_error(error.to_string())
-}
-
-fn too_large() -> Response {
-    Response::invalid_params("the exchange answered more than this method may")
-        .with_data(json!({ "code": "evidence-answer-too-large" }))
-}
-
-async fn ask<H: AppHost, O: DeserializeOwned>(
-    host: &H,
-    exchange: &str,
-    method: &str,
-    params: Value,
-    cap: usize,
-) -> Reply<O> {
-    let frame = json!({ "method": method, "params": params }).to_string();
-    let raw = remote_call::call_remote(host, exchange, services::EXCHANGE, &frame, true)
-        .await
-        .map_err(|e| unreachable(&e))?;
-    if raw.len() > cap {
-        return Err(too_large());
-    }
-    client_sources::remote_reply(&raw)
-}
-
-fn unreachable(error: &ProxyError) -> Response {
-    let reason = remote_call::unreachable_reason(error);
-    Response::internal_error(format!("the exchange could not be reached: {reason}"))
-        .with_data(json!({ "code": "source-unreachable", "reason": reason }))
 }
 
 pub(crate) async fn read_counterparty_sets<H: AppHost>(

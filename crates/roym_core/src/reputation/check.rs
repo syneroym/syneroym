@@ -31,7 +31,8 @@ pub use final_proof::{
     OpenedFinalProof, OpenedStateRequest, check_final_proof, check_state_request, open_final_proof,
 };
 pub use opinion::{
-    OpenedOpinion, check_opinion, check_opinion_contents, check_revision, open_opinion,
+    OpenedOpinion, check_opinion, check_opinion_answer, check_opinion_contents,
+    check_opinion_withdrawal, check_revision, open_opinion,
 };
 pub use response::{
     OpenedResponse, check_newer_snapshot, check_response, check_response_records,

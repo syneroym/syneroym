@@ -1,6 +1,8 @@
 //! What a reader shows of an exchange's answer. The exchange here answers
 //! whatever the test tells it to, with records that carry real signatures.
 
+pub(in crate::app::reputation_client) mod opinions;
+
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};

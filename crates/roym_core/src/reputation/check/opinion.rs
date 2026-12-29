@@ -2,13 +2,17 @@
 
 use syneroym_signed_record::Envelope;
 
-use super::{Named, check_tie, open_record, proved_view};
+use super::{
+    Named, check_tie, closing::OpenedWithdrawal, open_record, proved_view, response::OpenedResponse,
+};
 use crate::{
     presentation::{self, PresentationView},
     record::{RECORD_OPINION, RECORD_STEP},
     reputation::{
         error::CheckError,
-        records::{MAX_OPINION_RATING, MAX_REPUTATION_TEXT_BYTES, OPINION_VERSION, OpinionPayload},
+        records::{
+            MAX_OPINION_RATING, MAX_REPUTATION_TEXT_BYTES, OPINION_VERSION, OpinionPayload, Target,
+        },
     },
 };
 
@@ -85,6 +89,43 @@ pub fn check_opinion_contents(
     let mut with_step = opened.payload.presentation.clone();
     with_step.records.push(step.clone());
     Ok(presentation::verify_presentation(&with_step, now)?)
+}
+
+/// An answer against the opinion it answers: the subject answers about the same
+/// deal, and names the author.
+pub fn check_opinion_answer(
+    answer: &OpenedResponse,
+    opinion: &OpenedOpinion,
+) -> Result<(), CheckError> {
+    let payload = &answer.payload;
+    if payload.target != Target::Opinion {
+        return Err(CheckError::RecordNotAllowed);
+    }
+    if answer.signer_did != opinion.payload.subject_did
+        || payload.author_did != opinion.author_did
+        || payload.agreement != opinion.payload.agreement
+    {
+        return Err(CheckError::NoSuchRecord);
+    }
+    Ok(())
+}
+
+/// A withdrawal against the opinion it takes back.
+pub fn check_opinion_withdrawal(
+    withdrawal: &OpenedWithdrawal,
+    opinion: &OpenedOpinion,
+) -> Result<(), CheckError> {
+    let payload = &withdrawal.payload;
+    if payload.target != Target::Opinion {
+        return Err(CheckError::RecordNotAllowed);
+    }
+    if withdrawal.signer_did != opinion.author_did
+        || payload.agreement != opinion.payload.agreement
+        || payload.subject_did != opinion.payload.subject_did
+    {
+        return Err(CheckError::NoSuchRecord);
+    }
+    Ok(())
 }
 
 /// A revision may raise a rating or keep it. No rating may only become the
