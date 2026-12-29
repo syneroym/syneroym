@@ -447,7 +447,7 @@ Reviewed at `7e3ca99f`. The fixes are in `ee7a5fab`, `d7cca804`, `3171941c` and 
 
 Reviewed at `b1d17d7c`. The base is `main` at `c08a1c6e`, which has part 1. This is [PR #468](https://github.com/syneroym/syneroym/pull/468): stages 3, 4 and 5 (steps S6 to S11). The review prompt named PR #467, but that one is part 1 and it is merged. The two code review rounds above are about part 1. All their findings are fixed. Line numbers are at `b1d17d7c`.
 
-**Counts: 0 blockers, 1 major, 3 minor.** All 4 were fixed after this round. No review checked the fixes yet.
+**Counts: 0 blockers, 1 major, 3 minor.** All 4 were fixed after this round. Round 2 of part 2 checked the fixes.
 
 ### What was checked and found correct
 
@@ -538,3 +538,32 @@ The RP doc says in "Deviations" (line 771) that "an open form keeps the text tha
 
 - `record-removed` and `record-failed-check` in `hi.ftl` use a masculine verb for all three words. "वापसी" is feminine, so that form needs "हटाई" and "हुई".
 - When the owner of the exchange cannot be checked, the publish form says nothing about it. The notice before **Accept** has a line for this case.
+
+## Code review round 2 of part 2 — Claude Opus 5.6 (Claude Code), 2026-12-29
+
+Reviewed at `b0b1f716`. The fixes are in `c90a3ecb`, `cc80c296`, `b51faec5` and `3e59b8e1`. This round checks R5 to R8, the other changed lines of those commits, and `b0b1f716`, which is one more fix outside the four items.
+
+**Counts: R5 to R8 are fixed. 0 new findings. 0 open.**
+
+### The four fixes
+
+- **R5: fixed.** The publish form says "It shows no price" only for a deal with no `eep-issue` and no `eep-return`. For the other deals both forms say that the amount and the holder become public. This is what ADR-0032 decision 5 says. "It shows no description" is true for each deal, because an EEP version has no description field. The form now names both people, and the answer form says that signed records go along. The spec and the RP doc say the same as the code. With the EEP check always false, 3 tests fail.
+- **R6: fixed.** The place of the answer form stays when a later search fails or finds no record, and a new drawing takes the open forms from the old one. Without the place, 2 tests fail. Without the forms of the old drawing, 1 test fails.
+- **R7: fixed.** A closed part is not drawn, also when its script arrives after the close. What was read is kept for the next opening. Each of the two checks has its own test, and that test fails without the check.
+- **R8: fixed.** A failed read keeps the cursor and shows the error beside the button. The button is off while it reads. When a failed read replaces the result, the new test fails.
+
+### The fix outside the four items
+
+`b0b1f716` shows **Look further** also when the part says that records of the other party were removed. This is correct: such a record cannot be tied to a deal, so the record of this deal can still be on a later page. The new test fails with the old order of the lines.
+
+### Tests, sizes and CI
+
+- Each fix was taken out in a copy of the Hub code, one at a time. Only the tests named above failed.
+- Three more cases, as temporary tests in the copy, all passed: the part is closed and opened again during the first read; it is closed during **Look further**; the deal is drawn again during a **Check again** whose search fails.
+- Local, on the branch: Hub `npm test` 1 374 tests passed in 133 files. `tsc`, `check-change-docs` and the planning reference check are clean.
+- Sizes of the built files in this checkout, with `gzip -9`: main script 107 437 bytes (limit 108 500) and `outcome_panel` 7 886. `status.md` had 107 433 and 7 871, from before the last fix. I did not build them again.
+- CI on `b0b1f716` ([run](https://github.com/syneroym/syneroym/actions/runs/52448323663)) was not finished when this was written. The lints job had passed. The Rust test jobs and the Playwright job, which has the demo, were still running. So the demo is not proven after the fixes yet.
+
+### Small gaps, no finding
+
+- The two small gaps of round 1 are still there: the Hindi form for "वापसी", and the publish form that says nothing when the owner of the exchange cannot be checked.
