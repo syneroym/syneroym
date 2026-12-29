@@ -442,3 +442,99 @@ Reviewed at `7e3ca99f`. The fixes are in `ee7a5fab`, `d7cca804`, `3171941c` and 
 ### Small gap, no finding
 
 - The test table in the text of PR #467 has the numbers from before the fixes (450 and 1 210).
+
+## Code review round 1 of part 2 — Claude Opus 5.6 (Claude Code), 2026-12-29
+
+Reviewed at `b1d17d7c`. The base is `main` at `c08a1c6e`, which has part 1. This is [PR #468](https://github.com/syneroym/syneroym/pull/468): stages 3, 4 and 5 (steps S6 to S11). The review prompt named PR #467, but that one is part 1 and it is merged. The two code review rounds above are about part 1. All their findings are fixed. Line numbers are at `b1d17d7c`.
+
+**Counts: 0 blockers, 1 major, 3 minor. 4 open (R5 to R8).**
+
+### What was checked and found correct
+
+- **The words of a record (D-G1c-6).** I compared `SUPPORT`, the three steps and the table of the whole record with the plan, row by row. They agree. A half, a version or a failure counts only for the party that signed it. A payment request is not a confirmation. A failed answer adds nothing.
+- **What the Hub trusts.** The publisher and the ids of an unchecked page only choose what to check. The node refuses a record whose signer, id or subject is not what the exchange said, so the record that the search finds is the right one. A record that is not checked shows no content.
+- **The state of the sends (D-G1c-5).** All codes of the two tables are there, and each has a test. The table of the earlier version agrees with the plan. A send that stopped with `receipt-pending` or `receipt-not-valid` never says "Not published".
+- **The buttons.** **Publish again**, **Withdraw** and **Answer** are off and on as the plan says, also after a withdrawal and after a removal by the owner of the exchange.
+- **`may_list`.** The boxes come only from the node. No TypeScript code decides what may be listed.
+- **The search and the list (D-G1c-7, D-G1c-8).** 5 pages, 20 ids, the second read of ids that were not reached, and the match by both own ids. The list notes a record sent twice, also on another page.
+- **Nothing is read before the part opens.** The deal panel gets one element and one button. The rest loads apart.
+- **Nothing outside the plan.** No Rust file changed. No wire method changed. In `agreement_panel.ts` and `messages.ts` nothing else changed.
+- **Texts.** Every new message is in `en.ftl` and in `hi.ftl`. The comment at `codeWord` is corrected.
+- **Change docs, backlog and demo.** The deviations are in the RP doc, which owns these rules. The two resolved rows moved, and the new rows are there. Story 96 proves publish, answer and withdrawal on two nodes, and it uses no fixed port.
+
+### Tests, sizes and CI
+
+- CI passed on `b1d17d7c` ([run](https://github.com/syneroym/syneroym/actions/runs/52347220017)): all six Rust test jobs, lints, 86 and 4 Playwright tests, and 26 demo tests. The Hub ran 1 362 tests in 133 files. This is the number in `status.md`.
+- The sizes in `status.md` match the built files in this checkout: main script 107 355 bytes and `outcome_panel` 7 684, with `gzip -9`. I did not build them again.
+- I ran the Hub tests (all 1 362 passed; only my temporary tests failed), `tsc` and `check-change-docs`. The four proofs below are temporary tests, which I deleted.
+
+### New findings
+
+#### R5 — major — The form says that no price becomes public, but an EEP shows its amount
+
+*Where:* [en.ftl:1709](../../../../crates/roym_web/ui/src/i18n/en.ftl#L1709) and [hi.ftl:1679](../../../../crates/roym_web/ui/src/i18n/hi.ftl#L1679) (`outcome-form-content`), [outcome_form.ts:37](../../../../crates/roym_web/ui/src/reputation/outcome_form.ts#L37), [en.ftl:1720](../../../../crates/roym_web/ui/src/i18n/en.ftl#L1720) (`outcome-answer-about`), [roym-integrated-experience-spec.md:864](../../../roym-integrated-experience-spec.md#L864).
+
+*Problem.* The form says: "It shows no price and no description." This is false for a deal with an EEP. The node puts the signed EEP versions of the deal into the record ([evidence.rs:36](../../../../crates/roym_transaction/src/app/outcome_ops/evidence.rs#L36), `evidence_groups`). An EEP version has no hidden fields: `face_value_minor`, `currency` and `holder_did` are plain ([eep.rs:126](../../../../crates/roym_core/src/eep.rs#L126)). ADR-0032 decision 5 says this, and it says that the face value of an `eep-issue` is the declared value of that commitment, and that of an `eep-return` is often the price of the other side.
+
+Two more places have the same cause:
+
+1. The answer form says only that the text is public. The node also adds signed records of the deal to the answer, EEP versions too ([response.rs:45](../../../../crates/roym_transaction/src/app/outcome_ops/response.rs#L45)).
+2. The integrated experience spec says that the form names "both people". No line of the form does.
+
+*Failure case.* Asha paid with an EEP of ₹5 000. She reads "It shows no price" and presses **Publish**. Now everyone can read the ₹5 000 and who holds the promise. She cannot undo it: a withdrawn record stays visible.
+
+*Fix.* Change `outcome-form-content` so that it is true for every deal, for example: "The record names both of you and says how each part of this deal ended. It shows no description." When `input.commitments` has an `eep-issue` or an `eep-return`, add a line: "This deal has a promise (EEP). Its amount and its holder become public." For any other deal, add "It shows no price." The answer form gets one line that signed records of the deal go with the text, and the same EEP line. Give the forms what they need through `OutcomeInput`, which has the kinds already. Test a deal with an EEP and one without, in both forms. Then the sentence in the spec is true, with the EEP added.
+
+*Status:* Open
+
+#### R6 — minor — A half-written answer is lost in two cases
+
+*Where:* [outcome_panel.ts:364](../../../../crates/roym_web/ui/src/reputation/outcome_panel.ts#L364) (`keepForms`), [outcome_panel.ts:386](../../../../crates/roym_web/ui/src/reputation/outcome_panel.ts#L386) (`renderOutcome`).
+
+*Problem.*
+
+1. `keepForms` moves the answer form into `.outcome-answer-slot`. That slot exists only when the other party's record is found. A failed read of the exchange does not make `load` fail: `search` turns it into `theirs: { state: "failed" }`. So the slot is not drawn, and the form is dropped.
+2. After an action in the same deal panel (for example a confirmation), the panel is drawn again at once, also with open work. `renderOutcome` then sets the new host before `draw` looks for open forms, so it never finds the old ones. This also drops an open publish form with its ticks.
+
+The RP doc says in "Deviations" (line 771) that "an open form keeps the text that the person typed" when a read fails. The test for it lets only `transaction.outcome` fail.
+
+*Failure case.* Bob writes a long answer. He presses **Check again**, and the exchange does not answer at that moment. His text is gone.
+
+*Proof.* Two temporary tests. In the first, `exchange.read-evidence` answers `source-unreachable` after **Check again**. In the second, `outcomeSlot` is drawn again. The text field is gone in both.
+
+*Fix.* For case 1, always draw the answer slot while an answer form is open, or keep the earlier `found` result when a later search fails and show the error beside it. For case 2, collect the open forms from the old host before `state.host` changes, and pass them to `draw`. A second redraw (`refresh`) follows the first one, so test both redraws. Test the two cases.
+
+*Status:* Open
+
+#### R7 — minor — A part that is closed while it reads opens again by itself
+
+*Where:* [outcome_slot.ts:47](../../../../crates/roym_web/ui/src/reputation/outcome_slot.ts#L47), [outcome_panel.ts:372](../../../../crates/roym_web/ui/src/reputation/outcome_panel.ts#L372).
+
+*Problem.* Closing removes the content and the id from `opened`. The read goes on, and its end calls `draw`, which fills the same element again. The same can happen when the script arrives after the close.
+
+*Failure case.* The exchange is slow. The person opens the part and closes it again. Some seconds later the whole part appears. `opened` says that it is closed, so the next press on the button "opens" it, and only the press after that closes it.
+
+*Proof.* A temporary test that holds `transaction.drive`, closes the part and then lets the call go: the closed element has 7 children, 0 expected.
+
+*Fix.* Tell the panel about the close, for example with a `closeOutcome(agreement)` that clears the host, so `draw` only keeps the result. In `load`, check `opened` again after the `import()`. Test the close during the read.
+
+*Status:* Open
+
+#### R8 — minor — **Look further** is gone after one failed read
+
+*Where:* [outcome_panel.ts:267](../../../../crates/roym_web/ui/src/reputation/outcome_panel.ts#L267), [outcome_panel.ts:281](../../../../crates/roym_web/ui/src/reputation/outcome_panel.ts#L281).
+
+*Problem.* A failed search replaces the `not-found` result, and with it the cursor. Then only the error line is drawn. The person must press **Check again**, which reads the first 5 pages again.
+
+*Failure case.* The other person has many records. The person is on page 15 and the exchange answers `rate-limited`. All earlier pages must be read again, and these calls use the same limit that was just reached. So the record is hard to reach on a busy exchange.
+
+*Proof.* A temporary test: after a `rate-limited` answer to **Look further**, the error line is there and the button is not.
+
+*Fix.* Keep the earlier `not-found` result when `lookFurther` fails, and show the error beside the button. Turn the button off while it reads. Test a failed read and then a good one from the same cursor.
+
+*Status:* Open
+
+### Small gaps, no finding
+
+- `record-removed` and `record-failed-check` in `hi.ftl` use a masculine verb for all three words. "वापसी" is feminine, so that form needs "हटाई" and "हुई".
+- When the owner of the exchange cannot be checked, the publish form says nothing about it. The notice before **Accept** has a line for this case.
