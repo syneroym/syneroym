@@ -64,11 +64,14 @@ function nameOf(did: string, answer: ExchangeAnswer | null): string {
   return `${answer.name} (${shortAddress(did)})`;
 }
 
+/// A line that names the exchange but could not say who runs it.
+function unknownOwnerLine(content: string): HTMLElement {
+  return text("p", content, "home-notice-where home-notice-unchecked");
+}
+
 function publishedLine(name: string, answer: ExchangeAnswer | null): HTMLElement {
-  if (!answer) return text("p", t("home-notice-unchecked", { name }), "home-notice-where");
-  if (!answer.issuer_did) {
-    return text("p", t("home-notice-no-owner", { name }), "home-notice-where");
-  }
+  if (!answer) return unknownOwnerLine(t("home-notice-unchecked", { name }));
+  if (!answer.issuer_did) return unknownOwnerLine(t("home-notice-no-owner", { name }));
   const owner = shortAddress(answer.issuer_did);
   const line = text("p", t("home-notice-where", { name, owner }), "home-notice-where");
   line.title = answer.issuer_did;

@@ -1,6 +1,6 @@
 // The open part of a deal panel: where this node's records stand, what the other
-// party published, and the forms that write. What it reads is kept outside the
-// page, so a redraw of the thread draws it again with no new call.
+// party published, the opinions and the forms that write. What it reads is kept
+// outside the page, so a redraw of the thread draws it again with no new call.
 
 import { errText, text } from "../dom";
 import { exchangeName } from "../exchanges/exchange_names";
@@ -9,14 +9,28 @@ import { codeWord, messageId, t } from "../i18n/i18n";
 import { call } from "../rpc";
 import { type ListState, newList, openList, renderList } from "./evidence_list";
 import { findRecord, type Search, type SearchInput } from "./find_record";
-import { button } from "./form_parts";
+import { button, toggleForm } from "./form_parts";
+import { canWriteFirst, type OpinionContext, opinionPart } from "./opinion_part";
 import { publishForm, withdrawForm } from "./outcome_form";
 import { isOpened, type OutcomeInput } from "./outcome_slot";
-import { earlierVersionWords, isOpen, readErrorWords, stateWords, writeWords } from "./outcome_words";
+import {
+  earlierVersionWords,
+  isOpen,
+  opinionReadErrorWords,
+  readErrorWords,
+  stateWords,
+  writeWords,
+} from "./outcome_words";
 import { recordCard } from "./record_card";
 import { kindWords } from "./record_words";
 import { answerForm } from "./response_form";
-import type { OutcomeKind, OutcomeStatus, OutcomeStatusOutput, OutcomeWriteOutput } from "./types";
+import type {
+  OutcomeKind,
+  OutcomeStatus,
+  OutcomeStatusOutput,
+  OutcomeWriteOutput,
+  ReadOpinionStateOutput,
+} from "./types";
 
 /// A search as the part shows it. `reading` and `error` belong to looking
 /// further from a search that has found nothing yet.
@@ -28,7 +42,11 @@ interface Loaded {
   status: OutcomeStatusOutput;
   /// This node's own record, when it has sent one.
   mine?: Read;
-  theirs: Read;
+  /// Absent for a deal with no home exchange, which nothing is searched for.
+  theirs?: Read;
+  /// Where the opinions stand at the exchange, and why the last read failed.
+  opinions?: ReadOpinionStateOutput;
+  opinionError?: string;
 }
 
 interface DealState {
@@ -65,17 +83,17 @@ async function search(input: SearchInput): Promise<Read> {
 
 /// What the two searches for this deal ask: this node's record about the other
 /// party, and theirs about this person.
-function searchInputs(input: OutcomeInput, status: OutcomeStatusOutput) {
+function searchInputs(input: OutcomeInput, status: OutcomeStatusOutput, home: string) {
   const evidence = status.records.find((row) => row.kind === "evidence");
   const mine: SearchInput | undefined = evidence && {
-    exchange: status.home_exchange,
+    exchange: home,
     subject: status.other_did,
     publisher: input.myDid,
     agreement: input.agreement,
     ownIds: [evidence.record_id, evidence.published_record_id ?? ""].filter(Boolean),
   };
   const theirs: SearchInput = {
-    exchange: status.home_exchange,
+    exchange: home,
     subject: input.myDid,
     publisher: status.other_did,
     agreement: input.agreement,
@@ -90,15 +108,35 @@ async function load(input: OutcomeInput): Promise<Loaded> {
   const status = await call<OutcomeStatusOutput>("transaction.outcome", {
     agreement: input.agreement,
   });
-  const asked = searchInputs(input, status);
+  const home = status.home_exchange;
+  if (!home) return { status };
+  const asked = searchInputs(input, status, home);
   const mine = asked.mine && (await search(asked.mine));
-  return { status, mine, theirs: await search(asked.theirs) };
+  const theirs = await search(asked.theirs);
+  return { status, mine, theirs, ...(await readOpinions(input.agreement, home)) };
+}
+
+async function readOpinions(
+  agreement: string,
+  home: string,
+): Promise<Pick<Loaded, "opinions" | "opinionError">> {
+  try {
+    const opinions = await call<ReadOpinionStateOutput>("exchange.read-opinion-state", {
+      agreement,
+      home_exchange: home,
+    });
+    return { opinions };
+  } catch (err) {
+    return { opinionError: opinionReadErrorWords(err) };
+  }
 }
 
 function reload(state: DealState): Promise<void> {
   state.loading ??= load(state.input)
     .then(
       (loaded) => {
+        // A failed read keeps what an earlier one said about the opinions.
+        if (loaded.opinionError) loaded.opinions = state.loaded?.opinions;
         state.loaded = loaded;
         state.error = undefined;
       },
@@ -142,7 +180,7 @@ function statusRow(loaded: Loaded, status: OutcomeStatus): HTMLElement {
   if (removed !== undefined) {
     const line = t("record-removed", { what: "record", date: formatUtcDate(removed) });
     box.appendChild(text("p", line, "outcome-removed"));
-  } else if (status.kind !== "withdrawal") {
+  } else if (!status.kind.endsWith("withdrawal")) {
     const earlier = earlierVersionWords(status);
     if (earlier) box.appendChild(text("p", earlier, "outcome-earlier"));
   }
@@ -173,15 +211,6 @@ function nameOf(input: OutcomeInput, id: string): string {
   return `${at + 1}. ${words}`;
 }
 
-/// Opens a form under the buttons, in place of any other. Pressing the button of
-/// the open form closes it.
-function toggleForm(slot: HTMLElement, kind: string, make: () => HTMLElement): void {
-  const open = slot.querySelector(".outcome-form");
-  const same = open?.classList.contains(kind);
-  open?.remove();
-  if (!same) slot.appendChild(make());
-}
-
 function onSent(state: DealState) {
   return (answer: OutcomeWriteOutput) => {
     state.leftOut = answer.left_out;
@@ -189,7 +218,25 @@ function onSent(state: DealState) {
   };
 }
 
-function publishButton(state: DealState, loaded: Loaded, slot: HTMLElement): HTMLButtonElement {
+function opinionContext(state: DealState, loaded: Loaded): OpinionContext {
+  return {
+    deal: state.input,
+    status: loaded.status,
+    read: loaded.opinions,
+    readError: loaded.opinionError,
+    busy: state.loading !== undefined,
+    onSent: onSent(state),
+    onDeleted: () => void refresh(state),
+    now: Math.floor(Date.now() / 1000),
+  };
+}
+
+function publishButton(
+  state: DealState,
+  loaded: Loaded,
+  home: string,
+  slot: HTMLElement,
+): HTMLButtonElement {
   const evidence = row(loaded, "evidence");
   const { status, mine } = loaded;
   const label = evidence ? t("outcome-publish-again") : t("outcome-publish");
@@ -197,13 +244,14 @@ function publishButton(state: DealState, loaded: Loaded, slot: HTMLElement): HTM
     toggleForm(slot, "outcome-publish-form", () =>
       publishForm({
         agreement: state.input.agreement,
-        homeExchange: status.home_exchange,
+        homeExchange: home,
         otherDid: status.other_did,
         commitments: state.input.commitments,
         mayList: status.may_list,
         nameOf: (id) => nameOf(state.input, id),
         previous: mine?.state === "found" ? mine.item.record : undefined,
         publishedId: evidence?.published_record_id,
+        opinionFirst: canWriteFirst(opinionContext(state, loaded)),
         onSent: onSent(state),
       }),
     );
@@ -245,13 +293,14 @@ function answerButton(state: DealState, loaded: Loaded, slot: HTMLElement): HTML
 }
 
 /// The buttons that write and read again, and the place where their forms open.
-function actions(state: DealState, loaded: Loaded): HTMLElement[] {
+function actions(state: DealState, loaded: Loaded, home: string): HTMLElement[] {
   const bar = document.createElement("div");
   bar.className = "outcome-actions";
   const slot = document.createElement("div");
   slot.className = "outcome-form-slot";
   const check = button(t("outcome-check-again"), "outcome-check", () => void refresh(state));
-  bar.append(publishButton(state, loaded, slot), ...withdrawButton(state, loaded, slot), check);
+  const publish = publishButton(state, loaded, home, slot);
+  bar.append(publish, ...withdrawButton(state, loaded, slot), check);
   if (state.loading) for (const el of bar.querySelectorAll("button")) el.disabled = true;
   const notes: HTMLElement[] = [];
   if (loaded.status.records.some(isOpen)) {
@@ -271,7 +320,8 @@ function describeIn(input: OutcomeInput) {
 /// the place it started from: the pages before it need not be read again.
 async function readFurther(state: DealState, loaded: Loaded, side: "mine" | "theirs") {
   const earlier = loaded[side];
-  const asked = searchInputs(state.input, loaded.status)[side];
+  const home = loaded.status.home_exchange;
+  const asked = home ? searchInputs(state.input, loaded.status, home)[side] : undefined;
   if (!asked || earlier?.state !== "not-found") return;
   loaded[side] = { ...earlier, reading: true, error: undefined };
   draw(state);
@@ -318,9 +368,9 @@ function missingLines(
   return [text("p", none, "outcome-not-found")];
 }
 
-function mySection(state: DealState, loaded: Loaded): HTMLElement[] {
+function mySection(state: DealState, loaded: Loaded, home: string): HTMLElement[] {
   const found = loaded.mine?.state === "found" ? loaded.mine.item : undefined;
-  const source = exchangeName(loaded.status.home_exchange);
+  const source = exchangeName(home);
   if (found) {
     return [
       text("h5", t("outcome-your-record")),
@@ -332,28 +382,28 @@ function mySection(state: DealState, loaded: Loaded): HTMLElement[] {
   return missingLines(state, loaded, "mine", none);
 }
 
-function theirSection(state: DealState, loaded: Loaded): HTMLElement[] {
+function theirSection(state: DealState, loaded: Loaded, home: string): HTMLElement[] {
   const slot = document.createElement("div");
   slot.className = "outcome-answer-slot";
   const head = text("h5", t("outcome-their-record"));
-  const found = loaded.theirs.state === "found" ? loaded.theirs.item : undefined;
+  const found = loaded.theirs?.state === "found" ? loaded.theirs.item : undefined;
   if (!found) {
     // The place stays, so an answer that the person is typing is not lost when
     // a later search fails or finds no record.
     return [head, ...missingLines(state, loaded, "theirs", t("outcome-none-of-theirs")), slot];
   }
-  const source = exchangeName(loaded.status.home_exchange);
+  const source = exchangeName(home);
   const card = recordCard(found, { source, describe: describeIn(state.input) });
   const answer = answerButton(state, loaded, slot);
   if (state.loading) answer.disabled = true;
   return [head, card, answer, slot];
 }
 
-function listSection(state: DealState, loaded: Loaded): HTMLElement[] {
+function listSection(state: DealState, loaded: Loaded, home: string): HTMLElement[] {
   const host = document.createElement("div");
   host.className = "evidence-list";
   const open = button(t("evidence-list-open"), "evidence-list-open", () => {
-    state.list ??= newList(loaded.status.home_exchange, loaded.status.other_did);
+    state.list ??= newList(home, loaded.status.other_did);
     if (state.list.open) {
       state.list.open = false;
       renderList(host, state.list);
@@ -383,19 +433,30 @@ function contents(state: DealState): HTMLElement[] {
   // A read that failed after an earlier one leaves what was read, and with it
   // any form that the person is typing in.
   out.push(...loaded.status.records.map((status) => statusRow(loaded, status)));
-  out.push(...leftOutNote(state.leftOut), ...actions(state, loaded));
-  out.push(...mySection(state, loaded), ...theirSection(state, loaded));
-  out.push(...listSection(state, loaded));
+  const opinions = opinionPart(opinionContext(state, loaded));
+  const home = loaded.status.home_exchange;
+  if (!home) return [...out, opinions];
+  out.push(...leftOutNote(state.leftOut), ...actions(state, loaded, home));
+  out.push(...mySection(state, loaded, home), ...theirSection(state, loaded, home));
+  out.push(opinions, ...listSection(state, loaded, home));
   return out;
+}
+
+/// The place where a form of this kind opens.
+function slotOf(form: Element): string {
+  if (form.classList.contains("outcome-response-form")) return ".outcome-answer-slot";
+  if (form.classList.contains("opinion-answer-form")) return ".opinion-answer-slot";
+  if ([...form.classList].some((name) => name.startsWith("opinion-"))) {
+    return ".opinion-form-slot";
+  }
+  return ".outcome-form-slot";
 }
 
 /// An open form holds what the person typed, so it moves to the new drawing.
 function keepForms(content: HTMLElement[], forms: Element[]): void {
-  for (const form of forms) {
-    const answering = form.classList.contains("outcome-response-form");
-    const slotClass = answering ? ".outcome-answer-slot" : ".outcome-form-slot";
-    content.find((el) => el.matches(slotClass))?.appendChild(form);
-  }
+  const drawn = document.createElement("div");
+  drawn.append(...content);
+  for (const form of forms) drawn.querySelector(slotOf(form))?.appendChild(form);
 }
 
 /// `from` is where the part was drawn last, which holds the open forms.

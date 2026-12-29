@@ -73,10 +73,12 @@ function stub(setup: Setup = {}) {
     records: setup.records ?? [],
     may_list: setup.may_list ?? [],
     refused: setup.refused,
+    opinion: {},
   });
   return stubRpc({
     "transaction.drive": () => ({}),
     "transaction.outcome": output,
+    "exchange.read-opinion-state": () => ({ state: "unknown" }),
     "exchange.read-evidence": (p) =>
       page((p.subject_did === AUTHOR ? setup.mine : setup.theirs) ?? []),
     "exchange.sources": () => ({ sources: [] }),
@@ -120,7 +122,9 @@ describe("the outcome part of a deal", () => {
   it("says that a deal with no exchange cannot be published", () => {
     const part = outcomeSlot({ ...INPUT, homeExchange: undefined });
     expect(part.textContent).toContain(t("outcome-no-exchange"));
-    expect(part.querySelector("button")).toBeNull();
+    expect(part.querySelector("button.outcome-open")).toBeNull();
+    // An opinion can still be kept on the node.
+    expect(part.querySelector("button.opinion-open")).not.toBeNull();
   });
 
   it("sends on what waits before it reads where the records stand", async () => {
@@ -182,6 +186,25 @@ describe("the outcome part of a deal", () => {
 });
 
 describe("publishing how a deal ended", () => {
+  it.each([
+    ["offers to write the opinion first", [], false],
+    ["says nothing to a person who wrote one", [status("opinion")], true],
+  ])("when a box is ticked, the form %s", async (_, records, silent) => {
+    stub({ may_list: ["c2"], records });
+    const part = await opened();
+    button(part, "publish").click();
+    const hint = () => part.querySelector<HTMLElement>(".outcome-form-opinion-first");
+
+    if (silent) {
+      expect(hint()).toBeNull();
+      return;
+    }
+    expect(hint()?.hidden).toBe(true);
+    part.querySelector<HTMLInputElement>(".outcome-boxes input")!.click();
+    expect(hint()?.hidden).toBe(false);
+    expect(hint()?.textContent).toBe(t("outcome-form-opinion-first"));
+  });
+
   it("shows a box for each commitment that may be listed and sends the ticked ids", async () => {
     const calls = stub({ may_list: ["c2"] });
     const part = await opened();
@@ -525,7 +548,7 @@ describe("reading where the records stand", () => {
         "transaction.outcome": () =>
           fail
             ? new RpcError(-32000, "node is busy", "Other")
-            : { home_exchange: HOME, other_did: AUTHOR, records: [], may_list: [] },
+            : { home_exchange: HOME, other_did: AUTHOR, records: [], may_list: [], opinion: {} },
       },
     });
     const part = await opened();

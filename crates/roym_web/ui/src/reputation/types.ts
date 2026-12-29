@@ -236,11 +236,13 @@ export interface OpinionPart {
 }
 
 export interface OutcomeStatusOutput {
-  home_exchange: string;
+  /// Absent for a deal with no home exchange.
+  home_exchange?: string;
   other_did: string;
   records: OutcomeStatus[];
   may_list: string[];
   refused?: string;
+  opinion: OpinionPart;
 }
 
 export interface OutcomeWriteOutput {
