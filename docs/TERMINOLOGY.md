@@ -269,14 +269,22 @@ neighbourhood.
   what the deal shows about each commitment, with no hidden field.
 - **Not received:** the list in an evidence record of commitments that the other
   party owed and the publisher says they did not get. It changes no deal state.
-- **Response:** the signed answer of the person an evidence record is about. It
-  is shown with that record.
+- **Opinion:** a signed text of one party of a deal about the other, with a
+  rating of 0, 1 or 2, or no rating. It goes to the deal's home exchange. It is
+  **sealed** (nobody can read it) until both parties could write, then
+  **revealed** to the two parties, then **published** for anyone.
+- **Final proof:** a signed record by which a party shows its home exchange that
+  the work of a deal ended. It starts the last 14 days to write an opinion.
+- **Deal watch:** what a node keeps about one of its deals to ask the home
+  exchange where the two opinions stand.
+- **Response:** the signed answer of the person an evidence record or an opinion
+  is about. It is shown with that record.
 - **Withdrawal:** a signed record by which a writer takes back an evidence
-  record. The record and the withdrawal both stay visible.
+  record or an opinion. The record and the withdrawal both stay visible.
 - **Exchange receipt:** the record that an exchange signs for each evidence
-  record, response or withdrawal that it accepts. It says when the exchange
-  received it. The writer gets it by sending the same record again, after the
-  exchange has signed it.
+  record, opinion, final proof, response or withdrawal that it accepts. It says
+  when the exchange received it. The writer gets it by sending the same record
+  again, after the exchange has signed it.
 - **`published_to`:** the client-half record of each exchange an intent was
   published to: one row per exchange with the published record id, publish
   time, whether it was withdrawn, and any pending or stopped withdrawal

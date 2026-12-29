@@ -1339,11 +1339,13 @@ Discovery uses a SynOrg's membership authority (`syneroym-roym-membership`) and 
 **Built today.** Trust evidence uses portable signed records and bilateral independent interaction receipts rather than public ratings or reputation scores. Commercial transactions generate signed agreement receipts and fulfilment receipts. Each party signs its own attestation without requiring a joint multi-party transaction.
 
 - **Coarse-Grained Satisfaction Signal:**
-  > **Envisioned.** Not built yet. Coarse-grained numerical satisfaction scoring (0=Poor, 1=Decent, 2=Great). Today Roym produces no public numerical ratings or scores.
+  An opinion about a deal can hold a rating of 0=Poor, 1=Decent or 2=Great. See **Opinions About a Deal** below.
+  > **Envisioned.** Not built yet. Numerical scores computed from ratings. Today each rating stands alone, and Roym computes no score.
   >
   > The system uses a low-resolution scale for reputation (such as 0=Poor, 1=Decent, 2=Great) to minimize mental effort and mathematical complexity.
 - **Cryptographic Tying & Bilateral Receipts:** Interaction agreements produce bilateral receipts (`AgreementReceiptPayload` and `FulfilmentReceiptPayload`). Each party signs and stores its own attestation in its own ledger without joint multi-party ceremonies.
-  > **Envisioned.** Not built yet. Satisfaction signals referencing interaction receipts. Today bilateral receipts record completed agreements and fulfilments without attached review signals.
+  An opinion carries the two halves of the agreement receipt of its deal.
+  > **Envisioned.** Not built yet. Labelling of feedback that has no receipt. Today every opinion at an exchange has one.
   >
   > To reduce unsolicited review spam, a verified satisfaction signal references a mutually signed interaction receipt. The system labels other feedback separately. Receipt tying does not prevent collusion, coercion, selective disclosure, or identity farming.
 - **Time-Decay:**
@@ -1355,6 +1357,7 @@ Discovery uses a SynOrg's membership authority (`syneroym-roym-membership`) and 
   >
   > The substrate runs continuous, low-compute aggregations. For example, it updates total user counts, moving averages, and short summary text across timeframes. This avoids running heavy LLM summarization on large blocks of raw text.
 - **Evidence About a Deal:** After a deal formed, each party can publish at the deal's home exchange a signed record about the other party: both receipt halves, what the signed records show about each commitment, and the commitments that the writer did not receive. The other party can answer it, and the writer can take it back. The record and the answer stay visible together. A person does this from the deal in the Roym Hub, and sees there every record that the home exchange holds about the other party. The reader's own node checks each signature. The exchange gives no score.
+- **Opinions About a Deal:** After a deal formed, each party can write at the deal's home exchange a signed opinion about the other: a text and, if the writer wants, a rating. Neither party can read the other's opinion before both could write. The two parties see the opinions first, and after some days anyone can read them. The other party can answer, and the writer can take the opinion back. A deal with no home exchange keeps the opinion on the writer's node. The Roym Hub does not show this yet.
 - **Portable Trust Evidence:** Trust evidence is not stored on a global public DHT. Listing owners and SynOrgs serve portable signed records (membership credentials, revocations, and bilateral receipts). Client applications preserve provenance and verify signatures against pinned group sources. A listing owner that hosts records does not guarantee that the set is complete.
   > **Envisioned.** Not built yet. Joint DHT reputation records and public reputation score distribution. Today trust evidence consists of individual signed records and receipts verified by the recipient.
   >
@@ -1420,7 +1423,7 @@ Roym is the only SynApp built so far. It combines exchange discovery, catalog li
   > Invoices can feed into an automated debt-clearing ledger or route through external payment gateways based on business configuration.
 - **Professional Guilds:** Professionals join private group chats with industry peers to share work, refer clients, and coordinate projects.
 - **Reputation Building:** Listing owners collect portable signed agreement receipts, fulfilment receipts, and SynOrg membership credentials that preserve provenance.
-  > **Envisioned.** Not built yet. Public feedback collection and review systems. Today trust evidence consists of cryptographic receipts and membership credentials.
+  > **Envisioned.** Not built yet. Review systems in the Hub and across exchanges. Today trust evidence consists of cryptographic receipts, membership credentials, and the evidence records and opinions at the home exchange of a deal.
   >
   > Listing owners collect portable, receipt-linked feedback and signed trust evidence that preserve provenance across hosts.
 
@@ -1522,6 +1525,7 @@ This appendix defines envisioned extensions to substrate and application contrac
 | **[FND-VER] Schema Migrations** | **Substrate Runtime** | Executes stateful `init()` and `migrate()` SQL DDL lifecycle hooks (`crates/sandbox_wasm/src/engine/lifecycle.rs`). |
 | **[P2P-DSC] Exchange Search** | **Roym Exchange** | Publishes signed offering records and resolves local listing owners via exchange queries (with one hop to friend exchanges) and deterministic client-side merging (`crates/roym_exchange`). |
 | **[P2P-REP] Bilateral Receipts** | **Roym Transaction** | Generates signed bilateral agreement and fulfilment receipts and renders credential trust summaries in Roym Hub (`crates/roym_core/src/transaction.rs`, `crates/roym_web/ui`). |
+| **[P2P-REP] Evidence and Opinions** | **Roym Exchange** | The home exchange of a deal keeps each party's evidence record and opinion, keeps an opinion sealed until both parties could write, and serves them for a reader to check (`crates/roym_exchange/src/app/evidence`). |
 | **[FND-OBS] Metrics Recording** | **Substrate Core** | Records in-memory metrics with `MemoryRecorder` and exposes them over HTTP `/metrics` (`crates/observability`). |
 | **[LFC-*] Deploy Rollback** | **Control Plane** | Rolls back configuration generations, asset bundles, and FDAE policies atomically upon deployment failure (`crates/control_plane`). |
 
@@ -1539,6 +1543,6 @@ This appendix defines envisioned extensions to substrate and application contrac
 > - **Resource Utilization Billing:** Tracking exact resource utilization to bill storefront owners (`[FND-OBS]`). Today metrics record in-memory operational counters without billing logs.
 > - **External Gateway Secret Integrations:** Dynamically fetching third-party shipping and fiat payment gateway API keys from the vault (`[FND-CFG]`). Today services retrieve internal service credentials only.
 > - **Mesh Matching Fabric:** Placing and resolving signed publications across a rendezvous-hashed leaf shard mesh (`[P2P-DSC]`). Today discovery uses direct queries to exchange SynOrgs, and each may pass a query one hop to its friend exchanges.
-> - **Peer Reputation Scoring:** Peer reputation scoring algorithms, time decay formulas, and rolling trust summaries (`[P2P-REP]`). Today trust is verified via signed SynOrg credentials and bilateral receipts.
+> - **Peer Reputation Scoring:** Peer reputation scoring algorithms, time decay formulas, and rolling trust summaries (`[P2P-REP]`). Today a reader checks signed SynOrg credentials, bilateral receipts, evidence records and opinions.
 > - **Automated Version Rollback:** Automated rollback of failed application version updates and SQLite filesystem snapshots (`[LFC-*]`). Today rollback is limited to control-plane deploy-time metadata.
 > - **Mobile Push Wakeups:** Waking suspended iOS or Android clients via out-of-band push (APN/FCM) to receive incoming quotes (`[EDG-MOB]`). Today the Hub is a web application running in a browser.

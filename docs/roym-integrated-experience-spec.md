@@ -836,8 +836,9 @@ The first release has **eleven card types**, and no others:
 
 ### Where opinions about a deal go
 
-A deal can name one exchange as its home exchange. Evidence records about the
-deal are published there, and the owner of that exchange can remove them. So
+A deal can name one exchange as its home exchange. Evidence records and
+opinions about the deal go there, and the owner of that exchange can remove
+them. So
 before the counterparty accepts, the Hub says this on the quote card, on a bid
 and on the "Agree as listed" panel:
 

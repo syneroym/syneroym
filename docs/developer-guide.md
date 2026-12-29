@@ -2033,7 +2033,10 @@ A deal can name one exchange as its **home exchange** (`terms.home_exchange`, th
 | `exchange.publish-evidence` | a verified caller | `{ envelope }`, an evidence record | `{ receipt }` |
 | `exchange.respond` | a verified caller | `{ envelope }`, a response signed by the subject | `{ receipt }` |
 | `exchange.withdraw` | a verified caller | `{ envelope }`, a withdrawal signed by the publisher | `{ receipt }` |
-| `exchange.evidence` | any caller | `{ subject_did, cursor?, limit? }` | `{ records, totals, memberships, next_cursor? }` |
+| `exchange.write-opinion` | a verified caller | `{ envelope }`, an opinion | `{ receipt }` |
+| `exchange.report-final` | a verified caller | `{ envelope }`, a final proof signed by one party | `{ receipt }` |
+| `exchange.opinion-state` | a verified caller | `{ request }`, a signed `opinion-state-request` | where the opinions of one deal stand |
+| `exchange.evidence` | any caller | `{ subject_did, cursor?, limit?, opinions_cursor? }` | `{ records, totals, next_cursor?, opinions, opinion_totals, next_opinions_cursor?, memberships, memberships_left_out? }` |
 | `exchange.counterparty-sets` | a verified caller | `{ dids }` | `{ sets: [{ did, counterparties, total, truncated }] }` |
 | `exchange.remove-signer` | the owner | `{ signer_dids }` | `{ marked, cleared, more }` |
 | `exchange.export-evidence` | the owner | `{ cursor? }` | `{ bundle, next_cursor? }` |
@@ -2053,13 +2056,45 @@ The person named by a write is the issuer of the envelope, not the caller. Sendi
 - Each commitment id in `not_received` must be one that the publisher can truthfully say they did not receive.
 - With the exchange setting `evidence_members_only` on (default off), the publisher must be a member of one of the exchange's authorities. `exchange.set-settings` keeps the stored value when the field is left out.
 
+`exchange.respond` and `exchange.withdraw` also take a response to an opinion and a withdrawal of one (`target` is `opinion`). An answer to an opinion holds text only, and the exchange takes it from the reveal on.
+
 **Reading.** `exchange.evidence` answers 20 records by default and at most 50, newest first by the time the exchange first received each record, and at most 768 KiB. A new version of a record does not move it. Each item has the record, its response and its withdrawal. `totals` counts the subject's records, the withdrawn ones and the ones with a `not_received` entry. `memberships` has the publishers' membership status from the exchange's authorities; a reader judges it against its own trusted authorities. The exchange does not say that a record is true: a reader checks every signed part. `exchange.counterparty-sets` takes at most 20 DIDs and answers at most 100 counterparties for each.
 
 **Limits.** One signer can write 20 records a day, and an exchange takes 2 000 a day in all. It holds at most 50 000 evidence records. A record is removed `retention_secs` after the exchange first received it, together with its response and withdrawal; the same deal and publisher cannot publish there again. Every verified call from another node also counts in the caller's limit of 600 an hour.
 
 **Removing a flood.** `exchange.remove-signer` takes at most 100 DIDs. It removes every record that each signer wrote at this exchange, and that signer cannot write there again. The read still shows the place of each removed record and response, with `removed_at_secs` and no text, so a reader sees that the owner removed it. One call clears at most 200 records and starts no record after 2 seconds; while `more` is true, the exchange's timed work (`exchange.drive`) clears the rest. `totals` can count a removed record until it is cleared. There is no undo.
 
-**Backup.** Evidence records are not part of `exchange.export`. `exchange.export-evidence` answers signed parts of at most 512 KiB; call it again with `cursor` set to `next_cursor` until there is none. `exchange.import-evidence` takes one part, and skips records whose deal and publisher this node already holds in another state. It also skips the text of each record, response and withdrawal signed by a signer whom the owner removed with `exchange.remove-signer`, so an older part does not bring back a deleted text. `roymctl roym backup create` and `restore-data` do both. The Hub's Backup screen does not hold evidence records. Records restored on a new node still name the old home exchange, so a reader does not accept them as belonging to the new one.
+`opinions` are the published opinions about the subject, with their own cursor and totals. When one of the two cursors is given, only that list goes on. A person whose membership records are over 96 KiB is named in `memberships_left_out` and gets none.
+
+**Backup.** Evidence records and opinions are not part of `exchange.export`. `exchange.export-evidence` answers signed parts of at most 512 KiB; call it again with `cursor` set to `next_cursor` until there is none. `exchange.import-evidence` takes one part, and skips records whose deal and publisher this node already holds in another state. It also skips the text of each record, response and withdrawal signed by a signer whom the owner removed with `exchange.remove-signer`, so an older part does not bring back a deleted text. `roymctl roym backup create` and `restore-data` do both. The Hub's Backup screen does not hold evidence records. Records restored on a new node still name the old home exchange, so a reader does not accept them as belonging to the new one.
+
+**Opinions.** An opinion is what one party of a deal thinks of the other: a text, and a rating of `0`, `1` or `2` (higher is better) or no rating. It can name one work step of the deal. It needs both receipt halves, and it can carry the progress report.
+
+An opinion has three states at the home exchange:
+
+| State | Who can read it | It ends |
+| --- | --- | --- |
+| `sealed` | nobody | when both parties wrote, or when the time of the party who did not write ends |
+| `revealed` | the two parties | 7 days after the reveal, or after the first final proof when that is later |
+| `published` | anyone, with `exchange.evidence` | when retention removes it |
+
+The exchange takes a party's first opinion until 14 days after it received the first final proof from that party, or from the writer of the progress report, and never later than 365 days after the deal formed or reached the exchange. A new version is taken until publication. From the reveal on, a new version cannot lower the rating, and readers also see the version that stood at the reveal. A **final proof** is a signed record that shows the complete progress report of a deal. The exchange keeps only its times.
+
+`exchange.opinion-state` answers one party of the deal. The request is signed by that party, names the exchange and the caller, and is valid for 5 minutes. Before the reveal the answer says that the other party wrote, and not what. A person who is not a party gets `unknown`, as for a deal that the exchange does not hold.
+
+**The opinions of this node.** These are methods for the owner of the node, except where the table says otherwise.
+
+| Method | Input | What it does |
+| --- | --- | --- |
+| `transaction.write-opinion` | `{ agreement, rating?, text, step? }` | signs an opinion, or a new version of it, and queues it. `step` is the record id of a work step. For a deal with no home exchange the node keeps it, in the state `kept` |
+| `transaction.delete-opinion` | `{ agreement }` | deletes a `kept` opinion |
+| `exchange.read-opinion-state` | `{ agreement, home_exchange }` | asks the home exchange, checks each opinion, and keeps the answer in the watch of the deal |
+| `exchange.deal-watches` | `{ agreements }`, at most 100 | what this node knows about the watched deals |
+| `exchange.watch-deals` | `{ deals }`, at most 100 | only `transaction` of the same node calls it: watches ended deals |
+
+`transaction.respond` and `transaction.withdraw` take `target` `opinion`. A withdrawal waits while the opinion is on its way.
+
+**Final proofs.** `transaction.drive` watches every ended deal that has a home exchange, at most 100 in one run, in turns. `exchange.drive` asks the home exchange about each watched deal: first within a day, then daily while a final proof set the window or for the first 14 days, and then weekly, until the time to write ends. When the other party wrote and this node's own time has no end yet, `transaction` signs a final proof, at most 5 in one run. So the other party learns that the work ended. `exchange.drive` makes at most 2 calls in one run for sends and questions together, which is about 2 880 a day. Each watched deal takes up to 21 days of daily questions, so about 44 new ended deals a day fill that schedule. More than that makes the questions late, but a person who opens the deal asks at once.
 
 **Publishing from a deal.** These are methods of `transaction`, for the owner of the node. Each one signs a record for the deal's home exchange and queues it. `agreement` is the id of the quote record.
 
@@ -2069,16 +2104,17 @@ The person named by a write is the issuer of the envelope, not the caller. Sendi
 | `transaction.respond` | `{ agreement, target, author_did, text, records?, declines? }` | a response to what `author_did` published about this deal |
 | `transaction.withdraw` | `{ agreement, target, label }` | a withdrawal of what this node published about this deal |
 
-`target` is `evidence`; `opinion` is refused until opinions exist. `label` is `settled-otherwise`, `forgiven` or `complaint-withdrawn`. Each answers `{ record_id, left_out, state }`. `state` is `not-queued`, `waiting`, `accepted` or `stopped`. One record of each kind for one deal can be open (`not-queued` or `waiting`) at a time. `transaction.withdraw` also waits for the evidence record of the deal: while that one is open it answers `outcome-in-progress`, because a withdrawal that reached the exchange first would be refused for good.
+`target` is `evidence` or `opinion`. For `opinion`, `records` and `declines` are refused. `label` is `settled-otherwise`, `forgiven` or `complaint-withdrawn`. Each answers `{ record_id, left_out, state }`. `state` is `not-queued`, `waiting`, `accepted` or `stopped`. One record of each kind for one deal can be open (`not-queued` or `waiting`) at a time. `transaction.withdraw` also waits for the evidence record of the deal: while that one is open it answers `outcome-in-progress`, because a withdrawal that reached the exchange first would be refused for good.
 
 **Reading where the records stand.** `transaction.outcome { agreement }` is a read for the owner of the node. It signs nothing, so it also works when the node can no longer sign. It answers:
 
 - `home_exchange`, and `other_did`, the other party of the deal;
-- `records`: at most one row for each kind (`evidence`, `response`, `withdrawal`), with `kind`, `state`, `record_id`, `code`, `published_record_id`, `already_withdrawn` and `updated_at_secs`, and no signed text. `published_record_id` is the version that the exchange holds, as far as this node knows. It can be older than `record_id`;
+- `records`: at most one row for each kind (`evidence`, `response`, `withdrawal`, `opinion`, `opinion-response`, `opinion-withdrawal`, `final-proof`), with `kind`, `state`, `record_id`, `code`, `published_record_id`, `already_withdrawn` and `updated_at_secs`, and no signed text. `published_record_id` is the version that the exchange holds, as far as this node knows. It can be older than `record_id`;
 - `may_list`: the commitments that an evidence record made now may list as not received;
-- `refused`: why a record made now would be refused, when it would be.
+- `refused`: why a record made now would be refused, when it would be;
+- `opinion`: `words` (the rating, text and step that this node signed last), `first_write_until_secs` (14 days after the report that the work ended, when the node holds one) and `refused`.
 
-Like `publish-outcome`, it refuses with `deal-not-formed` and `no-home-exchange`.
+It refuses with `deal-not-formed`. For a deal with no home exchange it leaves `home_exchange` out, and `refused` is `no-home-exchange`. The other outcome methods of an evidence record refuse such a deal.
 
 The node chooses the records that go in. For each commitment this is the receiver's confirmation, or else the giver's claim, and the signed failure when there is one. `publish-outcome` adds the newest progress report that this node holds. The party that wrote the quote must have one. It also adds the EEP versions of the deal, with each demand and its decline. A demand with no decline goes in only for the EEP holder, and only while it is unanswered. `respond` takes `records` (at most 16 record ids) in place of the node's own choice, and `declines` names demands whose decline goes in. `left_out` names every record that did not go in. When a record would be too large (64 KiB) or hold more than 8 EEP records, EEP records leave first, then claims, then confirmations. The node runs the same checks as the exchange before it signs.
 
@@ -2113,11 +2149,11 @@ The outcome methods can be refused with these codes, with a `-32602` error, and 
 | `outcome-in-progress` | a record of this kind for this deal is still on its way; for `transaction.withdraw`, also while the evidence record is |
 | `outcome-too-large` | too large, also with everything left out that can be left out |
 | `too-many-records` | more named records than a response holds |
-| `record-not-allowed` | `target` is `opinion` |
+| `record-not-allowed` | an answer to an opinion that names records or declines, or `delete-opinion` for an opinion that is not `kept` |
 | `not-a-party` | `author_did` is not the other party of the deal |
 | `no-such-record` | a named record or decline that this node does not hold |
 
-The export of `transaction` has an `outcomes` section, which holds no signed text. After an import, a record that was still waiting is `stopped` with `send-lost`.
+The export of `transaction` has an `outcomes` section, which holds no signed text. After an import, a record that was still waiting is `stopped` with `send-lost`. A final proof that was waiting is watched again, and a `kept` opinion stays.
 
 **Refusals.** A refusal is JSON-RPC error `-32602` with `data.code`.
 
@@ -2151,6 +2187,11 @@ The export of `transaction` has an `outcomes` section, which holds no signed tex
 | `bad-cursor` | `export-evidence` with a `cursor` that this exchange did not give |
 | `bundle-refused` | `import-evidence` with a part that is damaged, belongs to another owner, or does not hold evidence rows that fit together |
 | `bundle-version` | `import-evidence` with a part of another schema version |
+| `window-closed` | the time to write the first opinion ended |
+| `rating-lowered` | a new version of a revealed opinion with a lower rating |
+| `opinion-published` | a new version of a published opinion |
+| `agreement-unknown` | a final proof of a deal that this exchange has nothing about |
+| `request-expired` | an `opinion-state-request` that is older than 5 minutes |
 | `receipt-pending` | the record is stored and its receipt is not signed yet; send the same envelope again |
 | `signing-not-enrolled`, `signing-certificate-expired`, `signing-certificate-stale`, `receipt-not-signed` | the exchange cannot sign a receipt, so it stored nothing; send again later |
 | `retry-later` | another write got in between; send the same envelope again |
