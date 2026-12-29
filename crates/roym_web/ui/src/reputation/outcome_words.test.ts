@@ -3,6 +3,7 @@ import { t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import {
   earlierVersionWords,
+  opinionReadErrorWords,
   readErrorWords,
   sendWords,
   stateWords,
@@ -93,8 +94,8 @@ describe("where a record stands", () => {
     ["evidence", "outcome-published"],
     ["response", "outcome-answer-published"],
     ["withdrawal", "outcome-taken-back"],
-    ["opinion", "outcome-published"],
-    ["opinion-response", "outcome-answer-published"],
+    ["opinion", "outcome-opinion-taken"],
+    ["opinion-response", "outcome-opinion-answer-taken"],
     ["opinion-withdrawal", "outcome-taken-back"],
     ["final-proof", "outcome-final-proof-taken"],
   ] as const)("says that an accepted %s is in place", (kind, key) => {
@@ -173,5 +174,73 @@ describe("whether the version before is still public", () => {
     expect(earlierVersionWords(row("waiting"))).toBeUndefined();
     expect(earlierVersionWords(row("waiting", { published_record_id: "record-new" }))).toBeUndefined();
     expect(replaced("accepted")).toBeUndefined();
+  });
+});
+
+// What the home exchange can refuse an opinion, a report that the work ended or
+// a question about them with.
+const OPINION_REFUSALS = [
+  "record-refused",
+  "record-not-allowed",
+  "record-count",
+  "signer-removed",
+  "agreement-not-proved",
+  "agreement-unknown",
+  "not-a-party",
+  "not-home-exchange",
+  "no-publication-here",
+  "disclosure-not-allowed",
+  "quote-not-allowed",
+  "snapshot-missing",
+  "snapshot-incomplete",
+  "snapshot-not-writer",
+  "already-removed",
+  "withdrawn",
+  "not-latest",
+  "superseded",
+  "older-record",
+  "opinion-published",
+  "window-closed",
+  "rating-lowered",
+  "members-only",
+  "store-full",
+  "rate-limited",
+  "request-expired",
+];
+
+describe("the words for a refused opinion", () => {
+  it.each(OPINION_REFUSALS)("has its own words for %s", (code) => {
+    expect(sendWords(code, "opinion")).not.toBe(t("outcome-send-other", { code }));
+  });
+
+  it("uses the words for an opinion where those for a record would be wrong", () => {
+    expect(sendWords("withdrawn", "opinion")).toBe(t("outcome-send-opinion-withdrawn"));
+    expect(sendWords("withdrawn", "evidence")).toBe(t("outcome-send-withdrawn"));
+    expect(sendWords("already-removed", "opinion")).toBe(
+      t("outcome-send-opinion-already-removed"),
+    );
+  });
+
+  it.each([
+    ["rating-lowered", "outcome-refused-rating-lowered"],
+    ["window-closed", "outcome-refused-window-closed"],
+    ["opinion-published", "outcome-refused-opinion-published"],
+    ["withdrawn", "outcome-refused-withdrawn"],
+    ["no-home-exchange", "outcome-refused-no-home"],
+    ["agreement-not-proved", "outcome-refused-proof"],
+  ])("words a write that the node refuses with %s", (code, key) => {
+    expect(writeWords(code)).toBe(t(key));
+  });
+
+  it("says why the exchange refused a question about the opinions", () => {
+    const refused = (code: string) => new RpcError(-32000, "refused", "Other", { code });
+    expect(opinionReadErrorWords(refused("not-a-party"))).toBe(t("outcome-send-not-a-party"));
+    expect(opinionReadErrorWords(refused("signing-not-enrolled"))).toBe(
+      t("opinion-read-cannot-sign"),
+    );
+    expect(opinionReadErrorWords(refused("rate-limited"))).toBe(t("record-read-busy"));
+    expect(opinionReadErrorWords(refused("source-unreachable"))).toBe(
+      t("outcome-send-unreachable"),
+    );
   });
 });

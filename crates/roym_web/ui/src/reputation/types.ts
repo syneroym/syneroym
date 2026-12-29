@@ -121,10 +121,83 @@ export interface ReadEvidenceItem {
   withdrawal?: ReadAttached<WithdrawalLabel>;
 }
 
+export interface OpinionTotals {
+  opinions: number;
+  withdrawn: number;
+  rated_0: number;
+  rated_1: number;
+  rated_2: number;
+  unrated: number;
+}
+
+export type WritingLabel =
+  | { kind: "before-work-ended" }
+  | { kind: "after-work-ended"; days: number };
+
+export interface ReadOpinion {
+  rating?: number | null;
+  text: LocalText;
+  view: PresentationView;
+}
+
+/// The version that stood when both parties could first read the opinion.
+export interface ReadEarlierOpinion {
+  record_id: string;
+  received_at_secs: number;
+  state: CheckState;
+  code?: string;
+  content?: ReadOpinion;
+}
+
+export interface ReadOpinionItem {
+  record_id: string;
+  author_did: string;
+  received_at_secs: number;
+  first_received_at_secs: number;
+  removed_at_secs?: number;
+  state: CheckState;
+  code?: string;
+  membership?: MembershipLabel;
+  label?: WritingLabel;
+  opinion?: ReadOpinion;
+  first?: ReadEarlierOpinion;
+  response?: ReadAttached<{ text: LocalText }>;
+  withdrawal?: ReadAttached<WithdrawalLabel>;
+}
+
 export interface ReadEvidenceOutput {
   records: ReadEvidenceItem[];
   totals: EvidenceTotals;
   next_cursor?: string;
+  opinions?: ReadOpinionItem[];
+  opinion_totals?: OpinionTotals;
+  next_opinions_cursor?: string;
+}
+
+export type OpinionState = "unknown" | "sealed" | "revealed" | "published";
+
+/// Where the opinions of one deal stand, without any of their text.
+export interface OpinionStanding {
+  state: OpinionState;
+  other_wrote?: boolean;
+  other_withdrew_sealed?: boolean;
+  other_removed_sealed?: boolean;
+  window_ends_at_secs?: number;
+  window_set_by?: "final-proof" | "cap";
+  reveal_at_secs?: number;
+  publish_at_secs?: number;
+  publish_may_move_earlier?: boolean;
+}
+
+export interface ReadOpinionStateOutput extends OpinionStanding {
+  mine?: ReadOpinionItem;
+  theirs?: ReadOpinionItem;
+}
+
+export interface DealWatch {
+  agreement: string;
+  home_exchange: string;
+  standing?: OpinionStanding;
 }
 
 export type OutcomeKind =
@@ -135,7 +208,8 @@ export type OutcomeKind =
   | "opinion-response"
   | "opinion-withdrawal"
   | "final-proof";
-export type OutcomeState = "not-queued" | "waiting" | "accepted" | "stopped";
+/// `kept` is an opinion about a deal with no home exchange, which only this node has.
+export type OutcomeState = "not-queued" | "waiting" | "accepted" | "stopped" | "kept";
 
 export interface OutcomeStatus {
   kind: OutcomeKind;
@@ -145,6 +219,20 @@ export interface OutcomeStatus {
   published_record_id?: string | null;
   already_withdrawn: boolean;
   updated_at_secs: number;
+}
+
+/// The words that this person wrote in an opinion.
+export interface OpinionWords {
+  rating?: number | null;
+  text: LocalText;
+  step?: string;
+}
+
+export interface OpinionPart {
+  words?: OpinionWords;
+  /// Until when a first opinion is taken when the other party wrote nothing.
+  first_write_until_secs?: number;
+  refused?: string;
 }
 
 export interface OutcomeStatusOutput {

@@ -6,6 +6,8 @@ import { stubRpc } from "../testing/stub-rpc";
 import { setTargetsForTest } from "../translation/translation";
 import { renderResults } from "./results_list";
 import { drawWantText } from "../wants/want_text";
+import { opinionCard } from "../reputation/opinion_card";
+import { opinionItem } from "../testing/opinion";
 import {
   answerFor,
   checkFor,
@@ -233,6 +235,51 @@ describe("the want display hook point", () => {
     const host = wantHost();
     const label = host.querySelector(".record-text-translate")?.textContent ?? "";
     expect(label).toContain("अनुवाद");
+    expect(label).toBe(t("translation-translate-button", { language: "हिन्दी" }));
+  });
+});
+
+describe("the opinion display hook point", () => {
+  function opinionHost(): HTMLElement {
+    return opinionCard(opinionItem({ text: "Came on time." }), {
+      title: "",
+      source: "Guild",
+    });
+  }
+
+  it("draws no translate action when the node has no engine", () => {
+    setTargetsForTest([]);
+    expect(opinionHost().querySelector(".record-text-translate")).toBeNull();
+  });
+
+  it("sends the signed words with the exact params", async () => {
+    let sent: unknown;
+    stubRpc({
+      "translation.translate": (params) => {
+        sent = params;
+        return translationReply(["समय"]);
+      },
+    });
+    opinionHost().querySelector<HTMLButtonElement>(".record-text-translate")!.click();
+    await vi.waitFor(() => expect(sent).toBeDefined());
+    expect(sent).toEqual({ texts: ["Came on time."], target_lang: "hi", source_lang: "en" });
+  });
+
+  it("keeps the original when the engine answers unavailable", async () => {
+    stubRpc({
+      "translation.translate": () =>
+        new RpcError(-32020, "unavailable", "Other", { kind: "unavailable" }),
+    });
+    const host = opinionHost();
+    host.querySelector<HTMLButtonElement>(".record-text-translate")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".record-text-error")?.textContent).not.toBe(""),
+    );
+    expect(host.textContent).toContain("Came on time.");
+  });
+
+  it("draws the action label in Hindi", () => {
+    const label = opinionHost().querySelector(".record-text-translate")?.textContent ?? "";
     expect(label).toBe(t("translation-translate-button", { language: "हिन्दी" }));
   });
 });
