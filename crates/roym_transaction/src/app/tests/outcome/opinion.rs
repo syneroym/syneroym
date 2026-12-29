@@ -17,7 +17,7 @@ use super::{DONE, Rig, code_of, half};
 use crate::app::{
     OUTCOMES, STEPS, SendState, get_row,
     outcome_ops::{
-        self, DeleteOpinionInput, OutcomeOutput, WriteOpinionInput,
+        self, DeleteOpinionInput, OutcomeOutput, OutcomeStatusInput, WriteOpinionInput,
         state::{OutcomeKind, OutcomeRow, OutcomeState, row_id},
     },
     put_row,
@@ -82,8 +82,7 @@ async fn an_opinion_shows_the_deal_and_its_words_are_kept() {
     let shown: Vec<String> =
         payload.presentation.records[2..].iter().map(|r| record_id_of(r)).collect();
     assert_eq!(shown, [snapshot]);
-    let words = row(&rig, OutcomeKind::Opinion).await.unwrap().words.unwrap();
-    assert_eq!((words.rating, words.text), (Some(1), english("On time.")));
+    assert_eq!(shown_words(&rig).await, (Some(1), english("On time.")));
 }
 
 #[tokio::test]
@@ -107,6 +106,36 @@ async fn a_second_version_waits_for_the_first_and_replaces_it() {
 
     let supersedes = Envelope::from_json(&rig.last_sent()).unwrap().supersedes;
     assert_eq!(supersedes, Some(first.record_id));
+}
+
+#[tokio::test]
+async fn a_refused_correction_leaves_the_words_that_the_exchange_holds() {
+    let rig = rig().await;
+    let first = write(&rig, input(&rig, Some(2))).await.unwrap();
+    accept(&rig, &first.record_id).await;
+    let revenge = WriteOpinionInput { text: english("Revenge."), ..input(&rig, Some(0)) };
+    let second = write(&rig, revenge).await.unwrap();
+    assert_eq!(shown_words(&rig).await, (Some(2), english("On time.")), "while it waits");
+    rig.answer_about(&second.record_id, |send| {
+        send.state = reputation::SendState::Stopped;
+        send.code = Some("rating-lowered".to_string());
+    });
+    let mut warnings = Vec::new();
+
+    outcome_ops::state::sync(&rig.fix.host, &mut warnings).await;
+
+    assert_eq!(shown_words(&rig).await, (Some(2), english("On time.")));
+    let held = row(&rig, OutcomeKind::Opinion).await.unwrap();
+    assert_eq!(held.latest_record_id, Some(first.record_id));
+    assert_eq!(held.new_words.expect("the refused words").rating, Some(0));
+}
+
+/// The words that the status of the deal shows.
+async fn shown_words(rig: &Rig) -> (Option<u8>, LocalText) {
+    let input = OutcomeStatusInput { agreement: rig.deal.agreement.clone() };
+    let status = outcome_ops::outcome(&rig.fix.host, input).await.unwrap();
+    let words = status.opinion.words.expect("words");
+    (words.rating, words.text)
 }
 
 #[tokio::test]

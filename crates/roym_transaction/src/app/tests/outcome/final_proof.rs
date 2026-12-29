@@ -275,6 +275,7 @@ async fn more_ended_deals_than_one_run_takes_all_get_their_turn() {
             latest_record_id: None,
             updated_at_secs: 1,
             words: None,
+            new_words: None,
         };
         let id = row_id(&row.agreement, row.kind);
         put_row(&node.rig.fix.host, OUTCOMES, &id, &row).await.unwrap();

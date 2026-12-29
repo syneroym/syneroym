@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 use syneroym_roym_core::{
-    clock,
     deal::{
         CommitmentKind, LocalText,
         transition::{CommitmentState, TRACK_WINDOW_SECS},
@@ -31,7 +30,7 @@ use crate::app::{
     decide::{SnapshotRow, snapshot_id},
     get_row,
     outcome_ops::{
-        self, OutcomeStatusInput, OutcomeStatusOutput, WriteOpinionInput,
+        self, OpinionPart, OutcomeStatusInput, OutcomeStatusOutput, WriteOpinionInput,
         state::{self, OutcomeKind, OutcomeRow, OutcomeState, row_id},
     },
     put_row,
@@ -188,15 +187,36 @@ async fn the_time_to_write_is_counted_from_the_report_that_the_work_ended() {
     assert_eq!(until, Some(ended + OPINION_WRITE_SECS));
 }
 
-#[tokio::test]
-async fn no_first_opinion_is_taken_after_the_latest_time() {
-    let rig = rig().await;
+/// The later of the signing times of the two receipt halves.
+fn formed_at(rig: &Rig) -> u64 {
+    let halves = [DealRole::QuoteAuthor, DealRole::Counterparty];
+    let signed_at = |role| Envelope::from_json(&rig.deal.half(role)).unwrap().issued_at_secs;
+    halves.into_iter().map(signed_at).max().unwrap()
+}
+
+async fn opinion_at(rig: &Rig, now: u64) -> OpinionPart {
     let input = OutcomeStatusInput { agreement: rig.deal.agreement.clone() };
-    let late = clock::now_secs() + OPINION_CAP_SECS + 3_600;
+    outcome_ops::outcome_at(&rig.fix.host, input, now).await.expect("a read").opinion
+}
 
-    let out = outcome_ops::outcome_at(&rig.fix.host, input, late).await.expect("a read");
+#[tokio::test]
+async fn no_first_opinion_is_taken_from_the_latest_time_on() {
+    let rig = rig().await;
+    let cap = formed_at(&rig) + OPINION_CAP_SECS;
 
-    assert_eq!(out.opinion.refused.as_deref(), Some("window-closed"));
+    assert_eq!(opinion_at(&rig, cap - 1).await.refused, None);
+    assert_eq!(opinion_at(&rig, cap).await.refused.as_deref(), Some("window-closed"));
+}
+
+#[tokio::test]
+async fn a_deal_with_no_exchange_has_no_time_to_write() {
+    let rig = Rig::at(DealRole::Counterparty, &OTHER_SIDE_GIVES, false).await;
+    rig.snapshot().await;
+    let late = formed_at(&rig) + OPINION_CAP_SECS + 3_600;
+
+    let opinion = opinion_at(&rig, late).await;
+
+    assert_eq!((opinion.first_write_until_secs, opinion.refused), (None, None));
 }
 
 #[tokio::test]
@@ -218,6 +238,7 @@ async fn a_final_proof_that_is_only_watched_for_is_not_listed() {
         latest_record_id: None,
         updated_at_secs: 1,
         words: None,
+        new_words: None,
     };
     let key = row_id(&agreement, OutcomeKind::FinalProof);
     put_row(&rig.fix.host, OUTCOMES, &key, &row).await.unwrap();

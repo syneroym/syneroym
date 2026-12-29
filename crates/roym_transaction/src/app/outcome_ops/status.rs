@@ -107,8 +107,8 @@ pub(crate) async fn outcome_at<H: AppHost>(
         },
         Err(_) => (Vec::new(), Some("no-home-exchange".to_string())),
     };
-    let words = rows.iter().find(|r| r.kind == OutcomeKind::Opinion).and_then(|r| r.words.clone());
-    let opinion = opinion_part(host, &deal, words, now).await?;
+    let written = rows.iter().find(|r| r.kind == OutcomeKind::Opinion);
+    let opinion = opinion_part(host, &deal, written, now).await?;
     // A final proof that is only watched for is not a record yet.
     let records = rows.into_iter().filter(|row| row.state != OutcomeState::Watching);
     Ok(OutcomeStatusOutput {
@@ -124,15 +124,21 @@ pub(crate) async fn outcome_at<H: AppHost>(
 async fn opinion_part<H: AppHost>(
     host: &H,
     deal: &Deal,
-    words: Option<OpinionWords>,
+    written: Option<&OutcomeRow>,
     now: u64,
 ) -> Result<OpinionPart, Response> {
+    let words = written.and_then(OutcomeRow::shown_words).cloned();
+    // Only an exchange keeps a time to write. A deal with none keeps its
+    // opinion on the node, at any time.
+    if deal.home_exchange.is_none() {
+        return Ok(OpinionPart { words, ..OpinionPart::default() });
+    }
     let signed_at =
         |half: &String| Envelope::from_json(half).map(|e| e.issued_at_secs).unwrap_or_default();
     let formed_at = deal.halves.iter().map(signed_at).max().unwrap_or_default();
     let cap = formed_at.saturating_add(OPINION_CAP_SECS);
     let report = collect::final_report(host, deal, now).await?;
     let until = report.map(|r| r.ended_at_secs.saturating_add(OPINION_WRITE_SECS).min(cap));
-    let refused = (words.is_none() && now > cap).then(|| "window-closed".to_string());
+    let refused = (written.is_none() && now >= cap).then(|| "window-closed".to_string());
     Ok(OpinionPart { words, first_write_until_secs: until, refused })
 }

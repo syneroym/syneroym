@@ -111,9 +111,14 @@ pub(crate) struct OutcomeRow {
     /// one replaces it.
     pub latest_record_id: Option<String>,
     pub updated_at_secs: u64,
-    /// Set for an opinion only.
+    /// The words of `latest_record_id`. Set for an opinion only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub words: Option<OpinionWords>,
+    /// The words of `record_id`, while the exchange does not hold that record.
+    /// Kept apart, so that a refused correction does not replace the words
+    /// that the exchange holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_words: Option<OpinionWords>,
 }
 
 pub(crate) fn row_id(agreement: &str, kind: OutcomeKind) -> String {
@@ -147,7 +152,28 @@ impl OutcomeRow {
             latest_record_id: None,
             updated_at_secs: now,
             words: None,
+            new_words: None,
         }
+    }
+
+    /// The words to show: those of the version that the exchange holds, or,
+    /// while it holds none, those of the version written last.
+    pub(super) fn shown_words(&self) -> Option<&OpinionWords> {
+        match self.latest_record_id {
+            Some(_) => self.words.as_ref(),
+            None => self.new_words.as_ref(),
+        }
+    }
+
+    /// Notes that the exchange holds `record_id`. The words of a record that
+    /// this row did not write are not known.
+    fn hold(&mut self, record_id: String) {
+        if self.latest_record_id.as_ref() == Some(&record_id) {
+            return;
+        }
+        let new_words = self.new_words.take_if(|_| record_id == self.record_id);
+        self.words = new_words;
+        self.latest_record_id = Some(record_id);
     }
 
     fn id(&self) -> String {
@@ -180,9 +206,9 @@ impl OutcomeRow {
         self.already_withdrawn = send.already_withdrawn;
         self.stored_record_id = send.stored_record_id;
         if self.state == OutcomeState::Accepted {
-            self.latest_record_id = Some(self.record_id.clone());
-        } else if let Some(stored) = &self.stored_record_id {
-            self.latest_record_id = Some(stored.clone());
+            self.hold(self.record_id.clone());
+        } else if let Some(stored) = self.stored_record_id.clone() {
+            self.hold(stored);
         }
         if !self.state.is_open() {
             self.envelope = None;
@@ -302,13 +328,14 @@ pub(super) async fn sign_and_queue<H: AppHost>(
         issuer_did: None,
         stored_record_id: None,
         already_withdrawn: false,
-        latest_record_id: prior.and_then(|row| row.latest_record_id),
+        latest_record_id: prior.as_ref().and_then(|row| row.latest_record_id.clone()),
         updated_at_secs: clock::now_secs(),
-        words: draft.words.clone(),
+        words: prior.and_then(|row| row.words),
+        new_words: draft.words.clone(),
     };
     if kept {
         // The next version of a kept record replaces this one.
-        row.latest_record_id = Some(record_id.clone());
+        row.hold(record_id.clone());
         save(host, &row).await.map_err(Response::internal_error)?;
         return Ok(OutcomeOutput { record_id, left_out, state: row.state });
     }
