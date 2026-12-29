@@ -58,7 +58,8 @@ impl Reader<'_> {
             Ok(checked) => checked,
             Err(e) => return failed(item, e.code()),
         };
-        let first = item.first.as_ref().map(|first| self.earlier(item, first));
+        let agreement = &opened.payload.agreement;
+        let first = item.first.as_ref().map(|first| self.earlier(item, first, agreement));
         let lowered =
             first.as_ref().and_then(|first| first.content.as_ref()).is_some_and(|first| {
                 check::check_revision(first.rating, opened.payload.rating).is_err()
@@ -105,8 +106,24 @@ impl Reader<'_> {
         Ok((opened, read))
     }
 
-    fn earlier(&self, item: &OpinionItem, first: &EarlierOpinion) -> ReadEarlierOpinion {
-        let checked = self.check_version(item, &first.record_id, &first.envelope);
+    /// The version that stood when both could first read, which must be about
+    /// the same deal as the current one.
+    fn earlier(
+        &self,
+        item: &OpinionItem,
+        first: &EarlierOpinion,
+        agreement: &str,
+    ) -> ReadEarlierOpinion {
+        let checked = self.check_version(item, &first.record_id, &first.envelope).and_then(
+            |(opened, opinion)| {
+                if opened.payload.agreement != agreement {
+                    return Err(CheckError::RecordRefused(
+                        "the first version is about another deal".to_string(),
+                    ));
+                }
+                Ok((opened, opinion))
+            },
+        );
         let (state, code, content) = match checked {
             Ok((_, opinion)) => (CheckState::Checked, None, Some(opinion)),
             Err(e) => (CheckState::Failed, Some(e.code().to_string()), None),

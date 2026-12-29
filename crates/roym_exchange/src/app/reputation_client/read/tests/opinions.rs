@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use syneroym_roym_core::{
     clock,
+    deal::CommitmentKind,
     membership::MembershipPair,
     method::exchange::{
         opinions::{EarlierOpinion, OpinionItem, ReadOpinionItem},
@@ -195,6 +196,34 @@ async fn a_revision_that_lowered_the_rating_fails() {
         } else {
             assert_eq!(read[0].code.as_deref(), Some("rating-lowered"));
         }
+    }
+}
+
+#[tokio::test]
+async fn a_first_version_about_another_deal_fails_and_decides_nothing() {
+    let deal = deal_of(2);
+    let (writer, buyer) = (deal.author.clone(), deal.counterparty.clone());
+    let owed = [(DealRole::QuoteAuthor, CommitmentKind::Fulfilment)];
+    let earlier = DealFixture::between(writer.clone(), buyer.clone(), HOME, &owed, 2);
+    let current = opinion(&deal, Some(1));
+    // A rating below and above the current one: neither may count.
+    for rating in [Some(0), Some(2)] {
+        let reader = Reader::new();
+        let other = opinion(&earlier, rating);
+        let mut item = listed(&current, &writer.did);
+        item.first = Some(EarlierOpinion {
+            record_id: record_id_of(&other),
+            envelope: other,
+            received_at_secs: clock::now_secs(),
+        });
+
+        let read = reader.opinions(&buyer.did, &page(vec![item])).await;
+
+        assert_eq!(read[0].state, CheckState::Checked, "{rating:?} {:?}", read[0].code);
+        let first = read[0].first.as_ref().unwrap();
+        assert_eq!(first.state, CheckState::Failed, "{rating:?}");
+        assert_eq!(first.code.as_deref(), Some("record-refused"));
+        assert_eq!(first.content, None);
     }
 }
 
