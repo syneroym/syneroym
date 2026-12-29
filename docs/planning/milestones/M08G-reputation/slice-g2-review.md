@@ -386,3 +386,42 @@ None is open. The owner answered all eight on 2026-12-29.
 *Status:* Fixed (dda4f6f2)
 
 The limit is about 44 new ended deals a day. The plan writes it in the developer guide and in section 8. The note on P3 in this round is also in D-G2-21: the small row type has `not_received`.
+
+## Plan review round 4 — Claude Sonnet 5.6 (Claude Code), 2026-12-29
+
+Plan reviewed at `4a9b21ab`. The code facts are from `main` at `1d2557f8`. This round checked P18 to P21, and the text that their fix changed.
+
+**Summary:** P18 to P21 are confirmed. 2 minor items (P22, P23) are new and open. No blocker and no major. My view: both fixes are a few lines, and they need no new plan review round. The code review can check them.
+
+### Round 3 items: confirmed
+
+- **P18.** The public read, the state answer and the reader carry the pairs. The reader builds its labels from `memberships`, so the new pairs are used. Their size is P23.
+- **P19.** S4, S6 and S7 now say which cases each one tests.
+- **P20.** A row that must stay moves one day later, so the pass goes on to the other rows.
+- **P21.** The data layer's `aggregate` has `$match`, `$group` with `$min`, `$sort` and `$limit`. 2 880 questions a day for 65 each is 44 deals. One detail for the implementer: a watch that ended has no `next_ask_at_secs`. So give the row an `ended_at_secs` with an index, as `reputation_sends` has. The removal after 30 days can then find it.
+
+### New findings
+
+#### P22 — minor — A late watch can take the only call of a run
+
+*Where:* D-G2-13. Code: [owed_step](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L100), [CALL_FLOOR_MS](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L41), [DRIVE_WORK_MS](../../../../crates/roym_exchange/src/app/status_cache.rs#L31), [feed_deadline](../../../../crates/roym_exchange/src/app/drive/work_queues.rs#L103).
+
+*Problem.* A drive has 3 000 ms. A call starts only with 2 100 ms left. The feed of an exchange can use all of the time, or all but a reserve. So the end of a run can have no time for a call. That is why a send that got no call is "owed" and goes at the start of the next run. The plan gives this start call to a watch that is a day late. So "late watches cannot stop all sends" is not always true. Rounds 1 and 3 missed this.
+
+*Failure case.* A node with its own exchange was off for a week. All its watches are now more than a day late. In each run the first call goes to a watch, and the feed uses the rest of the time. With one run a minute, 200 watches keep the opinions in the queue for more than 3 hours. With more new deals than the limit of D-G2-13, the watches stay late, and a writing window can close before its opinion is sent.
+
+*Fix.* At the start of a run, when an owed send and a late watch both wait, give the call to them in turn. One value in the node state is enough. Change the sentence in D-G2-13. T18: runs with no time left at their end, with one due send and one late watch. Both get a call within two runs.
+
+*Status:* Open
+
+#### P23 — minor — The 768 KiB limit does not bound the membership pairs
+
+*Where:* D-G2-9, D-G2-10, T13, T17. Code: [check_evidence_bounds](../../../../crates/roym_core/src/exchange.rs#L124), [MAX_FEED_ENVELOPE_BYTES](../../../../crates/roym_core/src/exchange.rs#L112).
+
+*Problem.* The exchange accepts 16 records in one pair, each up to 160 KiB, in one answer of an authority of up to 768 KiB. So one pair can be as large as the whole limit of the state answer. With an honest authority the records are a few KiB, and there is no problem. The plan says that the test builds "the largest records and membership pairs", and gives no rule for an answer that is too large.
+
+*Failure case.* A listed authority runs changed software and signs very large records for one member. The state answer passes the limit. The other party's node refuses it, so it cannot read the opinion before publication. A test with the largest pairs that the exchange accepts fails.
+
+*Fix.* Give the pairs of one author a size limit, for example 96 KiB. Leave a larger set out, in `opinion-state` and in the public read, and mark it, so that the reader does not show "no credential". Never refuse an opinion because of its pairs. T13 and T17 check the cut.
+
+*Status:* Open
