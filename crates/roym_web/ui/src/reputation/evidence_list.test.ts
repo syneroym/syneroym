@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { AUTHOR, evidenceItem, uncheckedItem } from "../testing/evidence";
+import { opinionItem, uncheckedOpinion } from "../testing/opinion";
 import { stubRpc } from "../testing/stub-rpc";
 import { type ListState, newList, openList, renderList } from "./evidence_list";
-import type { ReadEvidenceItem } from "./types";
+import type { ReadEvidenceItem, ReadOpinionItem } from "./types";
 
 const HOME = "did:key:zHomeExchangeAddress0001";
 const totals = { records: 7, withdrawn: 2, with_not_received: 3 };
@@ -112,5 +113,136 @@ describe("every record about a person", () => {
     fail = false;
     q<HTMLButtonElement>(host, ".evidence-list-retry").click();
     await vi.waitFor(() => expect(host.querySelector(".evidence-list-totals")).not.toBeNull());
+  });
+});
+
+const opinionTotals = {
+  opinions: 3,
+  withdrawn: 1,
+  rated_0: 1,
+  rated_1: 0,
+  rated_2: 1,
+  unrated: 1,
+};
+
+function opinion(
+  id: string,
+  agreement: string,
+  rating: number | null,
+  author: "author" | "buyer" = "author",
+): ReadOpinionItem {
+  const item = opinionItem({ id, rating, author, text: `words of ${id}` });
+  item.opinion!.view = { deal: { agreement } } as never;
+  return item;
+}
+
+const shownOpinions = (host: HTMLElement) =>
+  [...host.querySelectorAll<HTMLElement>(".opinion-card")].map((e) => e.dataset.recordId);
+
+describe("the opinions about a person", () => {
+  const page = (opinions: ReadOpinionItem[], next?: string) => ({
+    records: [listed("r1", "a1")],
+    totals,
+    opinions,
+    opinion_totals: opinionTotals,
+    next_opinions_cursor: next,
+  });
+
+  it("are listed beside the records, with the exchange's counts", async () => {
+    stubRpc({ "exchange.read-evidence": () => page([opinion("o1", "a1", 2)]) });
+    const { host } = await opened();
+    expect(shown(host)).toEqual(["r1"]);
+    expect(shownOpinions(host)).toEqual(["o1"]);
+    expect(q(host, ".opinion-list-totals").textContent).toBe(
+      t("opinion-list-totals", {
+        opinions: "3",
+        good: "1",
+        fair: "0",
+        bad: "1",
+        unrated: "1",
+        withdrawn: "1",
+      }),
+    );
+  });
+
+  it("show no heading when there is none", async () => {
+    stubRpc({ "exchange.read-evidence": () => page([]) });
+    const { host } = await opened();
+    expect(host.querySelector(".opinion-list-heading")).toBeNull();
+    expect(host.querySelector(".opinion-list-low-first")).toBeNull();
+  });
+
+  it("put the low ratings first on request, and those with none last", async () => {
+    stubRpc({
+      "exchange.read-evidence": () =>
+        page([
+          opinion("none", "a1", null),
+          opinion("good", "a2", 2),
+          opinion("bad", "a3", 0),
+        ]),
+    });
+    const { host } = await opened();
+    expect(shownOpinions(host)).toEqual(["none", "good", "bad"]);
+    q<HTMLInputElement>(host, ".opinion-list-low-first input").click();
+    expect(shownOpinions(host)).toEqual(["bad", "good", "none"]);
+  });
+
+  it("note one that is listed twice, and keep one for each author", async () => {
+    stubRpc({
+      "exchange.read-evidence": () =>
+        page([
+          opinion("o1", "a1", 2),
+          opinion("again", "a1", 0),
+          opinion("o2", "a1", 1, "buyer"),
+        ]),
+    });
+    const { host } = await opened();
+    expect(shownOpinions(host)).toEqual(["o1", "o2"]);
+    expect(q(host, ".evidence-list-twice").textContent).toBe(t("opinion-list-twice"));
+  });
+
+  it("read their next page with their own cursor, and keep the records' one", async () => {
+    const calls = stubRpc({
+      "exchange.read-evidence": (p) => {
+        if (p.opinions_cursor) {
+          return { records: [], totals, opinions: [opinion("o2", "a2", 1)] };
+        }
+        if (p.cursor) return { records: [listed("r2", "a2")], totals };
+        return { ...page([opinion("o1", "a1", 2)], "op-2"), next_cursor: "rec-2" };
+      },
+    });
+    const { host } = await opened();
+
+    q<HTMLButtonElement>(host, ".opinion-list-more").click();
+    await vi.waitFor(() => expect(shownOpinions(host)).toEqual(["o1", "o2"]));
+    expect(calls[1].params).not.toHaveProperty("cursor");
+    expect(calls[1].params.opinions_cursor).toBe("op-2");
+
+    q<HTMLButtonElement>(host, ".evidence-list-more").click();
+    await vi.waitFor(() => expect(shown(host)).toEqual(["r1", "r2"]));
+    expect(calls[2].params.cursor).toBe("rec-2");
+    expect(calls[2].params).not.toHaveProperty("opinions_cursor");
+    expect(shownOpinions(host)).toEqual(["o1", "o2"]);
+  });
+
+  it("read one by its id from the page that holds it", async () => {
+    const unchecked = { ...uncheckedOpinion({ id: "o2" }) };
+    const calls = stubRpc({
+      "exchange.read-evidence": (p) => {
+        if (p.record_ids) {
+          return { records: [], totals, opinions: [opinion("o2", "a2", 0)] };
+        }
+        if (p.opinions_cursor) return { records: [], totals, opinions: [unchecked] };
+        return page([opinion("o1", "a1", 2)], "op-2");
+      },
+    });
+    const { host } = await opened();
+    q<HTMLButtonElement>(host, ".opinion-list-more").click();
+    await vi.waitFor(() => expect(shownOpinions(host)).toEqual(["o1", "o2"]));
+
+    q<HTMLButtonElement>(host, ".opinion-card-read").click();
+    await vi.waitFor(() => expect(host.textContent).toContain("words of o2"));
+    expect(calls[2].params.opinions_cursor).toBe("op-2");
+    expect(calls[2].params.record_ids).toEqual(["o2"]);
   });
 });
