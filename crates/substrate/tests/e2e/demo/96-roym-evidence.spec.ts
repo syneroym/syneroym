@@ -259,17 +259,21 @@ test('Roym evidence story: a deal ends, and both write what they think of it', a
       });
     });
 
-    await step(page, "Alice's screen: write an opinion that nobody can read yet", async () => {
+    await step(page, "Alice's screen: write an opinion that the exchange keeps closed", async () => {
       await page.bringToFront();
       const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
       await sendOpinion(panel, '.opinion-write', '1', aliceOpinion);
+      await opinionTaken(panel);
+      await expect(panel.locator('.opinion-line-sealed')).toBeVisible();
     });
 
-    // Bob writes before anyone waits, so that neither time to write runs out.
     await step(bobPage, "Bob's screen: write his own, without seeing hers", async () => {
       await bobPage.bringToFront();
       const panel = await openAgreementPanel(bobPage, quoteRecordId, DELIVERY_WAIT_MS);
-      await expect(panel.locator('.opinion-write')).toBeEnabled({ timeout: DELIVERY_WAIT_MS });
+      // The exchange has her opinion now, so this read shows that it stays closed.
+      await checkUntil(panel, async () => {
+        await expect(panel.locator('.opinion-line-window')).toBeVisible({ timeout: 2_000 });
+      });
       await expect(panel).not.toContainText(aliceOpinion);
       await sendOpinion(panel, '.opinion-write', '2', bobOpinion);
     });
@@ -277,9 +281,6 @@ test('Roym evidence story: a deal ends, and both write what they think of it', a
     await step(page, "Alice's screen: both opinions open, and she reads Bob's", async () => {
       await page.bringToFront();
       const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
-      await opinionTaken(panel);
-      // Hers is kept closed while it is alone. Bob's can be there already.
-      await expect(panel.locator('.opinion-line-sealed, .opinion-line-revealed')).toBeVisible();
       await checkUntil(panel, async () => {
         await expect(panel.locator('.opinion-part')).toContainText(bobOpinion, { timeout: 2_000 });
       });
