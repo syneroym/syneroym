@@ -10,7 +10,7 @@ Plan reviewed: [slice-g3-implementation-plan.md](slice-g3-implementation-plan.md
 
 **Words used here.** *Home exchange:* the exchange that a deal names, where its opinions are published. *Kept opinion:* an opinion about a deal with no home exchange. It stays on its author's node. *Card:* a signed record that travels as a chat message. *Sync:* `transaction` reads new messages of a chat and files their cards. *Drive:* the background job that the node wakes. *Asker*, *contact* and *subject* have the meaning of the plan.
 
-**Summary:** 0 blocker, 4 major (P1 to P4), 11 minor (P5 to P15). All 15 are open.
+**Summary:** 0 blocker, 4 major (P1 to P4), 11 minor (P5 to P15). All 15 are fixed in the plan (`9807729f`, Claude Opus 5.6). The next round has to confirm them.
 
 ### What was checked and found correct
 
@@ -54,7 +54,7 @@ All six questions of section 2.1 were answered on 2026-12-30. None is open. My v
 
 *Fix.* Note the item as not sent. Mark it sent, with the message id, only after `conversation.send` returned a message id. A repeat of an item that was not sent sends it again, with the same part. The asker keeps the first card of a part, so a second send does no harm. When the send fails, answer `sent: false`, so that the Hub can say it. Add to T10: "the send fails, and the second press sends the card".
 
-*Status:* Open
+*Status:* Fixed (9807729f). A clear refusal removes the note. After any other failure the item keeps its part, because the card may already be in the outbox. A second card for a part is hidden, not shown as refused.
 
 #### P2 — major — A published opinion is hidden after a change that was stopped
 
@@ -70,7 +70,7 @@ All six questions of section 2.1 were answered on 2026-12-30. None is open. My v
 
 *Fix.* Do not decide from the row state. For a deal with a home exchange and an opinion row, list the opinion as `at-exchange`, unless its withdrawal was accepted. `read-opinion-state` then says if a published own opinion exists. Add a test: a published opinion, a refused change, and the opinion is still offered and sent.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P3 — major — Nothing redraws the ask panel or the notice when a card arrives
 
@@ -82,7 +82,7 @@ All six questions of section 2.1 were answered on 2026-12-30. None is open. My v
 
 *Fix.* Use the event that exists. `transaction.card` is recorded for each new card ([cards.rs#L58](../../../../crates/roym_transaction/src/app/cards.rs#L58)). `ask_panel` and `question_slot` listen with `onFeed`, as [the matches badge](../../../../crates/roym_web/ui/src/matches/badge.ts#L34) does. They look at `kind` and `kinds`, because events of one chat are joined. No new event is needed. Add to T18 and T22: a card that arrives changes the panel, and shows the notice.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P4 — major — Answer cards are in the full backup, and a few can make it fail
 
@@ -109,7 +109,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 - The sent row keeps the number of parts that arrived. So after a restore the Hub does not say "No answer" for a question that had one.
 - T13 does not expect a full export with 20 large answers to work, because with (c) it can fail. It measures the size of one large answer in `conversation.export` instead.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P5 — minor — The words of a kept opinion are in the backup
 
@@ -121,7 +121,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* When the envelope is gone, `answer-contact` signs the opinion again from the words of the row. This is a local call of the owner, so the node may sign. Then `opinion-lost` is not needed. If the owner does not want this, keep the code, correct the reason, and let the Hub say "save your opinion again".
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P6 — minor — The plan does not say what a second filing of the same record does
 
@@ -133,7 +133,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* When a row with the same record id exists, keep it as it is, and write only the card row. Do the same for an answer. Add both cases to T7 and T11.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P7 — minor — The filing rules must run only for incoming cards
 
@@ -145,7 +145,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* Say that the new branch runs the rules only for an incoming message. For an outgoing one it stores only the summary row. Add a test.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P8 — minor — A failed call to another service must not decide the state
 
@@ -157,7 +157,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* A failed call is an error of the sync, and no row is written. The drive then tries again. Add it to T7.
 
-*Status:* Open
+*Status:* Fixed (9807729f). The drive tries a chat 5 times and then waits for the next message or for the person to open the chat. The plan says so.
 
 #### P9 — minor — The formats of the question fields are not checked
 
@@ -169,7 +169,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* A check in `roym_core`: salt 32 hex, hash 64 hex, `question_id` 32 hex. Anything else refuses the card. Add the cases to T3.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P10 — minor — Rows from strangers have no limit
 
@@ -181,7 +181,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* Export the `waiting` rows first. Also count the daily limit before rules 3 and 4, and write no question row above it.
 
-*Status:* Open
+*Status:* Fixed (9807729f). Different from the proposal: `off`, `expired`, `not-a-contact` and `too-many` write no question row at all; the summary in the card row keeps the state. So strangers create no rows, and the limit counts only contacts. The export takes `waiting` rows first.
 
 #### P11 — minor — `of` is fixed before the node knows that each item can go
 
@@ -193,7 +193,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* Fix `of` only when the first card was really sent (with P1), and let the Hub send the opinions first. Then, when the first opinion fails, the person can still send only the deal. The Hub reads the state of an opinion when the person ticks it, not for all deals at once.
 
-*Status:* Open
+*Status:* Fixed (9807729f). `of` is fixed when the first item is noted, after its payload was built. An opinion that fails before that fixes nothing.
 
 #### P12 — minor — The limit of the upkeep counts rows, not calls
 
@@ -205,7 +205,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* Limit by cards, for example 20 cards a run. Read only rows without the mark, through an index.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P13 — minor — `no-match` is decided only once
 
@@ -217,7 +217,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* `transaction.contact-questions` checks the unexpired `no-match` rows again.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P14 — minor — No check finds a moved text that the main script uses
 
@@ -229,7 +229,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* A Hub test that follows the static imports from the entry script, and fails when one of these modules uses an id of `reputation/en.ftl`. Also name [old_service_word.test.ts](../../../../crates/roym_web/ui/src/old_service_word.test.ts#L11) in S13. It reads only `./i18n/*.ftl`, so it skips the new folder and still passes.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
 
 #### P15 — minor — Story 97 can leave its third node running
 
@@ -241,4 +241,4 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 *Fix.* Stop the node in `afterAll`. Write its pid to the demo env file, and let both functions read it. Keep its folder under the demo folder and copy its log. Give this story a longer time limit if a run needs it.
 
-*Status:* Open
+*Status:* Fixed (9807729f)
