@@ -17,6 +17,8 @@ pub mod commitment_failure_writer;
 pub mod contact_ask;
 pub mod contact_file;
 pub mod contact_fixture;
+pub mod contact_send;
+pub mod contact_send_fixture;
 pub mod contact_settings;
 pub mod decide;
 pub mod decline;

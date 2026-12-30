@@ -34,7 +34,10 @@ pub(crate) struct ContactFixture {
 }
 
 pub(crate) fn contact_fixture() -> ContactFixture {
-    let fix = fixture();
+    with_contacts(fixture())
+}
+
+pub(crate) fn with_contacts(fix: TestFixture) -> ContactFixture {
     let contacts: Arc<Mutex<HashMap<String, String>>> = Arc::default();
     let held = Arc::clone(&contacts);
     fix.host.on_call("profile", "contacts.get", move |params| {

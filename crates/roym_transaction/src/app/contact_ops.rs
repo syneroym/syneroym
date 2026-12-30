@@ -1,7 +1,9 @@
 //! Questions to contacts: a person asks a contact about a third person, and
 //! the contact chooses what to show.
 
+pub mod answer;
 pub mod ask;
+pub mod choose;
 pub(crate) mod receive;
 pub mod settings;
 pub(crate) mod shown;

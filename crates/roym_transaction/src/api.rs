@@ -89,6 +89,10 @@ syneroym_roym_core::service_methods! {
     "statement.export": statement_ops::export [statement_ops::StatementExportInput => syneroym_roym_core::statement::Statement],
 
     "transaction.bids": want_bids::bids::entry [want_bids::bids::BidsInput => want_bids::bids::BidsOutput],
+    "transaction.answer-contact": contact_ops::answer::answer_contact [contact_ops::answer::AnswerContactInput => contact_ops::answer::AnswerContactOutput],
+    "transaction.contact-question": contact_ops::choose::contact_question [contact_ops::choose::QuestionKey => contact_ops::choose::ContactQuestionOutput],
+    "transaction.contact-questions": contact_ops::choose::contact_questions [NoParams => contact_ops::choose::ContactQuestionsOutput],
+    "transaction.decline-contact": contact_ops::choose::decline_contact [contact_ops::choose::QuestionKey => contact_ops::choose::DeclineContactOutput],
     "transaction.ask-contact": contact_ops::ask::ask_contact [contact_ops::ask::AskContactInput => contact_ops::ask::AskContactOutput],
     "transaction.contact-settings": contact_ops::settings::contact_settings [contact_ops::settings::ContactSettingsInput => contact_ops::settings::ContactSettingsOutput],
     "transaction.counterparties": counterparties::counterparties [counterparties::CounterpartiesInput => counterparties::CounterpartiesOutput],
