@@ -199,10 +199,15 @@ impl Sender {
 
     /// The row of an opinion that went to the home exchange, in `state`.
     pub(crate) async fn hold_opinion(&self, state: OutcomeState) {
+        self.hold_outcome(OutcomeKind::Opinion, state).await;
+    }
+
+    /// The row of one record about the deal that went to the home exchange.
+    pub(crate) async fn hold_outcome(&self, kind: OutcomeKind, state: OutcomeState) {
         let agreement = self.deal.agreement.clone();
         let row = OutcomeRow {
             agreement: agreement.clone(),
-            kind: OutcomeKind::Opinion,
+            kind,
             record_id: "rec_o".to_string(),
             home_exchange: Some(self.deal.home_exchange.clone()),
             state,
@@ -217,7 +222,7 @@ impl Sender {
             words: Some(OpinionWords { rating: Some(2), text: text(), step: None }),
             new_words: None,
         };
-        let id = row_id(&agreement, OutcomeKind::Opinion);
+        let id = row_id(&agreement, kind);
         put_row(&self.node.fix.host, OUTCOMES, &id, &row).await.unwrap();
     }
 
@@ -246,6 +251,11 @@ impl Sender {
             theirs: None,
             mine_signed_text: published.then_some(envelope),
         });
+    }
+
+    /// Changes what the home exchange said last.
+    pub(crate) fn exchange_changes(&self, change: impl FnOnce(&mut ReadOpinionStateOutput)) {
+        change(self.exchange.lock().unwrap().as_mut().expect("the exchange said something"));
     }
 
     pub(crate) async fn answer(

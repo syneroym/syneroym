@@ -4,9 +4,17 @@ use serde_json::json;
 use syneroym_roym_core::{
     deal::LocalText,
     lang::LangTag,
-    method::NoParams,
+    method::{
+        NoParams,
+        exchange::{
+            opinions::ReadOpinionStateOutput,
+            reputation::{CheckState, ReadAttached},
+        },
+    },
+    record::MAX_PAYLOAD_BYTES,
     reputation::{contact::QUESTION_LIFE_SECS, windows::OpinionState},
-    testing::deal::{DealFixture, Party, signed_at},
+    testing::deal::{DealFixture, OpinionOptions, Party, signed_at},
+    transaction::DealRole,
 };
 
 use crate::app::{
@@ -212,6 +220,91 @@ async fn an_opinion_that_cannot_go_does_not_stop_the_deal() {
     assert!(sender.answer(OPINION, &agreement, 2).await.is_err());
 
     assert_eq!(sender.answer(DEAL, &agreement, 2).await, Ok((2, 2, true)));
+}
+
+#[tokio::test]
+async fn an_opinion_that_was_taken_back_or_removed_does_not_go() {
+    let taken_back: fn(&mut ReadOpinionStateOutput) = |read| {
+        let mine = read.mine.as_mut().unwrap();
+        mine.withdrawal = Some(ReadAttached {
+            record_id: "rec_w".to_string(),
+            received_at_secs: 1,
+            for_record_id: mine.record_id.clone(),
+            removed_at_secs: None,
+            state: CheckState::Checked,
+            code: None,
+            content: None,
+        });
+    };
+    let removed: fn(&mut ReadOpinionStateOutput) =
+        |read| read.mine.as_mut().unwrap().removed_at_secs = Some(1);
+    for (name, change) in [("taken back", taken_back), ("removed", removed)] {
+        let sender = Sender::new(true).await;
+        sender.hold_opinion(OutcomeState::Accepted).await;
+        let agreement = sender.deal.agreement.clone();
+        sender.exchange_says(OpinionState::Published);
+        // The fake still gives the signed text, so only the node can refuse.
+        sender.exchange_changes(change);
+
+        let refused = sender.answer(OPINION, &agreement, 1).await;
+
+        assert_eq!(refused, Err("opinion-withdrawn".to_string()), "{name}");
+        assert!(sender.payloads().is_empty(), "{name}");
+        assert_eq!(sender.question().await.of, None, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_deal_whose_withdrawal_was_accepted_offers_no_opinion() {
+    let sender = Sender::new(true).await;
+    sender.hold_opinion(OutcomeState::Accepted).await;
+    sender.hold_outcome(OutcomeKind::OpinionWithdrawal, OutcomeState::Accepted).await;
+    sender.exchange_says(OpinionState::Published);
+    let agreement = sender.deal.agreement.clone();
+
+    let offered = sender.question().await.deals.remove(0).opinion;
+
+    assert!(offered.is_none(), "{offered:?}");
+    let refused = sender.answer(OPINION, &agreement, 1).await;
+    assert_eq!(refused, Err("item-not-allowed".to_string()));
+    assert!(sender.payloads().is_empty());
+}
+
+#[tokio::test]
+async fn the_opinion_of_the_other_party_is_never_sent() {
+    let sender = Sender::new(true).await;
+    let agreement = sender.deal.agreement.clone();
+    let theirs = sender.deal.opinion(DealRole::Counterparty, OpinionOptions::default());
+    sender.exchange_says(OpinionState::Published);
+    sender.exchange_changes(|read| read.theirs = read.mine.take());
+
+    // The owner wrote nothing.
+    assert!(sender.question().await.deals[0].opinion.is_none());
+    let none = sender.answer(OPINION, &agreement, 1).await;
+    assert_eq!(none, Err("item-not-allowed".to_string()));
+
+    // The owner's own try did not reach the exchange. A text with no checked
+    // opinion of the owner does not go, whatever the exchange sends.
+    sender.hold_opinion(OutcomeState::Stopped).await;
+    sender.exchange_changes(|read| read.mine_signed_text = Some(theirs));
+    let other = sender.answer(OPINION, &agreement, 1).await;
+    assert_eq!(other, Err("opinion-not-published".to_string()));
+    assert!(sender.payloads().is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_that_is_too_large_is_refused_and_notes_nothing() {
+    let sender = Sender::new(true).await;
+    sender.hold_opinion(OutcomeState::Accepted).await;
+    let agreement = sender.deal.agreement.clone();
+    sender.exchange_says(OpinionState::Published);
+    sender.exchange_changes(|read| read.mine_signed_text = Some("x".repeat(MAX_PAYLOAD_BYTES)));
+
+    let refused = sender.answer(OPINION, &agreement, 1).await;
+
+    assert_eq!(refused, Err("answer-too-large".to_string()));
+    assert!(sender.payloads().is_empty());
+    assert_eq!(sender.question().await.of, None);
 }
 
 #[tokio::test]
