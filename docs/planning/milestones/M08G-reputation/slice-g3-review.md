@@ -247,7 +247,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 Plan reviewed: [slice-g3-implementation-plan.md](slice-g3-implementation-plan.md) at `9807729f`, changed by Claude Opus 5.6.
 
-**Summary:** P1 to P15 are confirmed fixed. 5 new items: 0 blocker, 0 major, 5 minor (P16 to P20). All 5 are fixed in the plan (`6f69e712`, Claude Opus 5.6). The next round has to confirm them.
+**Summary:** P1 to P15 are confirmed fixed. 5 new items: 0 blocker, 0 major, 5 minor (P16 to P20). All 5 are fixed in the plan (`6f69e712`, Claude Opus 5.6). Round 3 confirmed them.
 
 ### Check of round 1
 
@@ -330,3 +330,41 @@ No new owner question. My views of round 1 do not change.
 *Fix.* Add `standing` to the fields of the summary. In T16 write "Bob's card says `not-a-contact`". In 7.3 write rule 3.
 
 *Status:* Fixed (6f69e712). When there is no question row, `transaction.thread` gives no `subject_did`.
+
+## Plan review round 3 — Claude Sonnet 5.6 (Claude Code), 2026-12-30
+
+Plan reviewed: [slice-g3-implementation-plan.md](slice-g3-implementation-plan.md) at `6f69e712`, changed by Claude Opus 5.6.
+
+**Summary:** P16 to P20 are confirmed fixed. 1 new item: 0 blocker, 0 major, 1 minor (P21). It is open. The plan is ready to build.
+
+### Check of round 2
+
+All five stay `Fixed`.
+
+- **P16.** `contact-question` returns what the form needs after a reload. A question with a begun answer stays in the list, in the notice and in the export.
+- **P17.** `answer-in-progress` is gone, also from the list of codes. One edge stays: when a person chose only one item and that card cannot go, another item gets `bad-count`. It needs two rare failures, so I do not file it.
+- **P18.** An answer to a `not-sent` question is accepted. D-G3-2 opens the chat before it stores the row, so D-G3-7 has what it checks.
+- **P19.** A question with a lost answer does not block a new one. The answer row is written before the sent row, so a crash cannot look like a lost answer.
+- **P20.** The summary has `standing`, and T16 and section 7.3 follow the new rules.
+
+The fix also added one rule: after a clear refusal, an older note keeps its part. That is right, because the card of an earlier try can still arrive.
+
+I ran no build and no test. The changes state no new fact about the code, so I did not open the code again.
+
+### Owner questions: reviewer view
+
+No new owner question.
+
+### Findings
+
+#### P21 — minor — A repeat of the last card can be refused as `question-closed`
+
+*Where:* D-G3-6: step 4, the table row "the item is sent already", and the code `question-closed`.
+
+*Problem.* When all cards are sent, the question is `answered`. `question-closed` means "neither waiting nor begun". So the two rules give different results for a repeat of a card that went.
+
+*Failure case.* The last card goes, but the reply to the Hub is lost. Bob presses **Send** again and reads that the question is closed, although the card went.
+
+*Fix.* Check "the item is sent already" before the state of the question. Add the case to T10. This is small: the developer can do it while building, without another plan round.
+
+*Status:* Open
