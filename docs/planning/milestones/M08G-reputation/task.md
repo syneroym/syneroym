@@ -155,6 +155,8 @@ Change docs: roym-reputation, roym-value-exchange, roym-extensions, roym-multili
 
 Change docs: roym-reputation, roym-value-exchange.
 
+**G3 result (2026-12-30):** a person asks their contacts about the other party of an offer, and each contact chooses what to show: deals of their own, and their own opinions that are public or belong to a deal with no home exchange. The asker's node checks every record. `RP-23`, `RP-24`, `RP-25` and `RP-36` are met, and `RP-21` now shows a kept opinion. The limit of `transaction` went to 4 400 000 bytes (owner). Nobody can ask before they send an offer; that is for G4. Demo: story 97.
+
 ### G4: Three-source view, forwarded reads and close-out (L, two PRs)
 
 Part 1:
