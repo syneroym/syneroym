@@ -373,7 +373,7 @@ No new owner question.
 
 Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](https://github.com/syneroym/syneroym/pull/471). Line numbers are at `e7ed5ea3`.
 
-**Counts: 0 blockers, 1 major, 5 minor. 6 open.**
+**Counts: 0 blockers, 1 major, 5 minor. 0 open.** All 6 are fixed (Claude Sonnet 5.6). No reviewer has confirmed them yet.
 
 "A temporary test showed" means: a small test was run and then deleted. No code changed.
 
@@ -423,7 +423,7 @@ Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](http
 3. In `send`, a card counts as noted only when the node kept it. When the first card was refused and `of` is not fixed, stop, as for an error.
 4. Test one refused item, and two items of which the first is refused.
 
-*Status:* Open
+*Status:* Fixed (4ade5049). The box stays ticked, and the form says "This did not go. You can try again." when the node did not keep the card. A card that the node kept gets **Send again**, as before, and its tick is removed, so that it is not counted twice. Proof: with the old form, the tests for one refused item and for the first of two refused items fail.
 
 #### R2 — minor — Two errors of the form are removed before anybody can read them
 
@@ -435,7 +435,7 @@ Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](http
 
 *Fix.* Keep the error in a field of `Form`, and let `draw` show it. Clear it when the next work starts. Test a failed `transaction.decline-contact` and a failed second read.
 
-*Status:* Open
+*Status:* Fixed (4ade5049). Proof: with the old form, the tests for a failed `transaction.decline-contact` and for a failed second read fail.
 
 #### R3 — minor — Rules that protect a withdrawn opinion have no test
 
@@ -452,7 +452,7 @@ Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](http
 
 *Fix.* Let `exchange_says` take the withdrawal, the removal time and the opinion of the other party. Add one test for each line above. For the withdrawal row, store an accepted `OpinionWithdrawal` and check that `contact-question` offers no opinion. For each test, remove the rule once and see the test fail.
 
-*Status:* Open
+*Status:* Fixed (20cc87ac). Four new node tests. Proof: each rule was removed once (withdrawn or removed; accepted withdrawal; only a checked own opinion; payload size), and each time one new test failed. The second size check, on the card body, has no test: a payload under the payload limit cannot make a card over 160 KiB. For the other party's opinion, the fake exchange sends a signed text with no own opinion, which a correct exchange does not do.
 
 #### R4 — minor — The developer guide still names eleven card types
 
@@ -464,7 +464,7 @@ Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](http
 
 *Fix.* Add `reputation-question` and `reputation-answer` to the list.
 
-*Status:* Open
+*Status:* Fixed (865273e4)
 
 #### R5 — minor — An import takes a question row with a bad salt, and then no question can be listed
 
@@ -476,7 +476,7 @@ Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](http
 
 *Fix.* In `received_row`, check that the salt is 16 bytes of hex and the hash 32 bytes of hex, that each part is there once and is at most `of`, and that the state fits the other fields. Also let `look_again` skip a row that it cannot read. Add the bad rows to `a_bad_row_refuses_the_whole_import`, which today has no bad received row.
 
-*Status:* Open
+*Status:* Fixed (f31e1e84). The import also refuses a number of cards with no items, and an `answered` row with a card that did not go. Proof: each of the three new checks (question form, parts, state) was removed once, and `a_bad_row_refuses_the_whole_import` failed. With the old line in `look_again`, the new list test fails.
 
 #### R6 — minor — After a failed save, the Safety setting shows a value that the node does not have
 
@@ -488,7 +488,7 @@ Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](http
 
 *Fix.* Keep the last value that the node gave. After a failed save, show that value and enable the box. Keep it disabled only when the first read failed. Test both.
 
-*Status:* Open
+*Status:* Fixed (8f2d639e). Proof: with the old screen, the test for a failed save fails. Without the guard for a failed first read, the other new test fails.
 
 ### Notes, no item
 
