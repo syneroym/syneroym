@@ -229,6 +229,70 @@ describe("the opinions of a deal", () => {
     expect(buttons(el)).toEqual([]);
   });
 
+  it("offers no second opinion while the first is on its way", () => {
+    const waiting = row("opinion", { state: "waiting", published_record_id: null });
+    const el = part({
+      records: [waiting],
+      words: true,
+      firstWriteUntil: day(20),
+      read: { state: "unknown" },
+    });
+    expect(buttons(el)).toEqual([]);
+    expect(linesOf(el, "window")).toEqual([]);
+  });
+
+  it("offers no change while the opinion is being taken back", () => {
+    const withdrawal = row("opinion-withdrawal", { state: "waiting", published_record_id: null });
+    for (const read of [{ state: "sealed" }, { state: "revealed", mine: mine() }] as const) {
+      const el = part({ records: [row("opinion"), withdrawal], words: true, read });
+      expect(buttons(el)).toEqual([]);
+      expect(linesOf(el, "gone")).toEqual([]);
+    }
+  });
+
+  it("says no more that an opinion can be changed once it was taken back", () => {
+    const el = part({
+      records: [row("opinion"), row("opinion-withdrawal")],
+      words: true,
+      read: { state: "revealed", mine: mine({ withdrawal: "forgiven" }) },
+    });
+    expect(linesOf(el, "revealed")).toHaveLength(1);
+    expect(linesOf(el, "resolution")).toEqual([]);
+    expect(buttons(el)).toEqual([]);
+  });
+
+  it("does not answer twice at once, or answer a removed opinion", () => {
+    const answer = (over: Over) =>
+      part(over).querySelector<HTMLButtonElement>("button.opinion-answer");
+    const read: ReadOpinionStateOutput = { state: "revealed", theirs: theirs() };
+    expect(answer({ read })?.disabled).toBe(false);
+
+    const waiting = row("opinion-response", { state: "waiting" });
+    expect(answer({ read, records: [waiting] })?.disabled).toBe(true);
+
+    const removed = { ...theirs(), removed_at_secs: day(9) };
+    expect(answer({ read: { state: "revealed", theirs: removed } })).toBeNull();
+  });
+
+  it("has every button off during a read", () => {
+    const all = (over: Over) => [
+      ...part({ ...over, busy: true }).querySelectorAll<HTMLButtonElement>("button"),
+    ];
+    const first = all({ read: { state: "unknown" }, firstWriteUntil: day(20) });
+    const open = all({
+      records: [row("opinion")],
+      words: true,
+      read: { state: "revealed", mine: mine(), theirs: theirs() },
+    });
+    const kept = all({
+      noHome: true,
+      records: [row("opinion", { state: "kept", published_record_id: null })],
+      words: true,
+    });
+    expect([first.length, open.length, kept.length]).toEqual([1, 3, 2]);
+    expect([...first, ...open, ...kept].filter((b) => !b.disabled)).toEqual([]);
+  });
+
   it("keeps an opinion of a deal with no exchange on this node", () => {
     const fresh = part({ noHome: true });
     expect(linesOf(fresh, "no-home")).toEqual([t("opinion-no-exchange")]);
@@ -434,6 +498,12 @@ describe("a closed deal", () => {
     stubRpc({ "exchange.deal-watches": () => new RpcError(-32000, "gone", "Other") });
     await readDealWatches([AGREEMENT]);
     expect(note(outcomeSlot(INPUT))).toBeNull();
+  });
+
+  it("asks about at most as many deals as one read takes", async () => {
+    const calls = watch(true);
+    await readDealWatches(Array.from({ length: 101 }, (_, at) => `agreement-${at}`));
+    expect(calls.map((c) => (c.params.agreements as string[]).length)).toEqual([100]);
   });
 
   it("asks nothing for a thread with no deal", async () => {
