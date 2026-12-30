@@ -10,7 +10,7 @@ Plan reviewed: [slice-g3-implementation-plan.md](slice-g3-implementation-plan.md
 
 **Words used here.** *Home exchange:* the exchange that a deal names, where its opinions are published. *Kept opinion:* an opinion about a deal with no home exchange. It stays on its author's node. *Card:* a signed record that travels as a chat message. *Sync:* `transaction` reads new messages of a chat and files their cards. *Drive:* the background job that the node wakes. *Asker*, *contact* and *subject* have the meaning of the plan.
 
-**Summary:** 0 blocker, 4 major (P1 to P4), 11 minor (P5 to P15). All 15 are fixed in the plan (`9807729f`, Claude Opus 5.6). The next round has to confirm them.
+**Summary:** 0 blocker, 4 major (P1 to P4), 11 minor (P5 to P15). All 15 are fixed in the plan (`9807729f`, Claude Opus 5.6). Round 2 confirmed them.
 
 ### What was checked and found correct
 
@@ -242,3 +242,91 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 *Fix.* Stop the node in `afterAll`. Write its pid to the demo env file, and let both functions read it. Keep its folder under the demo folder and copy its log. Give this story a longer time limit if a run needs it.
 
 *Status:* Fixed (9807729f)
+
+## Plan review round 2 — Claude Sonnet 5.6 (Claude Code), 2026-12-30
+
+Plan reviewed: [slice-g3-implementation-plan.md](slice-g3-implementation-plan.md) at `9807729f`, changed by Claude Opus 5.6.
+
+**Summary:** P1 to P15 are confirmed fixed. 5 new items: 0 blocker, 0 major, 5 minor (P16 to P20). All 5 are open.
+
+### Check of round 1
+
+All 15 items stay `Fixed`. Three of them need a fact from the code, and the code agrees:
+
+- **P1.** The plan removes a note only when a send is clearly refused. That is safe: storing and queuing the message is the last step of the host send that can fail ([lib.rs#L542](../../../../crates/conversation/src/lib.rs#L542)). So an error answer means that nothing was queued.
+- **P3.** `transaction.card` reaches the Hub. A Hub test of the event feed already uses it.
+- **P5.** A kept opinion can be signed again after a restore. `write_opinion` has no time rule for a deal with no home exchange.
+
+P10 was fixed in a different way from my proposal, and it is the better way. P4 follows the owner's answer in all the places that round 1 listed.
+
+The links that round 1 called wrong are corrected. I ran no build and no test.
+
+### Owner questions: reviewer view
+
+No new owner question. My views of round 1 do not change.
+
+### Findings
+
+#### P16 — minor — The answer form cannot learn what was already noted or sent
+
+*Where:* section 5, the row of `transaction.contact-question`; D-G3-5; D-G3-6.
+
+*Problem.* The node keeps `of` and the noted items, each sent or not sent. The plan does not say that any method returns them. It also does not say if a question with an unfinished answer stays in `transaction.contact-questions`, which lists "the received questions that wait".
+
+*Failure case.* Bob chooses 3 items. One goes, and Bob loads the page again. The form does not know that `of` is 3, or which item went. Another number is refused. After a failed send, the form cannot offer **Send again** for the right item, and another item gives `answer-in-progress`.
+
+*Fix.* `contact-question` returns `of`, and for each noted item its `kind`, `agreement`, `part` and `sent`. A question with an unfinished answer stays in the list until it expires or the person ends it. Add to T20: open the form again after one part.
+
+*Status:* Open
+
+#### P17 — minor — One card that cannot be built blocks all the other items
+
+*Where:* D-G3-6, the row `answer-in-progress`.
+
+*Problem.* While one item is noted and not sent, each other item is refused. To send the noted item again, the node must build it again. For an opinion at an exchange, that can fail.
+
+*Failure case.* The send of an opinion fails, and the note stays. Then the home exchange does not answer, or Bob takes the opinion back. Bob cannot send the deal. The only way is **Send nothing more**, which ends the answer. Q2 says "The deal can still be sent".
+
+*Fix.* Remove `answer-in-progress`. A new item takes the lowest part number that no noted item uses. The noted item keeps its part and can go later.
+
+*Status:* Open
+
+#### P18 — minor — The answer to a `not-sent` question can be refused
+
+*Where:* D-G3-2, the last paragraph; D-G3-7, point 1.
+
+*Problem.* D-G3-6 knows that a card can be in the outbox after a failure. D-G3-2 does not use the same rule for the question. The row is stored before the send. After a crash, or a failure that is not a clear refusal, it can say `not-sent` although the card goes. Point 1 of D-G3-7 asks for a question that "was sent".
+
+*Failure case.* The question reaches Bob, and Bob answers. Alice's node refuses the answer. Bob's Hub says that it was sent.
+
+*Fix.* D-G3-7 accepts an answer for each own question row, also `not-sent`, and then marks the row as sent. The answer proves that the contact got the question. Add the case to T11.
+
+*Status:* Open
+
+#### P19 — minor — "You can ask again" is refused after a restore
+
+*Where:* D-G3-10, last paragraph; D-G3-2, `already-asked`; section 8, the row about the checked view.
+
+*Problem.* After a restore the Hub says "Bob answered. The answer cannot be shown after a restore. You can ask again." The sent row is restored too, and it has not expired. So `already-asked` refuses the new question for up to 3 days.
+
+*Failure case.* Alice restores one day after the answer came. She presses **Ask** for Bob and gets `already-asked`.
+
+*Fix.* `already-asked` and `too-many-contacts` do not count a question with parts that arrived and no stored answer. Add the case to T6.
+
+*Status:* Open
+
+#### P20 — minor — Three places still follow the old rules for a question with no row
+
+*Where:* D-G3-8; T16; section 7.3.
+
+*Problem.* D-G3-3 now says that `off`, `expired`, `not-a-contact` and `too-many` write no question row, and that the summary in the card row keeps the state.
+
+- D-G3-8 lists the fields of that summary, and the state is not one of them.
+- T16 says "Bob's row says `not-a-contact`". There is no such row now.
+- Section 7.3 names "D-G3-3 rule 5" for a crash between two rows. It is rule 3 now.
+
+*Failure case.* A developer builds the summary from the list of D-G3-8. Then the Hub cannot tell Bob why a question cannot be answered.
+
+*Fix.* Add `standing` to the fields of the summary. In T16 write "Bob's card says `not-a-contact`". In 7.3 write rule 3.
+
+*Status:* Open
