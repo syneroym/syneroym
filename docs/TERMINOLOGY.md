@@ -286,6 +286,15 @@ neighbourhood.
   record, opinion, final proof, response or withdrawal that it accepts. It says
   when the exchange received it. The writer gets it by sending the same record
   again, after the exchange has signed it.
+- **Contact question:** a signed card by which a person asks one contact, in
+  their direct chat, about another person. It names that person only by the
+  subject hash. It is open for 3 days.
+- **Contact answer:** a signed card by which the contact shows one deal of their
+  own with that person, or their own opinion about them. The contact chooses
+  each one.
+- **Subject hash:** the SHA-256 of 16 random bytes and the DID of the person a
+  contact question is about. It hides the name from normal programs, and not
+  from a contact who tests it against known DIDs.
 - **`published_to`:** the client-half record of each exchange an intent was
   published to: one row per exchange with the published record id, publish
   time, whether it was withdrawn, and any pending or stopped withdrawal

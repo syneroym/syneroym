@@ -1533,6 +1533,16 @@ first one and the label "Changed after it was opened".
 **Expect:** each send waits for a timer on both nodes, so it takes a few minutes. Press
 **Check again** to see the new state.
 
+Story 97 (`crates/substrate/tests/e2e/demo/97-roym-contacts.spec.ts`) shows how a person asks
+a contact about somebody new. It needs three people, so it starts a third node for Carol
+and stops it at the end (`97-roym-carol.sh` deploys Roym there). Bob makes a deal with Carol
+and keeps an opinion about it. Alice gets an offer from Carol and, before she accepts, presses
+**Ask my contacts about this person** and asks Bob. Bob sees a notice in Messages, chooses the
+deal and his opinion and sends them. Alice reads them under the offer, as "From your contact
+Bob".
+
+**Say:** "Nothing is sent until Bob chooses it. There is no score."
+
 ### R6 Group chat
 
 ```bash

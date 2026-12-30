@@ -502,6 +502,8 @@ one.
 | `fulfilment-receipt` | Both | Both parties agreed the work was done | Quality, or that no dispute follows |
 | `commitment-failure` | The hold owner (the giver of a seat commitment, or the receiver of an `eep-return`) | This node could not keep the reservation or EEP claim it took for one commitment (`reservation-lost` or `eep-claimed`) | That the signer is at fault, or that the resource was given to anyone in particular |
 | `eep` | The issuer's Obligation service | One EEP version with its face value, currency, expiry, holder and transferable flag | That the issuer will perform, or that its offering can cover the face value |
+| `reputation-question` | The person who asks | A person asks a contact about another person. The card names that person only by a salted hash |
+| `reputation-answer` | The contact who answers | One deal, or one opinion, that the contact chose to show. The thread shows only which part it is |
 | `eep-acknowledgement` | The holder | The holder saw a named EEP version, decline or acknowledgement at a stated time | That the holder intends to redeem it |
 | `eep-demand` | The holder | The holder asked an issuer to redeem a named live version against a named offering version, with a redemption notice | That the issuer will answer or redeem it |
 | `eep-decline` | The issuer's Obligation service or the person | The issuer declined a named demand, with a coded reason or an optional person reason | Why the issuer declined beyond what it wrote |
@@ -818,7 +820,7 @@ unknown card type renders it safely and never executes sender-supplied code.
 service) and the participant (the Hub) are built in different slices, and a rule
 decided inside either one gets decided twice, differently.
 
-The first release has **eleven card types**, and no others:
+The first release has **thirteen card types**, and no others:
 
 | Type | Signed by | Appears at |
 |---|---|---|
@@ -912,12 +914,46 @@ want, a rating: Bad, Fair, Good, or no rating.
   so and offers no change.
 - **Published.** Anyone can read them. A changed opinion shows the first version
   too.
-- **A deal that names no exchange** keeps the opinion on the writer's node. Only
-  the writer can see it, change it or delete it.
+- **A deal that names no exchange** keeps the opinion on the writer's node. The
+  writer can change it or delete it. Nobody else sees it, unless the writer
+  shows it to a contact who asks about the other person.
 
 A form that the person is typing in stays open when the thread is drawn again.
 When a new read means that an opinion form can send nothing any more, the form
 keeps the text, says why, and has no send button.
+
+### Asking your contacts about a person
+
+Before a person agrees to a deal, they can ask their contacts about the other
+person: **Ask my contacts about this person**, under the line about opinions.
+
+- **Asking.** The person ticks up to 20 contacts and presses Ask. Each contact
+  gets its own question in the direct chat. Before that the Hub says: "Each
+  contact sees that you asked. The question does not name the person, but
+  somebody with changed software can guess the name."
+- **No answer.** The Hub says "No answer yet. This says nothing about the
+  person.", and after 3 days "No answer. This says nothing about the person."
+  It looks the same when the contact has no deal, switched answers off, chose to
+  send nothing, or does not have the person as a contact.
+- **The contact.** When the contact's own node finds a deal with that person, a
+  notice at the top of **Messages** says who asks and about whom. Nothing is
+  sent by itself. The contact chooses deals, and their own opinions, or sends
+  nothing. Before sending, the form says what the asker will see and that they
+  can keep it and show it to others. A card that was sent cannot be taken back.
+- **What a contact can show.** A deal of their own with that person, with no
+  price and no description. Their own opinion, when the home exchange has
+  published it or the deal has no exchange. Never records or opinions of other
+  people.
+- **The answer.** Under the question, the asker sees "From your contact ..."
+  with each deal and opinion, and how many contacts answered. The asker's node
+  checks each record first. There is no score.
+- **Turning it off.** In **Safety**, one setting says whether to offer an answer
+  when a contact asks.
+
+**Weak points.** The question hides the name only from a normal program. A
+contact who changed their software can guess it. A contact learns that the
+person asked, even when the contact does not answer. After a restore from a
+backup, the answers that were read before cannot be shown again.
 
 ### Earnest effort promises in the Hub
 
@@ -926,7 +962,7 @@ keeps the text, says why, and has no send button.
 - **The wallet and statement.** A Wallet tab lists "EEPs I hold" and "EEPs I issued", plus the issuer's stated outstanding totals per currency ("Promises outstanding, stated by you") and per-issuer holding limits (add, change, remove). Each row shows the sentence, the face value, the expiry, the state (`live`, `claimed` when in an open redemption, `expired`, `closed`), the cause ("returned in a deal", "given back to you", "given back", "closed by a split" or "made by a split"), "not transferable" when it applies, and "revocation not checked" for a status other than `good`. A promise the issuer signed twice at one version shows "two versions of this promise exist". Opening one EEP checks its revocation again and shows a revocation with its reason. A held EEP whose issuer has no mailbox shows a warning: a demand reaches that issuer only while both people are online, and others cannot check when the EEP was acknowledged. A held EEP also carries the hint "To redeem, open one of this issuer's offerings", and a live one offers "Ask to split": a form with one amount per part, starting at two equal parts, that refuses parts which do not add up to the face value. The wallet offers "Ask for my promises again", one choice per issuer it holds a promise from, so a person whose node lost promises can have the latest live versions sent again. The wallet lists "My requests" (the demands this node sent, with the offering, the face value, the state, the answer date, the no-answer level after the notice, the decline reason or code, the no-mailbox warning and a proof check) and "Requests to answer" (the demands this node received, with "Answer with a quote" and "Decline"). An offering page shows "Redeem with this issuer's promise" when the node holds a live promise from the offering's owner. Its form picks the promise, an optional kind and a note. A quote card says when it answers a request and shows the list-price check before the person accepts. It also shows one line about the exchange: that the quote names the same exchange as the deal in which the person got the promise, or a warning when it names another or none, or that the node cannot check because it does not hold that deal. It warns too when the quote's category is not the category of the offering the person asked for. The Statement tab lists the promises outstanding at the start and at the end of the period and the EEP events of the period.
 
 Each renders through a **fixed template chosen by `(type, version)`**. The Hub
-ships eleven templates plus one fallback; it is not a general interpreter.
+ships thirteen templates plus one fallback; it is not a general interpreter.
 For quotes and settlement cards, the card wrapper carries RFC 9901 `disclosures`
 that reveal concealed fields to the filing node. The card row stores and draws
 the verified plain form. One `payment-request` and one `payment-acknowledgement`
