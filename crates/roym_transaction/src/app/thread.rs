@@ -10,8 +10,9 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    AGREEMENTS, AgreementRow, CARDS, CardRow, ENQUIRIES, QUOTES, RecordPointerRow, contact_ops,
-    default_list_limit_u64, ensure_collections, is_deal_level_not_formed_reason,
+    AGREEMENTS, AgreementRow, CARDS, CardRow, ENQUIRIES, QUOTES, RecordPointerRow,
+    contact_ops::shown, default_list_limit_u64, ensure_collections,
+    is_deal_level_not_formed_reason,
 };
 
 #[derive(Debug, Deserialize)]
@@ -96,7 +97,7 @@ pub(crate) async fn thread<H: AppHost>(host: &H, input: ThreadInput) -> Reply<Th
         }
     }
 
-    contact_ops::shown::enrich_question_cards(host, &input.conversation, &mut rows)
+    shown::enrich_question_cards(host, &input.conversation, &mut rows)
         .await
         .map_err(Response::internal_error)?;
 
