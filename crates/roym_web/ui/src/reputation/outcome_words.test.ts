@@ -146,6 +146,14 @@ describe("whether the version before is still public", () => {
     expect(replaced("stopped", code, "response")).toBe(still);
   });
 
+  // Only a change of an opinion that the exchange holds is refused with these.
+  it.each(["rating-lowered", "opinion-published"])(
+    "says that the earlier opinion stands after a stop with %s",
+    (code) => {
+      expect(replaced("stopped", code, "opinion")).toBe(t("outcome-earlier-held"));
+    },
+  );
+
   it.each(["signer-removed", "already-removed", "no-such-record"])(
     "says nothing after a stop with %s",
     (code) => {

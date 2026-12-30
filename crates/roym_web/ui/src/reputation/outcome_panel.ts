@@ -420,7 +420,10 @@ function listSection(state: DealState, loaded: Loaded, home: string): HTMLElemen
 }
 
 function contents(state: DealState): HTMLElement[] {
-  const out: HTMLElement[] = [text("h4", t("outcome-heading"))];
+  // A deal with no exchange has nothing to publish.
+  const out: HTMLElement[] = state.input.homeExchange
+    ? [text("h4", t("outcome-heading"))]
+    : [];
   if (state.loading) out.push(text("p", t("outcome-reading"), "outcome-reading"));
   if (state.error) out.push(text("p", state.error, "error-text outcome-error"));
   const loaded = state.loaded;

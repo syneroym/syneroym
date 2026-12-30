@@ -172,6 +172,8 @@ const EARLIER_STANDS = new Set([
   "withdrawn",
   "members-only",
   "no-publication-here",
+  "opinion-published",
+  "rating-lowered",
 ]);
 
 /// After these the exchange does not show an earlier version either.

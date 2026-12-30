@@ -127,6 +127,26 @@ describe("the outcome part of a deal", () => {
     expect(part.querySelector("button.opinion-open")).not.toBeNull();
   });
 
+  it("has the heading about publishing only for a deal with an exchange", async () => {
+    stub();
+    expect(q(await opened(), "h4").textContent).toBe(t("outcome-heading"));
+
+    stub({
+      handlers: {
+        "transaction.outcome": () => ({
+          other_did: AUTHOR,
+          records: [],
+          may_list: [],
+          opinion: {},
+        }),
+      },
+    });
+    const part = outcomeSlot({ ...INPUT, agreement: "no-home", homeExchange: undefined });
+    q(part, "button.opinion-open").click();
+    await vi.waitFor(() => expect(part.querySelector(".opinion-part")).not.toBeNull());
+    expect(part.querySelector("h4")).toBeNull();
+  });
+
   it("sends on what waits before it reads where the records stand", async () => {
     const calls = stub();
     await opened();
