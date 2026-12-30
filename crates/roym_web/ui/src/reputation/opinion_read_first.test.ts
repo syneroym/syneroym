@@ -40,6 +40,8 @@ const TAKEN = {
   updated_at_secs: day(1),
 };
 
+/// What the node has sent about this person's opinion.
+let sent: object[];
 let outcomeSlot: typeof slots.outcomeSlot;
 /// What the exchange answers now.
 let answer: ReadOpinionStateOutput | RpcError;
@@ -50,6 +52,7 @@ beforeEach(async () => {
   // The panel loads here, so that no wait inside a test has to hold its load.
   await import("./outcome_panel");
   answer = SEALED;
+  sent = [TAKEN];
 });
 
 afterEach(() => {
@@ -68,7 +71,7 @@ async function opened(written = true) {
     "transaction.outcome": () => ({
       home_exchange: HOME,
       other_did: AUTHOR,
-      records: written ? [TAKEN] : [],
+      records: written ? sent : [],
       may_list: [],
       opinion: written ? { words: { rating: 1, text: { lang: "en", text: "Came on time." } } } : {},
     }),
@@ -245,6 +248,18 @@ describe("a form that is open when it can send nothing any more", () => {
     expect(sendButton(host).hidden).toBe(false);
     expect(q<HTMLTextAreaElement>(host, ".opinion-text").value).toBe("half a sentence");
   });
+
+  it.each(["opinion-change", "opinion-take-back"])(
+    "says that the person took the opinion back: %s",
+    async (which) => {
+      const { host } = await opened();
+      await press(host, which);
+      sent = [TAKEN, { ...TAKEN, kind: "opinion-withdrawal", record_id: "withdrawal-1" }];
+      await press(host, "outcome-check");
+      expect(about(host)).toBe(t("opinion-form-off-withdrawn"));
+      expect(sendButton(host).hidden).toBe(true);
+    },
+  );
 
   it("still takes a published opinion back", async () => {
     const { host } = await opened();

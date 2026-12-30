@@ -250,6 +250,18 @@ describe("the opinions of a deal", () => {
     }
   });
 
+  it("offers no change while a change is on its way", () => {
+    const records = [row("opinion", { state: "waiting" })];
+    for (const read of [{ state: "sealed" }, { state: "revealed", mine: mine() }] as const) {
+      expect(buttons(part({ records, words: true, read }))).toEqual([]);
+    }
+  });
+
+  it("offers only the take back when the node does not know the words", () => {
+    const el = part({ records: [row("opinion")], read: { state: "sealed" } });
+    expect(buttons(el)).toEqual(["opinion-take-back"]);
+  });
+
   it.each(["accepted", "waiting"] as const)(
     "does not call an opinion lost when this person took it back: %s",
     (state) => {
