@@ -803,3 +803,89 @@ Two checks look right and prove nothing:
 - `task.md` has no "G2 result" line yet. Section 9 of the plan asks for it. Add it when the slice closes.
 - The full `mise run verify` was not run for this PR. CI ran everything except `outbound-calls`. Run that gate locally before the close, as for G1c.
 - The first comment of `outcome_slot.ts` has one line that is much longer than the others.
+
+## Code review round 2 of part 2 — Claude Opus 5.6 (Claude Code), 2026-12-30
+
+Reviewed at `1a9c14b5`: the fixes of round 1 of part 2 (`86c65212` to `1a9c14b5`). This is still [PR #470](https://github.com/syneroym/syneroym/pull/470). Line numbers are at `1a9c14b5`.
+
+**Counts: 0 blockers, 0 major, 3 minor new. R10 to R17 confirmed. 3 open.**
+
+### The items of round 1
+
+"Broken again" means: the fix was undone in a copy outside the repository, and a test failed.
+
+| Item | Result |
+|---|---|
+| R10 | Confirmed. The form, the closed state and the notice say what the exchange shows, and who can read an opinion early. The form is tested for four kinds of owner: the other party, a third party, not known, and not named. The spec, `demo.md` and the RP doc agree. Three other lines keep the old kind of words: R19. |
+| R11 | Confirmed. The Hub reads the exchange before it opens one of the two forms, and a read that fails opens no form. An open form follows a new read, and keeps the text and a rating that is still allowed. Broken again in five ways: each time a test fails. Two forms stay open when they should not: R18. |
+| R12 | Confirmed. The three cases show the right line and no buttons. Broken again in six ways: each time a test fails. |
+| R13 | Confirmed. The card shows the date of the deal and the first arrival. Broken again in both parts: the card test fails. |
+| R14 | Confirmed. After a failed read the time comes from the watch, and with no watch the Hub says that the time may have ended. Broken again in three ways: each time a test fails. |
+| R15 | Confirmed. Each of the 13 rules was broken again, and a test of its behaviour fails. In story 96 Bob's panel now presses **Check again** after the exchange has Alice's opinion, so the check is real. |
+| R16 | Confirmed. The row says what the Hub does and names the two tests. Story 96 was there already. |
+| R17 | Confirmed. Both parts broken again: the tests fail. |
+
+### What else was checked
+
+- **Tests run here.** Hub `Tests  1512 passed (1512)` in 138 files, as in `status.md`. `tsc`, `check-change-docs`, `check-duplication` (6.22%), `check-file-lengths` and the planning reference check are clean. The built main script in this checkout has 109 493 bytes with `gzip -9` (stop 110 500). It was not built again.
+- **Rules broken.** 36 changes, one at a time, with the whole Hub suite: a test catches 32. Two of the other four are in R20. The last two change nothing that a person can see: a second guard against two reads at once, and which of two equal end times is used.
+- **Two reads at once.** Temporary tests pressed **Check again**, or closed and opened the part, while the read before a form was running. The panel ends in the right state.
+
+### CI
+
+CI is **not green** on `1a9c14b5` ([run](https://github.com/syneroym/syneroym/actions/runs/52675935292)). `Playwright E2E` failed. Lints and all six Rust test parts pass.
+
+- The failure is in `roym-trust.spec.ts`, in the tests at lines 151, 184 and 254. This PR does not cause it. The PR has no Rust change and does not touch that test. The same three tests failed with the same error on `main` at `acba8c9f` ([run](https://github.com/syneroym/syneroym/actions/runs/52580790494)), and in M08F on 2026-12-22 ([run](https://github.com/syneroym/syneroym/actions/runs/50955648808)).
+- The first error is "maximum concurrent limit of 10 for component instances reached", when the Hub publishes a listing. The two retries then fail for another reason: the tests before had suspended the member, and a retry starts again with that state.
+- The multi-hop tests and the demo stories run after this test in the same job, so they **did not run**. The new version of story 96 is proven only by the local run in `status.md`. CI must pass on the last code commit before the merge.
+- The run on `71995284`, which changed only planning docs, also failed: one performance test in `http_passthrough_e2e.rs`. It passes on `1a9c14b5`.
+
+### New findings
+
+#### R18 — minor — An open form stays when a new read says that it can do nothing
+
+*Where:* [opinion_part.ts:208](../../../../crates/roym_web/ui/src/reputation/opinion_part.ts#L208) (`updateForms`), [opinion_form.ts:110](../../../../crates/roym_web/ui/src/reputation/opinion_form.ts#L110) (`updateOpinionForm`).
+
+*Problem.* A new read can say that the opinions are published, or that the exchange does not have this person's opinion any more, or that its owner removed it. The panel then takes away the button of the form. A form that is already open stays, with its send button on. Its words are then wrong. A temporary test showed each case:
+
+- The line says "The opinions of this deal are published. Everyone can read them." The open change form below it says "You can keep your rating or raise it". A published opinion cannot be changed.
+- The line says "The exchange does not have your opinion any more." The open take-back form says "Your opinion stays visible, marked as taken back." After the answer `unknown`, the change form says "The exchange has shown your opinion to nobody, so you can change anything."
+
+*Failure case.* Alice types a long change and presses **Check again**. The opinions are published now. She sends the form, and it closes. Some minutes later she reads "The opinion is published, so it cannot be changed." Nothing wrong is stored, but the form promised something that it cannot do.
+
+*Fix.* When the panel offers no button for a form, turn off its send button, and put the reason in place of its first lines. Keep the text, so that the person can copy it. Use one rule for the button and for the form. Test a change form after `published`, and both forms after `unknown` and after a removal.
+
+*Status:* Open
+
+#### R19 — minor — Three lines still say that nobody else read an opinion
+
+*Where:* [en.ftl:1801](../../../../crates/roym_web/ui/src/i18n/en.ftl#L1801) (`opinion-revealed`), [1806](../../../../crates/roym_web/ui/src/i18n/en.ftl#L1806) (`opinion-other-withdrew`), [1807](../../../../crates/roym_web/ui/src/i18n/en.ftl#L1807) (`opinion-other-removed`), and the same lines in [hi.ftl:1771](../../../../crates/roym_web/ui/src/i18n/hi.ftl#L1771), 1776 and 1777.
+
+*Problem.* The new deviation in the RP doc says: 'The Hub says that the exchange "shows" a closed opinion to nobody, not that nobody can read it.' These lines do not follow it: "Other people cannot read them yet", "They took their opinion back before anyone read it", and "The exchange's owner removed their opinion before anyone read it". The Hub cannot know this, because the owner of the exchange can read it. It is minor, because no choice of the person depends on these lines.
+
+*Failure case.* Bob runs the exchange. He reads Alice's closed opinion in his own store, and then she takes it back. His Hub says that she did this "before anyone read it".
+
+*Fix.* Use the words of `opinion-taken-back-sealed`: "The exchange does not show them to other people yet", "They took their opinion back before the exchange showed it to anyone", and "The exchange's owner removed their opinion before it was shown to anyone". Change `hi.ftl` too.
+
+*Status:* Open
+
+#### R20 — minor — One new test fails on a busy machine, and one rule has no test
+
+*Where:* [opinion_read_first.test.ts:72](../../../../crates/roym_web/ui/src/reputation/opinion_read_first.test.ts#L72) (`opened`), [opinion_part.ts:74](../../../../crates/roym_web/ui/src/reputation/opinion_part.ts#L74) (`gone`).
+
+*Problem.*
+
+1. The first test of the file, "says both results while the opinion is closed: opinion-take-back", loads the whole panel inside `vi.waitFor`. That waits at most 1 second. Alone the test takes 0.2 to 0.4 seconds. With four copies of the unchanged suite at once, it failed in 1 of 8 runs with "expected null not to be null". With five copies, each with one change that has nothing to do with this test, it failed in at least 12 of 37 runs.
+2. `gone` is false after the person took the opinion back, and while that is on its way. With each of these two conditions removed, all 1 512 tests pass. The test "offers no change while the opinion is being taken back" looks at the line `gone`, but only with answers that cannot give it: `sealed`, and `revealed` with `mine`.
+
+*Failure case.* For 1: the test fails for a developer who builds something else at the same time. For 2: Alice took her opinion back while it was closed, and later the other opinion opens. If the condition is lost, her Hub says "The exchange does not have your opinion any more", as if the owner had removed it.
+
+*Fix.* For 1: load the panel (`await import("./outcome_panel")`) in `beforeEach`, or give the first wait more time. For 2: add the answer `revealed` with no `mine`, once with an accepted withdrawal and once with a waiting one, and check that the line `gone` is not there.
+
+*Status:* Open
+
+### Notes, no item
+
+- The text of PR #470 still has the numbers from before the fixes: 1480 Hub tests and 109 263 bytes. Update it before the PR is marked ready.
+- The warning about the other party's exchange also shows in the form that publishes a record. There it now also talks about reading an opinion. It is true, and the form has a hint about opinions, so this is not an item.
+- The three notes of round 1 stay as they are.
