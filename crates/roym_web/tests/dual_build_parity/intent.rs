@@ -2,7 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::{Value, json};
+use serde_json::json;
 use syneroym_identity::{Identity, substrate::derive_did_key};
 
 use super::{fixtures::*, helpers::*};
@@ -129,6 +129,7 @@ async fn scenario_296_quote_from_offering_holds_only_the_currency_commitment() {
     let mut an =
         one_rpc(&h, false, "quote.from-offering", json!({ "enquiry_record_id": native_enquiry }))
             .await;
+    strip_quote_expiry(&mut aw, &mut an);
     strip_volatile(&mut aw);
     strip_volatile(&mut an);
     aw["result"].as_object_mut().unwrap().remove("message_id");
@@ -137,11 +138,11 @@ async fn scenario_296_quote_from_offering_holds_only_the_currency_commitment() {
     let quote_id = aw["result"]["quote_id"].as_str().expect("quote id").to_string();
 
     let (mut gw, mut gn) = both_rpc(&h, "quote.get", json!({ "quote_id": quote_id })).await;
+    strip_quote_expiry(&mut gw, &mut gn);
     strip_volatile(&mut gw);
     strip_volatile(&mut gn);
     assert_eq!(gw, gn);
-    let envelope: Value =
-        serde_json::from_str(gw["result"]["envelope"].as_str().expect("envelope")).expect("json");
+    let envelope = &gw["result"]["envelope"];
     let commitments = envelope["payload"]["terms"]["commitments"].as_array().expect("commitments");
     assert_eq!(commitments.len(), 2, "one fulfilment and one currency commitment: {envelope}");
     assert_eq!(commitments[1]["resource_kind"], "currency");

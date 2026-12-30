@@ -44,7 +44,7 @@ use syneroym_wit_interfaces::control_plane::exports::syneroym::control_plane::or
 #[path = "native_wiring.rs"]
 mod native_wiring;
 
-pub(crate) use super::volatile::{strip_volatile, stripped};
+pub(crate) use super::volatile::{strip_quote_expiry, strip_volatile, stripped};
 use super::{fixtures::*, trust_fixtures, trust_harness};
 
 pub(crate) fn did_for_service(name: &str) -> String {

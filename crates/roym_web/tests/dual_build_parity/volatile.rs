@@ -38,6 +38,47 @@ pub(crate) fn normalize_retry_message(msg: &str) -> Option<String> {
     Some(format!("{}N{}", &msg[..start], &msg[digits_end..]))
 }
 
+/// The most that the two builds' clock reads may differ by when they make the
+/// same quote one after the other.
+const MAX_QUOTE_CLOCK_GAP_SECS: u64 = 10;
+
+/// A quote's expiry comes from the clock of the build that makes it, and the
+/// two builds make their quotes one after the other, so the two can fall in
+/// different seconds. The record id and the signature follow from the expiry.
+///
+/// Takes the two answers of a call that makes or reads such a quote. Checks
+/// that the two expiry times are close, then removes them and what follows
+/// from them, so that the rest of the two answers compares exactly.
+pub(crate) fn strip_quote_expiry(wasm: &mut Value, native: &mut Value) {
+    let (wasm_expiry, native_expiry) = (take_quote_expiry(wasm), take_quote_expiry(native));
+    assert!(
+        wasm_expiry.abs_diff(native_expiry) <= MAX_QUOTE_CLOCK_GAP_SECS,
+        "quote expiry: wasm {wasm_expiry}, native {native_expiry}"
+    );
+}
+
+/// Removes the expiry and what follows from it, and returns the expiry.
+fn take_quote_expiry(answer: &mut Value) -> u64 {
+    let result = answer["result"].as_object_mut().expect("a quote answer");
+    result.remove("record_id");
+    let made = result.remove("expires_at_secs");
+    let read = result.get_mut("terms").and_then(remove_terms_expiry);
+    if let Some(envelope) = result.get_mut("envelope") {
+        let mut parsed: Value =
+            serde_json::from_str(envelope.as_str().expect("envelope text")).expect("envelope");
+        let record = parsed.as_object_mut().expect("envelope object");
+        record.remove("signature");
+        record.remove("expires_at_secs");
+        remove_terms_expiry(&mut parsed["payload"]["terms"]);
+        *envelope = parsed;
+    }
+    made.or(read).and_then(|v| v.as_u64()).expect("a quote expiry")
+}
+
+fn remove_terms_expiry(terms: &mut Value) -> Option<Value> {
+    terms.as_object_mut()?.remove("quote_expires_at_secs")
+}
+
 pub(crate) fn strip_volatile(val: &mut Value) {
     match val {
         Value::Object(map) => {
