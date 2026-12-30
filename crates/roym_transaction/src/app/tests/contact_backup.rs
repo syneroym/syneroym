@@ -23,7 +23,7 @@ use crate::app::{
             ANSWERS, AnswerRow, RECEIVED, ReceivedState, SENT, SentRow, SentState, answer_is_lost,
         },
     },
-    delete_row, ensure_collections, get_row, put_row,
+    delete_row, get_row, put_row,
     tests::{
         contact_fixture::{ContactFixture, contact_fixture, payload_about, question_from},
         contact_send_fixture::Sender,
