@@ -1769,6 +1769,7 @@ opinion-yours = Your opinion
 opinion-theirs = Their opinion
 opinion-your-words = What you wrote
 opinion-card-rating = Rating: { $rating }
+opinion-card-dates = Deal made on { $deal }. The exchange got this opinion on { $date }.
 opinion-rating-label = Your rating
 opinion-rating-bad = Bad
 opinion-rating-fair = Fair

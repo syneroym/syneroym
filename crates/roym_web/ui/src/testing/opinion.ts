@@ -1,7 +1,7 @@
 // Opinions about a deal for tests.
 
 import type { ReadEarlierOpinion, ReadOpinionItem } from "../reputation/types";
-import { AUTHOR, BUYER, day } from "./evidence";
+import { AUTHOR, BUYER, day, evidenceItem } from "./evidence";
 
 export interface OpinionSpec {
   id?: string;
@@ -15,8 +15,8 @@ export interface OpinionSpec {
   withdrawal?: "settled-otherwise" | "forgiven" | "complaint-withdrawn";
 }
 
-/// The view of the deal is not read by the card, so it is left empty.
-const VIEW = {} as never;
+/// A deal whose later receipt half was signed on `day(1)`.
+const VIEW = evidenceItem().record!.view;
 
 /// A checked opinion that one party wrote about the other.
 export function opinionItem(spec: OpinionSpec = {}): ReadOpinionItem {

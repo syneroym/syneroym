@@ -1739,6 +1739,7 @@ opinion-yours = आपकी राय
 opinion-theirs = उनकी राय
 opinion-your-words = आपने जो लिखा
 opinion-card-rating = रेटिंग: { $rating }
+opinion-card-dates = सौदा { $deal } को हुआ। एक्सचेंज को यह राय { $date } को मिली।
 opinion-rating-label = आपकी रेटिंग
 opinion-rating-bad = खराब
 opinion-rating-fair = ठीक-ठाक

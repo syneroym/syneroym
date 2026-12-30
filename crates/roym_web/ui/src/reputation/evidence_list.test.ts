@@ -132,7 +132,8 @@ function opinion(
   author: "author" | "buyer" = "author",
 ): ReadOpinionItem {
   const item = opinionItem({ id, rating, author, text: `words of ${id}` });
-  item.opinion!.view = { deal: { agreement } } as never;
+  const { view } = item.opinion!;
+  item.opinion!.view = { ...view, deal: { ...view.deal, agreement } };
   return item;
 }
 

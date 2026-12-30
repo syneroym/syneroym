@@ -22,6 +22,14 @@ describe("the card of an opinion", () => {
     expect(el.querySelector(".opinion-card-text")?.textContent).toContain("Came on time.");
   });
 
+  it("says when the deal was made and when the opinion first arrived", () => {
+    const item = opinionItem({ first: { text: "Late." } });
+    item.received_at_secs = day(8);
+    expect(linesOf(card(item), "dates")).toEqual([
+      t("opinion-card-dates", { deal: formatUtcDate(day(1)), date: formatUtcDate(day(5)) }),
+    ]);
+  });
+
   it("says when an opinion has no rating", () => {
     const el = card(opinionItem({ rating: null }));
     expect(linesOf(el, "rating")).toEqual([

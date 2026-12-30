@@ -8,8 +8,8 @@ import { formatUtcDate } from "../i18n/format";
 import { codeWord, t } from "../i18n/i18n";
 import { ratingWords, writingLabelWords } from "./opinion_words";
 import { signedText } from "./record_card";
-import { WITHDRAWAL_WORDS } from "./record_words";
-import type { OpinionWords, ReadOpinionItem } from "./types";
+import { formedOn, WITHDRAWAL_WORDS } from "./record_words";
+import type { OpinionWords, ReadOpinion, ReadOpinionItem } from "./types";
 
 export interface OpinionCardOptions {
   /// Whose opinion it is, as the place that draws it names it.
@@ -124,6 +124,15 @@ function unshownEls(item: ReadOpinionItem, onRead?: () => void): HTMLElement[] {
   return out;
 }
 
+/// How old the opinion is: when its deal was made, and when it first arrived.
+function dateEls(item: ReadOpinionItem, content: ReadOpinion): HTMLElement[] {
+  const formed = formedOn(content.view);
+  if (formed === undefined) return [];
+  const deal = formatUtcDate(formed);
+  const date = formatUtcDate(item.first_received_at_secs);
+  return [line("dates", t("opinion-card-dates", { deal, date }))];
+}
+
 function bodyEls(item: ReadOpinionItem, options: OpinionCardOptions): HTMLElement[] {
   const content = item.opinion;
   if (item.removed_at_secs !== undefined || item.state !== "checked" || !content) {
@@ -132,6 +141,7 @@ function bodyEls(item: ReadOpinionItem, options: OpinionCardOptions): HTMLElemen
   const label = item.label ? [line("label", writingLabelWords(item.label))] : [];
   return [
     line("membership", labelWords(item.membership, options.source)),
+    ...dateEls(item, content),
     ...ratingAndText(content, item.record_id),
     ...label,
     ...earlierEls(item),
