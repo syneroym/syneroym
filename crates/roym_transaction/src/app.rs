@@ -553,7 +553,11 @@ pub(crate) async fn file_own_card<H: AppHost>(
     let record_id = envelope.record_id().map_err(|e| e.to_string())?;
     let is_repeat =
         cards::claim_card_record(host, conversation, &record_id, message_id, true, false).await?;
-    let plain_data = disclosures::plain_view(&envelope.payload, card.view);
+    let plain_data = if contact_ops::is_contact_card(card.card_type) {
+        contact_ops::card_summary(card.card_type, &envelope.payload)
+    } else {
+        disclosures::plain_view(&envelope.payload, card.view)
+    };
     let card_row = CardRow {
         message_id: message_id.to_string(),
         conversation: conversation.to_string(),

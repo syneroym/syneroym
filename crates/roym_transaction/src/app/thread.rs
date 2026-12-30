@@ -10,7 +10,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    AGREEMENTS, AgreementRow, CARDS, CardRow, ENQUIRIES, QUOTES, RecordPointerRow,
+    AGREEMENTS, AgreementRow, CARDS, CardRow, ENQUIRIES, QUOTES, RecordPointerRow, contact_ops,
     default_list_limit_u64, ensure_collections, is_deal_level_not_formed_reason,
 };
 
@@ -95,6 +95,10 @@ pub(crate) async fn thread<H: AppHost>(host: &H, input: ThreadInput) -> Reply<Th
             row.agreement_payment_methods = c.payment_methods.clone().unwrap_or_default();
         }
     }
+
+    contact_ops::shown::enrich_question_cards(host, &input.conversation, &mut rows)
+        .await
+        .map_err(Response::internal_error)?;
 
     // Sort by (sender_timestamp_ms, message_id). The author component is
     // absent because a card row's author is its issuer (a person DID), not the

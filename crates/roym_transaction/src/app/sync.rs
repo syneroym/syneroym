@@ -23,7 +23,9 @@ use syneroym_roym_core::{
         Reply, SiblingError, call_sibling,
         conversation::{ChangesInput, ChangesOutput},
     },
-    paging, services, signing,
+    paging,
+    record::RECORD_REPUTATION_QUESTION,
+    services, signing,
     transaction::{
         self, AgreementReceiptPayload, MAX_CARDS_PER_CONVERSATION, ReceiptHalf, SYNC_WINDOW,
     },
@@ -32,8 +34,9 @@ use syneroym_roym_core::{
 use self::cards::{file_enquiry_card, file_quote_card};
 use super::{
     AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, as_listed_ops,
-    cards as app_cards, decide, disclosures, eep_issue, eep_return, ensure_collections,
-    eventlog_ops, get_row, hooks::ExtensionHooks, progress_ops, put_row, want_bids,
+    cards as app_cards, contact_ops, decide, disclosures, eep_issue, eep_return,
+    ensure_collections, eventlog_ops, get_row, hooks::ExtensionHooks, progress_ops, put_row,
+    want_bids,
 };
 
 #[derive(Debug, Deserialize)]
@@ -491,6 +494,18 @@ pub(crate) async fn file_incoming_card<H: AppHost>(
         });
     }
 
+    if card.card_type == RECORD_REPUTATION_QUESTION {
+        let author = m.get("author").and_then(Value::as_str).unwrap_or_default();
+        return contact_ops::receive::file_question_card(
+            host,
+            row,
+            &card.envelope,
+            author,
+            conversation,
+            now,
+        )
+        .await;
+    }
     dispatch_known_card(host, row, &card, conversation, now, owner).await
 }
 
