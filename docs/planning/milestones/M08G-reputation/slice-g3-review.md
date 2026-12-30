@@ -247,7 +247,7 @@ In each case, T13 fills a node with 20 large answers and runs the full export. A
 
 Plan reviewed: [slice-g3-implementation-plan.md](slice-g3-implementation-plan.md) at `9807729f`, changed by Claude Opus 5.6.
 
-**Summary:** P1 to P15 are confirmed fixed. 5 new items: 0 blocker, 0 major, 5 minor (P16 to P20). All 5 are open.
+**Summary:** P1 to P15 are confirmed fixed. 5 new items: 0 blocker, 0 major, 5 minor (P16 to P20). All 5 are fixed in the plan (`6f69e712`, Claude Opus 5.6). The next round has to confirm them.
 
 ### Check of round 1
 
@@ -277,7 +277,7 @@ No new owner question. My views of round 1 do not change.
 
 *Fix.* `contact-question` returns `of`, and for each noted item its `kind`, `agreement`, `part` and `sent`. A question with an unfinished answer stays in the list until it expires or the person ends it. Add to T20: open the form again after one part.
 
-*Status:* Open
+*Status:* Fixed (6f69e712)
 
 #### P17 — minor — One card that cannot be built blocks all the other items
 
@@ -289,7 +289,7 @@ No new owner question. My views of round 1 do not change.
 
 *Fix.* Remove `answer-in-progress`. A new item takes the lowest part number that no noted item uses. The noted item keeps its part and can go later.
 
-*Status:* Open
+*Status:* Fixed (6f69e712). Also corrected: a note is removed after a clear refusal only when the same call made it. An older note keeps its part, because the card of an earlier try may still arrive.
 
 #### P18 — minor — The answer to a `not-sent` question can be refused
 
@@ -301,7 +301,7 @@ No new owner question. My views of round 1 do not change.
 
 *Fix.* D-G3-7 accepts an answer for each own question row, also `not-sent`, and then marks the row as sent. The answer proves that the contact got the question. Add the case to T11.
 
-*Status:* Open
+*Status:* Fixed (6f69e712)
 
 #### P19 — minor — "You can ask again" is refused after a restore
 
@@ -313,7 +313,7 @@ No new owner question. My views of round 1 do not change.
 
 *Fix.* `already-asked` and `too-many-contacts` do not count a question with parts that arrived and no stored answer. Add the case to T6.
 
-*Status:* Open
+*Status:* Fixed (6f69e712). The plan calls this a lost answer: more parts arrived than answers are stored. The daily limit still counts the old question, because the receiver counts it too.
 
 #### P20 — minor — Three places still follow the old rules for a question with no row
 
@@ -329,4 +329,4 @@ No new owner question. My views of round 1 do not change.
 
 *Fix.* Add `standing` to the fields of the summary. In T16 write "Bob's card says `not-a-contact`". In 7.3 write rule 3.
 
-*Status:* Open
+*Status:* Fixed (6f69e712). When there is no question row, `transaction.thread` gives no `subject_did`.
