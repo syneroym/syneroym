@@ -15,7 +15,7 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    CARDS, CardRow, SCHEMA_VERSION,
+    AGREEMENTS, CARDS, CardRow, SCHEMA_VERSION,
     backup::{export, import},
     contact_ops::{
         settings::{AnswerContacts, ContactSettingsInput, contact_settings},
@@ -23,7 +23,7 @@ use crate::app::{
             ANSWERS, AnswerRow, RECEIVED, ReceivedState, SENT, SentRow, SentState, answer_is_lost,
         },
     },
-    ensure_collections, get_row, put_row,
+    delete_row, ensure_collections, get_row, put_row,
     tests::{
         contact_fixture::{ContactFixture, contact_fixture, payload_about, question_from},
         contact_send_fixture::Sender,
@@ -150,32 +150,80 @@ async fn an_export_holds_at_most_one_hundred_rows_of_each_kind() {
     assert_eq!(sent_rows[0]["id"], json!(question_id(119)));
 }
 
-#[tokio::test]
-async fn a_bad_row_refuses_the_whole_import() {
+/// Turns the exported question into one with an answer that has begun.
+fn begun(row: &mut Value, of: u32, parts: &[u32]) {
+    let items: Vec<Value> = parts
+        .iter()
+        .map(|part| json!({ "kind": "deal", "agreement": format!("d{part}"), "part": part }))
+        .collect();
+    row["payload"]["state"] = json!("begun");
+    row["payload"]["of"] = json!(of);
+    row["payload"]["items"] = json!(items);
+}
+
+/// Imports the bundle into a new node of the owner, with one row changed.
+async fn import_changed(
+    node: &ContactFixture,
+    bundle: &Bundle,
+    section: &str,
+    change: Change,
+) -> Option<Value> {
+    let mut sections: BTreeMap<_, _> = bundle.sections.clone();
+    change(&mut sections.get_mut(section).unwrap()[0]);
+    let mut tampered = Bundle::new(node.fix.master_did.clone(), SCHEMA_VERSION, sections).unwrap();
+    signing::sign_bundle(&node.fix.host, &mut tampered, DealFixture::now()).await.unwrap();
+
+    let target = fixture_with_master(Arc::clone(&node.fix.master));
+    let refused = import(&target.host, ImportInput { bundle: tampered }).await.err()?;
+    Some(refused.error.unwrap().data.unwrap()["code"].clone())
+}
+
+/// A node with one sent question, one received question that waits, and the
+/// setting.
+async fn node_with_one_row_of_each_kind() -> ContactFixture {
     let node = contact_fixture();
+    let (asker, subject) = (Party::new(), Party::new());
+    node.add_contact(&asker);
+    node.deal_with("d1", &subject.did, true).await;
+    let question = question_from(&asker, "m1", &payload_about(&subject.did, 1));
+    node.deliver(&question, DealFixture::now()).await;
     let host = &node.fix.host;
-    ensure_collections(host).await.unwrap();
+    // An import checks a deal against its quote, which this node never had.
+    delete_row(host, AGREEMENTS, "d1").await.unwrap();
     put_row(host, SENT, &question_id(1), &sent(1, 1, vec![1])).await.unwrap();
     let off = ContactSettingsInput { answer_contacts: Some(AnswerContacts::Off) };
     contact_settings(host, off).await.unwrap();
+    node
+}
+
+#[tokio::test]
+async fn a_bad_row_refuses_the_whole_import() {
+    let node = node_with_one_row_of_each_kind().await;
     let bundle = exported(&node).await;
-    let changes: [(&str, Change); 4] = [
+    let changes: [(&str, Change); 11] = [
         (SECTION_CONTACT_SENT, |row| row["id"] = json!("another")),
         (SECTION_CONTACT_SENT, |row| row["payload"]["arrived"] = json!([9])),
         (SECTION_CONTACT_SENT, |row| row["payload"]["signed_text"] = json!("x")),
         (SECTION_CONTACT_SETTINGS, |row| row["payload"]["answer_contacts"] = json!("all")),
+        (SECTION_CONTACT_RECEIVED, |row| row["payload"]["salt"] = json!("z".repeat(32))),
+        (SECTION_CONTACT_RECEIVED, |row| row["payload"]["subject_hash"] = json!("ab")),
+        (SECTION_CONTACT_RECEIVED, |row| begun(row, 2, &[1, 1])),
+        (SECTION_CONTACT_RECEIVED, |row| begun(row, 1, &[2])),
+        (SECTION_CONTACT_RECEIVED, |row| {
+            row["payload"].as_object_mut().unwrap().remove("subject_did");
+        }),
+        (SECTION_CONTACT_RECEIVED, |row| row["payload"]["state"] = json!("no-match")),
+        (SECTION_CONTACT_RECEIVED, |row| {
+            begun(row, 2, &[1, 2]);
+            row["payload"]["state"] = json!("answered");
+        }),
     ];
-    for (index, (section, change)) in changes.iter().enumerate() {
-        let mut sections: BTreeMap<_, _> = bundle.sections.clone();
-        change(&mut sections.get_mut(*section).unwrap()[0]);
-        let mut tampered =
-            Bundle::new(node.fix.master_did.clone(), SCHEMA_VERSION, sections).unwrap();
-        signing::sign_bundle(host, &mut tampered, DealFixture::now()).await.unwrap();
+    for (index, (section, change)) in changes.into_iter().enumerate() {
+        let code = import_changed(&node, &bundle, section, change).await;
 
-        let target = fixture_with_master(Arc::clone(&node.fix.master));
-        let refused = import(&target.host, ImportInput { bundle: tampered }).await;
-
-        let data = refused.expect_err("refused").error.unwrap().data.unwrap();
-        assert_eq!(data["code"], json!("bad-contact-row"), "change {index}");
+        assert_eq!(code, Some(json!("bad-contact-row")), "change {index}");
     }
+    // So the changed rows above are refused for what they hold.
+    let good: Change = |row| begun(row, 2, &[1, 2]);
+    assert_eq!(import_changed(&node, &bundle, SECTION_CONTACT_RECEIVED, good).await, None);
 }

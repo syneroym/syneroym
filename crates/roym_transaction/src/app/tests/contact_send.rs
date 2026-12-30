@@ -21,7 +21,7 @@ use crate::app::{
     OUTCOMES,
     contact_ops::{
         choose::{ContactQuestionsOutput, OfferedOpinion, contact_questions, decline_contact},
-        store::ReceivedState,
+        store::{RECEIVED, ReceivedState, received_id},
     },
     get_row,
     outcome_ops::{
@@ -326,4 +326,22 @@ async fn a_deal_that_forms_after_the_question_is_found_when_the_list_is_read() {
     let row = node.received(&asker, &payload.question_id).await.unwrap();
     assert_eq!(row.state, ReceivedState::Waiting);
     assert_eq!(found.sent, 0);
+}
+
+#[tokio::test]
+async fn a_row_with_a_bad_salt_does_not_hide_the_other_questions() {
+    let sender = Sender::new(false).await;
+    let host = &sender.node.fix.host;
+    let mut bad = sender.node.received(&sender.asker, &sender.question_id).await.unwrap();
+    bad.question_id = "f".repeat(32);
+    bad.state = ReceivedState::NoMatch;
+    bad.subject_did = None;
+    bad.salt = "z".repeat(32);
+    let id = received_id(&bad.asker_did, &bad.question_id);
+    put_row(host, RECEIVED, &id, &bad).await.unwrap();
+
+    let listed = contact_questions(host, NoParams {}).await.expect("the list").questions;
+
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].question_id, sender.question_id);
 }

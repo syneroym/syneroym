@@ -12,7 +12,7 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     envelope::Response,
     paging,
-    reputation::contact::{MAX_ANSWER_PARTS, is_question_id},
+    reputation::contact::{MAX_ANSWER_PARTS, ReputationQuestionPayload, is_question_id},
 };
 
 use super::{
@@ -98,14 +98,49 @@ fn sent_row(value: &Value) -> Result<SentRow, Response> {
 
 fn received_row(value: &Value) -> Result<ReceivedRow, Response> {
     let row: ReceivedRow = payload(value)?;
-    let parts = 1..=MAX_ANSWER_PARTS;
     let id = received_id(&row.asker_did, &row.question_id);
     let good = value["id"].as_str() == Some(id.as_str())
-        && is_question_id(&row.question_id)
-        && row.of.is_none_or(|of| parts.contains(&of))
-        && row.items.len() <= MAX_ANSWER_PARTS as usize
-        && row.items.iter().all(|item| parts.contains(&item.part));
+        && has_question_form(&row)
+        && has_sound_parts(&row)
+        && state_fits(&row);
     good.then_some(row).ok_or_else(bad_row)
+}
+
+/// The same rule as for a question that arrives.
+fn has_question_form(row: &ReceivedRow) -> bool {
+    let question = ReputationQuestionPayload {
+        question_id: row.question_id.clone(),
+        conversation: row.conversation.clone(),
+        salt: row.salt.clone(),
+        subject_hash: row.subject_hash.clone(),
+        expires_at_secs: row.expires_at_secs,
+    };
+    question.is_well_formed()
+}
+
+/// The first noted item fixes the number of cards, and each item has a part of
+/// its own up to it.
+fn has_sound_parts(row: &ReceivedRow) -> bool {
+    let Some(of) = row.of else { return row.items.is_empty() };
+    let own_part = |part: u32| {
+        (1..=of).contains(&part) && row.items.iter().filter(|item| item.part == part).count() == 1
+    };
+    (1..=MAX_ANSWER_PARTS).contains(&of)
+        && !row.items.is_empty()
+        && row.items.len() <= of as usize
+        && row.items.iter().all(|item| own_part(item.part))
+}
+
+fn state_fits(row: &ReceivedRow) -> bool {
+    let named = row.subject_did.is_some();
+    let sent = row.items.iter().filter(|item| item.card.is_some()).count();
+    match row.state {
+        ReceivedState::Waiting => named && row.items.is_empty(),
+        ReceivedState::NoMatch | ReceivedState::AboutTheAsker => !named && row.items.is_empty(),
+        ReceivedState::Begun => named && !row.items.is_empty(),
+        ReceivedState::Answered => named && row.of == Some(sent as u32),
+        ReceivedState::Declined => named,
+    }
 }
 
 fn settings_row(value: &Value) -> Result<SettingsRow, Response> {

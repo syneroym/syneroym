@@ -138,7 +138,8 @@ async fn look_again<H: AppHost>(host: &H, rows: &mut [ReceivedRow]) -> Result<()
     }
     let parties = formed_parties(host).await?;
     for row in rows.iter_mut().filter(unmatched).take(MAX_LISTED) {
-        let salt = backup::bytes_from_hex(&row.salt).ok_or("the salt is not hex")?;
+        // A row that cannot be read must not hide the other questions.
+        let Some(salt) = backup::bytes_from_hex(&row.salt) else { continue };
         let Some(did) = match_party(&parties, &salt, &row.subject_hash) else { continue };
         row.state = ReceivedState::Waiting;
         row.subject_did = Some(did);
