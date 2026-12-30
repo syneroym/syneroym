@@ -8,12 +8,18 @@ use syneroym_app_host::types::proxy::ProxyError;
 use syneroym_identity::Identity;
 pub(crate) use syneroym_roym_core::reputation::contact::AnswerKind;
 use syneroym_roym_core::{
+    backup::ImportInput,
     card,
     deal::{CommitmentKind, DealTerms, LocalText},
     lang::LangTag,
-    method::exchange::{
-        opinions::{OpinionStanding, OpinionStateOutput, ReadOpinionItem, ReadOpinionStateOutput},
-        reputation::CheckState,
+    method::{
+        NoParams,
+        exchange::{
+            opinions::{
+                OpinionStanding, OpinionStateOutput, ReadOpinionItem, ReadOpinionStateOutput,
+            },
+            reputation::CheckState,
+        },
     },
     record::Envelope,
     reputation::windows::OpinionState,
@@ -23,10 +29,12 @@ use syneroym_roym_core::{
 
 use crate::app::{
     AGREEMENTS, AgreementRow, OUTCOMES,
+    backup::{export, import},
     contact_ops::{
         answer::{AnswerContactInput, AnswerItem, answer_at},
         choose::{ContactQuestionOutput, QuestionKey, contact_question},
     },
+    delete_row,
     outcome_ops::state::{OpinionWords, OutcomeKind, OutcomeRow, OutcomeState, row_id},
     put_row,
     tests::{
@@ -122,6 +130,21 @@ impl Sender {
             Some(read) => Ok(json!({ "result": read }).to_string()),
             None => Err(ProxyError::Transport("no answer".to_string())),
         });
+    }
+
+    /// Replaces the node with a new one of the same owner that imported its
+    /// backup. The deal is held there again, as a restored deal would be.
+    pub(crate) async fn restore(&mut self) {
+        // An import checks a deal against its quote, which this node never
+        // had.
+        let host = &self.node.fix.host;
+        delete_row(host, AGREEMENTS, &self.deal.agreement).await.unwrap();
+        let bundle = export(host, NoParams {}).await.expect("export");
+        self.node = with_contacts(fixture_with_master(Arc::clone(&self.node.fix.master)));
+        import(&self.node.fix.host, ImportInput { bundle }).await.expect("import");
+        self.fake_chat();
+        self.fake_exchange();
+        self.hold_agreement(&self.deal.agreement).await;
     }
 
     /// A deal of the owner with the person, under the id `agreement`.

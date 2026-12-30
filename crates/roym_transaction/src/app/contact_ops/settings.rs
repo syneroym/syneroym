@@ -7,7 +7,7 @@ use syneroym_roym_core::{envelope::Response, method::Reply};
 use super::store::SETTINGS;
 use crate::app::{ensure_collections, get_row, put_row};
 
-const SETTINGS_ROW: &str = "settings";
+pub(crate) const SETTINGS_ROW: &str = "settings";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -20,6 +20,7 @@ pub enum AnswerContacts {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct SettingsRow {
     pub(crate) answer_contacts: AnswerContacts,
 }

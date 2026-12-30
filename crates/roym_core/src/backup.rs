@@ -48,6 +48,9 @@ pub const SECTION_DISCLOSURES: &str = "disclosures";
 pub const SECTION_AS_LISTED: &str = "as_listed";
 /// The records this node signed for home exchanges, without their texts.
 pub const SECTION_OUTCOMES: &str = "outcomes";
+pub const SECTION_CONTACT_SENT: &str = "contact_questions_sent";
+pub const SECTION_CONTACT_RECEIVED: &str = "contact_questions_received";
+pub const SECTION_CONTACT_SETTINGS: &str = "contact_settings";
 pub const SECTION_CREDENTIALS: &str = "credentials";
 pub const SECTION_REVOCATIONS: &str = "revocations";
 pub const SECTION_DECISIONS: &str = "moderation_decisions";
@@ -478,6 +481,9 @@ mod tests {
             SECTION_DISCLOSURES,
             SECTION_DEAL_DEFAULTS,
             SECTION_OUTCOMES,
+            SECTION_CONTACT_SENT,
+            SECTION_CONTACT_RECEIVED,
+            SECTION_CONTACT_SETTINGS,
         ] {
             assert!(
                 single_section_bundle(section).check_integrity().is_ok(),

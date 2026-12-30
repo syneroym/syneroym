@@ -30,6 +30,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
 /// A card of a question that this node sent, so that it can be taken back
 /// after the question expired.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct OwnCard {
     pub(crate) message_id: String,
     pub(crate) checked: bool,
@@ -51,6 +52,7 @@ pub enum SentState {
 
 /// A question that the owner asked a contact. The row id is the question id.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct SentRow {
     pub(crate) question_id: String,
     pub(crate) record_id: String,
@@ -87,6 +89,7 @@ pub enum ReceivedState {
 
 /// One thing that the owner chose to send.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct NotedItem {
     pub(crate) kind: AnswerKind,
     pub(crate) agreement: String,
@@ -99,6 +102,7 @@ pub(crate) struct NotedItem {
 /// A question that the owner got. The row id names the asker too, so that one
 /// asker cannot use up the question ids of another.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ReceivedRow {
     pub(crate) asker_did: String,
     pub(crate) question_id: String,

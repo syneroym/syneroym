@@ -5,6 +5,7 @@ pub(crate) mod accept;
 pub mod answer;
 pub mod ask;
 pub mod asked;
+pub(crate) mod backup;
 pub mod choose;
 pub(crate) mod receive;
 pub mod settings;

@@ -16,6 +16,7 @@ pub mod commitment_failure_backup;
 pub mod commitment_failure_writer;
 pub mod contact_accept;
 pub mod contact_ask;
+pub mod contact_backup;
 pub mod contact_file;
 pub mod contact_fixture;
 pub mod contact_send;
