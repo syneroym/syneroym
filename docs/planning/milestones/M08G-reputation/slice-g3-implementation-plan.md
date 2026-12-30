@@ -8,7 +8,7 @@ a deal, their own opinion, or nothing.
 
 Base: `main` at `fb02f83e`, which has G1a, G1b, G1c and both parts of G2. The line numbers below are
 from that commit. Branch: `feat/m08g-g3-contact-questions`. Written 2026-12-30 by Claude Opus 5.6,
-and changed the same day after [plan review rounds 1 and 2](slice-g3-review.md).
+and changed the same day after [plan review rounds 1 to 3](slice-g3-review.md).
 
 ## 0. Read first, and the rules
 
@@ -361,7 +361,14 @@ deal when the form opens. It keeps the tick only when the opinion is published, 
 not. The node checks this again when it sends.
 
 **D-G3-6. Send one card.** `item` is `{ kind: "deal" | "opinion", agreement }`, and `of` is the
-number of cards the person chose, 1 to 8. The node does this in order:
+number of cards the person chose, 1 to 8.
+
+First the node looks for the item on the question row. If it was sent already, the node gives the old
+`part` and `of` with `sent: true`, and does nothing else. This check comes before the state and the
+expiry of the question. So a repeat of the last card, after its reply was lost, never gives
+`question-closed` or `question-expired`.
+
+Else the node does this in order:
 
 1. It builds the payload. For an opinion at an exchange it asks the exchange here. A failure in this
    step notes nothing.
@@ -374,7 +381,7 @@ number of cards the person chose, 1 to 8. The node does this in order:
 
 | What happens | Then |
 | --- | --- |
-| the item is sent already | the old `part` and `sent: true`; no second card |
+| the item is sent already | the old `part` and `of`, and `sent: true`; no second card, also when the question is answered, ended or expired |
 | the item is noted and not sent | the card is made and sent again, with the same `part` and `of` |
 | the send was clearly refused (`SendCardError::Refused`), and this same call made the note | the note is removed. When no other item is noted, `of` is free again and the question is `waiting`. `sent: false` |
 | the send of an older note was clearly refused | the note stays, because the card of an earlier try may be in the outbox; `sent: false` |
@@ -606,7 +613,7 @@ Each step builds, and its tests pass. Run `cargo nextest run -p <crate>` after e
 | T7 | Service | each row of D-G3-3, in its order; the same card twice; the same record after a crash between the two rows; a question passed on by another person; a question about the asker, made by hand, because the own node of an asker refuses it; a day later the limit is free again; the same record in a new message does not change a declined or an answered row; `contacts.get` fails once, no row is written, and the next sync files the question; `off`, a stranger and the 11th question write no question row; the deal forms after the question, and the next read says `waiting` |
 | T8 | Service, `exchange` | the text is there only for a published, checked, not withdrawn opinion, and never without the flag |
 | T9 | Service | a published opinion with a refused change, and one that a restore stopped, are both offered and sent; a sealed and a revealed opinion are refused; a published and a kept one go; a silent home exchange; the other party's opinion is never sent |
-| T10 | Service | a deal answer has no quote and no disclosure; a repeated item sends no second card; the send fails and the second press sends that card with the same part; a crash after the note; a refused send frees `of`; a noted opinion that cannot go does not stop the deal, which takes the next free part; an unclear failure and then a refusal keeps the part; the output of `contact-question` after one part; "Send nothing more" ends an answer that has begun; a first opinion that fails fixes no `of`; a kept opinion is signed again after a restore; `of` cannot change; nothing goes after expiry or after "send nothing" |
+| T10 | Service | a deal answer has no quote and no disclosure; a repeated item sends no second card, also the last card of an answered question, and after the question expired; the send fails and the second press sends that card with the same part; a crash after the note; a refused send frees `of`; a noted opinion that cannot go does not stop the deal, which takes the next free part; an unclear failure and then a refusal keeps the part; the output of `contact-question` after one part; "Send nothing more" ends an answer that has begun; a first opinion that fails fixes no `of`; a kept opinion is signed again after a restore; `of` cannot change; nothing goes after expiry or after "send nothing" |
 | T11 | Service | each rule of D-G3-7: a wrong signer, a wrong question, a deal of two other people, a second card for one part (kept quiet, not shown as refused), an answer that was signed too late, and one that only arrives late; an answer to a `not-sent` question, which marks it as sent; a crash between the answer row and the card row; an own answer card with no card row is not checked as an incoming one |
 | T12 | Service | an expired waiting card is taken back and a delivered one is not; old rows go after 90 days; a run handles 20 cards, stops inside a row, and the next run goes on there |
 | T13 | Service | export and import: no signed text in `transaction.export`; bounds of D-G3-8, and a waiting question stays in with 150 other rows; the number of arrived parts is still there; the size of one large answer in `conversation.export`, printed, with no claim that 20 of them fit; a waiting question can be answered after the import, `off` stays `off`, a bad row is refused |
