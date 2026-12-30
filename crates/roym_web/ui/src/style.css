@@ -348,8 +348,18 @@ body {
   color: #b45309;
 }
 .outcome-part,
-.evidence-record {
+.evidence-record,
+.ask-part {
   margin-top: 8px;
+}
+.ask-contact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ask-contact-status,
+.ask-limit {
+  color: #475569;
 }
 .evidence-record {
   border: 1px solid #d1d5db;

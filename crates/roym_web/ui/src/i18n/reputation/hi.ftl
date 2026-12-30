@@ -239,3 +239,42 @@ opinion-list-totals = एक्सचेंज के अनुसार: { $opi
 opinion-list-low-first = कम रेटिंग पहले
 opinion-list-twice = एक्सचेंज ने यह राय दो बार भेजी
 opinion-list-more = और राय
+
+## Asking contacts about a person
+
+contact-ask-warning = हर संपर्क देखता है कि आपने पूछा। सवाल उस व्यक्ति का नाम नहीं लेता, पर बदले हुए सॉफ़्टवेयर वाला कोई नाम का अनुमान लगा सकता है।
+contact-ask-reading = आपके संपर्क पढ़े जा रहे हैं…
+contact-ask-no-contacts = पूछने के लिए कोई संपर्क नहीं है। पहले कोई संपर्क जोड़ें।
+contact-ask-send = पूछें
+contact-ask-limit = एक व्यक्ति के बारे में आप ज़्यादा से ज़्यादा 20 संपर्कों से पूछ सकते हैं।
+contact-ask-not-sent = भेजा नहीं गया। आप फिर से पूछ सकते हैं।
+contact-ask-waiting = अभी कोई जवाब नहीं। इससे उस व्यक्ति के बारे में कुछ पता नहीं चलता।
+contact-ask-no-answer = कोई जवाब नहीं। इससे उस व्यक्ति के बारे में कुछ पता नहीं चलता।
+contact-ask-answered = जवाब मिला
+contact-ask-count = { $asked } में से { $answered } संपर्कों ने जवाब दिया।
+contact-answer-from = आपके संपर्क { $name } से
+contact-answer-parts = { $of } में से { $arrived } भाग पहुँचे।
+contact-answer-lost = { $name } ने जवाब दिया। बहाली के बाद जवाब दिखाया नहीं जा सकता। आप फिर से पूछ सकते हैं।
+contact-answer-deal-made = सौदा { $date } को हुआ
+contact-answer-opinion = { $name } की राय
+contact-answer-written = { $date } को लिखी गई
+contact-answer-heading =
+    { $n }. { $kind }, { $who ->
+        [contact] { $name } की ओर से
+       *[other] दूसरे व्यक्ति की ओर से
+    }
+contact-refused-subject-is-owner = आप अपने बारे में नहीं पूछ सकते।
+contact-refused-contact-is-subject = किसी व्यक्ति से उसी के बारे में नहीं पूछ सकते।
+contact-refused-not-a-contact = यह व्यक्ति ऐसा संपर्क नहीं है जिसे संदेश भेजा जा सके।
+contact-refused-already-asked = आप इस संपर्क से पहले ही पूछ चुके हैं। जवाब का इंतज़ार करें।
+contact-refused-too-many-contacts = आप इस व्यक्ति के बारे में 20 संपर्कों से पहले ही पूछ चुके हैं।
+contact-refused-too-many-questions = आपने पिछले एक दिन में इस संपर्क से 10 सवाल पूछे हैं। बाद में फिर कोशिश करें।
+contact-refused-question-unknown = यह सवाल आपके नोड पर नहीं है।
+contact-refused-question-expired = इस सवाल का जवाब देने का समय खत्म हो गया है।
+contact-refused-question-closed = यह सवाल अब और जवाब नहीं लेता।
+contact-refused-item-not-allowed = यह सौदा या राय इस सवाल के लिए नहीं भेजी जा सकती।
+contact-refused-bad-count = कार्डों की संख्या पहले भेजे गए कार्डों से मेल नहीं खाती।
+contact-refused-opinion-not-published = दूसरे लोग यह राय अभी नहीं पढ़ सकते।
+contact-refused-opinion-withdrawn = आपने यह राय वापस ले ली है।
+contact-refused-home-exchange-silent = एक्सचेंज अभी जवाब नहीं दे रहा।
+contact-refused-answer-too-large = यह भेजने के लिए बहुत बड़ा है।

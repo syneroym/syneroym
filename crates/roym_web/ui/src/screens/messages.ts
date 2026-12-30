@@ -20,6 +20,7 @@ import {
   recordForwardBlock,
   RECORD_FORWARD_CONTENT_TYPE,
 } from "../chat/record_forward";
+import { askSlot } from "../contacts/ask_slot";
 import { errText, field, refiller, text } from "../dom";
 import { eepLimitNotice } from "../deals/eep_limit";
 import { currentLanguage, t } from "../i18n/i18n";
@@ -60,7 +61,7 @@ import { renderAgreementPanel } from "../deals/agreement_panel";
 /// Things the person has started inside a thread. A redraw from the event
 /// feed waits until they are gone, so it never throws away typed text. An
 /// element inside the thread that holds the person's input belongs here.
-export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor, .outcome-form";
+export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor, .outcome-form, .ask-begun";
 
 interface ConversationRow {
   id: string;
@@ -1040,12 +1041,13 @@ function renderCounterpartyQuoteActions(
     wrap.appendChild(text("p", t("messages-waiting-for-other-side"), "quote-waiting-notice"));
     return;
   }
-  wrap.appendChild(
+  wrap.append(
     homeNoticeSlot({
       homeExchange: card.data?.terms?.home_exchange as string | undefined,
       foundAt,
       otherDid: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
     }),
+    askSlot((card.data?.quote_author_did as string | undefined) ?? card.issuer ?? ""),
   );
   const actionsDiv = document.createElement("div");
   actionsDiv.className = "quote-actions";

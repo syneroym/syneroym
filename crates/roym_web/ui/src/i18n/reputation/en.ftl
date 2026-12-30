@@ -241,3 +241,42 @@ opinion-list-totals = The exchange says: { $opinions } opinions: { $good } good,
 opinion-list-low-first = Low ratings first
 opinion-list-twice = The exchange sent this opinion twice
 opinion-list-more = More opinions
+
+## Asking contacts about a person
+
+contact-ask-warning = Each contact sees that you asked. The question does not name the person, but somebody with changed software can guess the name.
+contact-ask-reading = Reading your contacts…
+contact-ask-no-contacts = You have no contacts to ask. Add a contact first.
+contact-ask-send = Ask
+contact-ask-limit = You can ask at most 20 contacts about one person.
+contact-ask-not-sent = Not sent. You can ask again.
+contact-ask-waiting = No answer yet. This says nothing about the person.
+contact-ask-no-answer = No answer. This says nothing about the person.
+contact-ask-answered = Answered
+contact-ask-count = { $answered } of { $asked } contacts answered.
+contact-answer-from = From your contact { $name }
+contact-answer-parts = { $arrived } of { $of } parts arrived.
+contact-answer-lost = { $name } answered. The answer cannot be shown after a restore. You can ask again.
+contact-answer-deal-made = Deal made on { $date }
+contact-answer-opinion = The opinion of { $name }
+contact-answer-written = Written on { $date }
+contact-answer-heading =
+    { $n }. { $kind }, from { $who ->
+        [contact] { $name }
+       *[other] the other person
+    }
+contact-refused-subject-is-owner = You cannot ask about yourself.
+contact-refused-contact-is-subject = You cannot ask a person about themselves.
+contact-refused-not-a-contact = This person is not a contact that can get a message.
+contact-refused-already-asked = You asked this contact already. Wait for the answer.
+contact-refused-too-many-contacts = You asked 20 contacts about this person already.
+contact-refused-too-many-questions = You asked this contact 10 questions in the last day. Try again later.
+contact-refused-question-unknown = This question is not on your node.
+contact-refused-question-expired = The time to answer this question has ended.
+contact-refused-question-closed = This question takes no more answers.
+contact-refused-item-not-allowed = You cannot send this deal or opinion for this question.
+contact-refused-bad-count = The number of cards does not fit what was sent already.
+contact-refused-opinion-not-published = Others cannot read this opinion yet.
+contact-refused-opinion-withdrawn = You took this opinion back.
+contact-refused-home-exchange-silent = The exchange does not answer now.
+contact-refused-answer-too-large = This is too large to send.

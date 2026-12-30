@@ -1606,6 +1606,7 @@ want-bid-notice-kind = The want does not give that kind in return.
 want-bid-notice-earlier = This bid answers an earlier version of the want.
 home-notice-none = Opinions about this deal cannot be published, because it names no exchange.
 home-notice-checking = Opinions about this deal will be published at { $name }. Checking who runs it…
+contact-ask-open = Ask my contacts about this person
 home-notice-unchecked = Opinions about this deal will be published at { $name }. We could not check who runs it. Whoever runs it can read an opinion before it is published.
 outcome-open = Publish the outcome
 outcome-no-exchange = Opinions and outcomes of this deal cannot be published, because it names no exchange.

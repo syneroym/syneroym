@@ -22,7 +22,7 @@ function lineEl(line: Line): HTMLElement {
   return text("p", line.text, `evidence-record-line evidence-record-line-${line.kind}`);
 }
 
-function commitmentEl(
+export function commitmentEl(
   words: { id: string; heading: string; lines: Line[] },
   describe?: (id: string) => string | undefined,
 ): HTMLElement {
