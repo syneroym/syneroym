@@ -44,7 +44,7 @@ export interface AgreementProgressData {
   fulfilment?: "none" | "claimed" | "acknowledged" | "unconfirmed";
 }
 
-const STATE_WORDS = new Map<string, string>([
+export const DEAL_STATE_WORDS = new Map<string, string>([
   ["agreed", messageId("progress-state-agreed")],
   ["closed", messageId("progress-state-closed")],
   ["cancelled", messageId("progress-state-cancelled")],
@@ -115,7 +115,7 @@ export function renderAgreementProgress(data?: AgreementProgressData): HTMLEleme
   if (data?.state) {
     const stateP = document.createElement("p");
     stateP.className = "progress-state";
-    stateP.textContent = t("progress-status", { state: codeWord(STATE_WORDS, data.state) });
+    stateP.textContent = t("progress-status", { state: codeWord(DEAL_STATE_WORDS, data.state) });
     card.appendChild(stateP);
   }
 

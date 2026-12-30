@@ -8,6 +8,7 @@ import { formatLocale, t } from "../i18n/i18n";
 import { sortByName } from "../names";
 import { call } from "../rpc";
 import { answerCard } from "./answer_card";
+import { bringsCard, markOpenWork } from "./open_work";
 import { contactErrText } from "./refusals";
 import type { AskedQuestion, ContactAnswers, ContactRow } from "./types";
 
@@ -76,20 +77,6 @@ function statusWords(panel: Panel, did: string): string {
   return t("contact-ask-waiting");
 }
 
-/// Marks the panel while it holds a choice, so that a redraw of a thread waits.
-function markOpenWork(panel: Panel): void {
-  const busy = panel.sending || panel.picked.size > 0;
-  const mark = panel.root.querySelector(".ask-begun");
-  if (busy && !mark) {
-    const marker = document.createElement("span");
-    marker.className = "ask-begun";
-    marker.hidden = true;
-    panel.root.appendChild(marker);
-  } else if (!busy) {
-    mark?.remove();
-  }
-}
-
 function drawRows(panel: Panel): void {
   const open = new Set(panel.asked.map((q) => q.contact_did).filter((d) => isOpen(panel, d)));
   const full = open.size + panel.picked.size >= MAX_ASKED;
@@ -101,7 +88,7 @@ function drawRows(panel: Panel): void {
   }
   panel.limit.hidden = !full;
   panel.send.disabled = panel.sending || panel.picked.size === 0;
-  markOpenWork(panel);
+  markOpenWork(panel.root, panel.sending || panel.picked.size > 0);
 }
 
 /// What one contact showed, under their name.
@@ -268,12 +255,8 @@ function newPanel(subject: string): Panel {
 /// Reads the answers again when a card arrives, until the panel leaves the page.
 function follow(panel: Panel): void {
   const stop = onFeed((event) => {
-    const card =
-      "reload" in event ||
-      event.kind === "transaction.card" ||
-      event.kinds?.includes("transaction.card");
     if (!panel.root.isConnected) stop();
-    else if (card) void refresh(panel);
+    else if (bringsCard(event)) void refresh(panel);
   });
 }
 

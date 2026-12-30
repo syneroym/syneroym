@@ -101,6 +101,7 @@ card-unknown-body = This client does not understand this card type or version.
 card-refused-title = Unverified { $type } card (v{ $version })
 card-refused-notice = This node received a card of this type, but could not verify it. It is shown so you know it was sent, but cannot be agreed to or acted upon.
 card-refused-reason = Reason: { $reason }
+card-from-backup = This card came from a backup, and it cannot be checked again.
 
 # The terms shared by the quote and the agreement receipt
 terms-scope-label = Scope:
@@ -402,6 +403,7 @@ safety-withdraw = Withdraw
 safety-reports-load-failed = Could not load reports.
 safety-subject-required = A subject is required.
 safety-recorded = Recorded { $id } ({ $status })
+safety-answer-contacts = Offer to answer when a contact asks me about a person
 safety-limit-heading = First-contact rate limit
 safety-limit-intro = How many strangers may start a conversation with you inside one window. An ongoing conversation is never limited.
 safety-window-placeholder = window (seconds)

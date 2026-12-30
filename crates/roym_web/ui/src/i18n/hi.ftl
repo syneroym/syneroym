@@ -95,6 +95,7 @@ card-unknown-body = यह क्लाइंट इस कार्ड के �
 card-refused-title = असत्यापित { $type } कार्ड (v{ $version })
 card-refused-notice = इस नोड को इस प्रकार का एक कार्ड मिला, पर वह उसे सत्यापित नहीं कर सका। यह इसलिए दिखाया गया है कि आपको पता चले कि वह भेजा गया था, पर उस पर सहमति नहीं दी जा सकती और उस पर कोई कार्रवाई नहीं की जा सकती।
 card-refused-reason = कारण: { $reason }
+card-from-backup = यह कार्ड बैकअप से आया है, और इसे फिर से जाँचा नहीं जा सकता।
 
 terms-scope-label = काम का ब्योरा:
 terms-total = कुल: { $amount }
@@ -391,6 +392,7 @@ safety-withdraw = वापस लें
 safety-reports-load-failed = रिपोर्टें लोड नहीं हो सकीं।
 safety-subject-required = जिसकी रिपोर्ट है उसे बताना ज़रूरी है।
 safety-recorded = दर्ज हुई { $id } ({ $status })
+safety-answer-contacts = जब कोई संपर्क मुझसे किसी व्यक्ति के बारे में पूछे, तो जवाब देने का विकल्प दें
 safety-limit-heading = पहली बार संपर्क की सीमा
 safety-limit-intro = एक समय-सीमा के अंदर कितने अनजान लोग आपसे बातचीत शुरू कर सकते हैं। चल रही बातचीत पर कभी कोई सीमा नहीं लगती।
 safety-window-placeholder = समय-सीमा (सेकंड में)

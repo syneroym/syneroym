@@ -278,3 +278,36 @@ contact-refused-opinion-not-published = दूसरे लोग यह रा�
 contact-refused-opinion-withdrawn = आपने यह राय वापस ले ली है।
 contact-refused-home-exchange-silent = एक्सचेंज अभी जवाब नहीं दे रहा।
 contact-refused-answer-too-large = यह भेजने के लिए बहुत बड़ा है।
+
+## Answering a contact
+
+contact-notice-heading = आपके संपर्कों के सवाल
+contact-question-about = { $asker } आपसे { $subject } के बारे में पूछते हैं।
+contact-question-choose = चुनें कि क्या भेजना है
+contact-question-progress = आपने { $of } में से { $sent } भेजे।
+contact-question-deal-shows = सौदा दिखाता है कि आपने और इस व्यक्ति ने सौदा किया, किस तरह की चीज़ें दी गईं, और वह कैसा रहा। उसमें कोई कीमत और कोई विवरण नहीं होता।
+contact-question-opinion-shows = राय में आपकी रेटिंग, आपके शब्द और सौदा दिखता है।
+contact-question-keeps = { $asker } इसे रख सकते हैं और दूसरों को दिखा सकते हैं।
+contact-question-choose-all = भेजें दबाने से पहले वह सब चुनें जो आप भेजना चाहते हैं। कार्डों की संख्या बाद में बढ़ नहीं सकती।
+contact-question-deal = सौदा { $date } को हुआ
+contact-question-at-exchange = आपकी राय { $name } पर है
+contact-question-send-deal = सौदा भेजें
+contact-question-send-opinion = अपनी राय भेजें
+contact-question-sent-deal = सौदा भेज दिया गया।
+contact-question-sent-opinion = आपकी राय भेज दी गई।
+contact-question-unsent-deal = सौदा नहीं भेजा गया।
+contact-question-unsent-opinion = आपकी राय नहीं भेजी गई।
+contact-question-send-again = फिर से भेजें
+contact-question-send = भेजें
+contact-question-nothing = कुछ न भेजें
+contact-question-nothing-more = और कुछ न भेजें
+contact-question-no-deals = दिखाने के लिए आपके पास कोई सौदा नहीं है।
+contact-standing-about = { $name } के बारे में
+contact-standing-no-match = इस सवाल वाले व्यक्ति के साथ आपका कोई सौदा नहीं है। कुछ भी वापस नहीं भेजा जाता।
+contact-standing-about-the-asker = यह सवाल पूछने वाले के अपने बारे में है। कुछ नहीं भेजा जाता।
+contact-standing-answered = आपने इस सवाल का जवाब दे दिया है।
+contact-standing-declined = आपने और न भेजना चुना।
+contact-standing-off = आपकी सुरक्षा सेटिंग कहती है कि ऐसे सवालों का जवाब न दें। कुछ नहीं भेजा जाता।
+contact-standing-expired = इस सवाल का जवाब देने का समय खत्म हो गया है।
+contact-standing-not-a-contact = भेजने वाला आपके संपर्कों में नहीं था। कुछ नहीं भेजा जाता।
+contact-standing-too-many = इस संपर्क ने बहुत सारे सवाल पूछे। कुछ नहीं भेजा जाता।

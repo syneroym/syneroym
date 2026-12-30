@@ -45,3 +45,57 @@ export interface ContactAnswers {
   contact_did: string;
   answers: ContactAnswer[];
 }
+
+export type ReceivedState =
+  | "waiting"
+  | "no-match"
+  | "begun"
+  | "answered"
+  | "declined"
+  | "about-the-asker";
+
+/// What a question card in a chat says about itself. `standing` is the state of
+/// the node's own row, or why there is none.
+export interface QuestionCardData {
+  question_id?: string;
+  expires_at_secs?: number;
+  subject_did?: string;
+  standing?: ReceivedState | "off" | "expired" | "not-a-contact" | "too-many";
+}
+
+export interface QuestionKey {
+  asker_did: string;
+  question_id: string;
+}
+
+export interface WaitingQuestion extends QuestionKey {
+  subject_did: string;
+  state: ReceivedState;
+  of?: number;
+  sent: number;
+}
+
+export type AnswerKind = "deal" | "opinion";
+
+export interface OfferedDeal {
+  agreement: string;
+  formed_at_secs: number;
+  state?: string;
+  opinion?: { at: "kept" } | { at: "at-exchange"; home_exchange: string };
+}
+
+export interface NotedItem {
+  kind: AnswerKind;
+  agreement: string;
+  part: number;
+  sent: boolean;
+}
+
+export interface ContactQuestion extends QuestionKey {
+  subject_did?: string;
+  expires_at_secs: number;
+  state: ReceivedState;
+  of?: number;
+  deals: OfferedDeal[];
+  items: NotedItem[];
+}

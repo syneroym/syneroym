@@ -358,8 +358,20 @@ body {
   gap: 8px;
 }
 .ask-contact-status,
-.ask-limit {
+.ask-limit,
+.contact-form-about {
   color: #475569;
+}
+.contact-notice:not(:empty),
+.contact-form {
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  padding: 8px;
+  margin: 8px 0;
+}
+.contact-deal label {
+  display: flex;
+  gap: 8px;
 }
 .evidence-record {
   border: 1px solid #d1d5db;

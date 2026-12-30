@@ -280,3 +280,36 @@ contact-refused-opinion-not-published = Others cannot read this opinion yet.
 contact-refused-opinion-withdrawn = You took this opinion back.
 contact-refused-home-exchange-silent = The exchange does not answer now.
 contact-refused-answer-too-large = This is too large to send.
+
+## Answering a contact
+
+contact-notice-heading = Questions from your contacts
+contact-question-about = { $asker } asks you about { $subject }.
+contact-question-choose = Choose what to send
+contact-question-progress = You sent { $sent } of { $of }.
+contact-question-deal-shows = A deal shows that you and this person made a deal, what kinds of things were given, and how it went. It holds no price and no description.
+contact-question-opinion-shows = An opinion shows your rating, your words and the deal.
+contact-question-keeps = { $asker } can keep it and show it to others.
+contact-question-choose-all = Choose everything that you want to send before you press Send. The number of cards cannot grow later.
+contact-question-deal = Deal made on { $date }
+contact-question-at-exchange = Your opinion is at { $name }
+contact-question-send-deal = Send the deal
+contact-question-send-opinion = Send your opinion
+contact-question-sent-deal = The deal was sent.
+contact-question-sent-opinion = Your opinion was sent.
+contact-question-unsent-deal = The deal was not sent.
+contact-question-unsent-opinion = Your opinion was not sent.
+contact-question-send-again = Send again
+contact-question-send = Send
+contact-question-nothing = Send nothing
+contact-question-nothing-more = Send nothing more
+contact-question-no-deals = You have no deal to show.
+contact-standing-about = About { $name }
+contact-standing-no-match = You have no deal with the person in this question. Nothing is sent back.
+contact-standing-about-the-asker = This question is about the person who asked. Nothing is sent.
+contact-standing-answered = You answered this question.
+contact-standing-declined = You chose not to send more.
+contact-standing-off = Your Safety settings say not to answer such questions. Nothing is sent.
+contact-standing-expired = The time to answer this question has ended.
+contact-standing-not-a-contact = The sender was not in your contacts. Nothing is sent.
+contact-standing-too-many = This contact asked too many questions. Nothing is sent.
