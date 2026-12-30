@@ -271,8 +271,9 @@ neighbourhood.
   party owed and the publisher says they did not get. It changes no deal state.
 - **Opinion:** a signed text of one party of a deal about the other, with a
   rating of 0, 1 or 2, or no rating. It goes to the deal's home exchange. It is
-  **sealed** (nobody can read it) until both parties could write, then
-  **revealed** to the two parties, then **published** for anyone.
+  **sealed** (the exchange's methods show it to nobody; the owner of the
+  exchange can still read it in their store) until both parties could write,
+  then **revealed** to the two parties, then **published** for anyone.
 - **Final proof:** a signed record by which a party shows its home exchange that
   the work of a deal ended. It starts the last 14 days to write an opinion.
 - **Deal watch:** what a node keeps about one of its deals to ask the home

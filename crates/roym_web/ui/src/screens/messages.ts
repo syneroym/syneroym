@@ -26,6 +26,7 @@ import { currentLanguage, t } from "../i18n/i18n";
 import { languageList } from "../i18n/language_list";
 import { languageName, textLangSelect } from "../i18n/text_lang";
 import { onFeed } from "../events";
+import { readDealWatches } from "../reputation/deal_watches";
 import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, refusalCode, RpcError } from "../rpc";
 import { whoami } from "../session/login";
@@ -476,6 +477,7 @@ async function renderThread(
 
     const loadedMessageIds = new Set(messages.map((m) => m.id));
     const newestAgreementCardMap = computeNewestAgreementCardMap(allCards, loadedMessageIds);
+    await readDealWatches([...newestAgreementCardMap.keys()]);
 
     let forwardContacts: Map<string, string> | undefined;
     if (messages.some((m) => m.forward)) {

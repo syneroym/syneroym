@@ -37,19 +37,20 @@ function commitmentEl(
   return box;
 }
 
-/// The other party's own words, with their language as other signed texts have.
-function answerText(answer: LocalText, recordId: string): HTMLElement {
+/// A person's own signed words, with their language and the translate action.
+/// `cardKey` names the record, so a redraw keeps the version that was shown.
+export function signedText(words: LocalText, className: string, cardKey: string): HTMLElement {
   const box = document.createElement("div");
-  box.className = "evidence-record-answer-text";
+  box.className = className;
   const versions: TextVersion<{ text: string }>[] = [
-    { lang: answer.lang, fields: { text: answer.text }, byAuthor: false },
+    { lang: words.lang, fields: { text: words.text }, byAuthor: false },
   ];
   const draw = (v: TextVersion<{ text: string }>) => {
     const p = text("p", v.fields.text);
     p.setAttribute("lang", langAttr(v.lang));
     return [p];
   };
-  recordText(box, versions, draw, textFields<{ text: string }>(["text"]), `evidence:${recordId}`);
+  recordText(box, versions, draw, textFields<{ text: string }>(["text"]), cardKey);
   return box;
 }
 
@@ -67,7 +68,10 @@ export function recordCard(item: ReadEvidenceItem, options: RecordCardOptions): 
     box.className = "evidence-record-answer";
     if (answer) box.appendChild(text("h5", t("record-answer-heading")));
     box.append(...words.answer.map(lineEl));
-    if (answer) box.appendChild(answerText(answer.text, item.response?.record_id ?? item.record_id));
+    if (answer) {
+      const key = `evidence:${item.response?.record_id ?? item.record_id}`;
+      box.appendChild(signedText(answer.text, "evidence-record-answer-text", key));
+    }
     card.appendChild(box);
   }
 

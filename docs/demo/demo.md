@@ -1522,12 +1522,16 @@ end is published. Bob runs his own exchange and publishes a lesson there. Alice 
 asks, sees the notice that Bob runs the exchange, and accepts. Bob says that he gave
 everything. Alice opens **Publish the outcome**, ticks that she did not receive the lesson
 and publishes. Bob reads the record and answers it. Alice sees the answer and takes her
-record back, and Bob sees that it was taken back.
+record back, and Bob sees that it was taken back. Then Alice writes an opinion with the
+rating Fair. The exchange keeps it closed: Bob's Hub does not show it to him. Bob owns this
+exchange, so he could still read it in his own store, and the form says this to Alice before
+she sends. Bob writes one with the rating Good. Both open, and each reads the other's. Alice raises her rating to Good, and Bob sees the new version, the
+first one and the label "Changed after it was opened".
 
 **Say:** "Each line says who signed it. The exchange keeps both sides and gives no score."
 
-**Expect:** each of the three sends waits for a timer on both nodes, so it takes a few
-minutes. Press **Check again** to see the new state.
+**Expect:** each send waits for a timer on both nodes, so it takes a few minutes. Press
+**Check again** to see the new state.
 
 ### R6 Group chat
 

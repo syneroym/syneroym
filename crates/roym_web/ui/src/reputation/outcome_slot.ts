@@ -1,9 +1,10 @@
-// The place in a deal panel where a person publishes how the deal ended. It
-// starts closed: a thread with many deals must not ask an exchange about each of
+// The place in a deal panel where a person publishes how the deal ended and
+// writes an opinion about it. It starts closed: a thread with many deals must not ask an exchange about each of
 // them. The code behind it loads apart from the screens.
 
 import { errText, text } from "../dom";
 import { t } from "../i18n/i18n";
+import { watchedStanding } from "./deal_watches";
 
 export interface OutcomeCommitment {
   id: string;
@@ -40,26 +41,37 @@ function load(host: HTMLElement, input: OutcomeInput): void {
     });
 }
 
+/// The line of a closed deal that the other party wrote about. An open part says
+/// more about it, so it hides the line.
+function closedNote(agreement: string): HTMLElement[] {
+  if (!watchedStanding(agreement)?.other_wrote) return [];
+  const note = text("p", t("opinion-closed-note"), "opinion-closed-note");
+  note.hidden = opened.has(agreement);
+  return [note];
+}
+
 export function outcomeSlot(input: OutcomeInput): HTMLElement {
   const box = document.createElement("div");
   box.className = "outcome-part";
-  if (!input.homeExchange) {
-    box.appendChild(text("p", t("outcome-no-exchange"), "outcome-none"));
-    return box;
-  }
+  // A deal with no exchange has no record to publish, and only an opinion that
+  // the node keeps.
+  const home = Boolean(input.homeExchange);
+  if (!home) box.appendChild(text("p", t("outcome-no-exchange"), "outcome-none"));
   const body = document.createElement("div");
   body.className = "outcome-body";
-  const toggle = text("button", t("outcome-open"), "button outcome-open") as HTMLButtonElement;
+  const toggle = document.createElement("button");
   toggle.type = "button";
+  toggle.className = home ? "button outcome-open" : "button opinion-open";
+  toggle.textContent = home ? t("outcome-open") : t("opinion-open");
+  const note = closedNote(input.agreement);
   toggle.onclick = () => {
-    if (opened.delete(input.agreement)) {
-      body.replaceChildren();
-      return;
-    }
-    opened.add(input.agreement);
-    load(body, input);
+    const closing = opened.delete(input.agreement);
+    if (!closing) opened.add(input.agreement);
+    for (const el of note) el.hidden = !closing;
+    if (closing) body.replaceChildren();
+    else load(body, input);
   };
-  box.append(toggle, body);
+  box.append(...note, toggle, body);
   if (opened.has(input.agreement)) load(body, input);
   return box;
 }

@@ -9,7 +9,7 @@ use syneroym_signed_record::Envelope;
 use super::{
     fixtures::{both_rpc, enrol_signing, one_rpc, open_conv, peer_did, wall_now},
     fixtures_variants::{hold_variant_tap, peer_offering_envelope, variant_offering_params},
-    helpers::harness,
+    helpers::{harness, strip_quote_expiry},
 };
 
 #[tokio::test]
@@ -152,18 +152,9 @@ async fn scenario_308_quote_from_offering_takes_the_variant_amount_parity() {
     assert_eq!(qw["result"]["quote_id"], qn["result"]["quote_id"]);
 
     let quote_id = qw["result"]["quote_id"].as_str().unwrap().to_string();
-    let (gw, gn) = both_rpc(&h, "quote.get", json!({ "quote_id": quote_id })).await;
-    // Each build stamps the quote expiry from its own wall clock when the quote
-    // is made, so the two calls can land on either side of a second boundary.
-    let (expiry_w, expiry_n) = (
-        gw["result"]["terms"]["quote_expires_at_secs"].as_u64().unwrap(),
-        gn["result"]["terms"]["quote_expires_at_secs"].as_u64().unwrap(),
-    );
-    assert!(expiry_w.abs_diff(expiry_n) <= 1, "{expiry_w} vs {expiry_n}");
-    let (mut terms_w, mut terms_n) = (gw["result"]["terms"].clone(), gn["result"]["terms"].clone());
-    terms_w["quote_expires_at_secs"] = json!(0);
-    terms_n["quote_expires_at_secs"] = json!(0);
-    assert_eq!(terms_w, terms_n);
+    let (mut gw, mut gn) = both_rpc(&h, "quote.get", json!({ "quote_id": quote_id })).await;
+    strip_quote_expiry(&mut gw, &mut gn);
+    assert_eq!(gw["result"]["terms"], gn["result"]["terms"]);
     let amounts: Vec<i64> = gw["result"]["terms"]["commitments"]
         .as_array()
         .unwrap()

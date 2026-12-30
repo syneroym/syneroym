@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0 and G1a to G1c are done. No later slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c and G2 are done. No later slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -142,6 +142,8 @@ Change docs: roym-reputation, roym-value-exchange, roym-exchange-membership.
 - Demo: extend the G1c story.
 
 Change docs: roym-reputation, roym-value-exchange, roym-extensions, roym-multilingual.
+
+**G2 result (2026-12-30):** done in two PRs, [PR #469](https://github.com/syneroym/syneroym/pull/469) (node) and [PR #470](https://github.com/syneroym/syneroym/pull/470) (Hub and story). Both parties of a deal can write an opinion at its home exchange. The exchange keeps it closed, opens it to the two parties, and then publishes it. `RP-15` to `RP-20`, `RP-22`, `RP-35`, `RP-37` to `RP-39`, `RP-43`, `RP-46` and `EX-9` are met, and so are the opinion parts of the earlier rows and the opinion hook point of `ML-26`. `RP-21` is met except showing a kept opinion (G3). The Hub cannot name a work step in an opinion. Demo: story 96. It stops after a change in the open time, because publication needs 7 real days; tests with a given time show it.
 
 ### G3: Contact questions (M)
 

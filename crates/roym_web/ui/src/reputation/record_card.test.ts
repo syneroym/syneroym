@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatUtcDate } from "../i18n/format";
-import { t } from "../i18n/i18n";
+import { activate, t } from "../i18n/i18n";
 import { day, evidenceItem, uncheckedItem } from "../testing/evidence";
 import { recordCard } from "./record_card";
 
@@ -62,5 +62,22 @@ describe("the card of one record", () => {
       t("record-removed", { what: "answer", date: formatUtcDate(day(9)) }),
     ]);
     expect(el.querySelector(".evidence-record-answer-text")).toBeNull();
+  });
+});
+
+describe("the Hindi lines about something taken away", () => {
+  afterEach(async () => {
+    await activate("en");
+  });
+
+  // The word for a taking back is feminine in Hindi, and the other two are not.
+  it.each([
+    ["withdrawal", "वापसी हटाई", "वापसी हमारी जाँच में पास नहीं हुई"],
+    ["answer", "जवाब हटाया", "जवाब हमारी जाँच में पास नहीं हुआ"],
+    ["record", "यह रिकॉर्ड हटाया", "यह रिकॉर्ड हमारी जाँच में पास नहीं हुआ"],
+  ])("agree with the noun: %s", async (what, removed, failed) => {
+    await activate("hi");
+    expect(t("record-removed", { what, date: "1" })).toContain(removed);
+    expect(t("record-failed-check", { what, code: "x" })).toContain(failed);
   });
 });

@@ -1,16 +1,11 @@
 // The form that answers the other party's published record.
 
-import { field, text } from "../dom";
-import { currentLanguage, t } from "../i18n/i18n";
-import { textLangSelect } from "../i18n/text_lang";
+import { text } from "../dom";
+import { t } from "../i18n/i18n";
 import { call } from "../rpc";
-import { formBox, hasPromise, sendButtons } from "./form_parts";
+import { formBox, hasPromise, sendButtons, textEntry } from "./form_parts";
 import type { OutcomeInput } from "./outcome_slot";
 import type { OutcomeWriteOutput } from "./types";
-
-/// The limit is on bytes, so a text in a script with long characters holds
-/// fewer of them.
-export const MAX_ANSWER_BYTES = 2000;
 
 /// What becomes public with the text, said before anything is signed.
 function aboutText(deal: OutcomeInput): HTMLElement[] {
@@ -24,29 +19,11 @@ export function answerForm(
   otherDid: string,
   onSent: (answer: OutcomeWriteOutput) => void,
 ): HTMLElement {
-  const input = document.createElement("textarea");
-  input.className = "outcome-response-text";
-  input.rows = 4;
-  const language = textLangSelect("outcome-response-lang", currentLanguage());
-  const count = text("p", "", "outcome-response-count");
-  const size = () => new TextEncoder().encode(input.value).length;
-  const show = () => {
-    const bytes = size();
-    count.textContent = t("outcome-answer-bytes", {
-      bytes: String(bytes),
-      max: String(MAX_ANSWER_BYTES),
-    });
-    count.classList.toggle("error-text", bytes > MAX_ANSWER_BYTES);
-    const send = form.querySelector<HTMLButtonElement>(".outcome-send");
-    if (send) send.disabled = bytes > MAX_ANSWER_BYTES || input.value.trim() === "";
-  };
-  const form = formBox(
-    "outcome-response-form",
-    ...aboutText(deal),
-    field(t("outcome-answer-text"), input),
-    field(t("outcome-answer-language"), language),
-    count,
-  );
+  const words = textEntry("outcome-response", {
+    text: t("outcome-answer-text"),
+    language: t("outcome-answer-language"),
+  });
+  const form = formBox("outcome-response-form", ...aboutText(deal), ...words.nodes);
   form.appendChild(
     sendButtons({
       form,
@@ -56,12 +33,11 @@ export function answerForm(
           agreement: deal.agreement,
           target: "evidence",
           author_did: otherDid,
-          text: { lang: language.value, text: input.value.trim() },
+          text: { lang: words.lang(), text: words.value() },
         }),
       onSent,
     }),
   );
-  input.addEventListener("input", show);
-  show();
+  words.watch(form);
   return form;
 }

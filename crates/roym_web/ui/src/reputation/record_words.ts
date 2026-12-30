@@ -212,7 +212,8 @@ function reportLines(
   return reports.map((r) => r.line);
 }
 
-function formedOn(view: PresentationView): number | undefined {
+/// When the deal was made: the signing time of the later receipt half.
+export function formedOn(view: PresentationView): number | undefined {
   const times = view.records
     .filter((r) => r.record_type === "agreement-receipt")
     .map((r) => r.issued_at_secs);

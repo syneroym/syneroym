@@ -1572,9 +1572,9 @@ home-notice-none = इस सौदे के बारे में राय �
 home-notice-where = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी, जिसे { $owner } चलाता है।
 home-notice-elsewhere = यह वह एक्सचेंज नहीं है जहाँ आपको यह मिला था।
 home-notice-checking = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। जाँच हो रही है कि इसे कौन चलाता है…
-home-notice-unchecked = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। हम जाँच नहीं सके कि इसे कौन चलाता है।
-home-notice-no-owner = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। एक्सचेंज यह नहीं बताता कि इसे कौन चलाता है।
-home-notice-other-runs = इस सौदे का दूसरा व्यक्ति इस एक्सचेंज को चलाता है। वह वहाँ से रिकॉर्ड हटा सकता है।
+home-notice-unchecked = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। हम जाँच नहीं सके कि इसे कौन चलाता है। जो इसे चलाता है, वह राय को प्रकाशित होने से पहले पढ़ सकता है।
+home-notice-no-owner = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। एक्सचेंज यह नहीं बताता कि इसे कौन चलाता है। जो इसे चलाता है, वह राय को प्रकाशित होने से पहले पढ़ सकता है।
+home-notice-other-runs = इस सौदे का दूसरा व्यक्ति इस एक्सचेंज को चलाता है। वह अपनी राय लिखने से पहले आपकी राय पढ़ सकता है, और वहाँ से रिकॉर्ड हटा सकता है।
 record-label-settled-otherwise = किसी और तरीके से सुलझा
 record-label-forgiven = माफ़ किया
 record-label-complaint-withdrawn = शिकायत वापस ली
@@ -1607,16 +1607,16 @@ record-no-answer = इस रिकॉर्ड में कोई जवाब
 record-answer-heading = जवाब
 record-removed =
     एक्सचेंज के मालिक ने { $date } को { $what ->
-        [answer] जवाब
-        [withdrawal] वापसी
-       *[record] यह रिकॉर्ड
-    } हटाया
+        [answer] जवाब हटाया
+        [withdrawal] वापसी हटाई
+       *[record] यह रिकॉर्ड हटाया
+    }
 record-failed-check =
     { $what ->
-        [answer] जवाब
-        [withdrawal] वापसी
-       *[record] यह रिकॉर्ड
-    } हमारी जाँच में पास नहीं हुआ: { $code }
+        [answer] जवाब हमारी जाँच में पास नहीं हुआ
+        [withdrawal] वापसी हमारी जाँच में पास नहीं हुई
+       *[record] यह रिकॉर्ड हमारी जाँच में पास नहीं हुआ
+    }: { $code }
 record-not-checked = अभी जाँचा नहीं गया
 record-read-button = यह रिकॉर्ड जाँचें
 outcome-open = नतीजा प्रकाशित करें
@@ -1700,14 +1700,120 @@ outcome-answer-text = आपका जवाब
 outcome-answer-language = जवाब की भाषा
 outcome-answer-bytes = { $max } में से { $bytes } बाइट
 outcome-answer-send = जवाब भेजें
+outcome-kept = आपके नोड पर रखी गई
+outcome-opinion-taken = एक्सचेंज को आपकी राय मिल गई
+outcome-opinion-answer-taken = एक्सचेंज को आपका जवाब मिल गया
+outcome-not-sent = नहीं भेजा गया: { $why }
+outcome-unconfirmed-closed = हम पुष्टि नहीं कर सके कि एक्सचेंज को यह मिला
+outcome-earlier-held = एक्सचेंज के पास अब भी पुराना संस्करण है
+outcome-earlier-held-maybe = एक्सचेंज के पास अब भी पुराना संस्करण हो सकता है
+outcome-send-window-closed = आपका लिखने का समय खत्म हो गया।
+outcome-send-opinion-published = राय प्रकाशित हो चुकी है, इसलिए बदली नहीं जा सकती।
+outcome-send-rating-lowered = दूसरे व्यक्ति के पढ़ सकने के बाद रेटिंग घटाई नहीं जा सकती।
+outcome-send-record-refused = एक्सचेंज ने यह रिकॉर्ड ठुकरा दिया।
+outcome-send-record-not-allowed = एक्सचेंज इसकी अनुमति नहीं देता।
+outcome-send-agreement-unknown = एक्सचेंज अभी इस सौदे को नहीं जानता।
+outcome-send-not-a-party = एक्सचेंज के अनुसार आप इस सौदे में शामिल नहीं हैं।
+outcome-send-not-home = यह इस सौदे का एक्सचेंज नहीं है।
+outcome-send-request-expired = अनुरोध बहुत पुराना हो गया था। फिर कोशिश करें।
+outcome-send-proof = इस सौदे का सबूत एक्सचेंज की जाँच में पास नहीं हुआ।
+outcome-send-opinion-withdrawn = आपने अपनी राय वापस ले ली, इसलिए एक्सचेंज नई राय नहीं लेता।
+outcome-send-opinion-already-removed = एक्सचेंज ने इस सौदे की राय हटा दी, इसलिए वह इसके बारे में नया कुछ नहीं लेता।
+outcome-refused-window-closed = आपका लिखने का समय खत्म हो गया।
+outcome-refused-opinion-published = राय प्रकाशित हो चुकी है, इसलिए बदली नहीं जा सकती।
+outcome-refused-rating-lowered = दूसरे व्यक्ति के पढ़ सकने के बाद आप रेटिंग घटा नहीं सकते।
+outcome-refused-withdrawn = आपने इसे वापस ले लिया, इसलिए आप नया नहीं लिख सकते।
+outcome-refused-record = यह रिकॉर्ड इस रूप में स्वीकार नहीं है।
+outcome-refused-record-not-allowed = इस सौदे के लिए अभी इसकी अनुमति नहीं है।
+outcome-refused-no-such-record = यहाँ बदलने या जवाब देने के लिए कुछ नहीं है।
+outcome-refused-not-a-party = आप इस सौदे में शामिल नहीं हैं।
+outcome-refused-not-home = यह इस सौदे का एक्सचेंज नहीं है।
+outcome-refused-no-home = इस सौदे में कोई एक्सचेंज नहीं लिखा है।
+outcome-refused-proof = इस सौदे का सबूत जाँच में पास नहीं हुआ।
+outcome-form-opinion-first = आप पहले अपनी राय लिख सकते हैं। दूसरा व्यक्ति यह सूची तुरंत पढ़ सकता है, और फिर आपके बारे में लिख सकता है।
+opinion-heading = राय
+opinion-open = आपकी राय
+opinion-closed-note = दूसरे व्यक्ति ने इस सौदे के बारे में लिखा है।
+opinion-no-exchange = इस सौदे में कोई एक्सचेंज नहीं लिखा है। आपकी राय आपके नोड पर रहती है। इसे केवल आप देख सकते हैं।
+opinion-yours = आपकी राय
+opinion-theirs = उनकी राय
+opinion-your-words = आपने जो लिखा
+opinion-card-rating = रेटिंग: { $rating }
+opinion-card-dates = सौदा { $deal } को हुआ। एक्सचेंज को यह राय { $date } को मिली।
+opinion-rating-label = आपकी रेटिंग
+opinion-rating-bad = खराब
+opinion-rating-fair = ठीक-ठाक
+opinion-rating-good = अच्छी
+opinion-rating-none = कोई रेटिंग नहीं
+opinion-text-label = आपकी राय
+opinion-language-label = आपकी राय की भाषा
+opinion-write = अपनी राय लिखें
+opinion-change = अपनी राय बदलें
+opinion-take-back = अपनी राय वापस लें
+opinion-delete = अपनी राय मिटाएँ
+opinion-answer = उनकी राय का जवाब दें
+opinion-answer-again = उनकी राय का फिर जवाब दें
+opinion-send = राय भेजें
+opinion-keep = राय रखें
+opinion-delete-confirm = मिटाएँ
+opinion-delete-about = इससे आपकी राय आपके नोड से हट जाती है। यह किसी और के पास नहीं है।
+opinion-answer-about = आपका जवाब उनकी राय के पास रहता है। जो उनकी राय पढ़ सकता है, वह आपका जवाब भी पढ़ सकता है।
+opinion-form-kept = आपकी राय आपके नोड पर रहती है। इसे केवल आप देख सकते हैं।
+opinion-form-who = एक्सचेंज आपकी राय { $name } को तब दिखाता है जब आप दोनों लिख दें, या जब उनका लिखने का समय खत्म हो जाए। उसके कम से कम 7 दिन बाद वह इसे सबको दिखाता है।
+opinion-form-change-sealed = एक्सचेंज ने आपकी राय किसी को नहीं दिखाई है, इसलिए आप कुछ भी बदल सकते हैं। अगर यह बदलाव पहुँचने से पहले वह इसे { $name } को दिखा देता है, तो आप रेटिंग घटा नहीं सकते, और सबको आपका पहला संस्करण भी दिखेगा।
+opinion-form-change-revealed = { $name } इसे पढ़ सकते हैं। आप रेटिंग वही रख सकते हैं या बढ़ा सकते हैं। अगर आपने कोई रेटिंग नहीं दी थी, तो आप वही रख सकते हैं या "अच्छी" चुन सकते हैं। सब आपका पहला संस्करण भी देखेंगे।
+opinion-form-chat = प्रकाशित होने से पहले अपनी राय किसी चैट में न दिखाएँ।
+opinion-take-back-sealed = अगर यह पहुँचने तक एक्सचेंज ने आपकी राय किसी को नहीं दिखाई, तो आपकी राय हट जाती है। अगर वह इसे { $name } को दिखा चुका है, तो आपकी राय "वापस ली गई" के निशान के साथ दिखती रहेगी। आप दूसरी नहीं लिख सकते। फिर भी यह लिखी हुई मानी जाती है, इसलिए दूसरी राय आने पर खुल जाती है।
+opinion-take-back-read = आपकी राय "वापस ली गई" के निशान के साथ दिखती रहेगी। आप दूसरी नहीं लिख सकते।
+opinion-sealed-mine = एक्सचेंज आपकी राय बंद रखता है। वह इसे { $name } को अभी नहीं दिखाता।
+opinion-gone = एक्सचेंज के पास अब आपकी राय नहीं है।
+opinion-form-off = आप इसे अभी नहीं भेज सकते।
+opinion-form-off-withdrawn = आपने अपनी राय वापस ले ली है, इसलिए आप इसे नहीं भेज सकते।
+opinion-taken-back-sealed = एक्सचेंज के किसी को दिखाने से पहले आपने अपनी राय वापस ले ली।
+opinion-revealed = इस सौदे की राय आपके और { $name } के लिए खुली है। एक्सचेंज इसे और लोगों को अभी नहीं दिखाता।
+opinion-published-now = इस सौदे की राय प्रकाशित है। इसे हर कोई पढ़ सकता है।
+opinion-publish-latest = अधिक से अधिक { $date } से हर कोई इसे पढ़ सकेगा।
+opinion-publish-on = { $date } से हर कोई इसे पढ़ सकेगा।
+opinion-resolution-can = तब तक आप अपनी राय बदल या वापस ले सकते हैं।
+opinion-other-withdrew = एक्सचेंज के किसी को दिखाने से पहले उन्होंने अपनी राय वापस ले ली।
+opinion-other-removed = किसी को दिखाए जाने से पहले एक्सचेंज के मालिक ने उनकी राय हटा दी।
+opinion-other-wrote-none = { $name } ने कोई राय नहीं लिखी।
+opinion-other-wrote-told = { $name } ने { $exchange } पर इस सौदे के बारे में लिखा है। Roym ने एक्सचेंज को बताया कि सौदा खत्म हो गया। आपका लिखने का समय { $date } को खत्म होगा।
+opinion-other-wrote = { $name } ने { $exchange } पर इस सौदे के बारे में लिखा है। आपका लिखने का समय { $date } को खत्म होगा।
+opinion-other-wrote-ended = { $name } ने { $exchange } पर इस सौदे के बारे में लिखा है। आपका लिखने का समय { $date } को खत्म हो गया।
+opinion-window-soon = लिखने के लिए आपके पास 2 दिन से कम बचे हैं।
+opinion-first-ended = आपका लिखने का समय खत्म हो गया, इसलिए अब आप राय नहीं लिख सकते।
+opinion-first-ended-on = आपका लिखने का समय { $date } को खत्म हो गया।
+opinion-first-maybe-ended = हो सकता है आपका लिखने का समय { $date } को खत्म हो गया हो। अगर { $name } ने लिखा है, तो समय ज़्यादा है। देखने के लिए "फिर जाँचें" दबाएँ।
+opinion-first-until = आप कम से कम { $date } तक अपनी राय लिख सकते हैं।
+opinion-not-checked = यह राय अभी जाँची नहीं गई
+opinion-read-button = यह राय जाँचें
+opinion-failed-check = यह राय हमारी जाँच में पास नहीं हुई: { $code }
+opinion-removed = एक्सचेंज के मालिक ने { $date } को यह राय हटाई
+opinion-revised = खुलने के बाद बदली गई
+opinion-first-version = पहला संस्करण
+opinion-answer-earlier = इस राय के पुराने संस्करण के लिए लिखा गया
+opinion-before-end = काम पूरा होने से पहले लिखी गई
+opinion-after-end =
+    { $days ->
+        [one] काम पूरा होने के { $days } दिन बाद लिखी गई
+       *[other] काम पूरा होने के { $days } दिन बाद लिखी गई
+    }
+opinion-read-cannot-sign = यह नोड राय के बारे में पूछ नहीं सकता, क्योंकि इस उपकरण पर हस्ताक्षर करना अभी तैयार नहीं है।
 record-read-busy = एक्सचेंज व्यस्त है। बाद में फिर कोशिश करें।
-evidence-list-open = इस व्यक्ति के बारे में रिकॉर्ड
+evidence-list-open = इस व्यक्ति के बारे में रिकॉर्ड और राय
 evidence-list-totals = एक्सचेंज के अनुसार: { $records } रिकॉर्ड, { $withdrawn } वापस लिए गए, { $disputed } में चीज़ें न मिलने की बात
 evidence-list-disputed-first = विवादित पहले
 evidence-list-sort-loaded = यह केवल यहाँ लोड हुए रिकॉर्डों को क्रम में रखता है।
 evidence-list-shown = यहाँ दिखाए गए: { $count }
 evidence-list-twice = एक्सचेंज ने यह रिकॉर्ड दो बार भेजा
 evidence-list-more = और रिकॉर्ड
+evidence-list-opinion-by = { $name } की राय
+opinion-list-heading = राय
+opinion-list-totals = एक्सचेंज के अनुसार: { $opinions } राय: { $good } अच्छी, { $fair } ठीक-ठाक, { $bad } खराब, { $unrated } बिना रेटिंग। { $withdrawn } वापस ली गईं।
+opinion-list-low-first = कम रेटिंग पहले
+opinion-list-twice = एक्सचेंज ने यह राय दो बार भेजी
+opinion-list-more = और राय
 want-bid-notice-home = बोली उस एक्सचेंज का नाम लेती है जहाँ चाहत प्रकाशित नहीं थी।
 want-bid-notice-overflow = योग बहुत बड़े हो गए और पूरे नहीं दिखाए गए।
 want-bid-notice-category = इस बोली में आपकी चाहत से अलग श्रेणी लिखी है।
