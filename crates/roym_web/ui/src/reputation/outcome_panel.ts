@@ -7,10 +7,17 @@ import { exchangeName } from "../exchanges/exchange_names";
 import { formatUtcDate } from "../i18n/format";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import { call } from "../rpc";
+import { watchedStanding } from "./deal_watches";
 import { type ListState, newList, openList, renderList } from "./evidence_list";
 import { findRecord, type Search, type SearchInput } from "./find_record";
 import { button, toggleForm } from "./form_parts";
-import { canWriteFirst, type OpinionContext, opinionPart } from "./opinion_part";
+import {
+  canWriteFirst,
+  type OpinionContext,
+  opinionPart,
+  type ReadFirstForm,
+  updateForms,
+} from "./opinion_part";
 import { publishForm, withdrawForm } from "./outcome_form";
 import { isOpened, type OutcomeInput } from "./outcome_slot";
 import {
@@ -131,6 +138,28 @@ async function readOpinions(
   }
 }
 
+/// Asks only where the opinions stand, and then opens the form that needs to
+/// know it. A read that fails opens no form.
+async function readFirst(state: DealState, form: ReadFirstForm): Promise<void> {
+  const loaded = state.loaded;
+  const home = loaded?.status.home_exchange;
+  if (state.loading || !loaded || !home) return;
+  let open: ReadFirstForm | undefined;
+  state.loading = readOpinions(state.input.agreement, home)
+    .then((read) => {
+      loaded.opinionError = read.opinionError;
+      if (read.opinionError) return;
+      loaded.opinions = read.opinions;
+      open = form;
+    })
+    .finally(() => {
+      state.loading = undefined;
+      draw(state, state.host, open);
+    });
+  draw(state);
+  await state.loading;
+}
+
 function reload(state: DealState): Promise<void> {
   state.loading ??= load(state.input)
     .then(
@@ -218,13 +247,20 @@ function onSent(state: DealState) {
   };
 }
 
-function opinionContext(state: DealState, loaded: Loaded): OpinionContext {
+function opinionContext(
+  state: DealState,
+  loaded: Loaded,
+  open?: ReadFirstForm,
+): OpinionContext {
   return {
     deal: state.input,
     status: loaded.status,
     read: loaded.opinions,
     readError: loaded.opinionError,
+    watch: watchedStanding(state.input.agreement),
     busy: state.loading !== undefined,
+    open,
+    onReadFirst: (form) => void readFirst(state, form),
     onSent: onSent(state),
     onDeleted: () => void refresh(state),
     now: Math.floor(Date.now() / 1000),
@@ -419,7 +455,7 @@ function listSection(state: DealState, loaded: Loaded, home: string): HTMLElemen
   return [open, host];
 }
 
-function contents(state: DealState): HTMLElement[] {
+function contents(state: DealState, open?: ReadFirstForm): HTMLElement[] {
   // A deal with no exchange has nothing to publish.
   const out: HTMLElement[] = state.input.homeExchange
     ? [text("h4", t("outcome-heading"))]
@@ -436,7 +472,7 @@ function contents(state: DealState): HTMLElement[] {
   // A read that failed after an earlier one leaves what was read, and with it
   // any form that the person is typing in.
   out.push(...loaded.status.records.map((status) => statusRow(loaded, status)));
-  const opinions = opinionPart(opinionContext(state, loaded));
+  const opinions = opinionPart(opinionContext(state, loaded, open));
   const home = loaded.status.home_exchange;
   if (!home) return [...out, opinions];
   out.push(...leftOutNote(state.leftOut), ...actions(state, loaded, home));
@@ -462,12 +498,14 @@ function keepForms(content: HTMLElement[], forms: Element[]): void {
   for (const form of forms) drawn.querySelector(slotOf(form))?.appendChild(form);
 }
 
-/// `from` is where the part was drawn last, which holds the open forms.
-function draw(state: DealState, from: HTMLElement = state.host): void {
+/// `from` is where the part was drawn last, which holds the open forms. `open`
+/// is a form that this drawing opens.
+function draw(state: DealState, from: HTMLElement = state.host, open?: ReadFirstForm): void {
   // What was read is kept, and is drawn when the part is opened again.
   if (!isOpened(state.input.agreement)) return;
   const forms = [...from.querySelectorAll(".outcome-form")];
-  const content = contents(state);
+  const content = contents(state, open);
+  if (state.loaded) updateForms(forms, opinionContext(state, state.loaded));
   keepForms(content, forms);
   state.host.replaceChildren(...content);
 }

@@ -4,7 +4,7 @@
 
 import { errText, text } from "../dom";
 import { t } from "../i18n/i18n";
-import { otherWrote } from "./deal_watches";
+import { watchedStanding } from "./deal_watches";
 
 export interface OutcomeCommitment {
   id: string;
@@ -44,7 +44,7 @@ function load(host: HTMLElement, input: OutcomeInput): void {
 /// The line of a closed deal that the other party wrote about. An open part says
 /// more about it, so it hides the line.
 function closedNote(agreement: string): HTMLElement[] {
-  if (!otherWrote(agreement)) return [];
+  if (!watchedStanding(agreement)?.other_wrote) return [];
   const note = text("p", t("opinion-closed-note"), "opinion-closed-note");
   note.hidden = opened.has(agreement);
   return [note];

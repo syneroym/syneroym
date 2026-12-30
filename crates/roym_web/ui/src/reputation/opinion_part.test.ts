@@ -10,6 +10,7 @@ import { stubRpc } from "../testing/stub-rpc";
 import { type OpinionContext, opinionPart } from "./opinion_part";
 import type * as slots from "./outcome_slot";
 import type {
+  OpinionStanding,
   OutcomeStatus,
   OutcomeStatusOutput,
   ReadOpinionStateOutput,
@@ -41,6 +42,9 @@ interface Over {
   firstWriteUntil?: number;
   refused?: string;
   read?: ReadOpinionStateOutput;
+  readError?: string;
+  watch?: OpinionStanding;
+  busy?: boolean;
   noHome?: boolean;
 }
 
@@ -61,7 +65,10 @@ function context(over: Over = {}): OpinionContext {
     deal: { ...INPUT, homeExchange: status.home_exchange },
     status,
     read: over.read,
-    busy: false,
+    readError: over.readError,
+    watch: over.watch,
+    busy: over.busy ?? false,
+    onReadFirst: vi.fn(),
     onSent: vi.fn(),
     onDeleted: vi.fn(),
     now: day(10),
@@ -107,11 +114,12 @@ describe("the opinions of a deal", () => {
     const el = part({
       records: [row("opinion")],
       words: true,
-      read: { state: "sealed", mine: mine() },
+      // While it is closed, the exchange gives the opinion to nobody.
+      read: { state: "sealed" },
     });
     expect(linesOf(el, "sealed")).toEqual([t("opinion-sealed-mine", { name })]);
     expect(buttons(el)).toEqual(["opinion-change", "opinion-take-back"]);
-    expect(el.querySelector(".opinion-card")?.textContent).toContain("Came on time.");
+    expect(el.querySelector(".opinion-own-words")?.textContent).toContain("Came on time.");
   });
 
   it("shows no change or take back before the exchange was read", () => {
@@ -239,6 +247,73 @@ describe("the opinions of a deal", () => {
     expect(el.querySelector(".opinion-read-failed")?.textContent).toBe(
       "The exchange does not answer.",
     );
+  });
+});
+
+describe("an opinion that the exchange does not have any more", () => {
+  const accepted = { records: [row("opinion")], words: true };
+
+  it("offers nothing for one that the owner removed after both could read it", () => {
+    const removed = { ...mine(), removed_at_secs: day(9) };
+    const el = part({ ...accepted, read: { state: "revealed", mine: removed } });
+    expect(el.querySelector(".opinion-card-removed")).not.toBeNull();
+    expect(linesOf(el, "resolution")).toEqual([]);
+    expect(linesOf(el, "gone")).toEqual([]);
+    expect(buttons(el)).toEqual([]);
+  });
+
+  it.each(["revealed", "published", "unknown"] as const)(
+    "says so when the answer has none and is %s",
+    (state) => {
+      const el = part({ ...accepted, read: { state } });
+      expect(linesOf(el, "gone")).toEqual([t("opinion-gone")]);
+      expect(linesOf(el, "resolution")).toEqual([]);
+      expect(buttons(el)).toEqual([]);
+    },
+  );
+
+  it("does not say so from an answer that can be older than the opinion", () => {
+    const el = part({ ...accepted, read: { state: "unknown" }, readError: "No answer." });
+    expect(linesOf(el, "gone")).toEqual([]);
+    expect(buttons(el)).toEqual([]);
+  });
+});
+
+describe("the time to write when the exchange does not answer", () => {
+  const failed = { readError: "No answer.", firstWriteUntil: day(9) };
+  const until = formatUtcDate(day(9));
+
+  it("comes from the watch when that saw the other party write", () => {
+    const watch = { state: "sealed", other_wrote: true, window_ends_at_secs: day(20) } as const;
+    const el = part({ ...failed, watch });
+    const args = { name, exchange: exchangeName(HOME), date: formatUtcDate(day(20)) };
+    expect(linesOf(el, "window")).toEqual([t("opinion-other-wrote", args)]);
+    expect(buttons(el)).toEqual(["opinion-write"]);
+  });
+
+  it.each([
+    ["no watch", undefined],
+    ["a watch that saw nothing", { state: "unknown" } as const],
+  ])("may have ended, with %s", (_, watch) => {
+    const el = part({ ...failed, watch });
+    expect(linesOf(el, "window")).toEqual([
+      t("opinion-first-maybe-ended", { date: until, name }),
+    ]);
+    expect(buttons(el)).toEqual([]);
+  });
+
+  it("is still open before the end that this node knows", () => {
+    const el = part({ ...failed, firstWriteUntil: day(20) });
+    expect(linesOf(el, "window")).toEqual([
+      t("opinion-first-until", { date: formatUtcDate(day(20)) }),
+    ]);
+    expect(buttons(el)).toEqual(["opinion-write"]);
+  });
+
+  it("does not come from the watch once the exchange answered", () => {
+    const watch = { state: "sealed", other_wrote: true, window_ends_at_secs: day(20) } as const;
+    const el = part({ firstWriteUntil: day(9), read: { state: "sealed" }, watch });
+    expect(linesOf(el, "window")).toEqual([t("opinion-first-ended-on", { date: until })]);
   });
 });
 

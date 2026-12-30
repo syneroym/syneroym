@@ -6,7 +6,7 @@ import { formatUtcDate } from "../i18n/format";
 import { lookupText, messageId, t } from "../i18n/i18n";
 import { writeWords } from "./outcome_words";
 import type { Line } from "./record_words";
-import type { ReadOpinionStateOutput, WritingLabel } from "./types";
+import type { OpinionStanding, ReadOpinionStateOutput, WritingLabel } from "./types";
 
 /// Below this much time left to write, the deal warns.
 const WINDOW_SOON_SECS = 2 * 86_400;
@@ -40,6 +40,14 @@ export interface OpinionFacts {
   /// An opinion of this person is on its way.
   sending: boolean;
   withdrawn: boolean;
+  /// The exchange held this person's opinion, and its answer has it no more.
+  gone: boolean;
+  /// The owner of the exchange removed it after both parties could read it.
+  removed: boolean;
+  /// The last read of the exchange failed, so what is shown can be old.
+  unanswered: boolean;
+  /// What is known about the time to write.
+  writing?: OpinionStanding;
   /// The exchange accepted this node's report that the work ended.
   told: boolean;
   firstWriteUntil?: number;
@@ -47,8 +55,8 @@ export interface OpinionFacts {
   now: number;
 }
 
-/// Whether nobody can read the other's opinion yet.
-export function isSealed(read: ReadOpinionStateOutput | undefined): boolean {
+/// Whether the exchange shows no opinion of the deal to anybody yet.
+export function isSealed(read: OpinionStanding | undefined): boolean {
   return read?.state !== "revealed" && read?.state !== "published";
 }
 
@@ -78,7 +86,7 @@ function sharedLines(read: ReadOpinionStateOutput, facts: OpinionFacts): Line[] 
     return [line("published", t("opinion-published-now")), ...missingLines(read, name)];
   }
   const lines = [line("revealed", t("opinion-revealed", { name })), ...publicationLine(read)];
-  if (facts.held && !facts.withdrawn) {
+  if (facts.held && !facts.withdrawn && !facts.gone && !facts.removed) {
     lines.push(line("resolution", t("opinion-resolution-can")));
   }
   return [...lines, ...missingLines(read, name)];
@@ -104,21 +112,21 @@ function otherWroteLines(endsAt: number, facts: OpinionFacts): Line[] {
 }
 
 /// For a person who has not written: until when they can, or why they cannot.
-function firstWriteLines(
-  read: ReadOpinionStateOutput | undefined,
-  facts: OpinionFacts,
-): Line[] {
-  if (!isSealed(read)) return [line("window", t("opinion-first-ended"))];
-  if (read?.other_wrote && read.window_ends_at_secs !== undefined) {
-    return otherWroteLines(read.window_ends_at_secs, facts);
+function firstWriteLines(facts: OpinionFacts): Line[] {
+  const { writing } = facts;
+  if (!isSealed(writing)) return [line("window", t("opinion-first-ended"))];
+  if (writing?.other_wrote && writing.window_ends_at_secs !== undefined) {
+    return otherWroteLines(writing.window_ends_at_secs, facts);
   }
   if (facts.refused !== undefined) return [line("window", writeWords(facts.refused))];
   const until = facts.firstWriteUntil;
   if (until === undefined) return [];
   const date = formatUtcDate(until);
-  const words = facts.now >= until
-    ? t("opinion-first-ended-on", { date })
-    : t("opinion-first-until", { date });
+  if (facts.now < until) return [line("window", t("opinion-first-until", { date }))];
+  // The time is longer when the other party wrote, which only the exchange knows.
+  const words = facts.unanswered
+    ? t("opinion-first-maybe-ended", { date, name: facts.name })
+    : t("opinion-first-ended-on", { date });
   return [line("window", words)];
 }
 
@@ -130,6 +138,7 @@ export function opinionLines(
   const lines: Line[] = [];
   if (read && !isSealed(read)) lines.push(...sharedLines(read, facts));
   else if (read?.state === "sealed" && facts.held) lines.push(...sealedLines(facts));
-  if (!facts.held && !facts.sending) lines.push(...firstWriteLines(read, facts));
+  if (facts.gone) lines.push(line("gone", t("opinion-gone")));
+  if (!facts.held && !facts.sending) lines.push(...firstWriteLines(facts));
   return lines;
 }

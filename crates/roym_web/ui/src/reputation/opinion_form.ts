@@ -34,15 +34,15 @@ export function allowedRatings(
   return RATINGS.filter((rating) => rating >= current);
 }
 
-/// The four choices of rating, or the ones a change may make.
-function ratingBoxes(input: OpinionFormInput) {
-  const current = input.previous?.rating;
-  const allowed = allowedRatings(current, input.revealed);
-  const chosen = allowed.includes(current ?? null) ? (current ?? null) : allowed[0];
+/// The four choices of rating, or the ones a change may make. `picked` is
+/// chosen when it is one of them.
+function ratingBox(input: OpinionFormInput, picked: number | null): HTMLElement {
+  const allowed = allowedRatings(input.previous?.rating, input.revealed);
+  const chosen = allowed.includes(picked) ? picked : allowed[0];
   const box = document.createElement("fieldset");
   box.className = "opinion-rating";
   box.appendChild(text("legend", t("opinion-rating-label")));
-  const radios = allowed.map((rating) => {
+  for (const rating of allowed) {
     const radio = document.createElement("input");
     radio.type = "radio";
     radio.name = `opinion-rating-${input.deal.agreement}`;
@@ -52,13 +52,13 @@ function ratingBoxes(input: OpinionFormInput) {
     row.className = "opinion-rating-choice";
     row.append(radio, text("span", ratingWords(rating)));
     box.appendChild(row);
-    return radio;
-  });
-  const value = () => {
-    const picked = radios.find((radio) => radio.checked)?.value;
-    return picked === undefined || picked === "" ? null : Number(picked);
-  };
-  return { box, value };
+  }
+  return box;
+}
+
+function pickedRating(form: HTMLElement): number | null {
+  const value = form.querySelector<HTMLInputElement>(".opinion-rating input:checked")?.value;
+  return value === undefined || value === "" ? null : Number(value);
 }
 
 /// Who reads what is written here, and when.
@@ -68,7 +68,7 @@ function aboutLines(input: OpinionFormInput): HTMLElement[] {
     lines.push(t("opinion-form-kept"));
   } else {
     if (!input.previous) lines.push(t("opinion-form-who", { name: input.name }));
-    else if (!input.revealed) lines.push(t("opinion-form-change-sealed"));
+    else if (!input.revealed) lines.push(t("opinion-form-change-sealed", { name: input.name }));
     else lines.push(t("opinion-form-change-revealed", { name: input.name }));
     lines.push(t("opinion-form-chat"));
   }
@@ -76,7 +76,6 @@ function aboutLines(input: OpinionFormInput): HTMLElement[] {
 }
 
 export function opinionForm(input: OpinionFormInput): HTMLElement {
-  const rating = ratingBoxes(input);
   const words = textEntry(
     "opinion",
     { text: t("opinion-text-label"), language: t("opinion-language-label") },
@@ -86,7 +85,8 @@ export function opinionForm(input: OpinionFormInput): HTMLElement {
     ? [ownerWarning(input.homeExchange, input.otherDid)]
     : [];
   const form = formBox("opinion-write-form", ...aboutLines(input), ...warning);
-  form.append(rating.box, ...words.nodes);
+  form.dataset.revealed = String(input.revealed);
+  form.append(ratingBox(input, input.previous?.rating ?? null), ...words.nodes);
   form.appendChild(
     sendButtons({
       form,
@@ -94,7 +94,7 @@ export function opinionForm(input: OpinionFormInput): HTMLElement {
       send: () =>
         call<OutcomeWriteOutput>("transaction.write-opinion", {
           agreement: input.deal.agreement,
-          rating: rating.value(),
+          rating: pickedRating(form),
           text: { lang: words.lang(), text: words.value() },
           ...(input.previous?.step ? { step: input.previous.step } : {}),
         }),
@@ -103,6 +103,16 @@ export function opinionForm(input: OpinionFormInput): HTMLElement {
   );
   words.watch(form);
   return form;
+}
+
+/// Brings an open change form to what a new read of the exchange said. The words
+/// that the person typed stay, and so does their rating when it is still allowed.
+export function updateOpinionForm(form: HTMLElement, input: OpinionFormInput): void {
+  if (!input.previous || form.dataset.revealed === String(input.revealed)) return;
+  form.dataset.revealed = String(input.revealed);
+  for (const old of form.querySelectorAll(":scope > .outcome-form-about")) old.remove();
+  form.prepend(...aboutLines(input));
+  form.querySelector(".opinion-rating")?.replaceWith(ratingBox(input, pickedRating(form)));
 }
 
 /// The answer to the other party's opinion. It holds words only.

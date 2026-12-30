@@ -130,7 +130,7 @@ describe("the form that writes an opinion", () => {
   });
 
   it.each([
-    [false, () => t("opinion-form-change-sealed")],
+    [false, () => t("opinion-form-change-sealed", { name: "Alice" })],
     [true, () => t("opinion-form-change-revealed", { name: "Alice" })],
   ])("says what a change does when the other can read it: %s", (revealed, words) => {
     stubExchange(AUTHOR);

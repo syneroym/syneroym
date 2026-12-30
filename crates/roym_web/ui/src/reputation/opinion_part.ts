@@ -8,12 +8,19 @@ import { shortAddress } from "../groups/words";
 import { t } from "../i18n/i18n";
 import { button, toggleForm } from "./form_parts";
 import { opinionCard, ownWords } from "./opinion_card";
-import { opinionAnswerForm, opinionDeleteForm, opinionForm } from "./opinion_form";
+import {
+  opinionAnswerForm,
+  opinionDeleteForm,
+  opinionForm,
+  type OpinionFormInput,
+  updateOpinionForm,
+} from "./opinion_form";
 import { isSealed, type OpinionFacts, opinionLines } from "./opinion_words";
 import { withdrawForm } from "./outcome_form";
 import type { OutcomeInput } from "./outcome_slot";
 import { isOpen } from "./outcome_words";
 import type {
+  OpinionStanding,
   OpinionWords,
   OutcomeKind,
   OutcomeStatus,
@@ -22,14 +29,24 @@ import type {
   ReadOpinionStateOutput,
 } from "./types";
 
+/// The forms whose words depend on who has read the opinion.
+export type ReadFirstForm = "opinion-write-form" | "opinion-withdraw-form";
+
 export interface OpinionContext {
   deal: OutcomeInput;
   status: OutcomeStatusOutput;
   /// What the home exchange said, when a read of it has worked.
   read?: ReadOpinionStateOutput;
+  /// Why the last read failed. `read` is then from an earlier one.
   readError?: string;
+  /// What this node's watch of the deal saw last.
+  watch?: OpinionStanding;
   /// A read is on its way, so nothing can be sent from what is shown.
   busy: boolean;
+  /// The form to open in this drawing, now that the exchange was read for it.
+  open?: ReadFirstForm;
+  /// Reads the exchange again, and then opens the form.
+  onReadFirst: (form: ReadFirstForm) => void;
   onSent: (answer: OutcomeWriteOutput) => void;
   onDeleted: () => void;
   now: number;
@@ -44,20 +61,40 @@ function own(ctx: OpinionContext) {
   const row = rowOf(ctx.status, "opinion");
   const withdrawal = rowOf(ctx.status, "opinion-withdrawal");
   const mine = ctx.read?.mine;
+  const withdrawn = withdrawal?.state === "accepted" || mine?.withdrawal !== undefined;
+  const takingBack = isOpen(withdrawal);
+  const accepted = Boolean(row?.published_record_id);
   return {
     row,
-    held: Boolean(row?.published_record_id) || row?.state === "kept" || mine !== undefined,
+    held: accepted || row?.state === "kept" || mine !== undefined,
     sending: isOpen(row),
-    withdrawn: withdrawal?.state === "accepted" || mine?.withdrawal !== undefined,
-    takingBack: isOpen(withdrawal),
+    withdrawn,
+    takingBack,
     removed: mine?.removed_at_secs !== undefined,
+    gone: accepted && !mine && !withdrawn && !takingBack && showsOwn(ctx),
   };
+}
+
+/// Whether the exchange's answer would hold this person's opinion if it had
+/// one. While sealed it holds none. An old "unknown" can be from before the
+/// opinion was sent.
+function showsOwn(ctx: OpinionContext): boolean {
+  if (ctx.read?.state === "unknown") return ctx.readError === undefined;
+  return !isSealed(ctx.read);
+}
+
+/// What is known about the time to write. While the exchange does not answer,
+/// the watch can know that the other party wrote.
+function writing(ctx: OpinionContext): OpinionStanding | undefined {
+  const watched = ctx.readError !== undefined && ctx.watch?.other_wrote;
+  return watched && !ctx.read?.other_wrote ? ctx.watch : ctx.read;
 }
 
 /// Until when a first opinion is taken. When the other party wrote, the exchange
 /// counts the time from that.
 function writeEnd(ctx: OpinionContext): number | undefined {
-  if (ctx.read?.other_wrote) return ctx.read.window_ends_at_secs;
+  const known = writing(ctx);
+  if (known?.other_wrote) return known.window_ends_at_secs;
   return ctx.status.opinion.first_write_until_secs;
 }
 
@@ -65,7 +102,7 @@ export function canWriteFirst(ctx: OpinionContext): boolean {
   const mine = own(ctx);
   if (mine.held || mine.sending || mine.withdrawn) return false;
   if (!ctx.status.home_exchange) return true;
-  if (ctx.status.opinion.refused !== undefined || !isSealed(ctx.read)) return false;
+  if (ctx.status.opinion.refused !== undefined || !isSealed(writing(ctx))) return false;
   const end = writeEnd(ctx);
   return end === undefined || ctx.now < end;
 }
@@ -78,6 +115,10 @@ function facts(ctx: OpinionContext, home: string): OpinionFacts {
     held: mine.held,
     sending: mine.sending,
     withdrawn: mine.withdrawn,
+    gone: mine.gone,
+    removed: mine.removed,
+    unanswered: ctx.readError !== undefined,
+    writing: writing(ctx),
     told: rowOf(ctx.status, "final-proof")?.state === "accepted",
     firstWriteUntil: ctx.status.opinion.first_write_until_secs,
     refused: ctx.status.opinion.refused,
@@ -145,8 +186,8 @@ function theirCard(ctx: OpinionContext, slot: HTMLElement): HTMLElement[] {
   return [card, answer];
 }
 
-function writeForm(ctx: OpinionContext, previous?: OpinionWords): HTMLElement {
-  return opinionForm({
+function formInput(ctx: OpinionContext, previous?: OpinionWords): OpinionFormInput {
+  return {
     deal: ctx.deal,
     name: shortAddress(ctx.status.other_did),
     otherDid: ctx.status.other_did,
@@ -154,12 +195,46 @@ function writeForm(ctx: OpinionContext, previous?: OpinionWords): HTMLElement {
     previous,
     revealed: !isSealed(ctx.read),
     onSent: ctx.onSent,
-  });
+  };
 }
 
 /// What taking the opinion back does, which depends on whether it was read.
 function takeBackAbout(ctx: OpinionContext): string {
-  return isSealed(ctx.read) ? t("opinion-take-back-sealed") : t("opinion-take-back-read");
+  if (!isSealed(ctx.read)) return t("opinion-take-back-read");
+  return t("opinion-take-back-sealed", { name: shortAddress(ctx.status.other_did) });
+}
+
+/// Brings the open forms to what a new read said about who has read the opinion.
+export function updateForms(forms: Element[], ctx: OpinionContext): void {
+  for (const form of forms) {
+    if (form.classList.contains("opinion-withdraw-form")) {
+      const about = form.querySelector(".outcome-form-about");
+      if (about) about.textContent = takeBackAbout(ctx);
+    } else if (form.classList.contains("opinion-write-form")) {
+      updateOpinionForm(form as HTMLElement, formInput(ctx, ctx.status.opinion.words));
+    }
+  }
+}
+
+/// A button for a form whose words depend on who has read the opinion. What
+/// was read before can be days old, so the exchange is read again first.
+function readFirstButton(
+  ctx: OpinionContext,
+  slot: HTMLElement,
+  name: string,
+  label: string,
+  kind: ReadFirstForm,
+  make: () => HTMLElement,
+): HTMLButtonElement {
+  if (!ctx.status.home_exchange) return formButton(ctx, slot, name, label, kind, make);
+  if (ctx.open === kind) toggleForm(slot, kind, make);
+  const el = button(label, name, () => {
+    const open = slot.querySelector(".outcome-form");
+    open?.remove();
+    if (!open?.classList.contains(kind)) ctx.onReadFirst(kind);
+  });
+  el.disabled = ctx.busy;
+  return el;
 }
 
 /// The buttons for this person's own opinion. A change or a take back needs a
@@ -168,25 +243,25 @@ function ownButtons(ctx: OpinionContext, slot: HTMLElement): HTMLElement[] {
   const mine = own(ctx);
   const home = ctx.status.home_exchange;
   if (canWriteFirst(ctx)) {
-    const make = () => writeForm(ctx);
+    const make = () => opinionForm(formInput(ctx));
     const label = t("opinion-write");
     return [formButton(ctx, slot, "opinion-write", label, "opinion-write-form", make)];
   }
-  const known = !home || ctx.read !== undefined;
-  if (!known || !mine.held || mine.withdrawn || mine.removed) return [];
+  const known = !home || (ctx.read !== undefined && ctx.read.state !== "unknown");
+  if (!known || !mine.held || mine.withdrawn || mine.removed || mine.gone) return [];
   if (mine.sending || mine.takingBack) return [];
   const out: HTMLElement[] = [];
   const words = ctx.status.opinion.words;
   if (words && ctx.read?.state !== "published") {
-    const make = () => writeForm(ctx, words);
+    const make = () => opinionForm(formInput(ctx, words));
     const label = t("opinion-change");
-    out.push(formButton(ctx, slot, "opinion-change", label, "opinion-write-form", make));
+    out.push(readFirstButton(ctx, slot, "opinion-change", label, "opinion-write-form", make));
   }
   if (home) {
     const make = () =>
       withdrawForm(ctx.deal.agreement, ctx.onSent, "opinion", takeBackAbout(ctx));
     const label = t("opinion-take-back");
-    out.push(formButton(ctx, slot, "opinion-take-back", label, "opinion-withdraw-form", make));
+    out.push(readFirstButton(ctx, slot, "opinion-take-back", label, "opinion-withdraw-form", make));
   } else if (mine.row?.state === "kept") {
     const make = () => opinionDeleteForm(ctx.deal.agreement, ctx.onDeleted);
     const label = t("opinion-delete");
