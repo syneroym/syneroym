@@ -10,6 +10,7 @@ pub(crate) mod receive;
 pub mod settings;
 pub(crate) mod shown;
 pub(crate) mod store;
+pub(crate) mod upkeep;
 
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;

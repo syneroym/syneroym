@@ -148,6 +148,12 @@ pub(crate) struct AnswerRow {
     pub(crate) content: Value,
 }
 
+impl AnswerRow {
+    pub(crate) fn id(&self) -> String {
+        format!("{}|{}", self.question_id, self.part)
+    }
+}
+
 pub(crate) async fn answers_of<H: AppHost>(
     host: &H,
     question_id: &str,

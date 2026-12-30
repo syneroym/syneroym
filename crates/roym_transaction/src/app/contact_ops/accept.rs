@@ -52,8 +52,7 @@ pub(crate) async fn file_answer_card<H: AppHost>(
             Verdict::Extra => row.repeat = true,
             Verdict::OnFile(sent, part) => mark_arrived(host, *sent, part, None).await?,
             Verdict::New(sent, answer) => {
-                let id = format!("{}|{}", answer.question_id, answer.part);
-                put_row(host, ANSWERS, &id, answer.as_ref()).await?;
+                put_row(host, ANSWERS, &answer.id(), answer.as_ref()).await?;
                 mark_arrived(host, *sent, answer.part, Some(answer.of)).await?;
             }
         }

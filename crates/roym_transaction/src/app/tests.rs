@@ -21,6 +21,7 @@ pub mod contact_fixture;
 pub mod contact_send;
 pub mod contact_send_fixture;
 pub mod contact_settings;
+pub mod contact_upkeep;
 pub mod decide;
 pub mod decline;
 pub mod defaults;
