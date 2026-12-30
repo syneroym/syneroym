@@ -5,6 +5,7 @@
 import { text } from "../dom";
 import { exchangeName } from "../exchanges/exchange_names";
 import { shortAddress } from "../groups/words";
+import { formatUtcDate } from "../i18n/format";
 import { t } from "../i18n/i18n";
 import { button, toggleForm } from "./form_parts";
 import { opinionCard, ownWords } from "./opinion_card";
@@ -204,15 +205,54 @@ function takeBackAbout(ctx: OpinionContext): string {
   return t("opinion-take-back-sealed", { name: shortAddress(ctx.status.other_did) });
 }
 
-/// Brings the open forms to what a new read said about who has read the opinion.
+/// What a form of this person's own opinion does.
+type OwnAct = "first" | "change" | "take-back";
+
+/// Whether this person can do that now. The panel offers a button only then, and
+/// an open form sends only then.
+function takes(ctx: OpinionContext, act: OwnAct): boolean {
+  if (act === "first") return canWriteFirst(ctx);
+  const mine = own(ctx);
+  const home = ctx.status.home_exchange;
+  const known = !home || (ctx.read !== undefined && ctx.read.state !== "unknown");
+  if (!known || !mine.held || mine.withdrawn || mine.removed || mine.gone) return false;
+  if (mine.sending || mine.takingBack) return false;
+  if (act === "take-back") return true;
+  return ctx.status.opinion.words !== undefined && ctx.read?.state !== "published";
+}
+
+/// Why an open form can send nothing.
+function whyOff(ctx: OpinionContext, home: string): string {
+  const mine = own(ctx);
+  const removedAt = ctx.read?.mine?.removed_at_secs;
+  if (removedAt !== undefined) return t("opinion-removed", { date: formatUtcDate(removedAt) });
+  if (mine.gone) return t("opinion-gone");
+  if (mine.withdrawn) return t("opinion-form-off-withdrawn");
+  if (mine.held && ctx.read?.state === "published") return t("outcome-send-opinion-published");
+  const window = opinionLines(ctx.read, facts(ctx, home)).find((l) => l.kind === "window");
+  return window?.text ?? t("opinion-form-off");
+}
+
+/// Brings the open forms of this person's opinion to what a new read said. A
+/// form that can send nothing any more says why, and keeps what was typed.
 export function updateForms(forms: Element[], ctx: OpinionContext): void {
-  for (const form of forms) {
-    if (form.classList.contains("opinion-withdraw-form")) {
+  const home = ctx.status.home_exchange;
+  if (!home) return;
+  for (const form of forms as HTMLElement[]) {
+    const takingBack = form.classList.contains("opinion-withdraw-form");
+    if (!takingBack && !form.classList.contains("opinion-write-form")) continue;
+    const change = form.dataset.change !== undefined;
+    const act: OwnAct = takingBack ? "take-back" : change ? "change" : "first";
+    const off = takes(ctx, act) ? undefined : whyOff(ctx, home);
+    if (takingBack) {
       const about = form.querySelector(".outcome-form-about");
-      if (about) about.textContent = takeBackAbout(ctx);
-    } else if (form.classList.contains("opinion-write-form")) {
-      updateOpinionForm(form as HTMLElement, formInput(ctx, ctx.status.opinion.words));
+      if (about) about.textContent = off ?? takeBackAbout(ctx);
+    } else {
+      const previous = change ? ctx.status.opinion.words : undefined;
+      updateOpinionForm(form, formInput(ctx, previous), off);
     }
+    const send = form.querySelector<HTMLButtonElement>(".outcome-send");
+    if (send) send.hidden = off !== undefined;
   }
 }
 
@@ -242,18 +282,15 @@ function readFirstButton(
 function ownButtons(ctx: OpinionContext, slot: HTMLElement): HTMLElement[] {
   const mine = own(ctx);
   const home = ctx.status.home_exchange;
-  if (canWriteFirst(ctx)) {
+  if (takes(ctx, "first")) {
     const make = () => opinionForm(formInput(ctx));
     const label = t("opinion-write");
     return [formButton(ctx, slot, "opinion-write", label, "opinion-write-form", make)];
   }
-  const known = !home || (ctx.read !== undefined && ctx.read.state !== "unknown");
-  if (!known || !mine.held || mine.withdrawn || mine.removed || mine.gone) return [];
-  if (mine.sending || mine.takingBack) return [];
+  if (!takes(ctx, "take-back")) return [];
   const out: HTMLElement[] = [];
-  const words = ctx.status.opinion.words;
-  if (words && ctx.read?.state !== "published") {
-    const make = () => opinionForm(formInput(ctx, words));
+  if (takes(ctx, "change")) {
+    const make = () => opinionForm(formInput(ctx, ctx.status.opinion.words));
     const label = t("opinion-change");
     out.push(readFirstButton(ctx, slot, "opinion-change", label, "opinion-write-form", make));
   }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shortAddress } from "../groups/words";
+import { formatUtcDate } from "../i18n/format";
 import { t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { AGREEMENT, AUTHOR, BUYER, day } from "../testing/evidence";
@@ -23,6 +24,21 @@ const REVEALED: ReadOpinionStateOutput = {
   mine: opinionItem({ id: "opinion-1", author: "buyer" }),
   theirs: opinionItem({ id: "theirs-1", text: "Paid late." }),
 };
+const PUBLISHED: ReadOpinionStateOutput = { ...REVEALED, state: "published" };
+const REMOVED: ReadOpinionStateOutput = {
+  ...REVEALED,
+  mine: { ...REVEALED.mine!, removed_at_secs: day(8) },
+};
+const UNKNOWN: ReadOpinionStateOutput = { state: "unknown" };
+
+const TAKEN = {
+  kind: "opinion",
+  state: "accepted",
+  record_id: "opinion-1",
+  published_record_id: "opinion-1",
+  already_withdrawn: false,
+  updated_at_secs: day(1),
+};
 
 let outcomeSlot: typeof slots.outcomeSlot;
 /// What the exchange answers now.
@@ -42,25 +58,17 @@ afterEach(() => {
 const q = <T extends HTMLElement = HTMLElement>(root: ParentNode, selector: string) =>
   root.querySelector<T>(selector)!;
 
-/// The open part of a deal whose opinion the exchange took from this person.
-async function opened() {
+/// The open part of a deal. `written` says that the exchange took this person's
+/// opinion.
+async function opened(written = true) {
   const calls = stubRpc({
     "transaction.drive": () => ({}),
     "transaction.outcome": () => ({
       home_exchange: HOME,
       other_did: AUTHOR,
-      records: [
-        {
-          kind: "opinion",
-          state: "accepted",
-          record_id: "opinion-1",
-          published_record_id: "opinion-1",
-          already_withdrawn: false,
-          updated_at_secs: day(1),
-        },
-      ],
+      records: written ? [TAKEN] : [],
       may_list: [],
-      opinion: { words: { rating: 1, text: { lang: "en", text: "Came on time." } } },
+      opinion: written ? { words: { rating: 1, text: { lang: "en", text: "Came on time." } } } : {},
     }),
     "exchange.read-evidence": () => ({ records: [], totals: {} }),
     "exchange.read-opinion-state": () => answer,
@@ -69,7 +77,8 @@ async function opened() {
   });
   const host = document.body.appendChild(outcomeSlot(INPUT));
   q(host, "button.outcome-open").click();
-  await vi.waitFor(() => expect(host.querySelector("button.opinion-change")).not.toBeNull());
+  const button = written ? "button.opinion-change" : "button.opinion-write";
+  await vi.waitFor(() => expect(host.querySelector(button)).not.toBeNull());
   const asked = () => calls.filter((c) => c.method === "exchange.read-opinion-state").length;
   return { host, asked };
 }
@@ -83,6 +92,8 @@ async function press(host: HTMLElement, name: string) {
 }
 
 const about = (host: HTMLElement) => q(host, ".opinion-form-slot .outcome-form-about").textContent;
+const sendButton = (host: HTMLElement) =>
+  q<HTMLButtonElement>(host, ".opinion-form-slot .outcome-send");
 const ratings = (host: HTMLElement) =>
   [...host.querySelectorAll<HTMLInputElement>(".opinion-rating input")].map((r) => r.value);
 
@@ -191,5 +202,64 @@ describe("a form that is open when the opinions open", () => {
     const kept = q<HTMLTextAreaElement>(host, ".opinion-answer-slot .opinion-answer-text");
     expect(kept.value).toBe("half an answer");
     expect(host.querySelector(".opinion-form-slot .outcome-form")).toBeNull();
+  });
+});
+
+describe("a form that is open when it can send nothing any more", () => {
+  const published = () => t("outcome-send-opinion-published");
+  const gone = () => t("opinion-gone");
+  const removed = () => t("opinion-removed", { date: formatUtcDate(day(8)) });
+
+  it.each([
+    ["opinion-change", "published", PUBLISHED, published],
+    ["opinion-change", "unknown", UNKNOWN, gone],
+    ["opinion-take-back", "unknown", UNKNOWN, gone],
+    ["opinion-change", "removed", REMOVED, removed],
+    ["opinion-take-back", "removed", REMOVED, removed],
+  ])("says why, and cannot send: %s, %s", async (which, _, read, why) => {
+    const { host } = await opened();
+    await press(host, which);
+    expect(sendButton(host).hidden).toBe(false);
+    answer = read;
+    await press(host, "outcome-check");
+    expect(host.querySelectorAll(".opinion-form-slot .outcome-form-about")).toHaveLength(1);
+    expect(about(host)).toBe(why());
+    expect(sendButton(host).hidden).toBe(true);
+  });
+
+  it("keeps the typed text, and sends again when a later read allows it", async () => {
+    const { host } = await opened();
+    await press(host, "opinion-change");
+    const words = q<HTMLTextAreaElement>(host, ".opinion-text");
+    answer = UNKNOWN;
+    await press(host, "outcome-check");
+    words.value = "half a sentence";
+    words.dispatchEvent(new Event("input"));
+    expect(sendButton(host).hidden).toBe(true);
+
+    answer = SEALED;
+    await press(host, "outcome-check");
+    expect(about(host)).toBe(t("opinion-form-change-sealed", { name }));
+    expect(sendButton(host).hidden).toBe(false);
+    expect(q<HTMLTextAreaElement>(host, ".opinion-text").value).toBe("half a sentence");
+  });
+
+  it("still takes a published opinion back", async () => {
+    const { host } = await opened();
+    await press(host, "opinion-take-back");
+    answer = PUBLISHED;
+    await press(host, "outcome-check");
+    expect(about(host)).toBe(t("opinion-take-back-read"));
+    expect(sendButton(host).hidden).toBe(false);
+  });
+
+  it("stops a first opinion once the time to write has ended", async () => {
+    const { host } = await opened(false);
+    q(host, "button.opinion-write").click();
+    expect(sendButton(host).hidden).toBe(false);
+    answer = { state: "revealed", theirs: REVEALED.theirs };
+    await press(host, "outcome-check");
+    expect(about(host)).toBe(t("opinion-first-ended"));
+    expect(sendButton(host).hidden).toBe(true);
   });
 });

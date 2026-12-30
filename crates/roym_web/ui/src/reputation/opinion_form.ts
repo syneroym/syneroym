@@ -86,6 +86,7 @@ export function opinionForm(input: OpinionFormInput): HTMLElement {
     : [];
   const form = formBox("opinion-write-form", ...aboutLines(input), ...warning);
   form.dataset.revealed = String(input.revealed);
+  if (input.previous) form.dataset.change = "true";
   form.append(ratingBox(input, input.previous?.rating ?? null), ...words.nodes);
   form.appendChild(
     sendButtons({
@@ -105,13 +106,21 @@ export function opinionForm(input: OpinionFormInput): HTMLElement {
   return form;
 }
 
-/// Brings an open change form to what a new read of the exchange said. The words
-/// that the person typed stay, and so does their rating when it is still allowed.
-export function updateOpinionForm(form: HTMLElement, input: OpinionFormInput): void {
-  if (!input.previous || form.dataset.revealed === String(input.revealed)) return;
-  form.dataset.revealed = String(input.revealed);
+/// Brings an open form to what a new read of the exchange said. The words that
+/// the person typed stay, and so does their rating when it is still allowed.
+/// `off` says why the form can send nothing, and stands in place of its first
+/// lines.
+export function updateOpinionForm(
+  form: HTMLElement,
+  input: OpinionFormInput,
+  off?: string,
+): void {
+  const about =
+    off === undefined ? aboutLines(input) : [text("p", off, "outcome-form-about")];
   for (const old of form.querySelectorAll(":scope > .outcome-form-about")) old.remove();
-  form.prepend(...aboutLines(input));
+  form.prepend(...about);
+  if (off !== undefined || form.dataset.revealed === String(input.revealed)) return;
+  form.dataset.revealed = String(input.revealed);
   form.querySelector(".opinion-rating")?.replaceWith(ratingBox(input, pickedRating(form)));
 }
 
