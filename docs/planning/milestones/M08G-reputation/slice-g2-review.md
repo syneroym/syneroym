@@ -889,3 +889,52 @@ CI is **not green** on `1a9c14b5` ([run](https://github.com/syneroym/syneroym/ac
 - The text of PR #470 still has the numbers from before the fixes: 1480 Hub tests and 109 263 bytes. Update it before the PR is marked ready.
 - The warning about the other party's exchange also shows in the form that publishes a record. There it now also talks about reading an opinion. It is true, and the form has a hint about opinions, so this is not an item.
 - The three notes of round 1 stay as they are.
+
+## Code review round 3 of part 2 — Claude Opus 5.6 (Claude Code), 2026-12-30
+
+Reviewed at `64d0eb8c`: the fixes of round 2 of part 2 (`5fd7cc61` to `64d0eb8c`), and `9445142e`, which removes a clock flake in two parity tests. This is still [PR #470](https://github.com/syneroym/syneroym/pull/470). Line numbers are at `64d0eb8c`.
+
+**Counts: 0 blockers, 0 major, 1 minor new. R18 to R20 confirmed. 1 open.**
+
+### The items of round 2
+
+| Item | Result |
+|---|---|
+| R18 | Confirmed. One rule (`takes`) decides the buttons and the open forms. Temporary tests ran 17 sequences on the change, take-back and first-write forms: published, unknown, no opinion in the answer, removed, taken back here or in the answer, sent from another place, the time to write over, and a failed read after each kind of answer. Each time the form gives a true reason, has no send button and keeps the text. A later read that allows it brings the form back, with only the ratings that are allowed then. No style shows a hidden button. |
+| R19 | Confirmed. The three lines follow the deviation in the RP doc, in English and in Hindi. No other opinion line says that nobody read an opinion. |
+| R20 | Confirmed. The panel loads in `beforeEach`. The unchanged Hub suite passed while the machine was also compiling and running four other copies of the suite (load 60 to 90 on 8 cores). With each of the two conditions of `gone` removed, a test fails. |
+
+### What else was checked
+
+- **Tests run here.** Hub `Tests  1522 passed (1522)`, as in `status.md`. `tsc`, lint, `check-change-docs`, `check-duplication` (6.22%), `check-file-lengths` and the planning reference check are clean. The built main script has 109 507 bytes with `gzip -9`, as in the RP doc (stop 110 500). It was not built again.
+- **Rules broken.** 22 changes to the new code, one at a time, with the whole Hub suite. In 18 of them a test of the behaviour fails. Three of the other four are in R21. The last one changes only which ratings show in a form that cannot be sent.
+- **The clock flake (`9445142e`).** In a clone outside the repository, both tests waited 1.1 seconds between the two builds, so that their clocks always differ. Both tests pass. The new helper checks that the two times are close, and removes only the expiry, the record id and the signature.
+
+### CI
+
+CI was not finished on `64d0eb8c` ([run](https://github.com/syneroym/syneroym/actions/runs/52693639776)) when this was written. Lints passed. The Rust tests and `Playwright E2E` were still running. The push of this review starts a new run on the same code, and that can stop the older one. So the new version of story 96 is still proven only by the local run in `status.md`. CI must pass, with the demo stories, before the merge. The `roym-trust.spec.ts` failure of round 2 is not fixed on this branch, so it can come again.
+
+### New finding
+
+#### R21 — minor — Three rules of the opinion buttons and forms have no test
+
+*Where:* [opinion_part.ts:213](../../../../crates/roym_web/ui/src/reputation/opinion_part.ts#L213) (`takes`) and [opinion_part.ts:230](../../../../crates/roym_web/ui/src/reputation/opinion_part.ts#L230) (`whyOff`).
+
+*Problem.* Each of these rules was removed, and no test of the behaviour failed:
+
+1. While this person's opinion or its change is on its way (`mine.sending`), the panel offers no change and no take-back. All 1 522 tests pass without this condition. Round 2 removed it only together with `takingBack`, so it did not see this gap.
+2. The panel offers no change when the node does not know the words of the opinion (`words !== undefined`). All 1 522 tests pass without it.
+3. A form that is off because the person took the opinion back says so. Without that line, only the check for unused messages fails. No test looks at the form.
+
+*Failure case.* For 1: Alice sends a change, and the exchange does not answer yet. If the condition is lost, her panel offers **Change** and **Take back** again, and her node refuses what she sends. For 2: the node knows that the exchange holds an opinion, but not its words. If the condition is lost, **Change** opens an empty form with the words of a first opinion.
+
+*Fix.* Add three tests: an accepted opinion whose change has the state `waiting`, with no buttons; an accepted opinion with no words, with only the take-back button; and an open form after an accepted withdrawal, with the text `opinion-form-off-withdrawn`.
+
+*Status:* Open.
+
+### Notes, no item
+
+- The text of PR #470 still has the numbers from before the fixes (1480 tests, 109 263 bytes). It also says "No Rust code changed", which is not true any more: `9445142e` changes four Rust test files. Update both before the PR is marked ready.
+- An open form that answers the other opinion also stays when that opinion is removed. R18 did not ask for this form, and the Hub has words for the refusal, so this is not an item.
+- `visible-text.test.ts`, an older test that reads the whole Hub source, failed in 3 of the 22 changed runs at that load. It passed when the three were run again with less load. The reason was not looked at.
+- The three notes of round 1 stay as they are.
