@@ -1,0 +1,237 @@
+# M08G slice G3 — review
+
+*Reader: the developer who fixes the G3 implementation plan, the developers who build G3, and the project owner. This file holds the review findings for slice G3. Plan review findings are P1, P2, …. Code review findings will be R1, R2, ….*
+
+## Plan review round 1 — Claude Sonnet 5.6 (Claude Code), 2026-12-30
+
+Plan reviewed: [slice-g3-implementation-plan.md](slice-g3-implementation-plan.md), written by Claude Opus 5.6, on `main` at `fb02f83e`. The plan's base is `a74a755d`. Between the two, only the plan file and one status row changed. So I checked the line numbers on `main`.
+
+**Change docs.** [task.md](task.md) names the same two docs as the review prompt: [roym-reputation](../../changes/roym-reputation/change.md) (**RP doc**) and [roym-value-exchange](../../changes/roym-value-exchange/change.md) (**VX doc**). There is no other doc to read.
+
+**Words used here.** *Home exchange:* the exchange that a deal names, where its opinions are published. *Kept opinion:* an opinion about a deal with no home exchange. It stays on its author's node. *Card:* a signed record that travels as a chat message. *Sync:* `transaction` reads new messages of a chat and files their cards. *Drive:* the background job that the node wakes. *Asker*, *contact* and *subject* have the meaning of the plan.
+
+**Summary:** 0 blocker, 4 major (P1 to P4), 11 minor (P5 to P15). All 15 are open.
+
+### What was checked and found correct
+
+- **Code links.** I opened the code links of the plan. One is not exact: [drive.rs#L86](../../../../crates/roym_transaction/src/app/drive.rs#L86) is `drive_at`. The call of `final_proof::watch` is at line 111. The links to the living docs point at the named text, and "eleven card types" is there today.
+- **One old sentence.** The header says that PR 470 is not merged. It is merged, so the first part of S0 is done.
+- **Change docs.** Each row of section 3.1 is in the doc that the plan names.
+- **Direct chats only.** The sync stops for a group chat before it files anything. So no question or answer can come from a group.
+- **Sibling calls work.** `conversation`, `profile.contacts.get` and `exchange.read-opinion-state` admit a call from a service of the same node.
+- **Deals with no home exchange.** `load_deal` asks only for both receipt halves, and `check_opinion` accepts no exchange. So a kept opinion can be built and checked.
+- **`formed_only`.** The fix of the other party's DID is merged. Both receipt halves are on the agreement row, so the new check is cheap. The new field changes nothing for old callers.
+- **Manifest and router.** The `transaction.` prefix already goes to `transaction`, for the owner only. The edge to `profile` is not there yet, as S3 says.
+- **Parity.** The highest scenario is 356, so 357 to 360 are free.
+- **Cards.** An answer card cannot be forwarded in the Hub, because `transaction` sends cards with no forward mode.
+- **Step order.** Each step uses only what an earlier step added.
+- **"How this is shown to an end user"** has 6 bullets and 3 developer bullets, after the goal.
+
+I ran no build and no test, and I measured no size.
+
+### Owner questions: reviewer view
+
+All six questions of section 2.1 were answered on 2026-12-30. None is open. My view, for the record:
+
+- **Q1 (one PR).** Agree.
+- **Q2 (ask the home exchange when sending).** Agree. P2 must be fixed, or "always the published version, also after a restore" is not true.
+- **Q3 (ask under the home exchange notice, three places).** Agree. Tell the owner: a provider who wants to ask about a customer before sending a quote has no place to ask until G4.
+- **Q4 (4 000 000 bytes).** Agree. The estimate is not measured. Tell the owner what is left for G4.
+- **Q5 (texts in a lazy file).** Agree. See P14.
+- **Q6 (story 97 starts a third node).** Agree. See P15.
+
+**One new point needs an owner answer:** what the full backup does with answer cards (P4).
+
+### Findings
+
+#### P1 — major — A card that is noted before it is sent is never sent after a failure
+
+*Where:* D-G3-6, last bullet; T10.
+
+*Problem.* The node notes the item on the row before it sends. A repeat "answers with the old part and sends nothing". But a send can fail: [`send_card_and_file`](../../../../crates/roym_transaction/src/app.rs#L638) then gives `not-sent` and no message id, and nothing tries again. The node can also stop between the note and the send.
+
+*Failure case.* Bob chooses a deal and an opinion. The deal card fails. Bob presses **Send** again. The node answers "part 1" and sends nothing. The opinion goes as part 2. Alice sees "1 of 2 parts arrived" for ever. So the sentence "a second press after a failure goes on where the first one stopped" is not true. The second press jumps over the lost card.
+
+*Fix.* Note the item as not sent. Mark it sent, with the message id, only after `conversation.send` returned a message id. A repeat of an item that was not sent sends it again, with the same part. The asker keeps the first card of a part, so a second send does no harm. When the send fails, answer `sent: false`, so that the Hub can say it. Add to T10: "the send fails, and the second press sends the card".
+
+*Status:* Open
+
+#### P2 — major — A published opinion is hidden after a change that was stopped
+
+*Where:* D-G3-5, "A stopped or withdrawn opinion is not listed"; Q2.
+
+*Problem.* `transaction` has one opinion row for a deal. When the person changes an opinion, the row holds the new try. When that try is stopped, the row says `stopped`, but the home exchange still holds the earlier version. The row even keeps the record id and the words of that version ([`hold`](../../../../crates/roym_transaction/src/app/outcome_ops/state.rs#L170)). A try is stopped in at least three ways:
+
+- the exchange refuses the change, with `opinion-published` or `rating-lowered` ([write_opinion.rs#L150](../../../../crates/roym_exchange/src/app/evidence/write_opinion.rs#L150));
+- the send fails for 30 days ([reputation_sends.rs#L226](../../../../crates/roym_exchange/src/app/drive/reputation_sends.rs#L226));
+- a restore stops each open send with `send-lost` ([backup.rs#L36](../../../../crates/roym_transaction/src/app/outcome_ops/backup.rs#L36)).
+
+*Failure case.* Bob changes an opinion while the home exchange is away. The change waits, and the publication time passes. The exchange refuses the change. The old opinion is public, but D-G3-5 does not list it, so Bob can never send it. After a restore, the same happens to a first opinion that was on its way: the exchange may have it, and the row says `stopped`.
+
+*Fix.* Do not decide from the row state. For a deal with a home exchange and an opinion row, list the opinion as `at-exchange`, unless its withdrawal was accepted. `read-opinion-state` then says if a published own opinion exists. Add a test: a published opinion, a refused change, and the opinion is still offered and sent.
+
+*Status:* Open
+
+#### P3 — major — Nothing redraws the ask panel or the notice when a card arrives
+
+*Where:* D-G3-11; section 11; T18 to T22; S14 and S15.
+
+*Problem.* The plan names no trigger to read again. **Messages** redraws the chat only for an event of the open chat, and the list only for `conversation.` events ([messages.ts#L310](../../../../crates/roym_web/ui/src/screens/messages.ts#L310)). An answer arrives in the chat with the contact, not in the chat with the seller. The bid and shop screens do not listen to these events. Also, the drive files a card after the message event.
+
+*Failure case.* Alice asks Bob under Chitra's offer and waits. Bob answers. The panel keeps "No answer yet" until Alice leaves the screen and opens it again. Bob has **Messages** open when the question arrives, and may not see the notice. Story 97 can fail at times for the same reason.
+
+*Fix.* Use the event that exists. `transaction.card` is recorded for each new card ([cards.rs#L58](../../../../crates/roym_transaction/src/app/cards.rs#L58)). `ask_panel` and `question_slot` listen with `onFeed`, as [the matches badge](../../../../crates/roym_web/ui/src/matches/badge.ts#L34) does. They look at `kind` and `kinds`, because events of one chat are joined. No new event is needed. Add to T18 and T22: a card that arrives changes the panel, and shows the notice.
+
+*Status:* Open
+
+#### P4 — major — Answer cards are in the full backup, and a few can make it fail
+
+*Where:* D-G3-8; D-G3-10; 2.3 "Answers are in no backup"; section 8, row "Answers of contacts are in no backup"; exit criterion 5.
+
+*Problem.* The plan looks only at `transaction.export`. But a card is a chat message. `conversation.export` holds the body of each message ([backup.rs#L52](../../../../crates/roym_conversation/src/app/backup.rs#L52)). So the signed deal and the signed opinion are in the backup. And that export is one answer of at most 1 MiB ([http.rs#L125](../../../../crates/router/src/route_handler/http.rs#L125)). A body is written as a list of numbers and then as hex, about 7 times its size. So about 140 KiB of message bodies fills it. One card may have 160 KiB.
+
+*Failure case.* Alice asks 10 contacts, and each sends a deal of 15 KiB. Now `roymctl roym backup` fails. It fails for all services, because one failed export fails the whole backup. The same happens to a contact who answers often. I found this by reading the code; I did not run it. The limit is old, and a long chat also reaches it. G3 reaches it much sooner.
+
+Two other things follow. "No signed text in the export" is true only for `transaction.export`. And after a restore the asker has the card messages but no checked view, so the Hub says "No answer" for a question that had one.
+
+*Fix.* Ask the owner to pick one:
+
+- (a) remove the local body of an answer card with `conversation.delete-message`, `ask_peer: false`, after it was checked (asker) or delivered (contact). Then answers are really in no backup. Check what the chat shows after it;
+- (b) `conversation.export` leaves out the bodies of these two card types;
+- (c) accept it. Add `conversation.export` to the backlog row about the 1 MiB limit, and correct the four places of the plan.
+
+In each case, T13 fills a node with 20 large answers and runs the full export. Also keep the number of parts that arrived in the sent row. Then, after a restore, the Hub can say "the answer is not in the backup".
+
+*Status:* Open
+
+#### P5 — minor — The words of a kept opinion are in the backup
+
+*Where:* D-G3-10, last sentence; D-G3-6, `opinion-lost`.
+
+*Problem.* The plan says that the text of a kept opinion is in no backup. That is not correct. The export removes only the signed envelope ([backup.rs#L18](../../../../crates/roym_transaction/src/app/outcome_ops/backup.rs#L18)). The rating, the text and the step are exported, and the row stays `kept`.
+
+*Failure case.* After a restore Bob cannot send any kept opinion, although the node has its words.
+
+*Fix.* When the envelope is gone, `answer-contact` signs the opinion again from the words of the row. This is a local call of the owner, so the node may sign. Then `opinion-lost` is not needed. If the owner does not want this, keep the code, correct the reason, and let the Hub say "save your opinion again".
+
+*Status:* Open
+
+#### P6 — minor — The plan does not say what a second filing of the same record does
+
+*Where:* D-G3-3, rule 5; D-G3-7, point 4.
+
+*Problem.* Rule 5 lets the same record pass, and then rules 6 to 9 set the state again. So a new message with the same signed card can set a declined or answered question back to `waiting`, and lose the noted items. For answers there is no rule for a crash at all.
+
+*Failure case.* Alice's changed software sends the same card again. Bob's declined question comes back, each time. On the asker side: the node stops after the answer row and before the card row. The next sync refuses the card as a second card for this part.
+
+*Fix.* When a row with the same record id exists, keep it as it is, and write only the card row. Do the same for an answer. Add both cases to T7 and T11.
+
+*Status:* Open
+
+#### P7 — minor — The filing rules must run only for incoming cards
+
+*Where:* D-G3-3; D-G3-7; 2.2 point 5.
+
+*Problem.* [`file_incoming_card`](../../../../crates/roym_transaction/src/app/sync.rs#L461) also files outgoing messages; it reads the `direction` of the message. It sees an own card when that card has no row yet, for example after `file_own_card` failed or the node stopped.
+
+*Failure case.* Alice's own question is filed as a received question, with `not-a-contact`. Bob's own answer is checked by D-G3-7 and shows as refused.
+
+*Fix.* Say that the new branch runs the rules only for an incoming message. For an outgoing one it stores only the summary row. Add a test.
+
+*Status:* Open
+
+#### P8 — minor — A failed call to another service must not decide the state
+
+*Where:* D-G3-3, rules 4 and 9.
+
+*Problem.* The plan does not say what happens when `contacts.get` fails. A card row is written only once.
+
+*Failure case.* The call to `profile` fails one time. The question is filed as `not-a-contact` for ever. Bob is told to add a person who is already a contact.
+
+*Fix.* A failed call is an error of the sync, and no row is written. The drive then tries again. Add it to T7.
+
+*Status:* Open
+
+#### P9 — minor — The formats of the question fields are not checked
+
+*Where:* D-G3-1; D-G3-3, rule 1.
+
+*Problem.* The RP doc says: the salt is 32 lower-case hex characters, and the subject hash is 64. The plan checks only for unknown fields. It gives no limit for `question_id`.
+
+*Failure case.* A question with a salt of 60 KB makes the contact's node hash it up to 500 times, inside one call that also syncs. A very long `question_id` becomes a row id.
+
+*Fix.* A check in `roym_core`: salt 32 hex, hash 64 hex, `question_id` 32 hex. Anything else refuses the card. Add the cases to T3.
+
+*Status:* Open
+
+#### P10 — minor — Rows from strangers have no limit
+
+*Where:* D-G3-3, rules 3, 4 and 7; D-G3-8.
+
+*Problem.* Rules 3 and 4 match before the daily limit of rule 7. So cards from a stranger, and cards while the setting is `off`, are never limited, and each makes a row. The export takes at most 100 unexpired rows, and the plan does not say which.
+
+*Failure case.* A stranger sends 100 question cards. They fill the export, and Bob's waiting question is not in it. After a restore, that question is `question-unknown`.
+
+*Fix.* Export the `waiting` rows first. Also count the daily limit before rules 3 and 4, and write no question row above it.
+
+*Status:* Open
+
+#### P11 — minor — `of` is fixed before the node knows that each item can go
+
+*Where:* D-G3-6; D-G3-5; Q2, "The deal can still be sent".
+
+*Problem.* The first call fixes `of`. An opinion can fail later, with `home-exchange-silent`, `opinion-not-published` or `opinion-withdrawn`. Also, the plan does not say when the Hub calls `read-opinion-state`. For 20 deals, that is up to 20 signed calls to home exchanges when the form opens.
+
+*Failure case.* Bob chooses a deal and an opinion. The deal goes. The opinion cannot go. Alice sees "1 of 2 parts arrived", and Bob cannot change the number.
+
+*Fix.* Fix `of` only when the first card was really sent (with P1), and let the Hub send the opinions first. Then, when the first opinion fails, the person can still send only the deal. The Hub reads the state of an opinion when the person ticks it, not for all deals at once.
+
+*Status:* Open
+
+#### P12 — minor — The limit of the upkeep counts rows, not calls
+
+*Where:* D-G3-9; S9.
+
+*Problem.* 20 rows with up to 8 cards each are up to 160 status calls and 160 deletes. They run in one drive, which also syncs chats and watches final proofs, and a guest call has 5 s. The plan also gives no index for the mark.
+
+*Failure case.* A node answered many questions and was off for some days. The drive can run out of time, and then its own state at the end is not saved. I did not measure the time.
+
+*Fix.* Limit by cards, for example 20 cards a run. Read only rows without the mark, through an index.
+
+*Status:* Open
+
+#### P13 — minor — `no-match` is decided only once
+
+*Where:* D-G3-3, rule 9.
+
+*Problem.* The row is never checked again.
+
+*Failure case.* Bob's node was off. When it starts, the drive can file Alice's question before it syncs the message that completes Bob's deal with Chitra. The row says `no-match` for good, and Bob is never asked. A deal that forms in the 3 days is also not found.
+
+*Fix.* `transaction.contact-questions` checks the unexpired `no-match` rows again.
+
+*Status:* Open
+
+#### P14 — minor — No check finds a moved text that the main script uses
+
+*Where:* D-G3-13; T17; S13.
+
+*Problem.* D-G3-13 says that texts of the main script stay in `en.ftl`. T17 checks only the lazy parts.
+
+*Failure case.* A main-script module uses a moved text. The screen shows the text id until a lazy part loaded the file. Tests that load all texts pass.
+
+*Fix.* A Hub test that follows the static imports from the entry script, and fails when one of these modules uses an id of `reputation/en.ftl`. Also name [old_service_word.test.ts](../../../../crates/roym_web/ui/src/old_service_word.test.ts#L11) in S13. It reads only `./i18n/*.ftl`, so it skips the new folder and still passes.
+
+*Status:* Open
+
+#### P15 — minor — Story 97 can leave its third node running
+
+*Where:* Q6; S16.
+
+*Problem.* The demo code knows only two nodes, `S1` and `S2`, when it checks for running nodes and when it stops them ([demo-nodes.ts#L145](../../../../crates/substrate/tests/e2e/demo-nodes.ts#L145), [#L207](../../../../crates/substrate/tests/e2e/demo-nodes.ts#L207)). A story test may take 180 s ([playwright-demo.config.ts#L19](../../../../crates/substrate/tests/e2e/playwright-demo.config.ts#L19)).
+
+*Failure case.* Story 97 fails. The third node keeps running. `mise run demo:down` does not find it, and its log is not copied to `e2e-logs/`.
+
+*Fix.* Stop the node in `afterAll`. Write its pid to the demo env file, and let both functions read it. Keep its folder under the demo folder and copy its log. Give this story a longer time limit if a run needs it.
+
+*Status:* Open
