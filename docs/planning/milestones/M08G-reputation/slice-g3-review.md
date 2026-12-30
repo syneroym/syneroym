@@ -40,7 +40,7 @@ All six questions of section 2.1 were answered on 2026-12-30. None is open. My v
 - **Q5 (texts in a lazy file).** Agree. See P14.
 - **Q6 (story 97 starts a third node).** Agree. See P15.
 
-**One new point needs an owner answer:** what the full backup does with answer cards (P4).
+**One new point needed an owner answer:** what the full backup does with answer cards (P4). The owner answered on 2026-12-30: accept the limit and record it.
 
 ### Findings
 
@@ -101,6 +101,13 @@ Two other things follow. "No signed text in the export" is true only for `transa
 - (c) accept it. Add `conversation.export` to the backlog row about the 1 MiB limit, and correct the four places of the plan.
 
 In each case, T13 fills a node with 20 large answers and runs the full export. Also keep the number of parts that arrived in the sent row. Then, after a restore, the Hub can say "the answer is not in the backup".
+
+*Owner answer, 2026-12-30:* (c), accept and record. The export stays as it is. The [backlog row](../../deferred-backlog.md) about the 1 MiB limit now names `conversation.export`. The plan fix still has to do this:
+
+- D-G3-10 and exit criterion 5: "no signed text" is true only for `transaction.export`. The answer cards are in `conversation.export`. So the words for `contact-card-not-in-backup` must say that the card cannot be checked after a restore, not that it is not in the backup.
+- Section 2.3 and the new row of section 8: only the checked view of an answer is in no backup. Say that a few answers can make the full backup fail.
+- The sent row keeps the number of parts that arrived. So after a restore the Hub does not say "No answer" for a question that had one.
+- T13 does not expect a full export with 20 large answers to work, because with (c) it can fail. It measures the size of one large answer in `conversation.export` instead.
 
 *Status:* Open
 
