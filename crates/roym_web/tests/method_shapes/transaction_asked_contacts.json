@@ -1,0 +1,13 @@
+{
+  "questions": [
+    {
+      "arrived": "number",
+      "asked_at_secs": "number",
+      "contact_did": "string",
+      "expires_at_secs": "number",
+      "of": "number",
+      "question_id": "string",
+      "state": "sent"
+    }
+  ]
+}

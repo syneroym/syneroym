@@ -1,0 +1,65 @@
+{
+  "answers": [
+    {
+      "content": {
+        "kind": "deal",
+        "view": {
+          "commitments": [
+            {
+              "giver": "quote-author",
+              "id": "string",
+              "kind": "fulfilment",
+              "resource_kind": "goods-or-service"
+            }
+          ],
+          "deal": {
+            "agreement": "string",
+            "counterparty_did": "string",
+            "currency": "string",
+            "quote_author_did": "string",
+            "quote_checked": "boolean",
+            "quote_expired": "boolean",
+            "quote_expires_at_secs": "number"
+          },
+          "failures": [],
+          "hidden": [
+            "string"
+          ],
+          "not_checked": [
+            "string"
+          ],
+          "records": [
+            {
+              "issued_at_secs": "number",
+              "issuer": "string",
+              "record_id": "string",
+              "record_type": "string",
+              "revocation_status": "unknown",
+              "verified": "boolean"
+            }
+          ],
+          "settlement": [],
+          "steps": [],
+          "terms": {
+            "category": "agriculture",
+            "commitments": [
+              {
+                "commitment_id": "string",
+                "giver": "quote-author",
+                "kind": "fulfilment",
+                "resource_kind": "goods-or-service"
+              }
+            ],
+            "currency": "string",
+            "quote_expires_at_secs": "number"
+          },
+          "writer": "no-snapshot"
+        }
+      },
+      "part": "number",
+      "received_at_secs": "number"
+    }
+  ],
+  "contact_did": "string",
+  "question_id": "string"
+}

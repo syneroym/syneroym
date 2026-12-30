@@ -1,0 +1,5 @@
+{
+  "of": "number",
+  "part": "number",
+  "sent": "boolean"
+}

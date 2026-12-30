@@ -6,6 +6,8 @@
 
 #[path = "dual_build_parity/browse_canned.rs"]
 pub(crate) mod browse_canned;
+#[path = "dual_build_parity/contact_fixtures.rs"]
+pub(crate) mod contact_fixtures;
 #[path = "dual_build_parity/deal_fixtures.rs"]
 pub(crate) mod deal_fixtures;
 #[path = "dual_build_parity/fixtures.rs"]
@@ -52,6 +54,8 @@ mod card_sync;
 mod catalog;
 #[path = "dual_build_parity/commitment_failure.rs"]
 mod commitment_failure;
+#[path = "dual_build_parity/contact_questions.rs"]
+mod contact_questions;
 #[path = "dual_build_parity/conversation.rs"]
 mod conversation;
 #[path = "dual_build_parity/deal.rs"]

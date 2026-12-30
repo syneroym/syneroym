@@ -177,7 +177,7 @@ async fn seed_on_both(h: &Harness, collection: &str, id: String, row: &Value) {
     }
 }
 
-async fn seed_formed_deal(h: &Harness, owner: DealRole, home: &str) -> DealFixture {
+pub(crate) async fn seed_formed_deal(h: &Harness, owner: DealRole, home: &str) -> DealFixture {
     // The service makes its collections on its first call.
     both_rpc(h, "transaction.drive", json!({})).await;
     let mut terms = Value::Null;

@@ -110,6 +110,12 @@ impl Party {
         })
     }
 
+    /// The time of every record that this party signs.
+    #[must_use]
+    pub fn signed_at(&self) -> u64 {
+        self.signed_at
+    }
+
     /// # Panics
     /// When the draft cannot be signed.
     #[must_use]

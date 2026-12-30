@@ -1,0 +1,23 @@
+{
+  "asker_did": "string",
+  "conversation": "string",
+  "deals": [
+    {
+      "agreement": "string",
+      "formed_at_secs": "number"
+    }
+  ],
+  "expires_at_secs": "number",
+  "items": [
+    {
+      "agreement": "string",
+      "kind": "deal",
+      "part": "number",
+      "sent": "boolean"
+    }
+  ],
+  "of": "number",
+  "question_id": "string",
+  "state": "begun",
+  "subject_did": "string"
+}

@@ -140,7 +140,9 @@ pub(crate) fn payload_about(subject: &str, question_id: u8) -> ReputationQuestio
         conversation: CONVERSATION.to_string(),
         salt: format!("{question_id:02x}").repeat(16),
         subject_hash: subject_hash(&salt, subject),
-        expires_at_secs: signed_at() + QUESTION_LIFE_SECS,
+        // A little under the most, because an asker signs at the time it was
+        // made, which can be before this call.
+        expires_at_secs: signed_at() + QUESTION_LIFE_SECS - 600,
     }
 }
 

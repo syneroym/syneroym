@@ -19,7 +19,7 @@ use crate::{
             ReputationAnswerPayload, ReputationQuestionPayload, subject_hash,
         },
     },
-    testing::deal::{CONVERSATION, DealFixture, OpinionOptions, Party, signed_at},
+    testing::deal::{CONVERSATION, DealFixture, OpinionOptions, Party},
     transaction::DealRole::{Counterparty, QuoteAuthor},
 };
 
@@ -37,13 +37,13 @@ fn the_hash_is_the_published_one() {
     assert_ne!(subject_hash(&salt, did), subject_hash(&[1; 16], did));
 }
 
-fn question_payload(deal: &DealFixture) -> ReputationQuestionPayload {
+fn question_payload(asker: &Party, deal: &DealFixture) -> ReputationQuestionPayload {
     ReputationQuestionPayload {
         question_id: QUESTION_ID.to_string(),
         conversation: CONVERSATION.to_string(),
         salt: QUESTION_ID.to_string(),
         subject_hash: subject_hash(&[0; 16], &deal.counterparty.did),
-        expires_at_secs: signed_at() + QUESTION_LIFE_SECS,
+        expires_at_secs: asker.signed_at() + QUESTION_LIFE_SECS,
     }
 }
 
@@ -61,7 +61,7 @@ fn open_question(envelope: &str) -> Result<(), &'static str> {
 fn a_question_needs_the_exact_form_of_each_field() {
     let deal = work_deal();
     let asker = Party::new();
-    let good = question_payload(&deal);
+    let good = question_payload(&asker, &deal);
     assert_eq!(open_question(&sign_question(&asker, json!(good))), Ok(()));
 
     let wrong: [fn(&mut ReputationQuestionPayload); 7] = [
@@ -85,7 +85,7 @@ fn a_question_needs_the_exact_form_of_each_field() {
 fn an_unknown_field_is_refused_in_both_payloads() {
     let deal = work_deal();
     let asker = Party::new();
-    let mut question = json!(question_payload(&deal));
+    let mut question = json!(question_payload(&asker, &deal));
     question["subject_did"] = json!("did:key:zSomebody");
     assert_eq!(open_question(&sign_question(&asker, question)), Err("record-refused"));
 
@@ -99,7 +99,8 @@ fn an_unknown_field_is_refused_in_both_payloads() {
 #[test]
 fn the_payloads_use_no_old_role_word() {
     let deal = work_deal();
-    let text = format!("{}{}", json!(question_payload(&deal)), json!(deal_answer(&deal)));
+    let asked = question_payload(&Party::new(), &deal);
+    let text = format!("{}{}", json!(asked), json!(deal_answer(&deal)));
     for word in ["provider", "consumer", "customer"] {
         assert!(!text.contains(&format!("\"{word}")), "{word}");
     }

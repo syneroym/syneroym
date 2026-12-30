@@ -4,7 +4,10 @@ use std::{mem, sync::Mutex};
 
 use serde_json::{Value, json};
 use syneroym_app_host::types::proxy::ProxyError;
-use syneroym_roym_core::testing::deal::{CONVERSATION, DealFixture, Party};
+use syneroym_roym_core::{
+    reputation::contact::QUESTION_LIFE_SECS,
+    testing::deal::{CONVERSATION, DealFixture, Party},
+};
 
 use crate::app::{
     CARDS, CardRow,
@@ -74,7 +77,7 @@ async fn a_card_that_breaks_the_first_two_rules_is_refused() {
     let mut wrong_chat = payload_about("did:key:zX", 1);
     wrong_chat.conversation = "conv:other".to_string();
     let mut too_long = payload_about("did:key:zX", 2);
-    too_long.expires_at_secs += 1;
+    too_long.expires_at_secs = asker.signed_at() + QUESTION_LIFE_SECS + 1;
 
     for (id, payload) in [("m1", wrong_chat), ("m2", too_long)] {
         let card = file(&node, &question_from(&asker, id, &payload)).await;
