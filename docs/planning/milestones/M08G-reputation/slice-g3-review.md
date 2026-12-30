@@ -368,3 +368,130 @@ No new owner question.
 *Fix.* Check "the item is sent already" before the state of the question. Add the case to T10. This is small: the developer can do it while building, without another plan round.
 
 *Status:* Fixed (c11db059). The check comes before the expiry too, because `question-expired` had the same problem.
+
+## Code review round 1 — Claude Opus 5.6 (Claude Code), 2026-12-30
+
+Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](https://github.com/syneroym/syneroym/pull/471). Line numbers are at `e7ed5ea3`.
+
+**Counts: 0 blockers, 1 major, 5 minor. 6 open.**
+
+"A temporary test showed" means: a small test was run and then deleted. No code changed.
+
+### What was checked and found correct
+
+- **The plan and the change docs.** The plan has not changed since its review closed. The changes from section 2.3 of the plan are in the Deviations of the RP doc, which owns this design. So are the later ones: the new size limit of `transaction`, the smaller Hub list and the story without an exchange.
+- **Ask (D-G3-2).** The checks run in the order of the plan. The row is stored before the send. The card holds the salt and the hash, and not the DID of the subject.
+- **Receive (D-G3-3).** Rules 1 to 9 run in order, and only for a card that came in. A question that is off, expired, not from a contact or over the limit gets no row. When `profile` does not answer, nothing is decided.
+- **Send (D-G3-6).** An item that went already is answered before the state and the expiry are checked. The note is stored before the send. A clear refusal removes only a note of the same call.
+- **Accept (D-G3-7).** The signer, the chat, the signing time, the part and the count are checked. The first card of a part stays. A stop between two rows is repaired.
+- **The seal.** The node sends an opinion of an exchange only when it is published, checked, not withdrawn and not removed. `read-opinion-state` gives the signed text only for the owner's own opinion, and only on request.
+- **Privacy.** The summary of a card holds no salt, no hash, no deal and no opinion. A deal goes with no quote and no disclosure.
+- **Access.** All new methods are local. Parity proves the refusal `-32013` off the node for `transaction.ask-contact`.
+- **Upkeep and backup.** The upkeep runs after the drive has stored its state. A run looks at no more than 20 cards. An export holds at most 100 rows of each kind, and a question that can still be answered comes first.
+- **Both builds.** Parity scenarios 357 to 360 run on both. The three-node test uses real nodes.
+- **Changed old code.** `formed_only` is off by default, so `transaction.counterparties` answers as before. `open_record` keeps its clock rule; only a question may be signed up to one day ahead.
+- **The texts that moved.** English and Hindi have the same ids in the new files, and no id is in two files. Each lazy part waits for the texts.
+
+### Tests, sizes and CI
+
+- CI passed on `e7ed5ea3` ([run](https://github.com/syneroym/syneroym/actions/runs/52755699455)): 7 348 Rust tests in six jobs, 1 566 Hub tests in 141 files, 86 and 4 Playwright tests, 28 demo tests, lints and licences. The Hub count is the one in `status.md`. The benchmark and coverage jobs do not run on this PR.
+- The export shape file that failed in the local run of `status.md` passed in CI.
+- Run here: the contact tests of `transaction` (49 passed), the contact tests of the Hub (34 passed), `check-change-docs` and the planning reference check. All are clean.
+- The size of `transaction` in `status.md` was not measured again.
+
+### New findings
+
+#### R1 — major — When the chat refuses a card, the Hub says nothing
+
+*Where:* [question_form.ts:125](../../../../crates/roym_web/ui/src/contacts/question_form.ts#L125) (`sendItem`), [:168](../../../../crates/roym_web/ui/src/contacts/question_form.ts#L168) (`send`); the node side is [answer.rs:322](../../../../crates/roym_transaction/src/app/contact_ops/answer.rs#L322).
+
+*Problem.* `transaction.answer-contact` can answer `sent: false` with no error. `sendItem` does not read the output. It removes the tick and returns `true`.
+
+- After an unclear failure this is fine: the node keeps the note, and the form shows **Send again**.
+- After a clear refusal the node removes the note. So the form has nothing to show. The item is an empty checkbox again, with no words.
+
+`send` also takes the refused card as noted. So it goes on, and sends the next item with the old `of`.
+
+*Failure case.* Alice's node is off, and the chat already has the most pending messages that it may hold (`PendingQuotaExceeded`, [message.rs:122](../../../../crates/conversation/src/store/message.rs#L122)). Bob ticks a deal and presses **Send**. The form looks as it did before the tick, and Bob does not know if the card went. With two items, when only the first card is refused, Alice reads that 1 of 2 parts arrived, and the other part never comes unless Bob sees the empty box.
+
+*Proof.* A temporary test with the answer `{ part: 1, of: 1, sent: false }` and an unchanged question showed: the text of the form is the same as before the press, it has no error line, and the box is not ticked. The stub of the present tests answers `sent: true` every time ([question_panel.test.ts:69](../../../../crates/roym_web/ui/src/contacts/question_panel.test.ts#L69)).
+
+*Fix.*
+
+1. Read the output in `sendItem`. On `sent: false`, keep the tick.
+2. After the question is read again, look whether the item is noted. If it is not, show words at the item, for example "This did not go. You can try again."
+3. In `send`, a card counts as noted only when the node kept it. When the first card was refused and `of` is not fixed, stop, as for an error.
+4. Test one refused item, and two items of which the first is refused.
+
+*Status:* Open
+
+#### R2 — minor — Two errors of the form are removed before anybody can read them
+
+*Where:* [question_form.ts:147](../../../../crates/roym_web/ui/src/contacts/question_form.ts#L147) (`reread`), [:178](../../../../crates/roym_web/ui/src/contacts/question_form.ts#L178) (`decline`), [:157](../../../../crates/roym_web/ui/src/contacts/question_form.ts#L157) (`working`).
+
+*Problem.* Both functions add an error line to `form.root`. Then `working` calls `draw`, and `draw` replaces all children of `form.root`. So the line is gone at once. I found this by reading.
+
+*Failure case.* Bob presses **Send nothing**, and the call fails. The form comes back with no words. The question still waits, and Bob does not know why.
+
+*Fix.* Keep the error in a field of `Form`, and let `draw` show it. Clear it when the next work starts. Test a failed `transaction.decline-contact` and a failed second read.
+
+*Status:* Open
+
+#### R3 — minor — Rules that protect a withdrawn opinion have no test
+
+*Where:* [answer.rs:255](../../../../crates/roym_transaction/src/app/contact_ops/answer.rs#L255) (`opinion-withdrawn`), [answer.rs:138](../../../../crates/roym_transaction/src/app/contact_ops/answer.rs#L138) and [:152](../../../../crates/roym_transaction/src/app/contact_ops/answer.rs#L152) (`answer-too-large`), [choose.rs:273](../../../../crates/roym_transaction/src/app/contact_ops/choose.rs#L273) (`opinion_of`); the fixture is [contact_send_fixture.rs:225](../../../../crates/roym_transaction/src/app/tests/contact_send_fixture.rs#L225).
+
+*Problem.* The fixture of the exchange always has `withdrawal: None`, `removed_at_secs: None` and `theirs: None`. No test in the node reaches these rules:
+
+- an opinion that was withdrawn, or that the exchange removed, does not go;
+- a deal whose withdrawal the exchange accepted offers no opinion;
+- the other party's opinion is never sent. T9 of the plan names this one;
+- a card that is too large is refused. The Hub tests only the words for this code.
+
+*Failure case.* Somebody removes the check at line 255. All tests of the node stay green. Then a contact gets the signed text of an opinion that its writer took back.
+
+*Fix.* Let `exchange_says` take the withdrawal, the removal time and the opinion of the other party. Add one test for each line above. For the withdrawal row, store an accepted `OpinionWithdrawal` and check that `contact-question` offers no opinion. For each test, remove the rule once and see the test fail.
+
+*Status:* Open
+
+#### R4 — minor — The developer guide still names eleven card types
+
+*Where:* [developer-guide.md:3202](../../../developer-guide.md#L3202).
+
+*Problem.* The paragraph now speaks of the `reputation-question` card. Its list of "the card types of the first version" still has the eleven old types. Then it says to show a plain notice for any other type.
+
+*Failure case.* A developer who writes another client follows the list. The client shows a plain notice for each question and each answer, and nobody can answer in it.
+
+*Fix.* Add `reputation-question` and `reputation-answer` to the list.
+
+*Status:* Open
+
+#### R5 — minor — An import takes a question row with a bad salt, and then no question can be listed
+
+*Where:* [backup.rs:99](../../../../crates/roym_transaction/src/app/contact_ops/backup.rs#L99) (`received_row`), [choose.rs:141](../../../../crates/roym_transaction/src/app/contact_ops/choose.rs#L141) (`look_again`).
+
+*Problem.* D-G3-10 says that the import checks each row strictly. `received_row` does not check the form of `salt` and `subject_hash`. It also takes two items with the same part, an item with a part above `of`, and a `waiting` row with no `subject_did`. For a `no-match` row, `look_again` decodes the salt and stops with an error when it is not hex. I found this by reading.
+
+*Failure case.* The owner signs each bundle, so a stranger cannot make this one. But a fault in the build that exported it can write one `no-match` row with a bad salt. The import succeeds. After that, `transaction.contact-questions` answers an internal error, so the owner sees none of the waiting questions until that row expires.
+
+*Fix.* In `received_row`, check that the salt is 16 bytes of hex and the hash 32 bytes of hex, that each part is there once and is at most `of`, and that the state fits the other fields. Also let `look_again` skip a row that it cannot read. Add the bad rows to `a_bad_row_refuses_the_whole_import`, which today has no bad received row.
+
+*Status:* Open
+
+#### R6 — minor — After a failed save, the Safety setting shows a value that the node does not have
+
+*Where:* [safety.ts:192](../../../../crates/roym_web/ui/src/screens/safety.ts#L192) (`buildContactAnswerSetting`).
+
+*Problem.* When the save fails, the box keeps the new value and stays disabled. The node still has the old value. The error line does not say which value counts, and the person cannot press again without opening the screen again.
+
+*Failure case.* Bob turns the setting off, and the call fails. The box is empty, so Bob thinks that no question comes in. The node still takes questions.
+
+*Fix.* Keep the last value that the node gave. After a failed save, show that value and enable the box. Keep it disabled only when the first read failed. Test both.
+
+*Status:* Open
+
+### Notes, no item
+
+- **Expired questions with no card.** The upkeep marks each of them with one write, and these writes do not count in the limit of 20. The plan limits only the cards, and the number of questions a day is limited too.
+- **A card with no message id.** After an unclear failure the node has no id, so the upkeep cannot take that card back. If it arrives after the question expired, the asker's node goes by the signing time, as D-G3-7 says.
+- **The clock of an answer.** An answer that was signed more than 5 minutes ahead of the asker's clock is refused. The plan gives the tolerance of one day only to questions.
