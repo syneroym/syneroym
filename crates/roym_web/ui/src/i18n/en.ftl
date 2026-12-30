@@ -238,6 +238,12 @@ payment-corrected = This is a corrected statement.
 
 fulfilment-title = Fulfilment Receipt
 
+reputation-question-title = A question about a person
+reputation-question-until = Open until { $time }
+reputation-answer-title = An answer about a person
+reputation-answer-part-deal = Part { $part } of { $of }: a deal
+reputation-answer-part-opinion = Part { $part } of { $of }: an opinion
+
 # Places and audiences of a listing
 place-editor-at-giver = At my place
 place-editor-at-receiver = At their place

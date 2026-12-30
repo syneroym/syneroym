@@ -4,6 +4,7 @@
 //! every node that stores or reads them decides the same way.
 
 pub mod check;
+pub mod contact;
 pub mod eep_records;
 pub mod error;
 pub mod not_received;

@@ -15,6 +15,7 @@ use crate::{
 };
 
 mod closing;
+mod contact;
 mod eep_records;
 mod evidence;
 mod not_received;

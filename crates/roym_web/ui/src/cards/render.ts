@@ -10,6 +10,8 @@ import { EepData, renderEep } from "./templates/eep";
 import { PaymentAcknowledgementData, renderPaymentAcknowledgement } from "./templates/payment_acknowledgement";
 import { PaymentRequestData, renderPaymentRequest } from "./templates/payment_request";
 import { QuoteData, renderQuote } from "./templates/quote";
+import { ReputationAnswerData, renderReputationAnswer } from "./templates/reputation_answer";
+import { ReputationQuestionData, renderReputationQuestion } from "./templates/reputation_question";
 import { StepData, renderStep } from "./templates/step";
 
 export interface CardObject {
@@ -55,6 +57,10 @@ export function renderCard(card: CardObject): HTMLElement {
       return renderCommitmentFailure(card.data as CommitmentFailureData | undefined);
     case "eep":
       return renderEep(card.data as EepData | undefined);
+    case "reputation-question":
+      return renderReputationQuestion(card.data as ReputationQuestionData | undefined);
+    case "reputation-answer":
+      return renderReputationAnswer(card.data as ReputationAnswerData | undefined);
     default:
       return renderUnknown(card.type, card.version);
   }

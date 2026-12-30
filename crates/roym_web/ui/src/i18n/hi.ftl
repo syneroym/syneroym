@@ -231,6 +231,12 @@ payment-corrected = यह एक सुधारा हुआ बयान ह�
 
 fulfilment-title = काम पूरा होने की रसीद
 
+reputation-question-title = किसी व्यक्ति के बारे में एक सवाल
+reputation-question-until = { $time } तक खुला
+reputation-answer-title = किसी व्यक्ति के बारे में एक जवाब
+reputation-answer-part-deal = भाग { $part }, कुल { $of }: एक सौदा
+reputation-answer-part-opinion = भाग { $part }, कुल { $of }: एक राय
+
 place-editor-at-giver = मेरी जगह पर
 place-editor-at-receiver = उनकी जगह पर
 place-remote = ऑनलाइन (दूर से)
