@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { AGREEMENT, AUTHOR, BUYER } from "../testing/evidence";
 import { stubRpc } from "../testing/stub-rpc";
 import { MAX_TEXT_BYTES } from "./form_parts";
 import { allowedRatings, opinionForm, type OpinionFormInput } from "./opinion_form";
+
+await loadReputationTexts();
 
 const HOME = "did:key:zHomeExchangeAddress0001";
 

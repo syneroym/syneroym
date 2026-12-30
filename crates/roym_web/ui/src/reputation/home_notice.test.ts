@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { stubRpc } from "../testing/stub-rpc";
 import { shortAddress } from "../groups/words";
 import type { HomeNoticeInput } from "./home_notice";
 import type * as slots from "./home_notice_slot";
+
+await loadReputationTexts();
 
 const HOME = "did:key:zHomeExchangeAddress0001";
 const ELSEWHERE = "did:key:zOtherExchangeAddress0002";

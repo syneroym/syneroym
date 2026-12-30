@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { AUTHOR, evidenceItem, uncheckedItem } from "../testing/evidence";
 import { opinionItem, uncheckedOpinion } from "../testing/opinion";
 import { stubRpc } from "../testing/stub-rpc";
 import { type ListState, newList, openList, renderList } from "./evidence_list";
 import type { ReadEvidenceItem, ReadOpinionItem } from "./types";
+
+await loadReputationTexts();
 
 const HOME = "did:key:zHomeExchangeAddress0001";
 const totals = { records: 7, withdrawn: 2, with_not_received: 3 };

@@ -9,6 +9,11 @@ const catalogs = import.meta.glob<string>("./*.ftl", {
   import: "default",
   eager: true,
 });
+const reputationFiles = import.meta.glob<string>("./reputation/*.ftl", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
 const taxonomyFiles = import.meta.glob<string>("./taxonomy/*.ftl", {
   query: "?raw",
   import: "default",
@@ -23,8 +28,18 @@ const sources = import.meta.glob<string>("../**/*.ts", {
 const ENTRY = /^-?[A-Za-z][A-Za-z0-9_-]*\s*=/gm;
 const ID = /^(-?[A-Za-z][A-Za-z0-9_-]*)\s*=/;
 
-const byTag = Object.fromEntries(
+const mainByTag = Object.fromEntries(
   Object.entries(catalogs).map(([path, text]) => [path.slice(2, -".ftl".length), text]),
+);
+const reputationByTag = Object.fromEntries(
+  Object.entries(reputationFiles).map(([path, text]) => [
+    path.slice("./reputation/".length, -".ftl".length),
+    text,
+  ]),
+);
+/// Every text of a language: the main file and the one that loads later.
+const byTag = Object.fromEntries(
+  Object.entries(mainByTag).map(([tag, text]) => [tag, `${text}\n${reputationByTag[tag] ?? ""}`]),
 );
 const taxonomyByTag = Object.fromEntries(
   Object.entries(taxonomyFiles).map(([path, text]) => [path.slice("./taxonomy/".length, -".ftl".length), text]),
@@ -73,6 +88,16 @@ describe("the string catalog files", () => {
   it("give Hindi exactly the ids of English", () => {
     const ids = (text: string) => [...variablesById(text).keys()].sort();
     expect(ids(hindi)).toEqual(ids(english));
+  });
+
+  it("keep each id in the same file in every language", () => {
+    const ids = (text: string) => [...variablesById(text).keys()].sort();
+    expect(Object.keys(reputationByTag).sort()).toEqual(Object.keys(mainByTag).sort());
+    expect(ids(reputationByTag["hi"])).toEqual(ids(reputationByTag["en"]));
+    for (const tag of Object.keys(mainByTag)) {
+      const later = new Set(ids(reputationByTag[tag]));
+      expect(ids(mainByTag[tag]).filter((id) => later.has(id)), tag).toEqual([]);
+    }
   });
 
   it("give Hindi only variables that English has", () => {

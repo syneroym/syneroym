@@ -8,7 +8,7 @@ const files = import.meta.glob<string>("./**/*.ts", {
   import: "default",
   eager: true,
 });
-const catalogs = import.meta.glob<string>("./i18n/*.ftl", {
+const catalogs = import.meta.glob<string>("./i18n/**/*.ftl", {
   query: "?raw",
   import: "default",
   eager: true,

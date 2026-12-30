@@ -506,23 +506,17 @@ export function exchangeAddedStatus(tag: string): RegExp {
  * Only for messages on one line.
  */
 export function hubMessage(tag: string, id: string): string {
-  const file = path.join(__dirname, '../../../roym_web/ui/src/i18n', `${tag}.ftl`);
-  const line = fs
-    .readFileSync(file, 'utf8')
-    .split('\n')
-    .find((candidate) => candidate.startsWith(`${id} = `));
-  if (line === undefined) {
-    const taxFile = path.join(__dirname, '../../../roym_web/ui/src/i18n/taxonomy', `${tag}.ftl`);
-    if (fs.existsSync(taxFile)) {
-      const taxLine = fs
-        .readFileSync(taxFile, 'utf8')
-        .split('\n')
-        .find((candidate) => candidate.startsWith(`${id} = `));
-      if (taxLine !== undefined) return taxLine.slice(`${id} = `.length).trim();
-    }
-    throw new Error(`message ${id} is not in ${file}`);
+  const i18n = path.join(__dirname, '../../../roym_web/ui/src/i18n');
+  for (const folder of ['.', 'taxonomy', 'reputation']) {
+    const file = path.join(i18n, folder, `${tag}.ftl`);
+    if (!fs.existsSync(file)) continue;
+    const line = fs
+      .readFileSync(file, 'utf8')
+      .split('\n')
+      .find((candidate) => candidate.startsWith(`${id} = `));
+    if (line !== undefined) return line.slice(`${id} = `.length).trim();
   }
-  return line.slice(`${id} = `.length).trim();
+  throw new Error(`message ${id} is not in the ${tag} texts`);
 }
 
 /** Pick a category in a category picker component by its code and UI language. */

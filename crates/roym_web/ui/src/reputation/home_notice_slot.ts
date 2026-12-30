@@ -4,7 +4,7 @@
 
 import { text } from "../dom";
 import { shortAddress } from "../groups/words";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import type { HomeNoticeInput } from "./home_notice";
 
 function firstLine(content: string): HTMLElement {
@@ -24,8 +24,8 @@ export function homeNoticeSlot(input: HomeNoticeInput): HTMLElement {
   }
   const name = shortAddress(home);
   box.appendChild(firstLine(t("home-notice-checking", { name })));
-  void import("./home_notice")
-    .then(({ homeNoticeLines }) => homeNoticeLines(home, input))
+  void Promise.all([import("./home_notice"), loadReputationTexts()])
+    .then(([{ homeNoticeLines }]) => homeNoticeLines(home, input))
     .catch(() => [firstLine(t("home-notice-unchecked", { name }))])
     .then((lines) => box.replaceChildren(...lines));
   return box;

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatUtcDate } from "../i18n/format";
-import { activate, t } from "../i18n/i18n";
+import { activate, loadReputationTexts, t } from "../i18n/i18n";
 import { day, evidenceItem, uncheckedItem } from "../testing/evidence";
 import { recordCard } from "./record_card";
+
+await loadReputationTexts();
 
 const card = (item: ReturnType<typeof evidenceItem>, onRead?: () => void) =>
   recordCard(item, { source: "Guild", onRead });

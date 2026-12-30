@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exchangeName } from "../exchanges/exchange_names";
 import { shortAddress } from "../groups/words";
 import { formatUtcDate } from "../i18n/format";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { AGREEMENT, AUTHOR, BUYER, day } from "../testing/evidence";
 import { opinionItem } from "../testing/opinion";
@@ -15,6 +15,8 @@ import type {
   OutcomeStatusOutput,
   ReadOpinionStateOutput,
 } from "./types";
+
+await loadReputationTexts();
 
 const HOME = "did:key:zHomeExchangeAddress0001";
 const INPUT: slots.OutcomeInput = {
