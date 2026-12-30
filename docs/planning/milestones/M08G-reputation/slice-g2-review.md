@@ -938,3 +938,30 @@ CI was not finished on `64d0eb8c` ([run](https://github.com/syneroym/syneroym/ac
 - An open form that answers the other opinion also stays when that opinion is removed. R18 did not ask for this form, and the Hub has words for the refusal, so this is not an item.
 - `visible-text.test.ts`, an older test that reads the whole Hub source, failed in 3 of the 22 changed runs at that load. It passed when the three were run again with less load. The reason was not looked at.
 - The three notes of round 1 stay as they are.
+
+## Code review round 4 of part 2 — Claude Opus 5.6 (Claude Code), 2026-12-30
+
+Reviewed at `c30c3f98`: the fix of round 3 of part 2 (`ee886351`), which adds only tests. This is still [PR #470](https://github.com/syneroym/syneroym/pull/470).
+
+**Counts: 0 blockers, 0 major, 0 minor new. R21 confirmed. 0 open.**
+
+### The item of round 3
+
+| Item | Result |
+|---|---|
+| R21 | Confirmed. The three tests are the ones that the item asks for. Each rule was removed again in a copy outside the repository, with the whole Hub suite. Without `mine.sending`, 1 test fails. Without the rule about the words, 1 test fails. Without the reason "taken back", 2 tests of the forms fail, and also the check for unused messages. |
+
+### What else was checked
+
+Hub `Tests  1526 passed (1526)`, as in `status.md`. `tsc`, lint, `check-change-docs`, `check-duplication` (6.22%), `check-file-lengths` and the planning reference check are clean. No production code changed after round 3, so the size of the main script is the same.
+
+### CI
+
+- **A correction of round 3.** Round 3 said that only a local run proves the new version of story 96. That was wrong. CI had already passed on `9445142e` ([run](https://github.com/syneroym/syneroym/actions/runs/52682470118)): lints, all six Rust test parts, 86 and 4 Playwright tests, and 26 demo tests with story 96. That commit has all fixes of round 1 of part 2, and the clock flake fix.
+- **Still to pass.** The fixes of rounds 2 and 3 came after that commit. They change only the Hub: two source files, the two language files and two test files. The run on `c30c3f98` ([run](https://github.com/syneroym/syneroym/actions/runs/52697555800)) was not finished when this was written, and the push of this review can stop it. CI must pass on the last code before the merge.
+
+### Notes, no item
+
+- **Story 96 took 10.4 minutes in that CI run.** It took 5.9 minutes in CI on `c68f702d`, and 5.7 minutes on the author's machine. Its limit is 15 minutes. All demo stories together took 16.4 of 30 minutes. The likely reason is the timers; the step times were not looked at. A send that gets `retry-later` waits 60 seconds, and the wake of `exchange` runs every 60 seconds, so a try can miss its turn and wait 120. Since the fix of R15 the story waits for each of its six sends in turn. If the story ever fails on time, raise its limit first.
+- The text of PR #470 is still the old one: 1480 tests in 136 files, 109 263 bytes, and "No Rust code changed". Now it is 1526 tests in 138 files, 109 507 bytes, and four changed Rust test files. Update it before the PR is marked ready.
+- The other notes of rounds 1 and 3 stay as they are.
