@@ -2074,7 +2074,7 @@ An opinion has three states at the home exchange:
 
 | State | Who can read it | It ends |
 | --- | --- | --- |
-| `sealed` | nobody | when both parties wrote, or when the time of the party who did not write ends |
+| `sealed` | no method shows it (the exchange's owner can read it in their store, because it is not encrypted) | when both parties wrote, or when the time of the party who did not write ends |
 | `revealed` | the two parties | 7 days after the reveal, or after the first final proof when that is later |
 | `published` | anyone, with `exchange.evidence` | when retention removes it |
 

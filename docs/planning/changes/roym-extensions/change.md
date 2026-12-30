@@ -4,6 +4,7 @@ demo:
   - crates/substrate/tests/e2e/demo/60-roym-step.spec.ts
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/20-roym-chat.spec.ts
+  - none: an opinion can point at one step record only through the method; the Hub form has no choice of step, so no screen or story changes.
 living-docs-touched:
   - docs/system-requirements-spec.md
   - docs/system-architecture.md

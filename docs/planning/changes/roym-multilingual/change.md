@@ -17,6 +17,7 @@ demo:
   - crates/substrate/tests/e2e/demo/60-roym-step.spec.ts
   - crates/substrate/tests/e2e/demo/20-roym-chat.spec.ts
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
+  - none: the opinion translation hook point draws no action while the node has no translation engine, so a viewer sees nothing new.
 ---
 # Roym multilingual foundation
 
