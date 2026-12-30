@@ -896,13 +896,20 @@ want, a rating: Bad, Fair, Good, or no rating.
   the person not to show it in a chat before it is published. It warns when the
   other person runs the exchange, or when that could not be checked.
 - **Kept closed.** Until both people wrote, or the time of the one who did not
-  write ended, only the writer can read it. The Hub says so.
+  write ended, the exchange shows the opinion to nobody. The Hub says so. The
+  owner of the exchange can still read it in their own store. When the owner is
+  the other person in the deal, the form says that they can read the opinion
+  before they write theirs.
 - **The other person wrote.** The deal says by when this person can still write,
   and warns when less than two days are left. A closed deal shows one line
   about it.
 - **Open to both.** Each person reads the other's opinion, answers it, and can
   change their own or take it back. A rating can be raised and not lowered. The
   Hub says from when everyone can read the opinions.
+- **Before a change or a take-back,** the Hub asks the exchange again who can
+  read the opinion, and then says what the change or the take-back does.
+- **Gone.** When the exchange does not have the opinion any more, the Hub says
+  so and offers no change.
 - **Published.** Anyone can read them. A changed opinion shows the first version
   too.
 - **A deal that names no exchange** keeps the opinion on the writer's node. Only

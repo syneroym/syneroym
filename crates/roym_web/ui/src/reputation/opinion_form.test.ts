@@ -141,13 +141,14 @@ describe("the form that writes an opinion", () => {
   // An exchange's answer is kept while the page is open, so each case names its
   // own exchange.
   it.each([
-    ["the other party runs it", AUTHOR, ".home-notice-warning"],
-    ["who runs it is not known", "fails" as const, ".home-notice-unchecked"],
-  ])("warns about the exchange when %s", async (_, owner, selector) => {
+    ["the other party runs it", AUTHOR, "read your opinion before they write theirs"],
+    ["who runs it is not known", "fails" as const, "can read an opinion before it is published"],
+    ["the exchange names no owner", "", "can read an opinion before it is published"],
+  ])("says who can read a closed opinion when %s", async (_, owner, words) => {
     stubExchange(owner);
-    const el = form({ homeExchange: `${HOME}-${selector}` });
+    const el = form({ homeExchange: `${HOME}-owner-${owner}` });
     await vi.waitFor(() =>
-      expect(el.querySelector(`.outcome-owner-warning ${selector}`)).not.toBeNull(),
+      expect(el.querySelector(".outcome-owner-warning")?.textContent).toContain(words),
     );
   });
 
