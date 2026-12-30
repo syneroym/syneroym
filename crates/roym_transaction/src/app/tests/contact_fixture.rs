@@ -11,7 +11,7 @@ use syneroym_roym_core::{
     card,
     deal::{DealTerms, LocalText},
     lang::LangTag,
-    record::RECORD_REPUTATION_QUESTION,
+    record::{Envelope, RECORD_REPUTATION_QUESTION},
     reputation::contact::{
         QUESTION_LIFE_SECS, QUESTION_VERSION, ReputationQuestionPayload, subject_hash,
     },
@@ -151,7 +151,8 @@ pub(crate) fn sign_question(asker: &Party, payload: &ReputationQuestionPayload) 
 
 /// The message that brings `envelope` from `author`.
 pub(crate) fn message(id: &str, author: &str, envelope: &str) -> Value {
-    let body = card::card_body("reputation-question", QUESTION_VERSION, envelope, &[]).unwrap();
+    let card_type = Envelope::from_json(envelope).unwrap().record_type;
+    let body = card::card_body(&card_type, QUESTION_VERSION, envelope, &[]).unwrap();
     json!({
         "id": id,
         "conversation": CONVERSATION,

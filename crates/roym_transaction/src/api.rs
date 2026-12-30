@@ -93,6 +93,8 @@ syneroym_roym_core::service_methods! {
     "transaction.contact-question": contact_ops::choose::contact_question [contact_ops::choose::QuestionKey => contact_ops::choose::ContactQuestionOutput],
     "transaction.contact-questions": contact_ops::choose::contact_questions [NoParams => contact_ops::choose::ContactQuestionsOutput],
     "transaction.decline-contact": contact_ops::choose::decline_contact [contact_ops::choose::QuestionKey => contact_ops::choose::DeclineContactOutput],
+    "transaction.asked-contacts": contact_ops::asked::asked_contacts [contact_ops::asked::AskedContactsInput => contact_ops::asked::AskedContactsOutput],
+    "transaction.contact-answers": contact_ops::asked::contact_answers [contact_ops::asked::ContactAnswersInput => contact_ops::asked::ContactAnswersOutput],
     "transaction.ask-contact": contact_ops::ask::ask_contact [contact_ops::ask::AskContactInput => contact_ops::ask::AskContactOutput],
     "transaction.contact-settings": contact_ops::settings::contact_settings [contact_ops::settings::ContactSettingsInput => contact_ops::settings::ContactSettingsOutput],
     "transaction.counterparties": counterparties::counterparties [counterparties::CounterpartiesInput => counterparties::CounterpartiesOutput],

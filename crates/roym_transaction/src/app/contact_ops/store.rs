@@ -1,7 +1,7 @@
 //! The collections that hold questions, answers and the setting.
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::{AppHost, types::data_layer::IndexType};
 use syneroym_roym_core::{paging, reputation::contact::AnswerKind};
 
@@ -132,6 +132,30 @@ pub(crate) async fn sent_about<H: AppHost>(
     paging::query_all(host, SENT, Some(filter)).await
 }
 
+/// One accepted answer, as the node checked it. It holds no signed text.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct AnswerRow {
+    pub(crate) question_id: String,
+    pub(crate) record_id: String,
+    pub(crate) part: u32,
+    pub(crate) of: u32,
+    pub(crate) kind: AnswerKind,
+    /// The deal that the answer is about.
+    pub(crate) agreement: String,
+    pub(crate) received_at_secs: u64,
+    /// The checked deal or opinion. Kept as plain JSON, so that the node needs
+    /// no decoder for the whole view of a deal.
+    pub(crate) content: Value,
+}
+
+pub(crate) async fn answers_of<H: AppHost>(
+    host: &H,
+    question_id: &str,
+) -> Result<Vec<AnswerRow>, String> {
+    let filter = json!({ "question_id": question_id }).to_string();
+    paging::query_all(host, ANSWERS, Some(filter)).await
+}
+
 /// Whether more parts of the answer arrived than the node holds, which
 /// happens after a restore.
 pub(crate) async fn answer_is_lost<H: AppHost>(host: &H, row: &SentRow) -> Result<bool, String> {
@@ -140,5 +164,5 @@ pub(crate) async fn answer_is_lost<H: AppHost>(host: &H, row: &SentRow) -> Resul
     }
     let filter = json!({ "question_id": row.question_id }).to_string();
     let held = paging::count(host, ANSWERS, Some(filter)).await?;
-    Ok((row.arrived.len() as u64) > held as u64)
+    Ok(row.arrived.len() > held)
 }

@@ -15,6 +15,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
+    Arrived,
     settings::{self, AnswerContacts},
     store::{self, RECEIVED, ReceivedRow, ReceivedState},
 };
@@ -41,14 +42,12 @@ enum Verdict {
 }
 
 /// Files a question card, and decides whether the question gets a row.
-pub(crate) async fn file_question_card<H: AppHost>(
+pub(super) async fn file_question_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
-    envelope: &str,
-    author: &str,
-    conversation: &str,
-    now: u64,
+    card: Arrived<'_>,
 ) -> Result<FileCardResult, String> {
+    let Arrived { envelope, author, conversation, now } = card;
     let opened = match check::open_question(envelope, conversation, now) {
         Ok(opened) => opened,
         Err(e) => return refuse_card(host, row, e.code()).await,
@@ -76,9 +75,14 @@ pub(crate) async fn file_question_card<H: AppHost>(
     store_card(host, row).await
 }
 
-async fn store_card<H: AppHost>(host: &H, mut row: CardRow) -> Result<FileCardResult, String> {
+/// Stores a verified question or answer card. A card that the caller marked
+/// as a repeat stays one.
+pub(super) async fn store_card<H: AppHost>(
+    host: &H,
+    mut row: CardRow,
+) -> Result<FileCardResult, String> {
     let record_id = row.record_id.clone().unwrap_or_default();
-    row.repeat = app_cards::claim_card_record(
+    row.repeat |= app_cards::claim_card_record(
         host,
         &row.conversation,
         &record_id,

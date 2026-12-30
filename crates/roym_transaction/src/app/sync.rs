@@ -23,9 +23,7 @@ use syneroym_roym_core::{
         Reply, SiblingError, call_sibling,
         conversation::{ChangesInput, ChangesOutput},
     },
-    paging,
-    record::RECORD_REPUTATION_QUESTION,
-    services, signing,
+    paging, services, signing,
     transaction::{
         self, AgreementReceiptPayload, MAX_CARDS_PER_CONVERSATION, ReceiptHalf, SYNC_WINDOW,
     },
@@ -494,17 +492,10 @@ pub(crate) async fn file_incoming_card<H: AppHost>(
         });
     }
 
-    if card.card_type == RECORD_REPUTATION_QUESTION {
+    if contact_ops::is_contact_card(&card.card_type) {
         let author = m.get("author").and_then(Value::as_str).unwrap_or_default();
-        return contact_ops::receive::file_question_card(
-            host,
-            row,
-            &card.envelope,
-            author,
-            conversation,
-            now,
-        )
-        .await;
+        let arrived = contact_ops::Arrived { envelope: &card.envelope, author, conversation, now };
+        return contact_ops::file_card(host, row, arrived).await;
     }
     dispatch_known_card(host, row, &card, conversation, now, owner).await
 }
