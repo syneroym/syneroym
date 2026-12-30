@@ -16,6 +16,10 @@ const LOG_DIR = path.join(__dirname, 'e2e-logs');
 
 const GREETER_IFACE = 'syneroym-test:greeter/greet@0.1.0';
 
+// The third node. Only the story that needs three people starts it, and stops
+// it again.
+export const THIRD_DIR = path.join(DEMO_DIR, 's3');
+
 export interface DemoPids {
   S1_PID: string;
   S2_PID: string;
@@ -38,6 +42,9 @@ function writeEnvFile(s1: NodeHandle, s2: NodeHandle): void {
     S1_GW: s1.ports.gateway!,
     S2_GW: s2.ports.gateway!,
     S1_WEBRTC_BOOT: s1.ports.webrtcBootstrap!,
+    S1_IROH_URL: parentOf(s1.ports).irohUrl,
+    S1_SIGNALING_URL: parentOf(s1.ports).webrtcSignalingUrl,
+    S1_BOOTSTRAP_URL: parentOf(s1.ports).webrtcBootstrapUrl,
     KEK: TEST_KEK,
     GREETER_WASM,
     GREETER_IFACE,
@@ -67,6 +74,15 @@ export function readDemoEnv(): Record<string, string> {
   return env;
 }
 
+// What every demo node is started with.
+const NODE_DEFAULTS = {
+  interfaces: ['webrtc', 'iroh'],
+  claim: true,
+  injectKek: true,
+  // The Roym outbox runs once per tick; the default of 5 s makes a story wait.
+  appSandbox: { conversationTickSecs: 1 },
+};
+
 /**
  * Build everything the stories use, then start S1 and S2 and write the env file.
  * With `detached` the nodes keep running after this process exits.
@@ -83,14 +99,7 @@ export async function bootDemoNodes(detached: boolean): Promise<{ s1: NodeHandle
     binaries: ['roymctl', 'substrate'],
   });
 
-  const common = {
-    interfaces: ['webrtc', 'iroh'],
-    claim: true,
-    injectKek: true,
-    detached,
-    // The Roym outbox runs once per tick; the default of 5 s makes a story wait.
-    appSandbox: { conversationTickSecs: 1 },
-  };
+  const common = { ...NODE_DEFAULTS, detached };
 
   const s1Dir = path.join(DEMO_DIR, 's1');
   const s1 = await bootNode('S1', {
@@ -125,6 +134,58 @@ export async function bootDemoNodes(detached: boolean): Promise<{ s1: NodeHandle
   }
 }
 
+/** Set values in the env file, and take out the keys that are given as `undefined`. */
+function setDemoEnv(vars: Record<string, string | number | undefined>): void {
+  const kept = fs
+    .readFileSync(ENV_FILE, 'utf8')
+    .split('\n')
+    .filter(line => line && !Object.keys(vars).some(key => line.startsWith(`export ${key}=`)));
+  const added = Object.entries(vars)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `export ${key}=${quote(String(value))}`);
+  const tmp = `${ENV_FILE}.tmp`;
+  fs.writeFileSync(tmp, [...kept, ...added].join('\n') + '\n');
+  fs.renameSync(tmp, ENV_FILE);
+}
+
+function keepLog(node: string): void {
+  const log = path.join(DEMO_DIR, node, 'substrate.log');
+  if (!fs.existsSync(log)) return;
+  fs.mkdirSync(LOG_DIR, { recursive: true });
+  fs.copyFileSync(log, path.join(LOG_DIR, `demo-${node}.log`));
+}
+
+/** Start the third node beside the two, after an old one is gone. */
+export async function bootThirdNode(): Promise<void> {
+  await stopThirdNode();
+  fs.rmSync(THIRD_DIR, { recursive: true, force: true });
+  const env = readDemoEnv();
+  const s3 = await bootNode('S3', {
+    ...NODE_DEFAULTS,
+    dir: THIRD_DIR,
+    logPath: path.join(THIRD_DIR, 'substrate.log'),
+    nickname: 'carol-node',
+    gateway: { login: true },
+    registryUrl: env.REGISTRY,
+    parent: {
+      irohUrl: env.S1_IROH_URL,
+      webrtcSignalingUrl: env.S1_SIGNALING_URL,
+      webrtcBootstrapUrl: env.S1_BOOTSTRAP_URL,
+    },
+  });
+  // At once, so that "demo:down" and the teardown can stop it from here on.
+  setDemoEnv({ S3_PID: s3.process.pid!, S3_DIR: s3.dir, S3_DID: s3.did, S3_GW: s3.ports.gateway! });
+}
+
+/** Stop the third node, if one runs, and keep its log. */
+export async function stopThirdNode(): Promise<void> {
+  const pid = readDemoEnv().S3_PID;
+  if (!pid) return;
+  await stopProcess(Number(pid));
+  keepLog('s3');
+  setDemoEnv({ S3_PID: undefined });
+}
+
 /** True if the process is a demo node: our substrate binary, run on a config under the demo directory. */
 function isDemoNode(pid: number): boolean {
   try {
@@ -142,7 +203,9 @@ function isDemoNode(pid: number): boolean {
 function refuseIfNodesRunning(): void {
   if (!fs.existsSync(ENV_FILE)) return;
   const env = readDemoEnv();
-  const running = [env.S1_PID, env.S2_PID].filter(pid => pid && isDemoNode(Number(pid)));
+  const running = [env.S1_PID, env.S2_PID, env.S3_PID].filter(
+    pid => pid && isDemoNode(Number(pid)),
+  );
   if (running.length > 0) {
     throw new Error(
       `Demo nodes are already running (pid ${running.join(', ')}). Run "mise run demo:down" first.`);
@@ -203,13 +266,11 @@ async function stopProcess(pid: number): Promise<void> {
   if (isAlive(pid)) process.kill(pid, 'SIGKILL');
 }
 
-/** Stop both nodes, keep their logs under `e2e-logs/`, and remove the demo data. */
+/** Stop the nodes, keep their logs under `e2e-logs/`, and remove the demo data. */
 export async function stopDemoNodes(pids: DemoPids): Promise<void> {
+  // A story that did not end can leave its third node running.
+  if (fs.existsSync(ENV_FILE)) await stopThirdNode();
   await Promise.all([stopProcess(Number(pids.S1_PID)), stopProcess(Number(pids.S2_PID))]);
-  fs.mkdirSync(LOG_DIR, { recursive: true });
-  for (const node of ['s1', 's2']) {
-    const log = path.join(DEMO_DIR, node, 'substrate.log');
-    if (fs.existsSync(log)) fs.copyFileSync(log, path.join(LOG_DIR, `demo-${node}.log`));
-  }
+  for (const node of ['s1', 's2']) keepLog(node);
   fs.rmSync(DEMO_DIR, { recursive: true, force: true });
 }
