@@ -894,7 +894,7 @@ CI is **not green** on `1a9c14b5` ([run](https://github.com/syneroym/syneroym/ac
 
 Reviewed at `64d0eb8c`: the fixes of round 2 of part 2 (`5fd7cc61` to `64d0eb8c`), and `9445142e`, which removes a clock flake in two parity tests. This is still [PR #470](https://github.com/syneroym/syneroym/pull/470). Line numbers are at `64d0eb8c`.
 
-**Counts: 0 blockers, 0 major, 1 minor new. R18 to R20 confirmed. 1 open.**
+**Counts: 0 blockers, 0 major, 1 minor new. R18 to R20 confirmed. 0 open.**
 
 ### The items of round 2
 
@@ -930,7 +930,7 @@ CI was not finished on `64d0eb8c` ([run](https://github.com/syneroym/syneroym/ac
 
 *Fix.* Add three tests: an accepted opinion whose change has the state `waiting`, with no buttons; an accepted opinion with no words, with only the take-back button; and an open form after an accepted withdrawal, with the text `opinion-form-off-withdrawn`.
 
-*Status:* Open.
+*Status:* Fixed (`ee886351`). Three tests in `opinion_part.test.ts` and `opinion_read_first.test.ts`, as the item lists them. Proof: each rule was removed in turn, and a test failed each time (`mine.sending`: 1 test; the words condition: 1; the taken-back reason: 2).
 
 ### Notes, no item
 
