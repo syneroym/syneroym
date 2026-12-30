@@ -14,6 +14,7 @@ pub mod close;
 pub mod commitment_failure;
 pub mod commitment_failure_backup;
 pub mod commitment_failure_writer;
+pub mod contact_settings;
 pub mod decide;
 pub mod decline;
 pub mod defaults;

@@ -4,6 +4,7 @@ pub mod agreement_ops;
 pub mod backup;
 pub(crate) mod cards;
 pub mod close_ops;
+pub mod contact_ops;
 pub mod counterparties;
 pub mod decide;
 pub mod decline_ops;
@@ -73,8 +74,9 @@ use crate::{api, app::quote_ops::checks::QuoteChecks};
 // stores offering versions with the intent record's kind and in-return terms.
 // Version 12 stores the chosen variant of an as-listed tap. Version 14 adds
 // the outcomes rows to the bundle. Version 15 lets such a row be an opinion or
-// a final proof, of a deal with or without a home exchange.
-pub const SCHEMA_VERSION: u32 = 15;
+// a final proof, of a deal with or without a home exchange. Version 16 adds the
+// questions to contacts.
+pub const SCHEMA_VERSION: u32 = 16;
 
 pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";
@@ -444,7 +446,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
     ensure_coll(host, DEAL_DEFAULTS, &[]).await?;
     ensure_coll(host, CARD_CLAIMS, &[]).await?;
     ensure_coll(host, OUTCOMES, &[idx("state", IndexType::String)]).await?;
-    Ok(())
+    contact_ops::store::ensure_collections(host).await
 }
 
 pub(crate) async fn put_row<H: AppHost, T: Serialize>(

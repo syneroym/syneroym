@@ -139,7 +139,7 @@ fn every_scheduling_method_has_typed_input_and_output() {
 #[test]
 fn every_transaction_method_has_typed_input_and_output() {
     let table = transaction_api::method_table();
-    assert_eq!(table.len(), 64);
+    assert_eq!(table.len(), 65);
     assert_service_table(
         services::TRANSACTION,
         &table,
