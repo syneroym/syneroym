@@ -250,6 +250,18 @@ describe("the opinions of a deal", () => {
     }
   });
 
+  it.each(["accepted", "waiting"] as const)(
+    "does not call an opinion lost when this person took it back: %s",
+    (state) => {
+      const published_record_id = state === "accepted" ? "opinion-withdrawal-1" : null;
+      const withdrawal = row("opinion-withdrawal", { state, published_record_id });
+      const records = [row("opinion"), withdrawal];
+      const el = part({ records, words: true, read: { state: "revealed" } });
+      expect(linesOf(el, "gone")).toEqual([]);
+      expect(buttons(el)).toEqual([]);
+    },
+  );
+
   it("says no more that an opinion can be changed once it was taken back", () => {
     const el = part({
       records: [row("opinion"), row("opinion-withdrawal")],

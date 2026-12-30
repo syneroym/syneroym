@@ -47,6 +47,8 @@ let answer: ReadOpinionStateOutput | RpcError;
 beforeEach(async () => {
   vi.resetModules();
   ({ outcomeSlot } = await import("./outcome_slot"));
+  // The panel loads here, so that no wait inside a test has to hold its load.
+  await import("./outcome_panel");
   answer = SEALED;
 });
 
