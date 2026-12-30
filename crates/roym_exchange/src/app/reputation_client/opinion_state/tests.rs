@@ -13,7 +13,7 @@ use syneroym_roym_core::{
             OpinionStateOutput, ReadOpinionStateInput, ReadOpinionStateOutput, WatchDealsInput,
             WindowSetBy,
         },
-        reputation::CheckState,
+        reputation::{AttachedItem, CheckState},
     },
     reputation::{check, records::agreement_key, windows::OpinionState},
     testing::{
@@ -72,9 +72,18 @@ impl Asker {
     }
 
     async fn read(&self) -> ReadOpinionStateOutput {
+        self.read_asking(false).await
+    }
+
+    async fn read_with_text(&self) -> ReadOpinionStateOutput {
+        self.read_asking(true).await
+    }
+
+    async fn read_asking(&self, with_signed_text: bool) -> ReadOpinionStateOutput {
         let input = ReadOpinionStateInput {
             agreement: self.deal.agreement.clone(),
             home_exchange: HOME.to_string(),
+            with_signed_text,
         };
         read_opinion_state(&self.host, input).await.unwrap()
     }
@@ -207,6 +216,7 @@ async fn an_answer_over_the_limit_is_refused() {
     let input = ReadOpinionStateInput {
         agreement: asker.deal.agreement.clone(),
         home_exchange: HOME.to_string(),
+        with_signed_text: false,
     };
 
     let refused = read_opinion_state(&asker.host, input).await.unwrap_err();
@@ -237,4 +247,43 @@ async fn what_a_person_reads_is_kept_in_the_watch_of_the_deal() {
     assert!(kept.final_proof_wanted);
     assert!(kept.asked_at_secs.is_some() && kept.next_ask_at_secs.is_some());
     assert_eq!(kept.standing.unwrap().state, OpinionState::Sealed);
+}
+
+#[tokio::test]
+async fn the_signed_text_comes_only_for_a_published_opinion_that_stands() {
+    let asker = asker();
+    let published = |change: fn(&mut OpinionItem)| {
+        let mut output = OpinionStateOutput { state: OpinionState::Published, ..asker.revealed() };
+        change(output.mine.as_mut().unwrap());
+        output
+    };
+    let text = published(|_| {}).mine.unwrap().envelope.unwrap();
+
+    asker.answers(&published(|_| {}));
+    assert_eq!(asker.read().await.mine_signed_text, None, "not asked for");
+    assert_eq!(asker.read_with_text().await.mine_signed_text, Some(text));
+
+    for state in [OpinionState::Sealed, OpinionState::Revealed] {
+        asker.answers(&OpinionStateOutput { state, ..asker.revealed() });
+        assert_eq!(asker.read_with_text().await.mine_signed_text, None, "{state:?}");
+    }
+
+    let cases: [fn(&mut OpinionItem); 3] = [
+        |mine| mine.removed_at_secs = Some(1),
+        |mine| {
+            mine.withdrawal = Some(AttachedItem {
+                record_id: "rec_w".to_string(),
+                envelope: None,
+                received_at_secs: 1,
+                for_record_id: mine.record_id.clone(),
+                removed_at_secs: None,
+            });
+        },
+        // Signed by another person, so the check of the owner's opinion fails.
+        |mine| mine.envelope = Some("{}".to_string()),
+    ];
+    for (index, change) in cases.into_iter().enumerate() {
+        asker.answers(&published(change));
+        assert_eq!(asker.read_with_text().await.mine_signed_text, None, "case {index}");
+    }
 }
