@@ -13,22 +13,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
-use syneroym_identity::Identity;
 
 mod common;
 
 use common::{
-    roym::{
-        RoymNode as Node, boot_node, fast_conversation_role, roym_artifacts_present, wait_until,
-    },
+    roym::{RoymNode as Node, boot_node, roym_artifacts_present, wait_until},
     roym_exchange::establish_synorg,
     roym_flow::{
         accept_quote, open_request_conv, quote_author_conv_for, quote_terms,
         request_record_on_quote_author, send_quote_with,
     },
     roym_want::{
-        accept_bid, bids, boot_world, close_want, find_want_envelope, open_direct, profile_set,
-        publish_want, send_bid, sync, wait_agreed_both, want_params,
+        accept_bid, bids, boot_third, boot_world, close_want, find_want_envelope, open_direct,
+        profile_set, publish_want, send_bid, sync, wait_agreed_both, want_params,
     },
 };
 
@@ -48,22 +45,6 @@ async fn exchange_lists_want(exchange: &Node, intent_id: &str) -> bool {
     out["result"]["results"]
         .as_array()
         .is_some_and(|rows| rows.iter().any(|row| row["intent_id"] == intent_id))
-}
-
-async fn boot_third(registry_url: &str) -> Node {
-    let dir = tempfile::tempdir().unwrap().keep();
-    let owner = Identity::generate().unwrap();
-    let mut node = Node::boot(
-        "node-b",
-        dir,
-        Some(registry_url.to_string()),
-        Identity::from_bytes(&owner.to_bytes()),
-        fast_conversation_role(3600),
-    )
-    .await;
-    node.full_bring_up().await;
-    profile_set(&node, "Bidder B").await;
-    node
 }
 
 #[tokio::test]
@@ -170,7 +151,7 @@ async fn three_nodes_show_two_bids_in_the_wanters_bid_list() {
     let wanter = &world.wanter;
     let exchange = &world.exchange;
     let registry = wanter.registry_url.clone();
-    let third = boot_third(&registry).await;
+    let third = boot_third(&registry, "Bidder B").await;
     world
         .wanter
         .rpc_ok(
