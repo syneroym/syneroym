@@ -641,7 +641,7 @@ Reviewed at `32c2c872`: the fixes of round 1 (`6c874abd` to `1dd252ec`). This is
 
 Reviewed at `c68f702d`. The base is `main` at `acba8c9f`, which has part 1. This is [PR #470](https://github.com/syneroym/syneroym/pull/470): the Hub, the demo story and the close-out (steps S15 to S20). The two code review rounds above are about part 1, and round 2 confirmed all their items. Line numbers are at `c68f702d`.
 
-**Counts: 0 blockers, 2 major, 6 minor. 8 open.**
+**Counts: 0 blockers, 2 major, 6 minor. 0 open.**
 
 "A temporary test showed" means: a small test was written in a copy of the Hub code outside the repository, and it showed the result.
 
@@ -681,7 +681,7 @@ Reviewed at `c68f702d`. The base is `main` at `acba8c9f`, which has part 1. This
 3. Change the sentence in the spec, and the words "which Bob cannot read" in `demo.md`. Name the owner of the exchange in both.
 4. Test the form with the other party as the owner, with a third party, and with an owner that is not known.
 
-*Status:* Open
+*Status:* Fixed (86c65212). The form, the notice and the closed state now say what each exchange can do. With the old words put back in each of the three notice lines, the matching test fails.
 
 #### R11 — major — "Take your opinion back" can say that the opinion is removed when it stays visible for ever
 
@@ -705,7 +705,7 @@ The RP doc's own deviation says why this matters: "what they do depends on who h
 3. When a new read moves the state from sealed to revealed, change the words and the ratings of an open form. Keep the text that the person typed.
 4. Test: open again after a reveal; a reveal while a form is open.
 
-*Status:* Open
+*Status:* Fixed (8c1f0caa). The Hub reads the exchange again before these two forms, and an open form follows a new read. With no new read, or with no update of an open form, the new tests fail.
 
 #### R12 — minor — The Hub offers to change an opinion that the exchange does not have any more
 
@@ -721,7 +721,7 @@ The RP doc's own deviation says why this matters: "what they do depends on who h
 
 *Fix.* From the reveal on, an opinion that this node had accepted and that is not in the answer is gone, except when the person took it back. The same holds for `unknown`. Show one line for it, "The exchange does not have your opinion any more", and no buttons. Give `removed` to `OpinionFacts`, so that the resolution line is not shown for case 1. Test the three cases.
 
-*Status:* Open
+*Status:* Fixed (8c1f0caa). With the gone state never seen, the removed line not hidden, or an old `unknown` believed, the new tests fail.
 
 #### R13 — minor — An opinion is shown with no date
 
@@ -733,7 +733,7 @@ The RP doc's own deviation says why this matters: "what they do depends on who h
 
 *Fix.* Add one line to the card: the date of the deal, and the date when the opinion arrived. Use `formedOn`. Test it in the card. `testing/opinion.ts` gives an empty view today, so it needs the two halves.
 
-*Status:* Open
+*Status:* Fixed (412ef73f). With no date line, or with the newest arrival time in place of the first, the card test fails.
 
 #### R14 — minor — After a failed read, the Hub says that the time to write ended, and it cannot know that
 
@@ -745,7 +745,7 @@ The RP doc's own deviation says why this matters: "what they do depends on who h
 
 *Fix.* With no answer of the exchange, use the state in the watch of this deal: it has `other_wrote` and `window_ends_at_secs`, and the thread already read it. When there is no watch either, say that the time may have ended, and that **Check again** tells it. Test a failed read after `first_write_until_secs`, with and without a watch that says that the other party wrote.
 
-*Status:* Open
+*Status:* Fixed (8c1f0caa). With the watch not used, or the sure words after a failed read, the new tests fail.
 
 #### R15 — minor — Many rules of the deal panel have no test, and two checks prove nothing
 
@@ -771,7 +771,7 @@ Two checks look right and prove nothing:
 
 *Fix.* Add a case for each line above. Use a sealed answer without `mine`. In the story, wait until the exchange has Alice's opinion and press **Check again** on Bob's panel before the check. If that wait costs too much time, remove the check and the sentence in the PR text: the node tests prove the seal.
 
-*Status:* Open
+*Status:* Fixed (876a3df8, 82aac264). Each of the 13 rules was removed once in a copy and a test failed. So did the closed words with a sealed answer without `mine`. The story now reads the exchange on Bob's screen after it has Alice's opinion. With the seal removed from `exchange.opinion-state`, story 96 fails there, because Bob's panel shows her words.
 
 #### R16 — minor — The traceability matrix still says that the Hub shows no opinions
 
@@ -781,7 +781,7 @@ Two checks look right and prove nothing:
 
 *Fix.* Say what the Hub does, and add `opinion_part.test.ts`, `opinion_card.test.ts` and story 96 to the row.
 
-*Status:* Open
+*Status:* Fixed (cdaa4572)
 
 #### R17 — minor — Two lines in the panel say the wrong thing
 
@@ -796,7 +796,7 @@ Two checks look right and prove nothing:
 
 *Fix.* Draw the heading only for a deal with a home exchange. Add the two codes to `EARLIER_STANDS`. Test both.
 
-*Status:* Open
+*Status:* Fixed (2bbb796b). With the heading always drawn, or the two codes out of the list, the new tests fail.
 
 ### Notes, no item
 
