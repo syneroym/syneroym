@@ -248,6 +248,11 @@ impl AgreementRow {
         }
     }
 
+    /// Both parties signed their half of the receipt.
+    pub(crate) fn is_formed(&self) -> bool {
+        self.counterparty.is_some() && self.quote_author.is_some()
+    }
+
     pub(crate) fn set_half(&mut self, role: DealRole, half: ReceiptHalf) {
         match role {
             DealRole::Counterparty => self.counterparty = Some(half),
