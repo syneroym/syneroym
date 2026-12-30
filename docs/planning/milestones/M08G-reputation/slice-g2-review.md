@@ -808,7 +808,7 @@ Two checks look right and prove nothing:
 
 Reviewed at `1a9c14b5`: the fixes of round 1 of part 2 (`86c65212` to `1a9c14b5`). This is still [PR #470](https://github.com/syneroym/syneroym/pull/470). Line numbers are at `1a9c14b5`.
 
-**Counts: 0 blockers, 0 major, 3 minor new. R10 to R17 confirmed. 3 open.**
+**Counts: 0 blockers, 0 major, 3 minor new. R10 to R17 confirmed. 0 open.**
 
 ### The items of round 1
 
@@ -855,7 +855,7 @@ CI is **not green** on `1a9c14b5` ([run](https://github.com/syneroym/syneroym/ac
 
 *Fix.* When the panel offers no button for a form, turn off its send button, and put the reason in place of its first lines. Keep the text, so that the person can copy it. Use one rule for the button and for the form. Test a change form after `published`, and both forms after `unknown` and after a removal.
 
-*Status:* Open
+*Status:* Fixed (`5fd7cc61`). One rule now decides the buttons and the open forms. A form that can send nothing says why, hides its send button and keeps the text; a later read that allows it brings both back. The first-write form follows the same rule. The answer form and the forms of the published record are not changed. Proof: with the button left shown, the reason left out of either form, the published rule removed, the change form not marked, the first-write form skipped or the removal reason removed, a test fails each time.
 
 #### R19 — minor — Three lines still say that nobody else read an opinion
 
@@ -867,7 +867,7 @@ CI is **not green** on `1a9c14b5` ([run](https://github.com/syneroym/syneroym/ac
 
 *Fix.* Use the words of `opinion-taken-back-sealed`: "The exchange does not show them to other people yet", "They took their opinion back before the exchange showed it to anyone", and "The exchange's owner removed their opinion before it was shown to anyone". Change `hi.ftl` too.
 
-*Status:* Open
+*Status:* Fixed (`4bcf92ae`). The three lines in `en.ftl` and `hi.ftl` use the words of the item. No test reads the literal words, so there is no break to show.
 
 #### R20 — minor — One new test fails on a busy machine, and one rule has no test
 
@@ -882,7 +882,7 @@ CI is **not green** on `1a9c14b5` ([run](https://github.com/syneroym/syneroym/ac
 
 *Fix.* For 1: load the panel (`await import("./outcome_panel")`) in `beforeEach`, or give the first wait more time. For 2: add the answer `revealed` with no `mine`, once with an accepted withdrawal and once with a waiting one, and check that the line `gone` is not there.
 
-*Status:* Open
+*Status:* Fixed (`67e13136`). The panel loads in `beforeEach`, and the `gone` rule is tested with an accepted and a waiting withdrawal. Proof: with each of the two conditions removed a test fails; with the panel load slowed by 1.5 seconds the file passes with the new load and 18 tests fail without it. Five Hub suites at once, twice: all 10 runs passed.
 
 ### Notes, no item
 

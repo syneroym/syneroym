@@ -801,12 +801,12 @@ Each row is a rule of the overview or a sibling document that this design change
 - **The words of the new codes are in `outcome_words.ts`,** beside the words of the codes that were there. `opinion_words.ts` has the words of a rating, a label and the state of a deal.
 - **The button of a deal with an exchange keeps the name "Publish the outcome",** and it now also opens the opinions. A deal with no home exchange keeps the line that nothing can be published, and has a button "Your opinion".
 - **A change and a take-back are offered only after the home exchange was read,** because what they do depends on who has read the opinion. When the exchange does not answer and nothing was read before, the Hub shows the words that the node keeps and no button for them. A first opinion is still offered.
-- **The Hub asks the home exchange again when a person opens the form for a change or a take-back.** An open panel can be days old. If the exchange does not answer, the form does not open. The other opinion can also arrive before the change does, so the form for a closed opinion says both results (code review, 2026-12-30).
+- **The Hub asks the home exchange again when a person opens the form for a change or a take-back.** An open panel can be days old. If the exchange does not answer, the form does not open. The other opinion can also arrive before the change does, so the form for a closed opinion says both results. A form that is already open when a new read means that it can send nothing keeps the text, says why and hides its send button (code review, 2026-12-30).
 - **The Hub says that the exchange "shows" a closed opinion to nobody, not that nobody can read it.** The opinion is not encrypted, so the owner of the exchange can read it. The notice before Accept and the opinion form now say this when the other party owns the exchange, or when the owner is not known (code review, 2026-12-30).
 - **When the exchange has an accepted opinion no more, the Hub says so and offers no change.** The exchange does not say why, so the Hub does not either (code review, 2026-12-30).
 - **When the exchange does not answer, the time to write comes from the deal watch.** With no watch that saw the other party write, the Hub says that the time may have ended (code review, 2026-12-30).
 - **The Hub cannot name a work step in an opinion.** A step that was written before is kept when the opinion changes.
-- **The Hub main script is 109 493 bytes** with `gzip -9` (107 437 before the Hub part, stop 110 500).
+- **The Hub main script is 109 507 bytes** with `gzip -9` (107 437 before the Hub part, stop 110 500).
 
 ## Close-out
 

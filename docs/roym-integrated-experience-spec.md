@@ -916,6 +916,8 @@ want, a rating: Bad, Fair, Good, or no rating.
   the writer can see it, change it or delete it.
 
 A form that the person is typing in stays open when the thread is drawn again.
+When a new read means that an opinion form can send nothing any more, the form
+keeps the text, says why, and has no send button.
 
 ### Earnest effort promises in the Hub
 
