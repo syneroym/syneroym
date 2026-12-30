@@ -72,17 +72,22 @@ For a developer:
   the answer.
 - `cargo nextest run -p syneroym-substrate --test roym_contact_questions_e2e` shows three real
   nodes: one asks, one answers with a kept opinion, and the third is the subject.
-- `mise run demo` shows the same on screens (story 97, if the owner agrees to Q6).
+- `mise run demo` shows the same on screens (story 97).
 
 ## 2. Points for the owner
 
 ### 2.1 Questions
+
+All six are answered. On 2026-12-30 the owner accepted every recommendation. The rest of this
+plan follows these answers.
 
 **Q1. How many pull requests?**
 
 - **(a) One (recommended).** G3 is a medium slice. No old wire method changes, and the Hub part is
   one form, one list and one setting. You review one text and one CI run.
 - (b) Two, the node and then the Hub, as in G2. Each is easier to read, but you review twice.
+
+**Decided 2026-12-30, owner:** (a), one pull request.
 
 **Q2. Where does the signed text of a published opinion come from?** An answer must hold the signed
 opinion. But `transaction` deletes that text when the home exchange accepts it
@@ -101,6 +106,8 @@ published it".
   restore. When the home exchange does not answer, the opinion cannot be sent, and the Hub says so.
   The deal can still be sent.
 
+**Decided 2026-12-30, owner:** (b), ask the home exchange at the moment of sending.
+
 **Q3. Where does the Hub ask, until G4 builds the three-source view?**
 
 - **(a) Under the home exchange notice, at the three places where a person can agree
@@ -109,6 +116,8 @@ published it".
 - (b) On the contact's own page. The person then has to paste the DID of the subject.
 - (c) No screen before G4. Then nobody can see G3.
 
+**Decided 2026-12-30, owner:** (a), under the home exchange notice at the three places.
+
 **Q4. The size limit of `transaction`.** The limit is 3 900 000 bytes, and 7 676 are left. G3 must
 add code there, because only `transaction` holds the deals.
 
@@ -116,6 +125,8 @@ add code there, because only `transaction` holds the deals.
   G4 also adds code there (the standing card), so tell the owner how much is left at the end.
 - (b) Set 4 100 000 now, so that G4 does not have to ask again.
 - (c) Put the code in another service. It would have to read every deal through sibling calls.
+
+**Decided 2026-12-30, owner:** (a), 4 000 000 bytes.
 
 **Q5. The texts of the Hub.** English texts are part of the main script. It has 109 507 bytes
 (`gzip -9`), and the stop is 112 640. So 3 133 bytes are left for G3 and G4 together. G3 needs about
@@ -128,6 +139,9 @@ add code there, because only `transaction` holds the deals.
   this way. It changes how texts load, so it needs your yes.
 - (c) Raise the stop.
 
+**Decided 2026-12-30, owner:** (b), move the reputation texts to a file that loads with the lazy
+parts.
+
 **Q6. The demo story.** The demo has two nodes, Alice and Bob. This story needs three people, each
 with their own signed records.
 
@@ -137,6 +151,8 @@ with their own signed records.
 - (b) A story with two nodes that ends at "no answer". It does not show the feature.
 - (c) No story, only the three-node test. AGENTS.md asks for a story when a viewer can see
   something new.
+
+**Decided 2026-12-30, owner:** (a), story 97 starts a third node for itself.
 
 ### 2.2 Points found while reading
 
@@ -416,7 +432,7 @@ its text is in no backup (`opinion-lost`).
   and show it to others."
 - Count contacts, never cards: "2 of 5 contacts answered."
 
-**D-G3-13. Texts.** With Q5 (b), the texts go to `i18n/reputation/en.ftl` and
+**D-G3-13. Texts.** The texts go to `i18n/reputation/en.ftl` and
 `i18n/reputation/hi.ftl`. The folder is needed, because every `.ftl` file directly in `i18n/` counts
 as a language ([i18n.ts:26](../../../../crates/roym_web/ui/src/i18n/i18n.ts#L26)). `taxonomy/`
 already works this way. A function `loadReputationTexts()` adds the English file to the bundles, and
@@ -428,7 +444,7 @@ draws stay in `en.ftl`.
 
 Each step builds, and its tests pass. Run `cargo nextest run -p <crate>` after each one.
 
-- **S0. Checks first.** PR 470 is merged. Section 2.1 has all answers. The branch is new, from
+- **S0. Checks first.** PR 470 is merged. The branch is new, from
   `main`. Measure both WASM files and the Hub main script, and write the numbers in section 7.4. Run
   `mise run build:roym` before any parity test, or the WASM side runs old code.
 - **S1. Records and pure checks** in `roym_core`: the payloads, the constants, `subject_hash`,
@@ -526,9 +542,9 @@ rule of D-G3-3 and D-G3-7 once by hand, and see that a test fails. Story 97 five
 
 | Component | Now (local build) | Estimate | Stop |
 | --- | --- | --- | --- |
-| `transaction` WASM | 3 892 324 | + 50 to 90 KB | Q4: 4 000 000 |
+| `transaction` WASM | 3 892 324 | + 50 to 90 KB | 4 000 000 on the Linux build (owner, 2026-12-30) |
 | `exchange` WASM | 4 153 226 | + 1 to 3 KB | 4 200 000 |
-| Hub main script, `gzip -9` | 109 507 | Q5 (b): about − 3 000, then + 600 to 1 000 for the slots and the two card templates | 112 640; tell the owner what is left for G4 |
+| Hub main script, `gzip -9` | 109 507 | about − 3 000 from S13, then + 600 to 1 000 for the slots and the two card templates | 112 640; tell the owner what is left for G4 |
 
 The estimates are not measured. When a component passes its stop, stop and ask the owner.
 
