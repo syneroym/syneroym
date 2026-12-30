@@ -297,6 +297,7 @@ contact-question-sent-deal = सौदा भेज दिया गया।
 contact-question-sent-opinion = आपकी राय भेज दी गई।
 contact-question-unsent-deal = सौदा नहीं भेजा गया।
 contact-question-unsent-opinion = आपकी राय नहीं भेजी गई।
+contact-question-did-not-go = यह नहीं गया। आप फिर से कोशिश कर सकते हैं।
 contact-question-send-again = फिर से भेजें
 contact-question-send = भेजें
 contact-question-nothing = कुछ न भेजें

@@ -187,6 +187,88 @@ describe("the form that answers a contact", () => {
     expect(answered(calls)).toHaveLength(1);
   });
 
+  it.each([
+    ["one item", 1],
+    ["the first of two items", 2],
+  ])("says that a card did not go when the chat refuses %s", async (_, items) => {
+    // The node forgets a refused card, so the question is as it was.
+    const { calls } = node({
+      "transaction.answer-contact": ({ of }) => ({ part: 1, of: of as number, sent: false }),
+    });
+    const host = await openForm();
+    for (let i = 0; i < items; i++) boxes(host, "deal")[i].click();
+
+    sendButton(host).click();
+
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain(t("contact-question-did-not-go")),
+    );
+    await vi.waitFor(() => expect(sendButton(host).disabled).toBe(false));
+    expect(answered(calls)).toHaveLength(1);
+    expect(boxes(host, "deal").filter((box) => box.checked)).toHaveLength(items);
+  });
+
+  it("offers Send again for a card that may still arrive, and goes on", async () => {
+    const { calls, held } = node({
+      "transaction.answer-contact": ({ item, of }) => {
+        const noted = item as { kind: "deal"; agreement: string };
+        const part = held.view.items.length + 1;
+        const sent = part > 1;
+        held.view = view({
+          state: "begun",
+          of: of as number,
+          items: [...held.view.items, { ...noted, part, sent }],
+        });
+        return { part, of, sent };
+      },
+    });
+    const host = await openForm();
+    boxes(host, "deal")[0].click();
+    boxes(host, "deal")[1].click();
+
+    sendButton(host).click();
+
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain(t("contact-question-sent-deal")),
+    );
+    expect(answered(calls)).toHaveLength(2);
+    expect(host.querySelector(".contact-send-again")).not.toBeNull();
+    expect(host.textContent).not.toContain(t("contact-question-did-not-go"));
+    expect(document.querySelector(OPEN_WORK)).toBeNull();
+  });
+
+  it("says why Send nothing failed", async () => {
+    node({
+      "transaction.decline-contact": () =>
+        new RpcError(-32602, "question-closed", "Other", { code: "question-closed" }),
+    });
+    const host = await openForm();
+
+    host.querySelector<HTMLButtonElement>(".contact-nothing")?.click();
+
+    const words = t("contact-refused-question-closed");
+    await vi.waitFor(() => expect(host.textContent).toContain(words));
+    expect(sendButton(host)).not.toBeNull();
+  });
+
+  it("says why the question could not be read again", async () => {
+    let reads = 0;
+    const { held, calls } = node({
+      "transaction.contact-question": () =>
+        ++reads === 1
+          ? held.view
+          : new RpcError(-32602, "question-unknown", "Other", { code: "question-unknown" }),
+    });
+    const host = await openForm();
+    boxes(host, "deal")[0].click();
+
+    sendButton(host).click();
+
+    const words = t("contact-refused-question-unknown");
+    await vi.waitFor(() => expect(host.textContent).toContain(words));
+    expect(answered(calls)).toHaveLength(1);
+  });
+
   it("opens again after one part, and sends the card that failed again", async () => {
     const { calls, held } = node();
     held.view = view({

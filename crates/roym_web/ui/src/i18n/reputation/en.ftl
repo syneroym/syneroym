@@ -299,6 +299,7 @@ contact-question-sent-deal = The deal was sent.
 contact-question-sent-opinion = Your opinion was sent.
 contact-question-unsent-deal = The deal was not sent.
 contact-question-unsent-opinion = Your opinion was not sent.
+contact-question-did-not-go = This did not go. You can try again.
 contact-question-send-again = Send again
 contact-question-send = Send
 contact-question-nothing = Send nothing

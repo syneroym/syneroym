@@ -13,7 +13,14 @@ import { type NameOf, readContactNames } from "./names";
 import { markOpenWork } from "./open_work";
 import { contactErrText } from "./refusals";
 import { standingWords } from "./standing";
-import type { AnswerKind, ContactQuestion, NotedItem, OfferedDeal, QuestionKey } from "./types";
+import type {
+  AnswerContactOutput,
+  AnswerKind,
+  ContactQuestion,
+  NotedItem,
+  OfferedDeal,
+  QuestionKey,
+} from "./types";
 
 /// The most cards that one answer can have.
 const MAX_PARTS = 8;
@@ -60,6 +67,8 @@ interface Form {
   checking: Set<string>;
   /// Why an item cannot go, or did not go.
   failed: Map<string, string>;
+  /// Why the last work on the whole question failed.
+  error?: string;
   sending: boolean;
   onChange?: () => void;
 }
@@ -116,13 +125,23 @@ async function tick(form: Form, deal: OfferedDeal, item: Item, on: boolean): Pro
 const refusalWords = (code: string) =>
   contactErrText(new RpcError(-32602, code, "Other", { code }));
 
-/// Sends one card. False when the node refused to make it.
+/// Sends one card. False when the node did not keep it, so that the number of
+/// cards is as free as before.
 async function sendItem(form: Form, item: Item, of: number): Promise<boolean> {
   const id = itemKey(item);
   form.failed.delete(id);
   try {
     const params = { ...form.key, item: { kind: item.kind, agreement: item.agreement }, of };
-    await call("transaction.answer-contact", params);
+    const out = await call<AnswerContactOutput>("transaction.answer-contact", params);
+    if (!out.sent) {
+      // The node keeps a card that may still arrive, and forgets one that the
+      // chat refused.
+      await reread(form);
+      if (!notedOf(form, item)) {
+        form.failed.set(id, t("contact-question-did-not-go"));
+        return false;
+      }
+    }
     form.ticked.delete(id);
     return true;
   } catch (err) {
@@ -144,11 +163,12 @@ async function reread(form: Form): Promise<void> {
   try {
     form.view = await call<ContactQuestion>("transaction.contact-question", { ...form.key });
   } catch (err) {
-    form.root.appendChild(text("p", contactErrText(err), "error-text"));
+    form.error = contactErrText(err);
   }
 }
 
 async function working(form: Form, work: () => Promise<void>): Promise<void> {
+  form.error = undefined;
   form.sending = true;
   draw(form);
   await work();
@@ -175,7 +195,7 @@ async function decline(form: Form): Promise<void> {
     await call("transaction.decline-contact", { ...form.key });
     form.ticked.clear();
   } catch (err) {
-    form.root.appendChild(text("p", contactErrText(err), "error-text"));
+    form.error = contactErrText(err);
   }
 }
 
@@ -298,6 +318,7 @@ function draw(form: Form): void {
     ...(open ? aboutEls(form) : []),
     ...deals,
     ...none,
+    ...(form.error === undefined ? [] : [text("p", form.error, "error-text")]),
     ...(open ? actionEls(form) : []),
   );
   const busy = form.sending || form.ticked.size > 0 || form.checking.size > 0;

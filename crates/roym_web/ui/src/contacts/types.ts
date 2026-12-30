@@ -77,6 +77,13 @@ export interface WaitingQuestion extends QuestionKey {
 
 export type AnswerKind = "deal" | "opinion";
 
+export interface AnswerContactOutput {
+  part: number;
+  of: number;
+  /// False when the card did not go.
+  sent: boolean;
+}
+
 export interface OfferedDeal {
   agreement: string;
   formed_at_secs: number;
