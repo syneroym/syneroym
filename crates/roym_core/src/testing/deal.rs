@@ -97,6 +97,13 @@ impl Party {
         }
     }
 
+    /// The same party, which signs at `at_secs`.
+    #[must_use]
+    pub fn signing_at(mut self, at_secs: u64) -> Self {
+        self.signed_at = at_secs;
+        self
+    }
+
     /// Signs `payload`, with no end time.
     #[must_use]
     pub fn sign(&self, record_type: &str, version: u32, subject: &str, payload: Value) -> String {

@@ -156,6 +156,19 @@ async fn an_answer_from_somebody_else_or_to_another_question_is_refused() {
 }
 
 #[tokio::test]
+async fn an_answer_in_another_chat_than_the_question_is_refused() {
+    let asked = Asked::new().await;
+    let host = &asked.node.fix.host;
+    let row = SentRow { conversation: "conv:other".to_string(), ..asked.question().await };
+    put_row(host, SENT, QUESTION_ID, &row).await.unwrap();
+
+    asked.arrives("a1", &asked.contact, &asked.deal_answer(1, 1)).await;
+
+    assert_eq!(asked.reason("a1").await.as_deref(), Some("question-unknown"));
+    assert!(asked.stored().await.is_empty());
+}
+
+#[tokio::test]
 async fn a_deal_of_two_other_people_is_refused() {
     let asked = Asked::new().await;
     let (_, _, elsewhere) = parties();

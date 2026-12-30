@@ -54,6 +54,23 @@ async fn a_question_of_a_contact_about_a_past_party_waits() {
 }
 
 #[tokio::test]
+async fn a_question_is_matched_to_the_person_that_it_asks_about() {
+    let node = contact_fixture();
+    let (asker, first, second) = (Party::new(), Party::new(), Party::new());
+    node.add_contact(&asker);
+    node.deal_with("d1", &first.did, true).await;
+    node.deal_with("d2", &second.did, true).await;
+
+    for (question, message_id, subject) in [(1, "m1", &first), (2, "m2", &second)] {
+        let payload = payload_about(&subject.did, question);
+        file(&node, &question_from(&asker, message_id, &payload)).await;
+
+        let row = node.received(&asker, &payload.question_id).await.unwrap();
+        assert_eq!(row.subject_did.as_deref(), Some(subject.did.as_str()), "{message_id}");
+    }
+}
+
+#[tokio::test]
 async fn a_question_about_nobody_the_owner_knows_is_kept_as_no_match() {
     let node = contact_fixture();
     let (asker, subject) = (Party::new(), Party::new());

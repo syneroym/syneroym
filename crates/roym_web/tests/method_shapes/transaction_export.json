@@ -22,6 +22,21 @@
         "record_count": "number",
         "schema_version": "number"
       },
+      "contact_questions_received": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
+      "contact_questions_sent": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
+      "contact_settings": {
+        "digest": "string",
+        "record_count": "number",
+        "schema_version": "number"
+      },
       "deal_defaults": {
         "digest": "string",
         "record_count": "number",
@@ -643,6 +658,9 @@
         }
       }
     ],
+    "contact_questions_received": [],
+    "contact_questions_sent": [],
+    "contact_settings": [],
     "deal_defaults": [],
     "disclosures": [
       {

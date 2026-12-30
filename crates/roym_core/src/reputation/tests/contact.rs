@@ -15,8 +15,8 @@ use crate::{
     reputation::{
         check::{self, AnswerContent, OpenedAnswer},
         contact::{
-            ANSWER_VERSION, AnswerKind, QUESTION_LIFE_SECS, QUESTION_VERSION,
-            ReputationAnswerPayload, ReputationQuestionPayload, subject_hash,
+            ANSWER_VERSION, AnswerKind, QUESTION_CLOCK_TOLERANCE_SECS, QUESTION_LIFE_SECS,
+            QUESTION_VERSION, ReputationAnswerPayload, ReputationQuestionPayload, subject_hash,
         },
     },
     testing::deal::{CONVERSATION, DealFixture, OpinionOptions, Party},
@@ -55,6 +55,19 @@ fn open_question(envelope: &str) -> Result<(), &'static str> {
     check::open_question(envelope, CONVERSATION, DealFixture::now())
         .map(|_| ())
         .map_err(|e| e.code())
+}
+
+#[test]
+fn a_question_signed_more_than_a_day_ahead_is_refused() {
+    let deal = work_deal();
+    let now = DealFixture::now();
+    let read_signed_ahead = |ahead: u64| {
+        let asker = Party::new().signing_at(now + ahead);
+        open_question(&sign_question(&asker, json!(question_payload(&asker, &deal))))
+    };
+
+    assert_eq!(read_signed_ahead(QUESTION_CLOCK_TOLERANCE_SECS - 600), Ok(()));
+    assert!(read_signed_ahead(QUESTION_CLOCK_TOLERANCE_SECS + 600).is_err());
 }
 
 #[test]
