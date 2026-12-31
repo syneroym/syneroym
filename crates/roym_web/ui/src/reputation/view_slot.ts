@@ -37,7 +37,8 @@ function selfDid(): Promise<string> {
 }
 
 /// A redraw builds its content apart from the page and puts it there before the
-/// next task starts.
+/// next task starts. So a screen must not wait for the node after it has built
+/// a view, or an open view stays blank.
 const nextTask = () => new Promise<void>((done) => setTimeout(done, 0));
 
 function load(host: HTMLElement, target: ViewTarget): void {
