@@ -955,4 +955,33 @@ It is minor, because nothing wrong is shown and a second press helps.
 
 *Fix.* In `appendPage`, first read `own` for all items and mark the hidden ones as seen, and then build the cards. No call to the node is then left between a card and the page. This was tried in a copy: the temporary test and the 21 tests of Matches pass. Add a test with two matches that draws the screen twice, with a node that answers after some milliseconds. A node that answers at once does not show the problem. Say in the comment of `nextTask` that a screen must not wait for the node after it has built a view.
 
-*Status:* Open
+*Status:* Fixed (5b522e75). Matches asks the node everything before it builds the first card, also the mark for hidden matches. The comment of `nextTask` says the rule for screens. Proof: with the old order the new test with a redraw fails, and marking the hidden matches after the cards fails it too.
+
+### After the fix of round 4
+
+The fix session is Claude Sonnet 5.6. It did not review its own fix. **0 open.** No Rust code changed. Run on the fixed branch: 1675 Hub tests in 148 files, the Hub build, demo stories 94 and 95 once, and the checks for file lengths, duplication and change docs. The full `mise run verify` was not run.
+
+## Code review round 5 — Claude Opus 5.6 (Claude Code), 2026-12-31
+
+Reviewed at `5b522e75`, part 1 of the slice. This round checks the fix of R13 and the merge of `main` (`8ced8311`), and looks for new problems in them. Part 2 is not built.
+
+**New in this round: 0 blockers, 0 major, 0 minor. R13 is confirmed. 0 open.**
+
+### The fix of round 4
+
+| Finding | Result | Note |
+|---|---|---|
+| R13 | Confirmed | Matches reads every own intent and marks the hidden matches as seen before it builds the first card. The temporary test of round 4 now passes with 1, 2 and 5 matches. |
+
+### What else was checked and found correct
+
+- **The new test proves both parts of the fix.** With the old order it fails. With only the mark for hidden matches moved back after the cards it fails too.
+- **Nothing else changed in Matches.** The order of the cards, the hidden matches, the next page and "Show more" work as before. The hidden matches are now marked as seen a moment before the cards show, not after.
+- **The merge of `main`** brought [PR #477](https://github.com/syneroym/syneroym/pull/477). It is the same as the automatic merge, with no change by hand. The comparison of R11 also works with its new card read: when a read fails, the chat keeps the cards of the last good read. The code of that PR was not reviewed here.
+
+### Tests and CI
+
+- Run here at `5b522e75`: Hub tests, 1681 passed in 148 files (6 of them came with the merge), and the type check. The checks for file lengths, duplication and change docs pass.
+- **CI has not finished on this code.** The run on `8ced8311` had passed the lints when this was written, and its tests were still running. `5b522e75` was not pushed yet.
+- Temporary tests ran in copies outside the repository. No code changed.
+- Not run here: Rust tests and the demo stories.
