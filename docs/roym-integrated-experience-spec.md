@@ -934,7 +934,10 @@ At each place where a person meets another, the Hub has **What is known about
 this person**: on a quote, an "Agree as listed" panel, a bid, an offering page, a
 contact, an enquiry, a want, a shown card and a formed deal. The view names the
 person at its top. A shown card names its signer. The card and the view opened
-from it say that the Hub cannot check that the sender is this person. The view has
+from it say that the Hub cannot check that the sender is this person. When the
+chat has an enquiry or a quote from the other side with another signer, also one
+that arrived after the card, they say instead that another person signed this
+card. The view has
 three columns, and opinions stand below them:
 
 - **What they show:** the standing card and the deals that the person sent to the
