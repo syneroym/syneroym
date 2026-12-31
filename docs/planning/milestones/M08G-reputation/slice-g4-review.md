@@ -649,6 +649,14 @@ The code does what D-G4-4 says. The gap is in the decision.
 
 Points 2 and 3 change D-G4-4. Write the change into the plan and into the Deviations of the RP doc. The owner may choose between refusing and warning.
 
+*Decision (owner, 2026-12-31):* refuse. The node refuses a shown card when it is clear that the signer is not the chat partner. That is one of these cases:
+
+- The signer is a saved contact, and the sender's address is not the address that is kept for them.
+- The sender's address is the one of a saved contact with another DID.
+- The chat already has a checked enquiry or quote from the other side, signed by another DID.
+
+A refused card says why, because an honest contact who moved to a new address is refused too. In every other case the node takes the card. The card and the view name the signer, and they say that the Hub cannot check that the sender is this person. This changes D-G4-4: the fix updates the plan and the Deviations of the RP doc.
+
 *Status:* Open
 
 ### R2 — minor — the closed group is not asked after a retry
