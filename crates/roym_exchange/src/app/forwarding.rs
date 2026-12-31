@@ -17,6 +17,11 @@ use syneroym_roym_federated_query::FriendAnswer;
 
 use super::{NODE_STATE, WIRE_SLOT_LIMIT, WIRE_SLOT_STORE, ensure_coll, synorg};
 
+/// The minute counter of one caller's searches that ask friends.
+pub(in crate::app) const SEARCH_CALLS: &str = "min:out";
+/// The same for evidence reads, which have a count of their own.
+pub(in crate::app) const EVIDENCE_CALLS: &str = "min:out-ev";
+
 /// A read that asks friend exchanges.
 pub(in crate::app) struct Asking {
     pub(in crate::app) caller: admit::Caller,
@@ -103,19 +108,21 @@ pub(in crate::app) fn unanswered<A>(asking: &Asking, outcome: PartOutcome) -> Ve
         .collect()
 }
 
-/// Counts one read that asks friends against its caller. `false` when the
-/// caller used up this minute, or the store cannot tell.
+/// Counts one read that asks friends against its caller, in the counter of its
+/// method. `false` when the caller used up this minute, or the store cannot
+/// tell.
 pub(in crate::app) async fn take_caller_forward<H: AppHost>(
     host: &H,
     caller: &admit::Caller,
+    counter: &str,
     now: u64,
 ) -> bool {
     let key = match caller {
-        admit::Caller::Internal => "min:out:internal".to_string(),
+        admit::Caller::Internal => format!("{counter}:internal"),
         admit::Caller::Anonymous => return false,
         admit::Caller::Verified(did) => {
             let Ok(salt) = wire_slot::salt(host, WIRE_SLOT_STORE).await else { return false };
-            format!("min:out:{}", wire_slot::slot(&salt, did))
+            format!("{counter}:{}", wire_slot::slot(&salt, did))
         }
     };
     let limit = FORWARD_PER_CALLER_MINUTE;
@@ -123,12 +130,13 @@ pub(in crate::app) async fn take_caller_forward<H: AppHost>(
 }
 
 /// Counts a verified call from another node before a wire method runs.
-/// `search_params` is set for a search. A search that a friend exchange passed
-/// on is counted by the minute, apart from the hourly limit of every other
-/// call, so a busy friend is not cut off after a few hundred searches.
+/// `counted_apart` names a method whose passed-on calls have their own limit,
+/// with the params of this call. A call that a friend exchange passed on is
+/// counted by the minute, apart from the hourly limit of every other call, so a
+/// busy friend is not cut off after a few hundred reads.
 pub(in crate::app) async fn wire_limits<H: AppHost>(
     host: &H,
-    search_params: Option<&Value>,
+    counted_apart: Option<(&str, &Value)>,
     caller: &admit::Caller,
 ) -> Result<(), Response> {
     let admit::Caller::Verified(did) = caller else {
@@ -138,18 +146,19 @@ pub(in crate::app) async fn wire_limits<H: AppHost>(
         return Ok(());
     }
     let now = clock::now_secs();
-    if !search_params.is_some_and(|params| is_forwarded_search(params, did)) {
+    let Some((method, _)) = counted_apart.filter(|(_, params)| is_passed_on_by(params, did)) else {
         return wire_slot::take_slot(host, WIRE_SLOT_STORE, did, WIRE_SLOT_LIMIT, now).await;
-    }
+    };
     let salt = wire_slot::salt(host, WIRE_SLOT_STORE).await?;
-    let key = format!("min:fwd:{}", wire_slot::slot(&salt, did));
+    let counter = if method == "exchange.evidence" { "min:fwd-ev" } else { "min:fwd" };
+    let key = format!("{counter}:{}", wire_slot::slot(&salt, did));
     wire_slot::bump(host, WIRE_SLOT_STORE, &key, now, FORWARDED_PER_MINUTE, Window::Minute).await
 }
 
-/// A search another exchange passed on: its last stop is the caller, and it
-/// may take no further step. A field with a wrong shape makes the call an
-/// ordinary one, and the method refuses it.
-fn is_forwarded_search(params: &Value, caller_did: &str) -> bool {
+/// A read another exchange passed on: its last stop is the caller, and it may
+/// take no further step. A field with a wrong shape makes the call an ordinary
+/// one, and the method refuses it.
+fn is_passed_on_by(params: &Value, caller_did: &str) -> bool {
     let last_stop = params["visited"].as_array().and_then(|visited| visited.last());
     let steps_left = match &params["hops"] {
         Value::Null => Some(0),

@@ -12,7 +12,10 @@ use syneroym_roym_core::{
     browse::{BrowseOutput, BrowseQuery, SourceError},
     envelope::Response,
     exchange,
-    method::exchange::MAX_FRIENDS,
+    method::exchange::{
+        MAX_FRIENDS,
+        reputation::{EvidenceOutput, MAX_EVIDENCE_PAGE},
+    },
     person, services,
 };
 
@@ -45,6 +48,17 @@ impl FriendReply for BrowseOutput {
 
     fn fills_more_than_a_part(&self) -> bool {
         self.results.len() > exchange::MAX_PART_RESULTS as usize
+    }
+}
+
+impl FriendReply for EvidenceOutput {
+    fn breaks_limits(&self, _answering: &str) -> bool {
+        !self.parts.is_empty()
+    }
+
+    fn fills_more_than_a_part(&self) -> bool {
+        let most = MAX_EVIDENCE_PAGE as usize;
+        self.records.len() > most || self.opinions.len() > most
     }
 }
 

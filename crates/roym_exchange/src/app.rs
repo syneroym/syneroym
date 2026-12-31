@@ -227,8 +227,9 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
         Err(resp) => return resp,
     };
     let is_wire = api::WIRE_REACHABLE.iter().any(|(name, _)| *name == req.method);
-    let search_params = (req.method == api::COUNTED_APART).then_some(&req.params);
-    if is_wire && let Err(resp) = forwarding::wire_limits(host, search_params, &caller).await {
+    let counted_apart = api::COUNTED_APART.iter().find(|name| **name == req.method).copied();
+    let counted_apart = counted_apart.map(|name| (name, &req.params));
+    if is_wire && let Err(resp) = forwarding::wire_limits(host, counted_apart, &caller).await {
         return resp;
     }
     if let Some(resp) = api::dispatch(host, &req).await {

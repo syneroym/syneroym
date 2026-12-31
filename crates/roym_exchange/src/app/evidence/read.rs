@@ -13,7 +13,7 @@ use syneroym_roym_core::{
     browse::{FRAME_BYTES, MAX_ANSWER_BYTES},
     clock,
     envelope::Response,
-    exchange::FRIEND_PART_BYTES,
+    exchange::{FRIEND_PART_BYTES, OWN_PAGE_FORWARD_BYTES},
     method::{
         Reply,
         exchange::{
@@ -28,7 +28,7 @@ use syneroym_roym_core::{
 
 use super::{
     super::{forwarding, status_cache},
-    opinion_page,
+    forward, opinion_page,
     pairs::{AuthorPairs, Memberships},
     refused_because, removed_at,
     rows::{self, EvidenceRow, ROWS},
@@ -59,6 +59,8 @@ enum TooLarge {
 impl Shape {
     /// A whole answer for one reader.
     pub(in crate::app) const FULL: Self = Self::pages(MAX_ANSWER_BYTES);
+    /// The own page of an answer that also holds friend parts.
+    pub(in crate::app) const BEFORE_FRIENDS: Self = Self::pages(OWN_PAGE_FORWARD_BYTES);
     /// The part that a friend exchange gives.
     pub(in crate::app) const FRIEND_PART: Self = Self {
         cap: FRIEND_PART_BYTES,
@@ -81,13 +83,22 @@ pub(super) async fn evidence_at<H: AppHost>(
     input: EvidenceInput,
     now: u64,
 ) -> Reply<EvidenceOutput> {
+    let started_ms = clock::now_ms();
     check_input(&input)?;
-    let shape = if forwarding::is_passed_on(input.hops, &input.visited) {
-        Shape::FRIEND_PART
-    } else {
-        Shape::FULL
+    if forwarding::is_passed_on(input.hops, &input.visited) {
+        return page(host, &input, now, Shape::FRIEND_PART).await;
+    }
+    // A cursor goes on in the own lists only.
+    let hops = if has_cursor(&input) { 0 } else { input.hops.unwrap_or(0) };
+    let Some(asking) = forwarding::asking(host, hops, input.budget_ms, &input.visited).await?
+    else {
+        return page(host, &input, now, Shape::FULL).await;
     };
-    page(host, &input, now, shape).await
+    forward::with_friends(host, &asking, input, now, started_ms).await
+}
+
+fn has_cursor(input: &EvidenceInput) -> bool {
+    input.cursor.is_some() || input.opinions_cursor.is_some()
 }
 
 fn check_input(input: &EvidenceInput) -> Result<(), Response> {
@@ -95,15 +106,14 @@ fn check_input(input: &EvidenceInput) -> Result<(), Response> {
         return Err(refused_because("subject-required", "subject_did is required"));
     }
     exchange::check_visited(&input.visited)?;
-    let has_cursor = input.cursor.is_some() || input.opinions_cursor.is_some();
-    if has_cursor && !input.visited.is_empty() {
+    if has_cursor(input) && !input.visited.is_empty() {
         return Err(refused_because("cursor-not-allowed", "an exchange passes no cursor on"));
     }
     Ok(())
 }
 
 /// The answer of this exchange's own records and opinions, in the given shape.
-async fn page<H: AppHost>(
+pub(super) async fn page<H: AppHost>(
     host: &H,
     input: &EvidenceInput,
     now: u64,

@@ -429,6 +429,19 @@ fn check_fails_on_req_method_inspection() {
 }
 
 #[test]
+#[should_panic(expected = "req.method used outside allowed method_not_found")]
+fn check_fails_on_another_use_of_the_method_name_beside_a_wire_limit() {
+    let rows = vec![MethodInfo::of::<NoParams, DummyOutput>("profile.ping")];
+    let temp_dir = tempfile::tempdir().unwrap();
+    fs::write(
+        temp_dir.path().join("app.rs"),
+        "let ping = api::COUNTED_APART.contains(&req.method.as_str());",
+    )
+    .unwrap();
+    assert_service_table(PROFILE, &rows, &[], temp_dir.path());
+}
+
+#[test]
 #[should_panic(
     expected = "string literal 'profile.not-in-table' routes to Service { name: \"profile\""
 )]

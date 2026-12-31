@@ -2,6 +2,7 @@
 //! real signatures.
 
 mod backup;
+mod forward;
 mod limits;
 mod opinion_state;
 mod opinions;

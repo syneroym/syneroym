@@ -45,7 +45,8 @@ pub(crate) async fn search<H: AppHost>(host: &H, input: SearchInput) -> Reply<Br
         return browse_ops::browse(host, input.query, PageShape::FULL).await;
     };
     let now = clock::now_secs();
-    if !forwarding::take_caller_forward(host, &asking.caller, now).await {
+    let counter = forwarding::SEARCH_CALLS;
+    if !forwarding::take_caller_forward(host, &asking.caller, counter, now).await {
         let own = browse_ops::browse(host, input.query, PageShape::FULL).await?;
         let answers = forwarding::unanswered(&asking, PartOutcome::RateLimited);
         return Ok(add_friends(host, own, &asking.own_address, answers).await);
