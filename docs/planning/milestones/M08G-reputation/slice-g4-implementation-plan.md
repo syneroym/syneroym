@@ -400,8 +400,9 @@ deal. With some tens of deals its answer can pass 1 MiB. So the form calls
    their deals goes. So many false identities cannot stop a new person from showing a deal. Standing
    cards have a limit of 2 000 in all, and the oldest goes. Count the deals of each signer with
    `aggregate` of the data layer. Do not read all rows for it: 2 000 rows with their views can be about
-   22 MB (computed, not measured). One limit stays: about 2 000 false identities with one deal each can
-   still push out the older deal of a person who showed two.
+   22 MB (computed, not measured). One limit stays: about 2 000 false identities with one deal each,
+   shown after a person's deals, push out all of them, also a single one. The person can show a deal
+   again.
 
 This is a private copy on the reader's node, so the rule of `RP-40` for an exchange ("never remove old
 records to make room") does not apply here.
@@ -821,7 +822,8 @@ Change docs, each fact only in the doc that owns it:
   No `RP-*` row may have an empty test cell.
 - **VX**: `VX-12`, `VX-38`, `VX-41`, `VX-51`, `VX-55`. It stays `draft`. For `VX-12`, say that a signed
   failure is shown for published evidence only. The two other sources show the writer's progress
-  report, which names nobody.
+  report, which names nobody. Under "Known limit: fake identities", add the exception of D-G4-7: the
+  reader's own checked record also stops the warning.
 - **EM**: the deviation about the shared permit, and the mark on the one about removed signers.
 - **OB** and **AG**: no text changes, unless a statement there is now false. Check `OB-27` and open
   question 14.
