@@ -12,7 +12,8 @@ export interface RecordedCall {
 /// it, and returns every call it got. A handler that returns an `RpcError`
 /// answers with that error; one that returns another `Error` answers with
 /// an invalid-input error carrying its message. A method with no handler
-/// throws, so a screen that calls something unexpected fails the test.
+/// throws, so a screen that calls something unexpected fails the test. A
+/// handler may return a promise, to hold the answer back.
 export function stubRpc(handlers: Record<string, Handler>): RecordedCall[] {
   const calls: RecordedCall[] = [];
   vi.stubGlobal(
@@ -22,7 +23,7 @@ export function stubRpc(handlers: Record<string, Handler>): RecordedCall[] {
       calls.push(body);
       const handler = handlers[body.method];
       if (!handler) throw new Error(`unexpected method ${body.method}`);
-      const out = handler(body.params);
+      const out = await handler(body.params);
       if (out instanceof RpcError) {
         const { code, message, data } = out;
         return { ok: true, json: async () => ({ error: { code, message, data } }) };

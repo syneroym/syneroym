@@ -144,6 +144,7 @@ describe("the outcome part of a deal", () => {
       },
     });
     const part = outcomeSlot({ ...INPUT, agreement: "no-home", homeExchange: undefined });
+    document.body.appendChild(part);
     q(part, "button.opinion-open").click();
     await vi.waitFor(() => expect(part.querySelector(".opinion-part")).not.toBeNull());
     expect(part.querySelector("h4")).toBeNull();
@@ -161,6 +162,7 @@ describe("the outcome part of a deal", () => {
     const asked = calls.length;
 
     const again = outcomeSlot(INPUT);
+    document.body.appendChild(again);
     await vi.waitFor(() => expect(again.querySelector(".evidence-record")).not.toBeNull());
 
     expect(calls).toHaveLength(asked);
@@ -511,6 +513,45 @@ describe("a removed record of the other person on the newest pages", () => {
 
     button(part, "look-further").click();
     await vi.waitFor(() => expect(part.querySelector(".evidence-record")).not.toBeNull());
+  });
+});
+
+/// A chat thread is drawn again while an older drawing still waits for the node.
+/// The older one is thrown away, but the deal panel in it still loads.
+describe("a drawing of the thread that was thrown away", () => {
+  const settle = async () => {
+    await vi.dynamicImportSettled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  it("does not leave the part on the page reading for ever", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    stub({ handlers: { "transaction.drive": () => held } });
+    const shown = outcomeSlot(INPUT);
+    document.body.appendChild(shown);
+    button(shown, "open").click();
+    await settle();
+    expect(shown.querySelector(".outcome-reading")).not.toBeNull();
+
+    outcomeSlot(INPUT);
+    await settle();
+    release();
+
+    await vi.waitFor(() => expect(shown.querySelector(".outcome-actions")).not.toBeNull());
+    expect(shown.querySelector(".outcome-reading")).toBeNull();
+  });
+
+  it("does not take away a form that the person is typing in", async () => {
+    stub();
+    const shown = await opened();
+    button(shown, "publish").click();
+    const form = q(shown, ".outcome-publish-form");
+
+    outcomeSlot(INPUT);
+    await settle();
+
+    expect(shown.querySelector(".outcome-publish-form")).toBe(form);
   });
 });
 
