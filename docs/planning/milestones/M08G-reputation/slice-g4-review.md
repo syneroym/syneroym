@@ -320,3 +320,134 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 ### Notes, no item
 
 - **The text of the first-contact limit.** The Safety screen says "How many strangers may start a conversation with you". The code counts the chats of each sender alone. This is on `main` and is not part of G4.
+
+## Plan review round 2 — Claude Sonnet 5.6 (Claude Code), 2026-12-31
+
+The same plan version as round 1 (`13ae7352`). Round 1 ran on the same tool as the plan author. This round runs on a different tool, so the rule in [session-strategy.md](../../session-strategy.md) is now met.
+
+**Counts:** 0 blocker, 1 major (P20), 7 minor (P21 to P27) new. The 19 items of round 1 hold. **27 open** (0 blocker, 5 major, 22 minor).
+
+### Check of round 1
+
+I tested each item again against the plan and the code. All of them hold. Three details to add:
+
+- **P1** is also true for `exchange.read-counterparty-sets`, as its fix already says.
+- **P18:** story 95 makes each exchange a friend of the other. So story 96 can show an empty box for Alice's exchange. It still cannot show a friend's record, so the finding stands.
+- Round 1 said that only one deviation (P9) and two living docs (P19) are missing. There is one more of each: P26 and P25.
+
+### What was checked and found correct (new in this round)
+
+- **A shown card is filed without opening the chat.** Each incoming message makes an event, and the drive syncs that chat ([drive.rs:149](../../../../crates/roym_transaction/src/app/drive.rs#L149)).
+- **`transaction.shown-records` stays under 1 MiB.** A checked view of a deal with 16 commitments is 10 942 bytes, so 50 are about 550 KB. I measured this with the test fixtures.
+- **The trust warning uses the right label.** A membership label has the state `valid` only when an authority that the reader trusts gave it.
+- **The Hub has the times** for the "final within 10 minutes" signal: each record of a view carries `issued_at_secs`.
+- **The behaviour-change audit** (plan section 4) holds. `roymctl` calls none of the changed methods, and shown cards cannot fill the chat's limit of 2 000 cards in normal use.
+- **S2 builds before S3.** Until S3 adds its branch, `file_own_card` files an own shown card with a plain view of its payload ([app.rs:557](../../../../crates/roym_transaction/src/app.rs#L557)).
+
+### Owner questions: reviewer view
+
+No change from round 1.
+
+### Findings
+
+#### P20 — major — The lines about how a deal formed reach only one of the four places that show a deal
+
+*Where:* D-G4-6, D-G4-8, B5, S6, T11. Code: [answer_card.ts:25](../../../../crates/roym_web/ui/src/contacts/answer_card.ts#L25), [opinion_card.ts:136](../../../../crates/roym_web/ui/src/reputation/opinion_card.ts#L136).
+
+*Problem.* D-G4-8 adds the lines ("how the deal formed", "final soon after forming", "a demand was signed") to the record card. The view shows deals in four places:
+
+- **What they show:** D-G4-6 draws the shown deals with `commitmentEl`, not with the record card.
+- **Your contacts:** `renderAskPanel` moves "with no change of its own". It draws the contact's deals with `answerCard`, which shows the date and the commitments, and a line when there is no progress report.
+- **Published at:** the record card. This is the only place with the lines.
+- **Opinions:** `opinionCard` shows the membership label, the dates, the rating and the text. It shows no line about the deal.
+
+`RP-31` says that **each** deal in the view shows its `formed_as` and the weak signals.
+
+*Failure case.* A farm of fake identities writes five-star opinions about its own as-listed-instant deals and publishes no evidence record. The view shows the ratings and no weak signal. Or a contact's deal that was formed as listed shows no line in the second column.
+
+*Fix.* Write one function in `record_words.ts` that gives these lines from a checked view. Use it in the record card, the shown deals, `answerCard` and `opinionCard`. Change "moved here with no change of its own". The count of "many deals in one day" takes the deals of opinions too, and counts each agreement once. T11 and T13 test each of the four places.
+
+*Status:* Open
+
+#### P21 — minor — A read tells each exchange whom the reader looks up, and nothing says so
+
+*Where:* D-G4-6, D-G4-11, D-G4-14, D-G4-15; "How this is shown to an end user".
+
+*Problem.* The reader's node sends the subject's DID to each exchange that the view reads. The exchange knows who calls, because it forwards only for a verified caller. With `hops: 1`, each friend learns the subject too; it sees the asking exchange as the caller. The view reads up to 4 exchanges when the person opens it. For a bid, `foundAt` can be the exchange that the bidder chose (P13), so the bidder learns who looks at them. **Read there** calls any DID that an exchange names as a friend. Neither [ADR-0032](../../../decisions/0032-disclosure-of-deal-evidence.md) nor the RP doc says what a read shows. The Hub does warn before a contact question ("Each contact sees that you asked").
+
+*Failure case.* A person opens the view to check somebody before they trust them. That person runs the exchange in the bid, and sees the lookup.
+
+*Fix.* Add one line in the view: "Each exchange read here can see that you looked up this person." Read an exchange that the subject chose only after a tap. Add the fact to the known limits of the RP doc.
+
+*Status:* Open
+
+#### P22 — minor — The sender cannot see what they showed, and cannot take it back
+
+*Where:* D-G4-4, D-G4-5, T6, S10; Q4, Q6.
+
+*Problem.* The sender's node keeps no row. The card row of an own card holds only its summary, so the chat says that a deal was shown and not which one. A shown deal names a third person (Q6), and the sender cannot check later whom they named. Deleting the message does not remove the record on the other side: the row there goes only after 90 days. Nothing says this.
+
+*Failure case.* Asha shows two deals to two people. Later she cannot tell which one she sent to whom. She deletes a card in a chat and believes that the other person no longer has it.
+
+*Fix.* Keep in the card summary of an own card the agreement id (for a deal) or the numbers (for a standing card), and draw them. Add to the text before sending: "They keep this for 90 days. Deleting the message does not remove it." Test the summary and the text.
+
+*Status:* Open
+
+#### P23 — minor — A friend part has no closed-group check, and does not say so
+
+*Where:* D-G4-7, D-G4-15.
+
+*Problem.* The label is computed for the exchanges that are read directly. A friend part gets no `read-counterparty-sets` call. D-G4-7 says that a missing label must not be read as a good sign, but the friend box has no line for this.
+
+*Failure case.* A closed group publishes its records at a friend exchange. They appear with no label, which looks clean.
+
+*Fix.* In each friend box, say: "These records were not checked for a closed group." Or make the call at the friend, and count it in the limits. I recommend the line. Add it to T23.
+
+*Status:* Open
+
+#### P24 — minor — The cap of the own page and T17 cannot both hold
+
+*Where:* D-G4-12, table; T17. Code: [read.rs:111](../../../../crates/roym_exchange/src/app/evidence/read.rs#L111), [:136](../../../../crates/roym_exchange/src/app/evidence/read.rs#L136).
+
+*Problem.* The table gives the own page before friends 352 KiB, and says that the first item of each list always goes in. One opinion item can hold the opinion, its first version and the response, each a signed record with a payload of up to 64 KiB, and membership data of up to 96 KiB. So the two first items can pass 352 KiB. T17 asks that the own page keeps its cap also with a large first item of each list.
+
+*Failure case.* The builder writes T17 with the largest items, and it fails. The builder then changes the test, or skips a first item and breaks "a reader can always go on".
+
+*Fix.* Say which rule wins. By the limits, the two first items can reach about 500 KiB (computed, not measured). With 4 parts of 96 KiB the answer stays under 1 MiB, but with little room. Write that bound in the table, and let T17 test the whole answer with the largest items, escaping included.
+
+*Status:* Open
+
+#### P25 — minor — One more living doc line becomes false
+
+*Where:* section 9. Doc: [roym-integrated-experience-spec.md:927](../../../roym-integrated-experience-spec.md#L927).
+
+*Problem.* The section "Asking your contacts about a person" says that the button is **Ask my contacts about this person**, under the line about opinions. D-G4-6 replaces it with the view. Section 9 lists other lines of this file (506, 839, 1000, 540), but not this one.
+
+*Fix.* Add lines 927 to 930 to section 9.
+
+*Status:* Open
+
+#### P26 — minor — The missing cursor is a deviation that the plan does not list
+
+*Where:* section 2.3; D-G4-12. Doc: [change.md:504](../../changes/roym-reputation/change.md#L504).
+
+*Problem.* The design of the RP doc says that the Hub offers a direct read at the friend "with a cursor". D-G4-12 gives no cursor: a direct read starts at the first page. The plan has a backlog row for this, but 2.3 has no deviation.
+
+*Fix.* Add the row to 2.3, and write it in "Deviations" of the RP doc.
+
+*Status:* Open
+
+#### P27 — minor — The claim about VX-12 is wider than what two of the columns can show
+
+*Where:* section 3.1, row `VX-12, VX-55`; D-G4-4, rule 2. Code: [proof.rs:93](../../../../crates/roym_core/src/reputation/proof.rs#L93).
+
+*Problem.* The plan says that the view shows which party failed each commitment. A shown deal and a contact's deal carry no `commitment-failure` record (D-G4-4, rule 2, and the G3 check). The code says that a progress report alone names nobody, because it is only the writer's word. So the first two columns can show "failed" under the giver, as the report says it, and no signed proof of who failed. Only published evidence has that. No test is named for the claim.
+
+*Fix.* In the VX close-out, say that signed attribution is shown for published evidence only, and that the other two columns show the progress report. Name the test.
+
+*Status:* Open
+
+### Notes, no item
+
+- **T9 and the file size.** `contract.rs` in `method_contract` has 775 of 800 lines. Put the new shapes in another file.
+- **The count in the third column.** `RP-27` counts distinct counterparties for each source. D-G4-6 names the number only for "What they show". Say what the third column counts, over which loaded pages.
