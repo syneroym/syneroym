@@ -146,6 +146,9 @@ pub(crate) fn strip_volatile(val: &mut Value) {
             map.remove("retry_after_secs");
             map.remove("age_secs");
             map.remove("last_ok_secs");
+            // When a catalog entry was last published, read from the
+            // wall clock of the build that published it.
+            map.remove("last_published_at_secs");
             // A membership verdict's own "as of" clock read:
             // `membership.status`/`exchange.search`/`exchange.
             // memberships` all stamp it with `clock::now_secs()` at

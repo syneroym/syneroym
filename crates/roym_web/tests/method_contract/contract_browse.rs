@@ -14,7 +14,7 @@ use super::{
         both_rpc, enrol_signing, env, full_offering_params, resign_bundle, set_and_get,
         want_params, wire_invoke_as,
     },
-    helpers::{Harness, did_for_service, harness},
+    helpers::{Harness, did_for_service, harness, stripped},
     image_fixtures::{jpeg, named, offering_with_images, uploaded},
 };
 
@@ -24,7 +24,8 @@ async fn browse(h: &Harness, query: Value) -> (Value, Value) {
 
 async fn browse_ok(h: &Harness, query: Value) -> Value {
     let (wasm, native) = browse(h, query).await;
-    assert_eq!(wasm, native, "shop.browse parity");
+    // Each build stamps the answer with the time of its own call.
+    assert_eq!(stripped(&wasm), stripped(&native), "shop.browse parity");
     assert!(wasm["result"].is_object(), "shop.browse: {wasm}");
     wasm["result"].clone()
 }
@@ -129,7 +130,8 @@ async fn shop_browse_refuses_each_bad_field() {
         (json!({ "price": { "currency": "ZZZ" } }), "price"),
     ] {
         let (wasm, native) = browse(&h, query).await;
-        assert_eq!(wasm, native, "shop.browse parity");
+        // Each build stamps the answer with the time of its own call.
+        assert_eq!(stripped(&wasm), stripped(&native), "shop.browse parity");
         assert_eq!(wasm["error"]["data"]["code"], "browse-query", "{wasm}");
         assert_eq!(wasm["error"]["data"]["field"], field, "{wasm}");
         assert_eq!(wasm["error"]["code"], -32602, "{wasm}");
