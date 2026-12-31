@@ -19,6 +19,7 @@ demo:
   - crates/substrate/tests/e2e/demo/92-roym-cross-synorg.spec.ts
   - crates/substrate/tests/e2e/demo/95-roym-friend-exchange.spec.ts
   - crates/substrate/tests/e2e/demo/96-roym-evidence.spec.ts
+  - crates/substrate/tests/e2e/demo/97-roym-contacts.spec.ts
   - none: the revocation change adds a new option on `roymctl identity revoke-key`; no screen or demo story changes.
   - none: no screen, command or working path a viewer can see changes (the mailbox signs a receipt that no screen shows).
 ---
@@ -699,7 +700,7 @@ EEP redemption demands and reissue requests use the [service mailbox](../service
 
 - **Legal review.** Closed by the owner on 2026-10-26: Roym builds transfer and keeps faithful records. Whether EEPs count as payment instruments or as "virtual digital assets" for tax in a country is for participants and operators to judge, not a gate on the build.
 - **How far source 1 goes in v1.** Recommendation: distinct counterparties, time active, and counts labelled "stated by the participant". Signed counts, receipt sequence numbers and random sampling (from the reputation design note) later. The reputation module document decides.
-- **Asking contacts.** How the asker hides which party it is interested in.
+- **Asking contacts.** How the asker hides which party it is interested in. Answered by the [reputation change](../roym-reputation/change.md) (D-RP-10): the question holds a salted hash of the party, with a new salt for each contact. This protects against an honest contact's node only, not against changed software.
 - **A refused EEP in a bundle.** One payment commitment per EEP, which lapses when its EEP is refused, or one payment for the bundle with a rule for refunds. The obligation change document decides.
 - **Bids on one want.** Whether a want shows bidders how many bids it has, and whether a wanter can close a want without answering each bid. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), questions 5 and 6): a want shows no bid count, and closing a want is one action that declines every open bid with `want-closed`.
 - **First values to tune.** Starting points: standing cache 15 minutes; default EEP expiry 12 months; redemption notice at most 7 days (the mailbox's longest time-to-live); aggregates over at least 10 participants; opinion writing window 14 days and resolution window 7 days. The friend timeout is replaced by a time budget in each request, and the cap per friend is 10. Decided by the owner on 2026-12-16 ([exchange and membership](../roym-exchange-membership/change.md), questions 8 and 17). The evidence size cap is measured, not guessed (see [Notes for the module documents](#notes-for-the-module-documents)).

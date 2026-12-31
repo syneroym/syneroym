@@ -820,6 +820,8 @@ Each row is a rule of the overview or a sibling document that this design change
 - **The Hub lists every contact that can be asked, and lets a person tick 20.** The plan's text could also mean a list of 20.
 - **`transaction` reads the answer of `exchange.read-opinion-state` with its own small type.** The shared type made the component much larger.
 - **Story 97 uses a deal with no exchange,** so it needs no exchange setup, and the kept opinion is the one that goes. It sets the contact names with one call, because the Contacts screen has no name field.
+- **The Hub asks from under the line about opinions,** at the three places where a person can agree to a deal (a quote, an as-listed offer and a bid). The three-source view does not exist yet (owner, 2026-12-30). So a person cannot ask before they send an offer.
+- **A card whose send failed with no clear answer has no message id,** so the node cannot take it back when the question expires. It can still arrive later. The asker's node goes by the time of signing.
 
 ## Close-out
 

@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c and G2 are done. No later slice has started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c, G2 and G3 are done. G4 has not started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -155,7 +155,7 @@ Change docs: roym-reputation, roym-value-exchange, roym-extensions, roym-multili
 
 Change docs: roym-reputation, roym-value-exchange.
 
-**G3 result (2026-12-30):** a person asks their contacts about the other party of an offer, and each contact chooses what to show: deals of their own, and their own opinions that are public or belong to a deal with no home exchange. The asker's node checks every record. `RP-23`, `RP-24`, `RP-25` and `RP-36` are met, and `RP-21` now shows a kept opinion. The limit of `transaction` went to 4 400 000 bytes (owner). Nobody can ask before they send an offer; that is for G4. Demo: story 97.
+**G3 result (2026-12-30):** a person asks their contacts about the other party of an offer, and each contact chooses what to show: deals of their own, and their own opinions that are public or belong to a deal with no home exchange. The asker's node checks every record. `RP-23`, `RP-24`, `RP-25` and `RP-36` are met. So are `RP-21`, `VX-42` and `VX-53`, because a kept opinion can now be shown. Done in [PR #471](https://github.com/syneroym/syneroym/pull/471). The limit of `transaction` went to 4 400 000 bytes (owner). Nobody can ask before they send an offer; that is for G4. Demo: story 97.
 
 ### G4: Three-source view, forwarded reads and close-out (L, two PRs)
 

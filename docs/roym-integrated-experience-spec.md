@@ -502,8 +502,8 @@ one.
 | `fulfilment-receipt` | Both | Both parties agreed the work was done | Quality, or that no dispute follows |
 | `commitment-failure` | The hold owner (the giver of a seat commitment, or the receiver of an `eep-return`) | This node could not keep the reservation or EEP claim it took for one commitment (`reservation-lost` or `eep-claimed`) | That the signer is at fault, or that the resource was given to anyone in particular |
 | `eep` | The issuer's Obligation service | One EEP version with its face value, currency, expiry, holder and transferable flag | That the issuer will perform, or that its offering can cover the face value |
-| `reputation-question` | The person who asks | A person asks a contact about another person. The card names that person only by a salted hash |
-| `reputation-answer` | The contact who answers | One deal, or one opinion, that the contact chose to show. The thread shows only which part it is |
+| `reputation-question` | The person who asks | This person asked this contact, in this conversation, about somebody named only by a salted hash, until a stated time | Who the question is about, to a reader who cannot match the hash, or that the two ever had a deal |
+| `reputation-answer` | The contact who answers | The contact chose to show one deal, or one opinion, for this question. The deal inside is proved by the receipts of both parties | That the contact showed every deal, or that an exchange published the opinion. Only the contact's own node checks that |
 | `eep-acknowledgement` | The holder | The holder saw a named EEP version, decline or acknowledgement at a stated time | That the holder intends to redeem it |
 | `eep-demand` | The holder | The holder asked an issuer to redeem a named live version against a named offering version, with a redemption notice | That the issuer will answer or redeem it |
 | `eep-decline` | The issuer's Obligation service or the person | The issuer declined a named demand, with a coded reason or an optional person reason | Why the issuer declined beyond what it wrote |
@@ -835,6 +835,8 @@ The first release has **thirteen card types**, and no others:
 | `step` | The party the extension's manifest allows | One work step of an extension for one commitment of a formed agreement, for example that the giver started the work |
 | `commitment-failure` | The hold owner (giver for a seat, receiver for an `eep-return`) | The hold owner's node could not keep the reservation or claim it took for that commitment, so that part of the deal cannot go ahead. The writer marks the commitment failed and cancels the open ones |
 | `eep` | The issuer's Obligation service | One earnest effort promise version, sent in the conversation of the agreement that made it: the standard sentence, the face value, the expiry, the version and the cause |
+| `reputation-question` | The person who asks | A question to one contact about another person, in their direct chat. It names that person only by a salted hash |
+| `reputation-answer` | The contact who answers | One part of an answer, in the same chat: one deal, or one opinion, that the contact chose to show. The thread shows only which part it is |
 
 ### Where opinions about a deal go
 
@@ -934,7 +936,7 @@ person: **Ask my contacts about this person**, under the line about opinions.
 - **No answer.** The Hub says "No answer yet. This says nothing about the
   person.", and after 3 days "No answer. This says nothing about the person."
   It looks the same when the contact has no deal, switched answers off, chose to
-  send nothing, or does not have the person as a contact.
+  send nothing, or does not have the asker in their own contacts.
 - **The contact.** When the contact's own node finds a deal with that person, a
   notice at the top of **Messages** says who asks and about whom. Nothing is
   sent by itself. The contact chooses deals, and their own opinions, or sends
