@@ -1038,6 +1038,10 @@ These two come from the owner's answers to the F5 plan's questions on 2026-12-24
 
 - **EM-28: an as-listed quote with no home exchange is no longer accepted by itself when the enquiry has `found_at`.** Which quotes name a home exchange does not change. The buyer can still accept such a quote by hand. Without this, a deal could form that nobody can publish anything about, although the buyer found the offering at an exchange.
 
+**Decided for M08G slice G4, not built yet (owner, 2026-12-31).**
+
+- **EM-15: the exchange's own removals do not cover evidence and opinions that a friend sends.** For intents, the exchange's hide also covers what its friends send. That does not change. A friend's part of an evidence read is passed on as it came, also when this exchange removed the signer. The part names its source, and the friend's totals would not fit its records any more.
+
 ## Close-out
 
 Before merge, update the living docs so they describe the result. Then set `status: done` and fill in `living-docs-touched` and `demo`. Expected changes:

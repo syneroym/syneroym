@@ -157,12 +157,14 @@ Change docs: roym-reputation, roym-value-exchange.
 
 **G3 result (2026-12-30):** a person asks their contacts about the other party of an offer, and each contact chooses what to show: deals of their own, and their own opinions that are public or belong to a deal with no home exchange. The asker's node checks every record. `RP-23`, `RP-24`, `RP-25` and `RP-36` are met. So are `RP-21`, `VX-42` and `VX-53`, because a kept opinion can now be shown. Done in [PR #471](https://github.com/syneroym/syneroym/pull/471). The limit of `transaction` went to 4 400 000 bytes (owner). Nobody can ask before they send an offer; that is for G4. Demo: story 97.
 
-### G4: Three-source view, forwarded reads and close-out (L, two PRs)
+### G4: Three-source view, forwarded reads and close-out (L, one PR)
+
+The owner chose one PR on 2026-12-31. Part 1 gets a code review and its fixes on the branch before part 2 starts, and part 2 is built in a new session.
 
 Part 1:
 
 - The standing card.
-- A person sends their own records and standing card in chat, from the deal list. A reader can check what they receive.
+- A person sends their own records and standing card in the direct chat. A reader can check what they receive.
 - The three-source view and the reader's labels (closed group, fake identities, weak signals).
 
 Part 2:
