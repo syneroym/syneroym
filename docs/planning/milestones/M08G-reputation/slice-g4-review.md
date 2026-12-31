@@ -471,3 +471,82 @@ The plan fix applied these in `04735aa7`.
   - Q7: extend stories 96 and 97. Story 96 changes so that a friend's record can appear (P18).
   - Q8: use the G3 function, and change the words of `RP-2`.
 - **P9.** The owner agrees with option (a): a friend's part is passed on as it came. The plan fix writes the difference from `EM-15` in the EM doc and from `RP-40` in the RP doc, and adds both rows to section 2.3.
+
+## Plan review round 3 — Claude Sonnet 5.6 (Claude Code), 2026-12-31
+
+Plan reviewed: the version of `04735aa7`, the fix of rounds 1 and 2.
+
+**Summary:** P1 to P27 are confirmed fixed. 2 new items: 0 blocker, 0 major, 2 minor (P28, P29). **2 open.**
+
+### Check of rounds 1 and 2
+
+I read the fixed plan against each item. Where a fix depends on the code, I checked the code of `main`. I ran no test.
+
+| Id | Result |
+| --- | --- |
+| P1 | Confirmed: `ask` makes one try. The new test `T25` has a fault of its own, see P28. |
+| P2 | Confirmed. D-G4-6 lists every place, with the chat, the enquiry, the want and the deal panel. |
+| P3 | Confirmed. A contact's opinion stops the warning, and T11 tests it. |
+| P4 | Confirmed. No card is refused for a full store. See the notes. |
+| P5 | Confirmed. The newest record goes in first, and an opinion can lose the text of its first version. |
+| P6 | Confirmed. The response goes first and the membership data last. |
+| P7 | Confirmed. The rule of search, and `visited` with a cursor is refused. |
+| P8 | Confirmed. No totals when the outcome is not `ok`. |
+| P9 | Confirmed. The owner's answer is in the plan, the RP doc and the EM doc. |
+| P10 | Confirmed. The line has no number. |
+| P11 | Confirmed. A callback, and the contact's opinions stay with the contact. |
+| P12 | Confirmed. |
+| P13 | Confirmed. In the Hub, each `foundAt` of the table comes from the reader's own search or enquiry. |
+| P14 | Confirmed. |
+| P15 | Confirmed. `too-many-currencies`. |
+| P16 | Confirmed. `transaction.showable-deals`. |
+| P17 | Confirmed. One box for each friend. |
+| P18 | Confirmed. The two helpers that S18 moves are in story 95. |
+| P19 | Confirmed. |
+| P20 | Confirmed. One function for four cards. A checked opinion already has the deal's view, so no node change is needed. |
+| P21 | Confirmed. |
+| P22 | Confirmed. |
+| P23 | Confirmed. |
+| P24 | Confirmed. The first item wins over the cap, and T17 fits this. |
+| P25 | Confirmed. |
+| P26 | Confirmed. |
+| P27 | Confirmed. The named test exists. |
+
+### What else was checked in the new text
+
+- Every file and line link of the plan exists, and every line link points at the named code. The living-doc lines of section 9 point at the named text.
+- `max_hops` is at most 1 (`MAX_HOPS`), so a friend cannot pass an evidence read further.
+- `obligation.outstanding` is not a wire method, so the sibling call of `transaction` is not a new admission rule. T15 runs it on a real node.
+- Demo stories 96 and 97 share their nodes and run one after the other. The new exchange list of Alice does not break a later step: none of them searches.
+
+### Findings
+
+#### P28 — minor — T25 cannot work as it is written
+
+*Where:* T25; D-G4-14; exit criterion 11. Code: [test_proxies.rs:111](../../../../crates/roym_web/tests/dual_build_parity/test_proxies.rs#L111), [capabilities_proxy.rs:148](../../../../crates/sandbox_wasm/src/host_capabilities/capabilities_proxy.rs#L148), [router.rs:462](../../../../crates/router/src/proxy/router.rs#L462).
+
+*Problem.* The parity tests do not use the router. Their two test proxies answer the slow friend themselves. They do not read the timeout of the request, and they never try again. For a single call, the host only puts the timeout into the request. It does not enforce it, as it does for `call-all`. So the call waits 30 seconds, and there is no retry policy to run with.
+
+*Failure case.* The builder writes T25 as said. The answer does not come in 5 seconds. The builder removes the test, and exit criterion 11 has no proof.
+
+*Fix.* Make both test proxies stop at `request.timeout` and answer `ProxyError::Timeout`. Then the test shows that one wait of 2 400 ms ends in `source-unreachable`. "One try" is proved by the check of the call options, because the router tries again only for a call that is idempotent or has a key. Remove the words "with the router's default retry policy".
+
+*Status:* Open
+
+#### P29 — minor — The plan does not say which time budget the reader sends
+
+*Where:* D-G4-14. Code: [gather.rs:33](../../../../crates/roym_federated_query/src/gather.rs#L33), [forward_search.rs:108](../../../../crates/roym_exchange/src/app/forward_search.rs#L108).
+
+*Problem.* The plan sets the timeout of `ask` to 2 400 ms. It does not say that `read-evidence` puts `budget_ms` into the call. Without it, the asked exchange uses `BASE_MS`, 1 700 ms. Its friends then get at most 1 000 ms. Search sends `budget_ms = find_budget_ms(hops)`, and the EM doc has this as the rule for the client.
+
+*Failure case.* A friend that needs 1 200 ms is `timed-out` in every view, although the reader waits long enough for it. No test of the plan shows this.
+
+*Fix.* In D-G4-14: with `hops: 1`, `read-evidence` sends `budget_ms: 2400`. Add it to the check of the call in T25.
+
+*Status:* Open
+
+### Notes, no item
+
+- **A full store, the cost.** Rule 4 of D-G4-4 needs a count for each signer. The plan does not say how to get it. `aggregate` of the data layer can count by signer. A read of all 2 000 rows with their views can be about 22 MB (computed, not measured).
+- **A full store, what stays.** About 2 000 false identities with one deal each still hurt an honest person: with a second shown deal, that person is the signer with the most, so their first one goes. This needs many more identities than the case of P4.
+- **D-G4-15 wording.** It says that "the two warnings" read the friend parts. Only the trust warning does. The next sentences say so for the closed group.
