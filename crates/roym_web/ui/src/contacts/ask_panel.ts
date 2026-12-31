@@ -52,6 +52,11 @@ interface Panel {
   limit: HTMLElement;
   results: HTMLElement;
   failure: HTMLElement;
+  /// Reads the contacts and the answers again after a failed read.
+  retry: HTMLButtonElement;
+  list: HTMLElement;
+  /// Whether the contacts were read.
+  listed: boolean;
   reads: number;
   onRead?: (shown: ContactsShown) => void;
 }
@@ -175,6 +180,12 @@ async function readAnswers(question: AskedQuestion): Promise<[string, ContactAns
   }
 }
 
+function failed(panel: Panel, err: unknown): void {
+  panel.failure.textContent = contactErrText(err);
+  panel.retry.hidden = false;
+  report(panel, "failed");
+}
+
 /// Reads the questions and their answers again. A read that a newer one has
 /// passed draws nothing.
 async function refresh(panel: Panel): Promise<void> {
@@ -189,12 +200,14 @@ async function refresh(panel: Panel): Promise<void> {
     if (mine !== panel.reads) return;
     panel.asked = out.questions;
     panel.answers = new Map(read);
-    panel.failure.textContent = "";
+    if (panel.listed) {
+      panel.failure.textContent = "";
+      panel.retry.hidden = true;
+    }
     report(panel, "read");
   } catch (err) {
     if (mine !== panel.reads) return;
-    panel.failure.textContent = contactErrText(err);
-    report(panel, "failed");
+    failed(panel, err);
   }
   drawRows(panel);
   drawResults(panel);
@@ -241,7 +254,8 @@ function contactRow(panel: Panel, contact: ContactRow): HTMLElement {
 }
 
 /// The contacts that can get a question, favourites first and then by name.
-async function readContacts(panel: Panel, list: HTMLElement): Promise<void> {
+async function readContacts(panel: Panel): Promise<void> {
+  const { list } = panel;
   const all = await call<ContactRow[]>("contacts.list", {});
   for (const c of all) {
     if (c.display_name) panel.names.set(c.person_did, c.display_name);
@@ -250,8 +264,26 @@ async function readContacts(panel: Panel, list: HTMLElement): Promise<void> {
   const sorted = sortByName(askable, (c) => c.display_name ?? "", formatLocale()).sort(
     (a, b) => Number(b.favourite) - Number(a.favourite),
   );
+  panel.rows = [];
   list.replaceChildren(...sorted.map((c) => contactRow(panel, c)));
   if (sorted.length === 0) list.appendChild(text("p", t("contact-ask-no-contacts")));
+  panel.listed = true;
+}
+
+/// The first read of the panel, and the read that the person asks for after a
+/// failed one.
+async function load(panel: Panel): Promise<void> {
+  panel.retry.hidden = true;
+  panel.failure.textContent = "";
+  if (!panel.listed) panel.list.replaceChildren(text("p", t("contact-ask-reading")));
+  try {
+    await readContacts(panel);
+  } catch (err) {
+    panel.list.replaceChildren();
+    failed(panel, err);
+    return;
+  }
+  await refresh(panel);
 }
 
 function newPanel(subject: string): Panel {
@@ -266,6 +298,11 @@ function newPanel(subject: string): Panel {
   limit.hidden = true;
   let picked = picks.get(subject);
   if (!picked) picks.set(subject, (picked = new Set()));
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "button ask-retry";
+  retry.textContent = t("messages-retry-button");
+  retry.hidden = true;
   return {
     subject,
     names: new Map(),
@@ -280,6 +317,9 @@ function newPanel(subject: string): Panel {
     limit,
     results: document.createElement("div"),
     failure: text("p", "", "error-text"),
+    retry,
+    list: document.createElement("div"),
+    listed: false,
     reads: 0,
   };
 }
@@ -299,24 +339,18 @@ export function renderAskPanel(
 ): void {
   const panel = newPanel(subject);
   panel.onRead = onRead;
-  const list = document.createElement("div");
-  list.appendChild(text("p", t("contact-ask-reading")));
   panel.send.onclick = () => void ask(panel);
+  panel.retry.onclick = () => void load(panel);
   panel.root.append(
     text("p", t("contact-ask-warning"), "ask-warning"),
-    list,
+    panel.list,
     panel.limit,
     panel.send,
     panel.failure,
+    panel.retry,
     panel.results,
   );
   host.replaceChildren(panel.root);
   follow(panel);
-  readContacts(panel, list)
-    .then(() => refresh(panel))
-    .catch((err: unknown) => {
-      list.replaceChildren();
-      panel.failure.textContent = contactErrText(err);
-      report(panel, "failed");
-    });
+  void load(panel);
 }

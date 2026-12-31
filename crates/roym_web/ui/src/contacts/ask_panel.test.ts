@@ -269,3 +269,36 @@ describe("a new card", () => {
     events._resetForTest();
   });
 });
+
+describe("a read of the panel that failed", () => {
+  const failure = () => new RpcError(-32602, "source-unreachable", "Other");
+
+  function drawn(extra: Record<string, Handler>) {
+    node([contact(BOB, "Bob")], extra);
+    const host = document.body.appendChild(document.createElement("div"));
+    renderAskPanel(host, SUBJECT);
+    return host;
+  }
+
+  const retryOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>(".ask-retry")!;
+
+  it.each(["contacts.list", "transaction.asked-contacts"])(
+    "reads again on request after %s failed",
+    async (method) => {
+      let failing = true;
+      const answer = { "contacts.list": [contact(BOB, "Bob")], "transaction.asked-contacts": { questions: [] } };
+      const host = drawn({
+        [method]: () => (failing ? failure() : answer[method as keyof typeof answer]),
+      });
+      await vi.waitFor(() => expect(retryOf(host).hidden).toBe(false));
+
+      failing = false;
+      retryOf(host).click();
+
+      await vi.waitFor(() => expect(host.querySelector(".ask-contact-name")).not.toBeNull());
+      await vi.waitFor(() => expect(retryOf(host).hidden).toBe(true));
+      expect(host.querySelector(".error-text")!.textContent).toBe("");
+      expect(host.querySelectorAll(".ask-contact")).toHaveLength(1);
+    },
+  );
+});

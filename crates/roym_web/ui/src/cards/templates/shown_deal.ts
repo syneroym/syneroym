@@ -4,6 +4,7 @@
 /// person. Only the sender's own copy says what was shown. Every value is
 /// textContent.
 
+import { readContactNamesWithAddress } from "../../contacts/names";
 import { shortAddress } from "../../groups/words";
 import { formatUtcDate } from "../../i18n/format";
 import { t } from "../../i18n/i18n";
@@ -23,11 +24,14 @@ export function renderShownDeal(data?: ShownDealData): HTMLElement {
   card.appendChild(title);
 
   if (typeof data?.other_did === "string" && typeof data.formed_at_secs === "number") {
+    const { other_did: did, formed_at_secs: formed } = data;
+    const words = (other: string) =>
+      t("shown-deal-you", { other, date: formatUtcDate(formed) });
     const line = document.createElement("p");
     line.className = "shown-deal-kept";
-    line.textContent = t("shown-deal-you", {
-      other: shortAddress(data.other_did),
-      date: formatUtcDate(data.formed_at_secs),
+    line.textContent = words(shortAddress(did));
+    void readContactNamesWithAddress().then((nameOf) => {
+      line.textContent = words(nameOf(did));
     });
     card.appendChild(line);
   }

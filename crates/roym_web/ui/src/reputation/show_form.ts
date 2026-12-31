@@ -3,8 +3,8 @@
 
 import { DEAL_STATE_WORDS } from "../cards/templates/agreement_progress";
 import { standingLines, type StandingCardData } from "../cards/templates/standing_card";
+import { type NameOf, readContactNamesWithAddress } from "../contacts/names";
 import { errText, text } from "../dom";
-import { shortAddress } from "../groups/words";
 import { formatUtcDate } from "../i18n/format";
 import { codeWord, lookupText, messageId, t } from "../i18n/i18n";
 import { call, refusalCode, RpcError } from "../rpc";
@@ -44,6 +44,10 @@ interface Form {
   chosen?: Item;
   sending: boolean;
   deals: HTMLElement;
+  /// The deals that stand in the list.
+  listed: Set<string>;
+  names: Promise<NameOf>;
+  /// How far the node's list was read.
   loaded: number;
   more: HTMLButtonElement;
   send: HTMLButtonElement;
@@ -64,9 +68,9 @@ function choice(form: Form, item: Item, words: string): HTMLElement {
   return label;
 }
 
-function dealWords(deal: ShowableDeal): string {
+function dealWords(deal: ShowableDeal, nameOf: NameOf): string {
   const words = t("show-deal-choice", {
-    other: shortAddress(deal.other_did),
+    other: nameOf(deal.other_did),
     date: formatUtcDate(deal.formed_at_secs),
   });
   return deal.state ? `${words} (${codeWord(DEAL_STATE_WORDS, deal.state)})` : words;
@@ -74,15 +78,20 @@ function dealWords(deal: ShowableDeal): string {
 
 async function loadDeals(form: Form): Promise<void> {
   form.more.disabled = true;
+  form.failure.textContent = "";
   try {
     const out = await call<{ deals: ShowableDeal[]; more: boolean }>(
       "transaction.showable-deals",
       { offset: form.loaded },
     );
+    const nameOf = await form.names;
     form.loaded += out.deals.length;
+    // A deal that formed since the last page moves the older ones along.
+    const fresh = out.deals.filter((deal) => !form.listed.has(deal.agreement));
+    for (const deal of fresh) form.listed.add(deal.agreement);
     form.deals.append(
-      ...out.deals.map((deal) =>
-        choice(form, { kind: "deal", agreement: deal.agreement }, dealWords(deal)),
+      ...fresh.map((deal) =>
+        choice(form, { kind: "deal", agreement: deal.agreement }, dealWords(deal, nameOf)),
       ),
     );
     form.more.hidden = !out.more;
@@ -103,7 +112,10 @@ async function loadStandingCard(form: Form, host: HTMLElement): Promise<void> {
       ...lines,
     );
   } catch (err) {
-    host.replaceChildren(text("p", showErrText(err), "show-standing-refused"));
+    const retry = button(t("messages-retry-button"), "show-standing-retry", () => {
+      void loadStandingCard(form, host);
+    });
+    host.replaceChildren(text("p", showErrText(err), "show-standing-refused"), retry);
   }
 }
 
@@ -139,6 +151,8 @@ function newForm(conversation: string, hooks: Hooks): Form {
     hooks,
     sending: false,
     deals: document.createElement("div"),
+    listed: new Set(),
+    names: readContactNamesWithAddress(),
     loaded: 0,
     more,
     send: sendButton,
