@@ -246,6 +246,7 @@ reputation-answer-part-deal = Part { $part } of { $of }: a deal
 reputation-answer-part-opinion = Part { $part } of { $of }: an opinion
 
 view-open = What is known about this person
+show-record-open = Show my record
 shown-deal-title = A shown deal
 shown-deal-you = You showed your deal with { $other }, made on { $date }.
 standing-card-title = Numbers about a person

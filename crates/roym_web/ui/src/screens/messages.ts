@@ -28,6 +28,7 @@ import { languageList } from "../i18n/language_list";
 import { languageName, textLangSelect } from "../i18n/text_lang";
 import { onFeed } from "../events";
 import { readDealWatches } from "../reputation/deal_watches";
+import { showSlot } from "../reputation/show_slot";
 import { viewSlot } from "../reputation/view_slot";
 import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, refusalCode, RpcError } from "../rpc";
@@ -62,7 +63,7 @@ import { renderAgreementPanel } from "../deals/agreement_panel";
 /// Things the person has started inside a thread. A redraw from the event
 /// feed waits until they are gone, so it never throws away typed text. An
 /// element inside the thread that holds the person's input belongs here.
-export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor, .outcome-form, .contact-begun";
+export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor, .outcome-form, .contact-begun, .show-form";
 
 interface ConversationRow {
   id: string;
@@ -441,6 +442,12 @@ async function renderThread(
 
   composeRow.append(composeInput, sendBtn, mode.root, pollComp.button, composeErr, langField);
   pane.append(composeRow, pollComp.form);
+  // Only a direct chat can carry a shown record.
+  if (conv.kind !== "group") {
+    const show = showSlot(conv.id, () => redraw.now());
+    composeRow.appendChild(show.button);
+    pane.appendChild(show.host);
+  }
 
   const fillThread = async (into: DocumentFragment) => {
     if (!isCurrent()) {

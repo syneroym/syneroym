@@ -239,6 +239,7 @@ reputation-answer-part-deal = भाग { $part }, कुल { $of }: एक स
 reputation-answer-part-opinion = भाग { $part }, कुल { $of }: एक राय
 
 view-open = इस व्यक्ति के बारे में क्या पता है
+show-record-open = मेरा रिकॉर्ड दिखाएँ
 shown-deal-title = दिखाया गया एक सौदा
 shown-deal-you = आपने { $other } के साथ अपना सौदा दिखाया, जो { $date } को बना।
 standing-card-title = किसी व्यक्ति के बारे में संख्याएँ
