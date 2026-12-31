@@ -13,10 +13,11 @@ use syneroym_roym_core::{
     browse::{FRAME_BYTES, MAX_ANSWER_BYTES},
     clock,
     envelope::Response,
+    exchange::FRIEND_PART_BYTES,
     method::{
         Reply,
         exchange::{
-            ExchangeSettings,
+            self, ExchangeSettings,
             reputation::{
                 AttachedItem, DEFAULT_EVIDENCE_PAGE, EvidenceInput, EvidenceItem, EvidenceOutput,
                 EvidenceTotals, MAX_EVIDENCE_PAGE,
@@ -26,7 +27,7 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    super::status_cache,
+    super::{forwarding, status_cache},
     opinion_page,
     pairs::{AuthorPairs, Memberships},
     refused_because, removed_at,
@@ -34,8 +35,41 @@ use super::{
     settings, store,
 };
 
-/// The most bytes of one answer that opinions fill. Evidence fills the rest.
-const OPINION_BYTES: usize = MAX_ANSWER_BYTES / 2;
+mod part;
+
+/// How large an answer may be, how much of it opinions may fill, and what
+/// happens to an item that does not fit.
+#[derive(Clone, Copy)]
+pub(in crate::app) struct Shape {
+    cap: usize,
+    opinion_bytes: usize,
+    over: TooLarge,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TooLarge {
+    /// The first item of each list goes in whatever its size, so a reader can
+    /// always go on with a cursor.
+    FirstGoesIn,
+    /// An item is made smaller, and skipped when that is not enough. Nothing is
+    /// larger than the cap.
+    ShrinkOrSkip,
+}
+
+impl Shape {
+    /// A whole answer for one reader.
+    pub(in crate::app) const FULL: Self = Self::pages(MAX_ANSWER_BYTES);
+    /// The part that a friend exchange gives.
+    pub(in crate::app) const FRIEND_PART: Self = Self {
+        cap: FRIEND_PART_BYTES,
+        opinion_bytes: FRIEND_PART_BYTES / 2,
+        over: TooLarge::ShrinkOrSkip,
+    };
+
+    const fn pages(cap: usize) -> Self {
+        Self { cap, opinion_bytes: cap / 2, over: TooLarge::FirstGoesIn }
+    }
+}
 
 pub(crate) async fn evidence<H: AppHost>(host: &H, input: EvidenceInput) -> Reply<EvidenceOutput> {
     evidence_at(host, input, clock::now_secs()).await
@@ -47,9 +81,34 @@ pub(super) async fn evidence_at<H: AppHost>(
     input: EvidenceInput,
     now: u64,
 ) -> Reply<EvidenceOutput> {
+    check_input(&input)?;
+    let shape = if forwarding::is_passed_on(input.hops, &input.visited) {
+        Shape::FRIEND_PART
+    } else {
+        Shape::FULL
+    };
+    page(host, &input, now, shape).await
+}
+
+fn check_input(input: &EvidenceInput) -> Result<(), Response> {
     if input.subject_did.is_empty() {
         return Err(refused_because("subject-required", "subject_did is required"));
     }
+    exchange::check_visited(&input.visited)?;
+    let has_cursor = input.cursor.is_some() || input.opinions_cursor.is_some();
+    if has_cursor && !input.visited.is_empty() {
+        return Err(refused_because("cursor-not-allowed", "an exchange passes no cursor on"));
+    }
+    Ok(())
+}
+
+/// The answer of this exchange's own records and opinions, in the given shape.
+async fn page<H: AppHost>(
+    host: &H,
+    input: &EvidenceInput,
+    now: u64,
+    shape: Shape,
+) -> Reply<EvidenceOutput> {
     let settings = settings(host).await?;
     rows::ensure(host).await.map_err(Response::internal_error)?;
     let limit = input.limit.unwrap_or(DEFAULT_EVIDENCE_PAGE).clamp(1, MAX_EVIDENCE_PAGE);
@@ -60,14 +119,18 @@ pub(super) async fn evidence_at<H: AppHost>(
     };
     let views =
         status_cache::load_views(host, &settings, now).await.map_err(Response::internal_error)?;
-    let mut answer = Answer::new(host, &settings, &views, now, output)?;
+    let mut answer = Answer::new(host, &settings, &views, now, output, shape)?;
+    if shape.over == TooLarge::ShrinkOrSkip {
+        answer.fill_part(input, limit).await?;
+        return Ok(answer.output);
+    }
     // With no cursor both lists start. With one, only its list goes on.
     let both = input.cursor.is_none() && input.opinions_cursor.is_none();
     if both || input.opinions_cursor.is_some() {
-        answer.add_opinions(&input, limit).await?;
+        answer.add_opinions(input, limit).await?;
     }
     if both || input.cursor.is_some() {
-        answer.add_evidence(&input, limit).await?;
+        answer.add_evidence(input, limit).await?;
     }
     Ok(answer.output)
 }
@@ -79,6 +142,7 @@ struct Answer<'a, H> {
     now: u64,
     size: usize,
     output: EvidenceOutput,
+    shape: Shape,
 }
 
 impl<'a, H: AppHost> Answer<'a, H> {
@@ -88,13 +152,14 @@ impl<'a, H: AppHost> Answer<'a, H> {
         views: &'a [status_cache::AuthorityView<'a>],
         now: u64,
         output: EvidenceOutput,
+        shape: Shape,
     ) -> Result<Self, Response> {
         let size = FRAME_BYTES + json_len(&output)?;
         let memberships = Memberships::new(host, settings, views, now);
-        Ok(Self { host, memberships, now, size, output })
+        Ok(Self { host, memberships, now, size, output, shape })
     }
 
-    /// Adds whole opinions while they stay under their half of the answer. The
+    /// Adds whole opinions while they stay under their share of the answer. The
     /// first one always goes in, so a reader can always go on.
     async fn add_opinions(&mut self, input: &EvidenceInput, limit: u32) -> Result<(), Response> {
         let cursor = input.opinions_cursor.clone();
@@ -108,7 +173,7 @@ impl<'a, H: AppHost> Answer<'a, H> {
             };
             let pairs = self.memberships.of(&row.publisher_did).await?;
             let more = json_len(&item)? + json_len(&pairs.pairs)?;
-            if used + more > OPINION_BYTES && !self.output.opinions.is_empty() {
+            if used + more > self.shape.opinion_bytes && !self.output.opinions.is_empty() {
                 // A cursor of the data layer is the id of the last row it gave.
                 self.output.next_opinions_cursor = last;
                 self.size += used;
@@ -133,7 +198,7 @@ impl<'a, H: AppHost> Answer<'a, H> {
             let Some(item) = item(self.host, &row).await? else { continue };
             let pairs = self.memberships.of(&row.publisher_did).await?;
             let more = json_len(&item)? + json_len(&pairs.pairs)?;
-            if self.size + more > MAX_ANSWER_BYTES && !self.output.records.is_empty() {
+            if self.size + more > self.shape.cap && !self.output.records.is_empty() {
                 self.output.next_cursor = last;
                 return Ok(());
             }

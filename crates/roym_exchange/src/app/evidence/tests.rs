@@ -5,6 +5,7 @@ mod backup;
 mod limits;
 mod opinion_state;
 mod opinions;
+mod part;
 mod publish;
 mod read;
 mod receipts;

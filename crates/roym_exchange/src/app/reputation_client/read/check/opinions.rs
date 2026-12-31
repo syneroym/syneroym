@@ -48,7 +48,8 @@ impl Reader<'_> {
             let again = if has_step(text) { records + 1 } else { 0 };
             OWN_SIGNATURE + records + again
         };
-        let first = item.first.as_ref().map_or(0, |first| version(&first.envelope));
+        let first =
+            item.first.as_ref().and_then(|first| first.envelope.as_deref()).map_or(0, version);
         let attached = [&item.response, &item.withdrawal]
             .into_iter()
             .filter(|a| a.as_ref().is_some_and(|a| a.envelope.is_some()))
@@ -117,16 +118,24 @@ impl Reader<'_> {
         first: &EarlierOpinion,
         agreement: &str,
     ) -> ReadEarlierOpinion {
-        let checked = self.check_version(item, &first.record_id, &first.envelope).and_then(
-            |(opened, opinion)| {
+        let Some(envelope) = &first.envelope else {
+            return ReadEarlierOpinion {
+                record_id: first.record_id.clone(),
+                received_at_secs: first.received_at_secs,
+                state: CheckState::NotChecked,
+                code: None,
+                content: None,
+            };
+        };
+        let checked =
+            self.check_version(item, &first.record_id, envelope).and_then(|(opened, opinion)| {
                 if opened.payload.agreement != agreement {
                     return Err(CheckError::RecordRefused(
                         "the first version is about another deal".to_string(),
                     ));
                 }
                 Ok((opened, opinion))
-            },
-        );
+            });
         let (state, code, content) = match checked {
             Ok((_, opinion)) => (CheckState::Checked, None, Some(opinion)),
             Err(e) => (CheckState::Failed, Some(e.code().to_string()), None),

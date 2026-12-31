@@ -183,7 +183,7 @@ async fn a_revision_that_lowered_the_rating_fails() {
         let mut item = listed(&revised, &deal.author.did);
         item.first = Some(EarlierOpinion {
             record_id: record_id_of(&first),
-            envelope: first.clone(),
+            envelope: Some(first.clone()),
             received_at_secs: clock::now_secs(),
         });
 
@@ -213,7 +213,7 @@ async fn a_first_version_about_another_deal_fails_and_decides_nothing() {
         let mut item = listed(&current, &writer.did);
         item.first = Some(EarlierOpinion {
             record_id: record_id_of(&other),
-            envelope: other,
+            envelope: Some(other),
             received_at_secs: clock::now_secs(),
         });
 

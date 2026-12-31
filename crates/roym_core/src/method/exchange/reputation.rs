@@ -8,7 +8,10 @@ use crate::{
     backup::Bundle,
     deal::LocalText,
     membership::{MembershipLabel, MembershipPair},
-    method::exchange::opinions::{OpinionItem, OpinionTotals, ReadOpinionItem},
+    method::exchange::{
+        friends::PartOutcome,
+        opinions::{OpinionItem, OpinionTotals, ReadOpinionItem},
+    },
     presentation::PresentationView,
     reputation::{eep_records::CheckedEeps, records::WithdrawalLabel},
 };
@@ -47,6 +50,15 @@ pub struct EvidenceInput {
     /// pages of both lists are answered, and with one cursor only its list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opinions_cursor: Option<String>,
+    /// Steps the read may still take to friend exchanges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hops: Option<u8>,
+    /// Time this exchange has for the whole answer, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_ms: Option<u32>,
+    /// The exchanges this read already went through.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visited: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -67,6 +79,37 @@ pub struct EvidenceOutput {
     pub opinion_totals: OpinionTotals,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_opinions_cursor: Option<String>,
+    /// What each friend exchange that was asked holds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<EvidencePart>,
+    /// Said in the part of a friend: there is a next page, or something was
+    /// left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
+}
+
+/// What one friend exchange answered, passed on as it came. It has no cursor:
+/// a direct read starts at the first page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EvidencePart {
+    pub source: String,
+    pub outcome: PartOutcome,
+    #[serde(default)]
+    pub records: Vec<EvidenceItem>,
+    /// Absent unless the outcome is `ok`: a zero would say something about the
+    /// subject that nobody said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totals: Option<EvidenceTotals>,
+    #[serde(default)]
+    pub memberships: Vec<MembershipPair>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub memberships_left_out: Vec<String>,
+    #[serde(default)]
+    pub opinions: Vec<OpinionItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opinion_totals: Option<OpinionTotals>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
 }
 
 /// The exchange's count of the subject's records. A record removed by the
