@@ -556,7 +556,7 @@ I read the fixed plan against each item. Where a fix depends on the code, I chec
 
 Plan reviewed: the version of `2aabe88a`.
 
-**Summary:** P28 and P29 are confirmed fixed. 1 new item: 0 blocker, 0 major, 1 minor (P30). **1 open.**
+**Summary:** P28 and P29 are confirmed fixed. 1 new item: 0 blocker, 0 major, 1 minor (P30). **0 open.**
 
 ### Check of round 3
 
@@ -579,7 +579,7 @@ Plan reviewed: the version of `2aabe88a`.
 
 *Fix.* Replace the sentence: "One limit stays: about 2 000 false identities with one deal each, shown after a person's deals, push out all of them, also a single one. The person can show a deal again."
 
-*Status:* Open
+*Status:* Fixed (eb01be1d)
 
 ### Notes, no item
 
