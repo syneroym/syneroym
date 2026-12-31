@@ -6,7 +6,13 @@ import { formatUtcDate } from "../i18n/format";
 import { t } from "../i18n/i18n";
 import { ratingWords } from "../reputation/opinion_words";
 import { commitmentEl, signedText } from "../reputation/record_card";
-import { formedOn, giverOf, kindWords, viewCommitments } from "../reputation/record_words";
+import {
+  dealLines,
+  formedOn,
+  giverOf,
+  kindWords,
+  viewCommitments,
+} from "../reputation/record_words";
 import type { PresentationView } from "../reputation/types";
 import type { AnswerContent } from "./types";
 
@@ -33,6 +39,7 @@ function dealEls(view: PresentationView, input: AnswerCardInput): HTMLElement[] 
   const report = view.writer === "no-snapshot" ? [line("no-report", t("record-no-report"))] : [];
   return [
     line("made", t("contact-answer-deal-made", { date })),
+    ...dealLines(view).map((words) => line(words.kind, words.text)),
     ...report,
     ...commitments.map((words) => commitmentEl(words)),
   ];

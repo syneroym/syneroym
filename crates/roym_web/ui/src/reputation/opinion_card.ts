@@ -8,7 +8,7 @@ import { formatUtcDate } from "../i18n/format";
 import { codeWord, t } from "../i18n/i18n";
 import { ratingWords, writingLabelWords } from "./opinion_words";
 import { signedText } from "./record_card";
-import { formedOn, WITHDRAWAL_WORDS } from "./record_words";
+import { dealLines, formedOn, WITHDRAWAL_WORDS } from "./record_words";
 import type { OpinionWords, ReadOpinion, ReadOpinionItem } from "./types";
 
 export interface OpinionCardOptions {
@@ -142,6 +142,7 @@ function bodyEls(item: ReadOpinionItem, options: OpinionCardOptions): HTMLElemen
   return [
     line("membership", labelWords(item.membership, options.source)),
     ...dateEls(item, content),
+    ...dealLines(content.view).map((words) => line(words.kind, words.text)),
     ...ratingAndText(content, item.record_id),
     ...label,
     ...earlierEls(item),

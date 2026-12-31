@@ -31,6 +31,16 @@ record-heading =
     }
 record-kind-eep-issue = A new promise (EEP)
 record-no-report = The writer sent no progress report
+record-formed =
+    { $how ->
+        [quote] The deal was made from a quote.
+        [as-listed-confirmed] The deal was made from a listed offer, and the seller confirmed it.
+        [as-listed-instant] The deal was made at once from a listed offer. This is a weak sign.
+       *[unknown] This record does not say how the deal was made.
+    }
+record-final-soon = Every part ended less than 10 minutes after the deal was made.
+record-demand-open = A demand was signed. This record shows no answer. No proof of delivery.
+record-demand-answer-unchecked = A demand was signed. There is an answer beside this record, but it was not confirmed here.
 record-list-changed = The list of things not received changed on { $date }
 record-withdrawn = Taken back: { $label }, { $date }
 record-answer-earlier = Written for an earlier version of this record
