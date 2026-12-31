@@ -95,7 +95,7 @@ pub(in crate::app) async fn take_turn<H: AppHost>(
 }
 
 /// Every friend with no part, for the same reason.
-pub(in crate::app) fn unanswered(asking: &Asking, outcome: PartOutcome) -> Vec<FriendAnswer> {
+pub(in crate::app) fn unanswered<A>(asking: &Asking, outcome: PartOutcome) -> Vec<FriendAnswer<A>> {
     asking
         .friends
         .iter()

@@ -12,7 +12,7 @@ mod verify;
 mod tests;
 
 pub use forward::{FriendAnswer, forward};
-pub use gather::{Source, map_proxy_error};
+pub use gather::{FriendReply, Source, map_proxy_error};
 pub use merge::{HitPrice, HitSource, MergedHit, MergedWantView, RefusedHit};
 use serde::{Deserialize, Serialize};
 use syneroym_app_host::AppProxy;

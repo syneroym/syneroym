@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use syneroym_app_host::{
     AppProxy,
@@ -22,9 +23,29 @@ pub struct Source {
 }
 
 #[derive(Debug)]
-pub enum SourceOutcome {
-    Success { source: Source, output: BrowseOutput },
+pub enum SourceOutcome<A = BrowseOutput> {
+    Success { source: Source, output: A },
     Error { source: Source, error: SourceError },
+}
+
+/// What a read that another exchange is asked for may answer.
+pub trait FriendReply: DeserializeOwned {
+    /// Whether the answer holds what no exchange sends, so that nothing else
+    /// reads it.
+    fn breaks_limits(&self, answering: &str) -> bool;
+
+    /// Whether it holds more than the part of a friend may.
+    fn fills_more_than_a_part(&self) -> bool;
+}
+
+impl FriendReply for BrowseOutput {
+    fn breaks_limits(&self, answering: &str) -> bool {
+        breaks_friend_limits(self, answering)
+    }
+
+    fn fills_more_than_a_part(&self) -> bool {
+        self.results.len() > exchange::MAX_PART_RESULTS as usize
+    }
 }
 
 pub fn build_requests(sources: &[Source], query: &BrowseQuery, hops: u8) -> Vec<CallRequest> {
@@ -35,11 +56,11 @@ pub fn build_requests(sources: &[Source], query: &BrowseQuery, hops: u8) -> Vec<
         "method": "exchange.search",
         "params": { "query": bound_query, "hops": hops, "budget_ms": budget_ms },
     });
-    sources.iter().map(|s| search_request(&s.address, &params, true, budget_ms)).collect()
+    sources.iter().map(|s| exchange_request(&s.address, &params, true, budget_ms)).collect()
 }
 
-/// One `exchange.search` call to the exchange at `address`.
-pub(crate) fn search_request(
+/// One call to the exchange at `address`.
+pub(crate) fn exchange_request(
     address: &str,
     request: &Value,
     idempotent: bool,
@@ -60,22 +81,38 @@ pub(crate) fn search_request(
     }
 }
 
-pub async fn execute_and_parse<P: AppProxy>(
+/// Sends the requests in one batch and reads each answer. Only the last step,
+/// reading the result by its type, is made for each type.
+pub async fn execute_and_parse<P: AppProxy, A: FriendReply>(
     proxy: &P,
     sources: &[Source],
     requests: Vec<CallRequest>,
     reply_cap_bytes: usize,
-) -> Vec<SourceOutcome> {
+) -> Vec<SourceOutcome<A>> {
     if requests.is_empty() {
         return Vec::new();
     }
+    execute(proxy, sources, requests, reply_cap_bytes)
+        .await
+        .into_iter()
+        .map(|(source, result)| read(source, result))
+        .collect()
+}
+
+/// The result of each call, still as plain JSON.
+async fn execute<P: AppProxy>(
+    proxy: &P,
+    sources: &[Source],
+    requests: Vec<CallRequest>,
+    reply_cap_bytes: usize,
+) -> Vec<(Source, Result<Value, SourceError>)> {
     let call_results = match proxy.call_all(requests).await {
         Ok(results) => results,
         Err(_) => {
             return sources
                 .iter()
                 .cloned()
-                .map(|source| SourceOutcome::Error { source, error: SourceError::NotStarted })
+                .map(|source| (source, Err(SourceError::NotStarted)))
                 .collect();
         }
     };
@@ -83,67 +120,46 @@ pub async fn execute_and_parse<P: AppProxy>(
     let mut outcomes = Vec::with_capacity(sources.len());
     let mut results_iter = call_results.into_iter();
     for source in sources.iter().cloned() {
-        let outcome = match results_iter.next() {
-            Some(res) => parse_single_response(source, res, reply_cap_bytes),
-            None => SourceOutcome::Error {
-                source,
-                error: SourceError::Unreadable { reason: "no result from host".to_string() },
-            },
+        let result = match results_iter.next() {
+            Some(res) => parse_frame(res, reply_cap_bytes),
+            None => Err(SourceError::Unreadable { reason: "no result from host".to_string() }),
         };
-        outcomes.push(outcome);
+        outcomes.push((source, result));
     }
     outcomes
 }
 
-fn parse_single_response(
-    source: Source,
+fn parse_frame(
     res: Result<String, ProxyError>,
     reply_cap_bytes: usize,
-) -> SourceOutcome {
-    let text = match res {
-        Ok(t) => t,
-        Err(e) => return SourceOutcome::Error { source, error: map_proxy_error(&e) },
-    };
-
+) -> Result<Value, SourceError> {
+    let text = res.map_err(|e| map_proxy_error(&e))?;
     if text.len() > reply_cap_bytes {
-        return SourceOutcome::Error {
-            source,
-            error: SourceError::Unreadable { reason: "reply too large".to_string() },
-        };
+        return Err(SourceError::Unreadable { reason: "reply too large".to_string() });
     }
-
-    let resp: Response = match serde_json::from_str(&text) {
-        Ok(r) => r,
-        Err(e) => {
-            return SourceOutcome::Error {
-                source,
-                error: SourceError::Unreadable { reason: e.to_string() },
-            };
-        }
-    };
-
-    let Some(result_val) = resp.result else {
+    let resp: Response = serde_json::from_str(&text)
+        .map_err(|e| SourceError::Unreadable { reason: e.to_string() })?;
+    let Some(result) = resp.result else {
         let code = resp.error.as_ref().map_or(-32603, |e| e.code);
         let message = resp.error.map_or_default(|e| e.message);
-        return SourceOutcome::Error { source, error: SourceError::Refused { code, message } };
+        return Err(SourceError::Refused { code, message });
     };
+    Ok(result)
+}
 
-    let output: BrowseOutput = match serde_json::from_value(result_val) {
-        Ok(out) => out,
-        Err(e) => {
-            return SourceOutcome::Error {
-                source,
-                error: SourceError::Unreadable { reason: e.to_string() },
-            };
+fn read<A: FriendReply>(source: Source, result: Result<Value, SourceError>) -> SourceOutcome<A> {
+    let output = result.and_then(|value| {
+        serde_json::from_value::<A>(value)
+            .map_err(|e| SourceError::Unreadable { reason: e.to_string() })
+    });
+    match output {
+        Ok(output) if output.breaks_limits(&source.address) => {
+            let reason = "the answer breaks the limits on friend results".to_string();
+            SourceOutcome::Error { source, error: SourceError::Unreadable { reason } }
         }
-    };
-
-    if breaks_friend_limits(&output, &source.address) {
-        let reason = "the answer breaks the limits on friend results".to_string();
-        return SourceOutcome::Error { source, error: SourceError::Unreadable { reason } };
+        Ok(output) => SourceOutcome::Success { source, output },
+        Err(error) => SourceOutcome::Error { source, error },
     }
-
-    SourceOutcome::Success { source, output }
 }
 
 /// Whether the friend parts or the names on a result are ones no exchange

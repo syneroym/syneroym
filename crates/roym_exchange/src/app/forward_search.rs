@@ -68,7 +68,7 @@ async fn ask_friends<H: AppHost>(
         Err(outcome) => return forwarding::unanswered(asking, outcome),
     };
     let onward = onward_search(asking, input, left_ms);
-    federated_query::forward(host, &asking.friends, &onward).await
+    federated_query::forward(host, &asking.friends, "exchange.search", &onward, left_ms).await
 }
 
 /// The search as each friend gets it: a small page without pictures, one step
