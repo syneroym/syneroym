@@ -551,3 +551,37 @@ I read the fixed plan against each item. Where a fix depends on the code, I chec
 - **A full store, the cost.** Rule 4 of D-G4-4 needs a count for each signer. The plan does not say how to get it. `aggregate` of the data layer can count by signer. A read of all 2 000 rows with their views can be about 22 MB (computed, not measured).
 - **A full store, what stays.** About 2 000 false identities with one deal each still hurt an honest person: with a second shown deal, that person is the signer with the most, so their first one goes. This needs many more identities than the case of P4.
 - **D-G4-15 wording.** It says that "the two warnings" read the friend parts. Only the trust warning does. The next sentences say so for the closed group.
+
+## Plan review round 4 — Claude Sonnet 5.6 (Claude Code), 2026-12-31
+
+Plan reviewed: the version of `2aabe88a`.
+
+**Summary:** P28 and P29 are confirmed fixed. 1 new item: 0 blocker, 0 major, 1 minor (P30). **1 open.**
+
+### Check of round 3
+
+| Item | Result | How I checked it |
+| --- | --- | --- |
+| P28 | Confirmed | T25 and step S16 now give both test proxies the stop at `request.timeout`. A call that sets no timeout has `None` there, so the new stop changes only calls that set one. The native host passes a call to `HostState`, so both builds put the timeout into the request. |
+| P29 | Confirmed | D-G4-14 now sends `budget_ms: 2400`. With it, friends get 2 400 − 700 = 1 700 ms, and without it 1 000 ms ([forward_search.rs:128](../../../../crates/roym_exchange/src/app/forward_search.rs#L128)). Search sends the same value. |
+
+**The new owner decision** (the reader's own record stops the trust warning): D-G4-7, D-G4-15, T11, S11, section 2.3 and the RP doc say the same. The Hub already knows the person's own DID. No item.
+
+### New item
+
+#### P30 — minor — The plan states a full store's limit as smaller than it is
+
+*Where:* D-G4-4, rule 4, the last sentence.
+
+*Problem.* It says that about 2 000 false identities "can still push out the older deal of a person who showed two". They can push out every deal of that person, also a single one. When every signer holds one deal, the oldest deal goes, and that is the honest one. The wrong sentence comes from my own note of round 3.
+
+*Failure case.* A person shows one or two deals. Then 2 000 false identities show one deal each. The reader's store holds no deal of that person. I ran the rule as a script: after 1 999 false identities the person keeps one deal, after 2 000 none.
+
+*Fix.* Replace the sentence: "One limit stays: about 2 000 false identities with one deal each, shown after a person's deals, push out all of them, also a single one. The person can show a deal again."
+
+*Status:* Open
+
+### Notes, no item
+
+- **Parity calls with a timeout.** After the fix of P28, such a call can fail when a local call in a debug build is slower than its timeout. Before, only a call to many targets enforced it. If an old parity test starts to fail only sometimes, look here first.
+- **The exchange design says more.** "Known limit: fake identities" in [roym-value-exchange](../../changes/roym-value-exchange/change.md) says that the UI shows when a party is supported only by sources 1 and 3 with no trusted credential. The new own-record rule is an exception. Write it into that doc at the close-out.
