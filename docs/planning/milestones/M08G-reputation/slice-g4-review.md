@@ -1,0 +1,322 @@
+# M08G slice G4 — review
+
+*Reader: the developer who fixes the G4 implementation plan, the developers who build G4, and the project owner. This file holds the review findings for slice G4. Plan review findings are P1, P2, …. Code review findings will be R1, R2, ….*
+
+## Plan review round 1 — Claude Opus 5.6 (Claude Code), 2026-12-31
+
+Plan reviewed: [slice-g4-implementation-plan.md](slice-g4-implementation-plan.md), written by Claude Opus 5.6, base `main` at `7ebf4156`. The branch differs from that commit only by the plan and one status row, so I checked the code of `main`.
+
+**The reviewer and the author are the same tool.** The review prompt names Claude Sonnet 5.6 as the reviewer. This session ran on Claude Opus 5.6, so this file names Claude Opus 5.6. The rule in [session-strategy.md](../../session-strategy.md) asks for a different tool. The owner decides if another tool must repeat this round.
+
+**Change docs.** [task.md](task.md) names the same five docs as the review prompt: [roym-reputation](../../changes/roym-reputation/change.md) (**RP doc**), [roym-value-exchange](../../changes/roym-value-exchange/change.md) (**VX doc**), [roym-obligations](../../changes/roym-obligations/change.md) (**OB doc**), [roym-agreements](../../changes/roym-agreements/change.md) (**AG doc**) and [roym-exchange-membership](../../changes/roym-exchange-membership/change.md) (**EM doc**). There is no other doc to read. I read the RP doc almost completely. In the other four I read the parts that the plan names.
+
+**Words used here.** *Reader*, *subject*, *view*, *shown deal*, *standing card*, *friend part* and *permit* have the meaning of the plan. *Source 1, 2 and 3:* what the subject shows, what the reader's contacts answered, and what an exchange published. *Home exchange:* the exchange that a deal names. *Guest:* the WASM build of a service. The host stops a guest call after 5 seconds.
+
+**Summary:** 0 blocker, 4 major (P1 to P4), 15 minor (P5 to P19). 19 open.
+
+### What was checked and found correct
+
+- **Code links.** Every file link of the plan exists, and every line link points at the named code.
+- **Living docs.** The line numbers of section 9 point at the named text. P19 names two docs that are missing there.
+- **Numbers.** The line counts of section 7.4, both schema versions, the time budget of 2 400 ms, and the caps (96, 352 and 768 KiB, 560 signatures, 900 KiB) are the ones in the code.
+- **Change docs.** Each criterion and deviation is in the doc that the plan names. P9 names one deviation that is missing.
+- **A shown deal cannot be passed on.** The id of a direct chat is computed from the two addresses ([ids.rs:15](../../../../crates/conversation/src/ids.rs#L15)). So the `conversation` field ties the card to one pair of people. The sync files no card of a group chat.
+- **Who may call.** The three new methods are local, and the router sends the prefix `transaction.` for the owner only. No friend and no stranger makes a node sign.
+- **Repeats and stops.** A message that has a card row is not filed again. The record row is written before the card row, so a stop between them is repaired.
+- **The closed-group rule** is the rule of the RP doc, and T10 tests its borders.
+- **Both builds.** The scenarios 361 to 363 are free. The plan has two tests with real nodes, which parity needs.
+- **The forwarding code may move.** The check of outbound calls allows `roym_exchange` and `roym_federated_query`.
+- **Step order.** Each step uses only what an earlier step added. The size rules can be kept.
+- **"How this is shown to an end user"** has 6 bullets and 3 developer bullets, after the goal. P2 says where it is not yet true.
+
+I ran no build of the project and no test, and I did not measure a component. I measured the size of signed records with a small program outside the repository. It uses the test fixtures of `roym_core` (P5).
+
+### Owner questions: reviewer view
+
+No question of section 2.1 is answered yet. This is my view, not an answer.
+
+- **Q1 (one or two PRs).** Agree with (a), two. The owner asked for a closer look, so the reasons have their own section below.
+- **Q2 (size limits).** Agree with (a). Tell the owner that the new number for `transaction` can also be too low. It leaves 254 912 bytes. G3 planned 50 to 90 KB and used 352 764 bytes, and G4 plans 60 to 150 KB with the same kind of estimate. Measure after S3 and after S13, not only at the end of each part.
+- **Q3 (one button in place of the ask button).** Agree with (a). It does not yet close the gap that it names: see P2.
+- **Q4 (a form in the chat).** Agree with (a). The receiver is fixed, so a wrong send is not possible. P16 is about the list in the form.
+- **Q5 (an item that is too large).** Agree with (a), with two changes: P5 and P6.
+- **Q6 (a third person is named).** Agree with (a). The text before sending can say more. The reader also sees the day, the category and how each commitment ended.
+- **Q7 (the demo).** Agree with (a). P18 says what story 96 needs so that a friend part can appear.
+- **Q8 (`RP-2`).** Agree with (a). One function that builds the shown deal is better than two.
+
+**One new point needs an owner answer:** what an exchange does with a friend's record when its own owner removed that signer (P9).
+
+### One PR or two (Q1)
+
+**Recommendation: two PRs, as `task.md` says.** The reasons are about quality:
+
+1. **Part 2 changes how search works inside.** S13 moves the forwarding code and makes the call generic. Every forwarded search uses that code. The best proof is "the code moved, and each test of search passes unchanged". A reviewer can see that in a small PR. It is hard to see between the new cards and the new screen.
+2. **Part 2 can be taken back alone.** If forwarded reads cause a fault in search, one revert removes them, and the view stays.
+3. **Part 1 is useful without part 2.** The view reads up to 4 exchanges directly with the method that exists today.
+4. **The Rust code is separate.** Part 1 is in `roym_transaction` and the card code of `roym_core`. Part 2 is in `roym_exchange`, `roym_federated_query` and the exchange types of `roym_core`.
+
+**What two PRs cost.** One more full verify run, one more CI run and one more review by hand. The view, the texts, story 96, the backlog and the RP doc change in both.
+
+**What earlier slices show.**
+
+| Slice | PRs | Files | Added lines | Code review rounds |
+| --- | --- | --- | --- | --- |
+| G1b | 2 | 107 and 62 | 9 151 and 5 674 | 2 |
+| G1c | 2 | 61 and 39 | 3 031 and 4 113 | 2 and 2 |
+| G2 | 2 | 144 and 51 | 12 023 and 4 534 | 2 and 4 |
+| G3 | 1 | 145 | 9 819 | 2 |
+
+G3 shows that one PR can work. But G3 changed no code that another feature uses, and G4 does. The plan also says that one PR is "about twice as long as G3". Nothing in the plan shows this number, so I did not use it.
+
+**If the owner wants one PR:** keep S13 as its own commits with no new behaviour, and review the code twice, after S12 and after S19.
+
+### Findings
+
+#### P1 — major — A slow exchange stops the whole read, because the router tries the call three times
+
+*Where:* D-G4-14; T22. Code: [reputation_client.rs:59](../../../../crates/roym_exchange/src/app/reputation_client.rs#L59), [router.rs:462](../../../../crates/router/src/proxy/router.rs#L462), [epoch_budget.rs:54](../../../../crates/sandbox_wasm/src/engine/epoch_budget.rs#L54).
+
+*Problem.* The plan says that 2 300 ms are left after a call of 2 400 ms. But `ask` marks its call as idempotent. The router then tries a call that timed out up to 3 times, and each try gets the full time. The waits between them are about 100 and 200 ms. So a slow exchange costs 3 × 2 400 + 300 = 7 500 ms. The waiting time of a single `call` counts in the 5 seconds of the guest. Only `call-all` gets its waiting time back.
+
+*Failure case.* The exchange of a seller is slow or hangs. Alice opens the view. The host stops the guest after 5 seconds. The Hub gets an internal error and not `source-unreachable`, so it cannot say what happened. Each try can also use one of the 10 forwarded reads a minute, and one permit. The same is true today with 2 000 ms (6 300 ms), and the view makes such reads much more often.
+
+*Fix.* Make no second try for a read of evidence: `idempotent: false`, with and without `hops`. The Hub already has a retry button for the person. Do the same for `exchange.read-counterparty-sets`, which uses the same `ask`. The RP doc already has this rule for sends ("Each try of a send is one attempt"). Correct the sentence in D-G4-14. Add a test with an exchange that never answers: the reader gets `source-unreachable` in less than 5 seconds. Parity does not show this alone, because the native build has no such limit. T22 only prints the time of the check. Say which time is too long, and what happens then.
+
+*Status:* Open
+
+#### P2 — major — The view does not open where people need it before an offer, or where the shown card arrives
+
+*Where:* D-G4-6 (the five places); Q3; T13; section 8, row "Nobody can ask their contacts before they send an offer".
+
+*Problem.* The five places are a quote, an as-listed offer, a bid, an offering page and a contact. Three moments are missing:
+
+- **Before a quote.** A provider gets an enquiry from a stranger. The card has only the button to write a quote ([messages.ts:1003](../../../../crates/roym_web/ui/src/screens/messages.ts#L1003)).
+- **Before a bid.** A bidder looks at the want of a stranger, in the search results or in Matches.
+- **In the chat itself.** A shown deal and a standing card arrive in a direct chat. The card row holds only its kind, so the card shows no deal. The only place that shows it is the view, and the chat has no button for the view.
+
+In all three, the stranger is not a contact, so the Contacts screen does not help.
+
+*Failure case.* Ravi wants to buy from Asha. He opens the chat and presses **Show my record**. Asha sees "shown deal" in the chat and cannot open it. To see it, she must add Ravi as a contact first. The plan then marks the backlog row as resolved, but a provider still cannot ask before the quote.
+
+*Fix.* Add the button to a verified incoming enquiry, to a want that a person can bid on, and to each incoming shown-deal and standing card. The subject is the signer of that record. Then the row in the backlog is really resolved. The RP doc also names "a deal" as a place. Add the button to the deal panel, or write the deviation. Extend T13 to all places. In story 97, let Alice open the view from the card that Carol sent.
+
+*Status:* Open
+
+#### P3 — major — The trust warning is false when a contact showed only an opinion
+
+*Where:* D-G4-7, first bullet; T11 ("a contact's opinion with no deal does not stop it").
+
+*Problem.* There is no opinion with no deal. An opinion card holds a presentation with both receipt halves, and the reader's node checks that the contact and the subject are the two parties ([contact.rs:187](../../../../crates/roym_core/src/reputation/check/contact.rs#L187), [opinion.rs:55](../../../../crates/roym_core/src/reputation/check/opinion.rs#L55)). So it proves a deal between them, as a deal card does. `RP-29` stops the warning when source 2 has an answer that holds a deal with the subject. This answer holds one.
+
+*Failure case.* Bob is a contact of Alice. He answers her question about Carol with his opinion only. The view shows Bob's words in the second column, and above them "Nothing here comes from somebody you trust". The text is false, and T11 would keep it that way.
+
+*Fix.* Each checked answer of a contact, a deal or an opinion, stops the warning. Change the bullet and T11. Test an opinion alone. Test also that an answer that could not be read gives the words "could not be checked completely".
+
+*Status:* Open
+
+#### P4 — major — Strangers can fill the store of shown deals, and then nobody can show a deal
+
+*Where:* D-G4-4, rule 4; D-G4-5; T7.
+
+*Problem.* The node keeps at most 50 deals of one signer and 2 000 in all, for 90 days. Over the limit it refuses a card. Any person who knows the address can open a direct chat. The node limits first contact to 3 new chats a day, but it counts each sender alone ([contacts.rs:256](../../../../crates/roym_profile/src/app/contacts.rs#L256)), and an open chat has no limit. A deal between two own keys has two good receipt halves, so it passes every check. A refused card also gets a card row, so the node never files it again. For standing cards the plan has no limit at all.
+
+*Failure case.* Somebody makes 40 identities with 50 deals each and sends 2 000 cards to a shop. Each identity opens one chat, so the first-contact limit does not stop it. For up to 90 days, every honest customer who presses **Show my record** is refused with `too-many-shown`. Their node says that the card went, so they do not learn it. When there is space again, their card stays refused.
+
+*Fix.* A full store must not refuse a new person. When 2 000 is reached, remove the oldest rows of the signer who holds the most rows, and then file the new card. For the 51st deal of one signer, remove the oldest of that signer, or keep the refusal. Give standing cards a limit in all too, and remove the oldest. (An exchange never removes old records to make room, by `RP-40`. This store is a private copy on the reader's node, so that rule does not fit here.) Change T7: 40 signers fill the store, and the deal of a new signer is still filed.
+
+*Status:* Open
+
+#### P5 — minor — In a friend part, opinions can push out the newest record, and a large opinion never fits
+
+*Where:* D-G4-12, table; Q5; T16; exit criterion 6. Code: [read.rs:99](../../../../crates/roym_exchange/src/app/evidence/read.rs#L99).
+
+*Problem.* Opinions go in first and may fill half of the 96 KiB. The RP doc says that a friend always keeps its first record. I measured the size of items as they are in the answer, with no membership data and no withdrawal:
+
+| Commitments | Record with confirmations | The same with up to 8 EEP versions | Opinion with 2 000 characters | The same opinion with its first version |
+| --- | --- | --- | --- | --- |
+| 1 | 9 202 | 10 837 | 9 803 | 19 520 |
+| 4 | 17 782 | 24 325 | 14 015 | 27 944 |
+| 8 | 29 222 | 42 309 | 19 631 | 39 176 |
+| 16 | 52 130 | 65 217 | 30 884 | 61 682 |
+
+The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the two largest records of the last row do not fit, although each fits alone. And an opinion with its first version does not fit in its half from 12 commitments on (50 426). The steps of Q5 cannot make it smaller, because they do not name `first`.
+
+*Failure case.* The newest record about a subject says "not received" for a deal with 16 commitments. A few people wrote opinions about the subject. The friend part skips the record and shows older, good ones. Only the totals and `truncated` show that something is missing.
+
+*Fix.* In a friend part, put the newest record in first, then the opinions up to their half, then the other records. For an opinion, leave out the first version before the opinion is skipped, and set `truncated`. Add both to T16 with the sizes above.
+
+*Status:* Open
+
+#### P6 — minor — The subject can remove a publisher's trust label with a long response
+
+*Where:* Q5 (a), the order of the two steps; T16.
+
+*Problem.* The plan leaves out the membership data first, and the text of the response second. The subject writes the response and controls its size. The membership data belongs to the publisher.
+
+*Failure case.* The subject answers a bad record with a response of almost 64 KiB. The friend leaves out the membership data. It still does not fit, so it also leaves out the response text. Now the record stands there with no label, so a record of a trusted member looks like one of an unknown person.
+
+*Fix.* Leave out the text of the response first. Leave out the membership data only when the item still does not fit. Test it with a response of the largest size: the label stays.
+
+*Status:* Open
+
+#### P7 — minor — The plan does not say when an exchange answers in the form of a friend part
+
+*Where:* D-G4-11, D-G4-12, D-G4-13.
+
+*Problem.* For search, the small form is used when `visited` is not empty and `hops` is 0 or absent ([forward_search.rs](../../../../crates/roym_exchange/src/app/forward_search.rs)). The counting rule is stricter: the last entry of `visited` must also be the caller. The plan names the cap of a friend part, but not the rule that chooses it. It also does not say what a cursor together with `visited` does.
+
+*Failure case.* The builder uses the rule of the counter for the form. Then a call that only looks forwarded gets the full page of 768 KiB. The asking exchange drops it as unreadable.
+
+*Fix.* Write the rule in D-G4-12: the same one as for search. A call with `visited` and a cursor gets an ordinary page and counts as an ordinary call, or is refused. Choose one, and add it to T18 or T20.
+
+*Status:* Open
+
+#### P8 — minor — A friend that did not answer has totals of zero
+
+*Where:* D-G4-12, the fields of a part; D-G4-15.
+
+*Problem.* A part always has `totals` and `opinion_totals`. For a friend that timed out, both would be 0. That is a statement about the subject that nobody made.
+
+*Failure case.* The friend is off. The box says "0 records, 0 not received", beside the line that it did not answer. A reader takes the zero for a clean record.
+
+*Fix.* Leave out both totals when the outcome is not `ok`. The Hub draws no count then. Add this to T17 and T23.
+
+*Status:* Open
+
+#### P9 — minor — A removed signer comes back through a friend, and the owner was not asked
+
+*Where:* D-G4-12, last paragraph; section 2.3; section 11.
+
+*Problem.* The asking exchange does not apply its own removed signers to a friend's part. For intents the rule is the other way: "The exchange's hide also covers what its friends send" (EM-15). `RP-40` says that the marker of a removed signer is visible "in every read". The plan has a reason, but it is in no question and in no deviation.
+
+*Failure case.* The owner of an exchange removes 100 fake signers. The next answer of the same exchange shows new records of the same signers, passed on from a friend.
+
+*Fix.* Ask the owner: (a) pass the part on as it came, and write the deviation from EM-15 in the EM doc and from `RP-40` in the RP doc; or (b) remove the text of the exchange's removed signers from each part, with the marker, as in its own records. My view is (a). The part names its source, the source keeps its own list, and the totals of the friend would no longer fit its records with (b).
+
+*Status:* Open
+
+#### P10 — minor — One label counts deals over all sources, and another rule forbids it
+
+*Where:* D-G4-6 ("no number covers more than one source"), D-G4-8 ("over all sources of the view. The line says how many"); T11; T13; exit criterion 2.
+
+*Problem.* The label "many deals in one day" counts over all sources and shows the number. T13 checks that no text has a number over two sources. Both tests cannot pass.
+
+*Failure case.* A deal from a contact and five from an exchange give a line with "6". That is a merged number, which `RP-28` forbids.
+
+*Fix.* Keep the count over all sources, because the rule needs it, and show no number: "More than 5 of the deals here were made with the same person on one day." Correct D-G4-8 and T11. Count a deal that appears twice only once.
+
+*Status:* Open
+
+#### P11 — minor — The second column needs changes that the plan excludes
+
+*Where:* D-G4-6, "Your contacts" and "Opinions"; T13.
+
+*Problem.* Two things do not fit:
+
+- `renderAskPanel` moves "with no change of its own". It keeps the answers inside itself ([ask_panel.ts](../../../../crates/roym_web/ui/src/contacts/ask_panel.ts)). But the trust warning and the label "many deals in one day" need these answers, and must know when the read ended or failed.
+- An opinion of a contact stays in the second column, among the deals. T13 says that opinions are outside the columns, and `RP-28` says that they are apart from evidence.
+
+*Failure case.* The builder reads the answers a second time for the warning. The two reads can differ, and the warning does not fit what the column shows.
+
+*Fix.* Let the panel give its answers and its state to the view, with a callback. Inside one contact, show the opinions under their own small heading, after the deals. Write in T13 and in the deviations of the RP doc that a contact's opinions stay with the contact.
+
+*Status:* Open
+
+#### P12 — minor — A deal with no progress report does not say how it formed
+
+*Where:* D-G4-8, first bullet; T11.
+
+*Problem.* `formed_as` comes from the progress report and is optional ([types.rs:48](../../../../crates/roym_core/src/presentation/types.rs#L48)). A record from the other party can have no report. `RP-31` wants the line on each deal.
+
+*Failure case.* A deal agreed as listed has no report. The Hub shows no line, so the reader misses the weak signal and does not know that something is missing.
+
+*Fix.* Add a line for this case: "This record does not say how the deal was made." Add it to T11.
+
+*Status:* Open
+
+#### P13 — minor — The plan does not say which exchange each place passes as `foundAt`
+
+*Where:* D-G4-6, "Published at …".
+
+*Problem.* `foundAt` is read first, under "the exchange where you met them". The quote has it from the enquiry, and the as-listed offer from the search. A bid has only `home_exchange` ([bids.ts:155](../../../../crates/roym_web/ui/src/wants/bids.ts#L155)), and the bidder chose it. A contact has none.
+
+*Failure case.* The builder passes `home_exchange` of the bid. The bidder runs that exchange. The view then shows its records first, as the place where the reader met them.
+
+*Fix.* Add a small table to D-G4-6: each place, and where its `foundAt` comes from. For a bid, pass none, or show the exchange under the words "named by the bidder". Never use a value that the subject chose as the place of meeting.
+
+*Status:* Open
+
+#### P14 — minor — "This record shows no answer" can stand beside an answer that was not checked
+
+*Where:* D-G4-8, last bullet; D-G4-12.
+
+*Problem.* The line about an open demand shows when no *checked* response has a decline. A response can be there and be unchecked: the 560 signatures were used up, or a friend left out its text (Q5).
+
+*Failure case.* The issuer declined the demand and published it in the response. A friend part leaves the text out. The Hub says "This record shows no answer", and below it "There is an answer. Read it at …".
+
+*Fix.* When a response is there and is not checked, show another line: "A demand was signed. The answer beside this record was not checked." Show the first line only when there is no response, or a checked one with no decline. Add it to T11 and T23.
+
+*Status:* Open
+
+#### P15 — minor — A person with more than 16 currencies cannot sign a standing card
+
+*Where:* D-G4-1, D-G4-3.
+
+*Problem.* The record allows at most 16 currencies. `obligation.outstanding` has no such limit ([statement_part.rs:33](../../../../crates/roym_obligation/src/app/statement_part.rs#L33)). The plan says nothing about the sender's side.
+
+*Failure case.* The node signs the first 16, and the total is wrong without a word. Or it signs all 17, and each receiver refuses the card.
+
+*Fix.* Refuse with a code of its own, for example `too-many-currencies`, and sign nothing. Never cut the list. Add it to T4, and add the words for the Hub.
+
+*Status:* Open
+
+#### P16 — minor — The list in "Show my record" is too large for a busy person
+
+*Where:* Q4 (a); S10.
+
+*Problem.* `agreement.list` gives 200 deals by default. Each has its full terms and both signed receipt halves ([agreement_ops.rs:78](../../../../crates/roym_transaction/src/app/agreement_ops.rs#L78)). The router refuses an answer over 1 MiB. The two halves and a report have 6 147 bytes for one commitment and 27 168 for sixteen (RP doc, "Size").
+
+*Failure case.* A shop with some hundred deals opens the form. The call fails, so the busiest people cannot show a record. I found this by reading and did not run it.
+
+*Fix.* Give the form a small answer: a local method that lists agreement, other party, day and state of each formed deal, with a limit and a cursor. G3 has such a type for the contact question (`OfferedDeal`). Or call `agreement.list` with a small limit and pages, and say which limit. Add a test with 200 deals.
+
+*Status:* Open
+
+#### P17 — minor — The same friend can appear under two exchanges
+
+*Where:* D-G4-9, D-G4-15.
+
+*Problem.* The rule covers a friend that the view also reads directly. It does not cover a friend of two of the reader's exchanges. Also, exchanges load one after another, so a friend box can appear before the direct read of the same exchange starts.
+
+*Failure case.* Alice uses two exchanges, and both have the same friend. The view shows the friend twice, with its totals twice.
+
+*Fix.* One box for each friend exchange in the whole view: the first part with the outcome `ok`. The box names the exchanges that asked it. Leave out a friend that is in the list of exchanges to read, from the start. Add both cases to T23.
+
+*Status:* Open
+
+#### P18 — minor — Story 96 cannot show a friend part as it is
+
+*Where:* Q7 (a); S18.
+
+*Problem.* In story 96, Alice finds the offering at Bob's exchange, and that is where the record is. So the view reads that exchange directly, and D-G4-9 leaves out its friend box. Alice's own exchange with Bob's as its friend is set up in story 95, not in 96.
+
+*Failure case.* The builder finds at S18 that the box never appears, and adds a node or a long wait to a story that once took 10.4 of its 15 minutes in CI.
+
+*Fix.* Write the scene in the plan. In story 96, Alice opens the view of Bob from **Contacts**, where there is no `foundAt`, and her only exchange is her own, with Bob's as a friend. Or put the scene in story 95. Say which story sets up the friend, so that the story also runs alone.
+
+*Status:* Open
+
+#### P19 — minor — Small corrections in the text
+
+*Where:* section 9; D-G4-2; T5.
+
+*Problem and fix.*
+
+- The close-out misses two docs. [roadmap.md](../../roadmap.md) line 69 still says "planning, Outline" for M08G. The "Progress" paragraph of [M08-overview.md](../M08-overview.md) has one part for each finished sub-milestone and none for M08G. Add both to section 9.
+- D-G4-2 refuses a deal that is not formed with `item-not-allowed`. The function that it uses answers `deal-not-formed` ([collect.rs:58](../../../../crates/roym_transaction/src/app/outcome_ops/collect.rs#L58)). Choose one code, because T13 checks that each code has words in the Hub.
+
+*Status:* Open
+
+### Notes, no item
+
+- **The text of the first-contact limit.** The Safety screen says "How many strangers may start a conversation with you". The code counts the chats of each sender alone. This is on `main` and is not part of G4.
