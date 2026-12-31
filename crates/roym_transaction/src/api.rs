@@ -101,6 +101,7 @@ syneroym_roym_core::service_methods! {
     "transaction.close-want": want_bids::close::entry [want_bids::close::CloseWantInput => want_bids::close::CloseWantOutput],
     "transaction.show": show_ops::send::show [show_ops::send::ShowInput => show_ops::send::ShowOutput],
     "transaction.showable-deals": show_ops::read::showable_deals [show_ops::read::ShowableDealsInput => show_ops::read::ShowableDealsOutput],
+    "transaction.shown-records": show_ops::read::shown_records [show_ops::read::ShownRecordsInput => show_ops::read::ShownRecordsOutput],
     "transaction.standing-card": show_ops::read::standing_card [NoParams => show_ops::read::StandingNumbers],
     "transaction.sync": sync::sync [sync::SyncInput => sync::SyncOutput],
     "transaction.drive": drive::drive [drive::DriveInput => drive::DriveOutput],

@@ -110,11 +110,27 @@ impl Shower {
 
     /// The same deal, as it is before the other party signed.
     pub(crate) async fn drop_other_half(&self, deal: &DealFixture) {
-        let host = &self.fix.host;
-        let mut row: AgreementRow =
-            get_row(host, AGREEMENTS, &deal.agreement).await.unwrap().unwrap();
+        self.drop_other_half_of(&deal.agreement).await;
+    }
+
+    pub(crate) async fn drop_other_half_of(&self, agreement: &str) {
+        let mut row = self.agreement_row(agreement).await;
         row.counterparty = None;
-        put_row(host, AGREEMENTS, &deal.agreement, &row).await.unwrap();
+        put_row(&self.fix.host, AGREEMENTS, agreement, &row).await.unwrap();
+    }
+
+    /// Holds `count` more deals like the one under `agreement`.
+    pub(crate) async fn copy_deal(&self, agreement: &str, count: u32) {
+        let row = self.agreement_row(agreement).await;
+        for number in 1..=count {
+            let id = format!("rec_{number:04}");
+            let copy = AgreementRow { quote_record_id: id.clone(), ..row.clone() };
+            put_row(&self.fix.host, AGREEMENTS, &id, &copy).await.unwrap();
+        }
+    }
+
+    async fn agreement_row(&self, agreement: &str) -> AgreementRow {
+        get_row(&self.fix.host, AGREEMENTS, agreement).await.unwrap().expect("a deal")
     }
 
     pub(crate) async fn numbers(&self) -> Result<StandingNumbers, String> {

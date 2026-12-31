@@ -8,7 +8,9 @@ use syneroym_app_host::{
     AppDataLayer, AppHost,
     types::data_layer::{IndexType, SqlValue},
 };
-use syneroym_roym_core::{presentation::PresentationView, reputation::show::StandingTotal};
+use syneroym_roym_core::{
+    paging::Pages, presentation::PresentationView, reputation::show::StandingTotal,
+};
 
 use crate::app::{delete_row, ensure_coll, idx};
 
@@ -57,6 +59,44 @@ pub(crate) struct StandingRow {
 
 pub(crate) fn deal_row_id(signer: &str, agreement: &str) -> String {
     format!("{signer}|{agreement}")
+}
+
+/// How long a shown record stays after it arrived.
+const KEEP_SECS: u64 = 90 * 86_400;
+/// The most old records that one run removes.
+const MAX_REMOVED_PER_RUN: usize = 20;
+
+/// Removes the records that arrived more than 90 days before `now`, a few at a
+/// run.
+pub(crate) async fn remove_old<H: AppHost>(host: &H, now: u64) -> Result<(), String> {
+    ensure_collections(host).await?;
+    let floor = now.saturating_sub(KEEP_SECS);
+    let filter = json!({ "arrived_at_secs": { "$lt": floor } }).to_string();
+    let mut left = MAX_REMOVED_PER_RUN;
+    for collection in [SHOWN_DEALS, STANDING_CARDS] {
+        let ids = first_ids(host, collection, filter.clone(), left).await?;
+        for id in &ids {
+            delete_row(host, collection, id).await?;
+        }
+        left -= ids.len();
+    }
+    Ok(())
+}
+
+/// The ids of at most `limit` rows that match. Their payloads are not decoded.
+async fn first_ids<H: AppHost>(
+    host: &H,
+    collection: &str,
+    filter: String,
+    limit: usize,
+) -> Result<Vec<String>, String> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
+    let size = u32::try_from(limit).unwrap_or(u32::MAX);
+    let mut pages = Pages::new(host, collection, Some(filter)).with_page_size(size);
+    let page = pages.next_page().await?;
+    Ok(page.into_iter().flatten().take(limit).map(|row| row.id).collect())
 }
 
 /// The rows of one value of the grouped field.

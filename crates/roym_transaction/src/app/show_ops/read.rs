@@ -4,21 +4,53 @@
 use std::{cmp::Reverse, collections::HashSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     envelope::Response,
     method::{NoParams, Reply, call_sibling, obligation::OutstandingOutput},
     paging,
+    presentation::PresentationView,
     progress::AgreementState,
     reputation::show::{MAX_STANDING_CURRENCIES, StandingTotal},
     services, signing,
     transaction::ReceiptHalf,
 };
 
-use crate::app::{AGREEMENTS, AgreementRow, ensure_collections, refusal::refusal};
+use super::store::{MAX_DEALS_PER_SIGNER, SHOWN_DEALS, STANDING_CARDS, ShownDealRow, StandingRow};
+use crate::app::{AGREEMENTS, AgreementRow, ensure_collections, get_row, refusal::refusal};
 
 /// The most deals that one page of the form lists.
 const MAX_SHOWABLE: u64 = 50;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShownRecordsInput {
+    pub subject_did: String,
+}
+
+/// A deal that the person showed, as this node checked it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShownDeal {
+    pub record_id: String,
+    pub signed_at_secs: u64,
+    pub view: PresentationView,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShownStandingCard {
+    pub signed_at_secs: u64,
+    #[serde(flatten)]
+    pub numbers: StandingNumbers,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShownRecordsOutput {
+    /// Newest first.
+    pub deals: Vec<ShownDeal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standing_card: Option<ShownStandingCard>,
+}
 
 /// The numbers of a standing card, as they would be signed now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +108,44 @@ pub async fn showable_deals<H: AppHost>(
     let more = deals.len() > offset.saturating_add(limit);
     let deals = deals.into_iter().skip(offset).take(limit).collect();
     Ok(ShowableDealsOutput { deals, more })
+}
+
+/// What the person showed to the owner and is still kept.
+pub async fn shown_records<H: AppHost>(
+    host: &H,
+    input: ShownRecordsInput,
+) -> Reply<ShownRecordsOutput> {
+    ensure_collections(host).await.map_err(Response::internal_error)?;
+    let filter = json!({ "signer_did": input.subject_did }).to_string();
+    let mut rows: Vec<ShownDealRow> = paging::query_all(host, SHOWN_DEALS, Some(filter))
+        .await
+        .map_err(Response::internal_error)?;
+    rows.sort_by(|a, b| {
+        Reverse(a.signed_at_secs)
+            .cmp(&Reverse(b.signed_at_secs))
+            .then_with(|| a.agreement.cmp(&b.agreement))
+    });
+    let deals = rows.into_iter().take(MAX_DEALS_PER_SIGNER).map(shown).collect();
+    let standing: Option<StandingRow> = get_row(host, STANDING_CARDS, &input.subject_did)
+        .await
+        .map_err(Response::internal_error)?;
+    Ok(ShownRecordsOutput { deals, standing_card: standing.map(standing_of) })
+}
+
+fn shown(row: ShownDealRow) -> ShownDeal {
+    ShownDeal { record_id: row.record_id, signed_at_secs: row.signed_at_secs, view: row.view }
+}
+
+fn standing_of(row: StandingRow) -> ShownStandingCard {
+    ShownStandingCard {
+        signed_at_secs: row.signed_at_secs,
+        numbers: StandingNumbers {
+            first_agreement_at_secs: row.first_agreement_at_secs,
+            agreements: row.agreements,
+            distinct_counterparties: row.distinct_counterparties,
+            outstanding: row.outstanding,
+        },
+    }
 }
 
 /// The numbers that a standing card of this person states. It refuses rather

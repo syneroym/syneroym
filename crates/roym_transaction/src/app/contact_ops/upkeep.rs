@@ -11,7 +11,7 @@ use syneroym_roym_core::{
 };
 
 use super::store::{self, ANSWERS, OwnCard, RECEIVED, ReceivedRow, SENT, SentRow, received_id};
-use crate::app::{delete_row, put_row};
+use crate::app::{delete_row, put_row, show_ops::store as shown_store};
 
 /// The most cards that one run asks the chat about.
 const MAX_CARDS_PER_RUN: usize = 20;
@@ -29,6 +29,9 @@ pub(crate) async fn run<H: AppHost>(host: &H, now: u64, warnings: &mut Vec<Strin
     }
     if let Err(e) = remove_old(host, now).await {
         warnings.push(format!("old contact questions not removed: {e}"));
+    }
+    if let Err(e) = shown_store::remove_old(host, now).await {
+        warnings.push(format!("old shown records not removed: {e}"));
     }
 }
 
