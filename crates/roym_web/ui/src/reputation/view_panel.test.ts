@@ -376,7 +376,7 @@ describe("who the view is about", () => {
 
   it("says under a shown card that the sender may not be this person", async () => {
     node({ extra: signerName });
-    const target = { subject: SUBJECT, place: "card:m1", fromCard: true };
+    const target = { subject: SUBJECT, place: "card:m1", sender: "unchecked" as const };
     const slot = document.body.appendChild(viewSlot(target));
     press(slot, ".view-open");
     await settled(slot);

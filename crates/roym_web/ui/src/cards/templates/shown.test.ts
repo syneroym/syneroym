@@ -49,7 +49,7 @@ describe("the sender's own shown cards", () => {
 describe("who signed a card that was received", () => {
   it("names a saved contact, and says that the sender is not checked", async () => {
     named("Chitra");
-    const line = signerLine(OTHER);
+    const line = signerLine(OTHER, "unchecked");
 
     await vi.waitFor(() =>
       expect(textOf(line, ".shown-signer-name")).toBe(t("shown-signed-by", { name: "Chitra" })),
@@ -60,7 +60,7 @@ describe("who signed a card that was received", () => {
   it("names a stranger by the short address", () => {
     named();
 
-    expect(textOf(signerLine(OTHER), ".shown-signer-name")).toBe(
+    expect(textOf(signerLine(OTHER, "unchecked"), ".shown-signer-name")).toBe(
       t("shown-signed-by", { name: shortAddress(OTHER) }),
     );
   });

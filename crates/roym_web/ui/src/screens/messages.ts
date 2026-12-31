@@ -29,7 +29,7 @@ import { languageName, textLangSelect } from "../i18n/text_lang";
 import { onFeed } from "../events";
 import { readDealWatches } from "../reputation/deal_watches";
 import { showSlot } from "../reputation/show_slot";
-import { signerLine } from "../reputation/signer_line";
+import { senderOf, signerLine } from "../reputation/signer_line";
 import { viewSlot } from "../reputation/view_slot";
 import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, refusalCode, RpcError } from "../rpc";
@@ -762,7 +762,17 @@ function renderCardMessage(
 
   // Render contextual card action buttons
   const foundAt = foundAtOf(cardRow, allCards);
-  renderCardActions(wrap, cardRow, convId, myDid, refresh, newestQuoteMap, peerDid, foundAt);
+  renderCardActions(
+    wrap,
+    cardRow,
+    convId,
+    myDid,
+    refresh,
+    newestQuoteMap,
+    peerDid,
+    foundAt,
+    allCards,
+  );
 
   // Render agreement panel below newest card of agreement
   const agrId = cardAgreementId(cardRow);
@@ -1193,6 +1203,7 @@ export function renderCardActions(
   newestQuoteMap?: Map<string, string>,
   peerDid?: string,
   foundAt?: string,
+  chat: CardRow[] = [],
 ) {
   if (card.card_type === "enquiry" && card.verified) {
     renderEnquiryActions(wrap, card, convId, myDid, refresh, peerDid);
@@ -1206,9 +1217,10 @@ export function renderCardActions(
   const shown = card.card_type === "shown-deal" || card.card_type === "standing-card";
   if (shown && card.verified && card.direction === "incoming") {
     const subject = card.issuer ?? "";
+    const sender = senderOf(card.issuer, chat);
     wrap.append(
-      signerLine(subject),
-      viewSlot({ subject, place: `card:${card.message_id}`, fromCard: true }),
+      signerLine(subject, sender),
+      viewSlot({ subject, place: `card:${card.message_id}`, sender }),
     );
   }
 }

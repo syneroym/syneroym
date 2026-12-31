@@ -242,6 +242,7 @@ reputation-answer-part-opinion = भाग { $part }, कुल { $of }: एक 
 view-open = इस व्यक्ति के बारे में क्या पता है
 shown-signed-by = { $name } के हस्ताक्षर
 shown-sender-unchecked = आपका Hub यह नहीं जाँच सकता कि इस कार्ड को भेजने वाला यही व्यक्ति है।
+shown-sender-another = सावधान रहें: इस चैट की पूछताछ या कोटेशन पर किसी और के हस्ताक्षर हैं। इस कार्ड पर किसी दूसरे व्यक्ति ने हस्ताक्षर किए हैं।
 show-record-open = मेरा रिकॉर्ड दिखाएँ
 shown-deal-title = दिखाया गया एक सौदा
 shown-deal-you = आपने { $other } के साथ अपना सौदा दिखाया, जो { $date } को बना।

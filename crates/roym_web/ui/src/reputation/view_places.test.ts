@@ -86,9 +86,9 @@ function card(type: string, id: string, issuer: string, data: Record<string, unk
   };
 }
 
-/// The card `last` of a chat, drawn as the thread draws it.
-function drawn(cards: CardRow[]): HTMLElement {
-  const last = cards[cards.length - 1];
+/// One card of a chat, the last one by default, drawn as the thread draws it.
+function drawn(cards: CardRow[], at = cards.length - 1): HTMLElement {
+  const last = cards[at];
   const message = {
     id: last.message_id,
     direction: "incoming",
@@ -137,6 +137,40 @@ describe("where the view opens in a chat", () => {
 
     const host = drawn([shown]);
     expect(await exchangesRead(host, calls, 1)).toEqual([OWN]);
+    expect(host.querySelector(".shown-sender-unchecked")).not.toBeNull();
+  });
+});
+
+describe("who signed a shown card, against the rest of the chat", () => {
+  const warning = ".shown-sender-another";
+
+  it.each(["enquiry", "quote"])("warns when a later %s has another signer", async (type) => {
+    const calls = node();
+    const signer = person(`Early${type}`);
+    const shown = card("standing-card", `rec_early_${type}`, signer, { kind: "standing" });
+    const later = card(type, `rec_late_${type}`, person(`Sender${type}`), {});
+
+    const host = drawn([shown, later], 0);
+    expect(host.querySelector(`.shown-signer ${warning}`)).not.toBeNull();
+    await exchangesRead(host, calls, 1);
+
+    expect(host.querySelector(`.view-panel ${warning}`)).not.toBeNull();
+    expect(host.querySelector(".shown-sender-unchecked")).toBeNull();
+  });
+
+  it.each([
+    ["the same signer", {}],
+    ["a quote of the reader", { issuer: me.did, direction: "outgoing" as const }],
+    ["a quote that was not checked", { issuer: person("Forged"), verified: false }],
+  ])("does not warn for %s", (_case, change) => {
+    node();
+    const signer = person("Same");
+    const shown = card("standing-card", "rec_same", signer, { kind: "standing" });
+    const quote = { ...card("quote", "rec_q", signer, {}), ...change };
+
+    const host = drawn([shown, quote], 0);
+
+    expect(host.querySelector(warning)).toBeNull();
     expect(host.querySelector(".shown-sender-unchecked")).not.toBeNull();
   });
 });

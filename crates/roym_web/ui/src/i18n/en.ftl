@@ -249,6 +249,7 @@ reputation-answer-part-opinion = Part { $part } of { $of }: an opinion
 view-open = What is known about this person
 shown-signed-by = Signed by { $name }
 shown-sender-unchecked = Your Hub cannot check that the sender of this card is this person.
+shown-sender-another = Be careful: the enquiry or quote in this chat has a different signer. Another person signed this card.
 show-record-open = Show my record
 shown-deal-title = A shown deal
 shown-deal-you = You showed your deal with { $other }, made on { $date }.

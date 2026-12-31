@@ -10,6 +10,7 @@ import { t } from "../i18n/i18n";
 import { renderPublishedPart } from "./published_part";
 import { manyInOneDay, type ReadOfExchange, trustWarning } from "./reader_labels";
 import { renderShownPart, type ShownRead } from "./shown_part";
+import { senderLine } from "./signer_line";
 import type { PresentationView } from "./types";
 import type { ViewTarget } from "./view_slot";
 
@@ -56,16 +57,15 @@ function drawWarnings(reads: Reads): void {
 }
 
 /// Who the view is about. Under a card that was shown in a chat it also says
-/// that the signer may not be the sender.
+/// what is known about who sent it.
 function headerOf(target: ViewTarget): HTMLElement[] {
-  const { subject, fromCard } = target;
+  const { subject, sender } = target;
   const words = (name: string) => t("view-about", { name });
   const about = text("p", words(shortAddress(subject)), "view-subject");
   void readContactNames().then((nameOf) => {
     about.textContent = words(nameOf(subject));
   });
-  if (!fromCard) return [about];
-  return [about, text("p", t("shown-sender-unchecked"), "shown-sender-unchecked")];
+  return sender ? [about, senderLine(sender)] : [about];
 }
 
 function column(kind: string, title: string): { box: HTMLElement; body: HTMLElement } {

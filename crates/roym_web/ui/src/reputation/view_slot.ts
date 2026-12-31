@@ -5,6 +5,7 @@
 import { errText, text } from "../dom";
 import { loadReputationTexts, t } from "../i18n/i18n";
 import { whoami } from "../session/login";
+import type { Sender } from "./signer_line";
 
 export interface ViewTarget {
   /// The person looked up.
@@ -15,8 +16,9 @@ export interface ViewTarget {
   /// The exchange where the reader themself found that person, when they did.
   /// Never a value that the person looked up chose.
   foundAt?: string;
-  /// The button stands under a card that the person in a chat showed.
-  fromCard?: boolean;
+  /// Set when the button stands under a card that was shown in a chat: what
+  /// can be said about who sent it.
+  sender?: Sender;
 }
 
 /// The places whose view is open, kept while the page is open so that a redraw
