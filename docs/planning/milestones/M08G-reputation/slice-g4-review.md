@@ -585,3 +585,15 @@ Plan reviewed: the version of `2aabe88a`.
 
 - **Parity calls with a timeout.** After the fix of P28, such a call can fail when a local call in a debug build is slower than its timeout. Before, only a call to many targets enforced it. If an old parity test starts to fail only sometimes, look here first.
 - **The exchange design says more.** "Known limit: fake identities" in [roym-value-exchange](../../changes/roym-value-exchange/change.md) says that the UI shows when a party is supported only by sources 1 and 3 with no trusted credential. The new own-record rule is an exception. Write it into that doc at the close-out.
+
+## Plan review round 5 — Claude Sonnet 5.6 (Claude Code), 2026-12-31
+
+Plan reviewed: the version of `eb01be1d`.
+
+**Summary:** P30 is confirmed fixed. No new item. **0 open.**
+
+| Item | Result | How I checked it |
+| --- | --- | --- |
+| P30 | Confirmed | D-G4-4 rule 4 now has the proposed sentence. No other line of the plan states the old limit. T7 agrees with the rule. |
+
+The exchange doc's own-record exception is now in the close-out list of the plan. This round checked only the change of `eb01be1d`.
