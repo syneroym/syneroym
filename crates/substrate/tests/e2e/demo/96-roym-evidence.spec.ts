@@ -234,6 +234,19 @@ test('Roym evidence story: a deal ends, and both write what they think of it', a
           timeout: 2_000,
         });
       });
+      // Everything known about Bob in one place. Her record stands under his exchange, and it is
+      // hers, so the view does not warn that nobody she trusts has written about him.
+      const view = panel.locator('.view-part');
+      await view.locator('.view-open').click();
+      await expect(view.locator('.view-column-published .evidence-record')).toContainText(
+        answerText,
+        { timeout: DELIVERY_WAIT_MS },
+      );
+      await expect(view.locator('.view-column-shown .view-shown-nothing')).toBeVisible();
+      await expect(view.locator('.view-column-contacts .ask-panel')).toBeVisible();
+      await expect(view.locator('.view-warning-nobody')).toHaveCount(0);
+      await view.locator('.view-open').click();
+
       await panel.locator('.outcome-withdraw').click();
       const form = panel.locator('.outcome-withdraw-form');
       await form.locator('.outcome-withdraw-label').selectOption('settled-otherwise');

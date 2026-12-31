@@ -52,7 +52,7 @@ interface Form {
 
 function choice(form: Form, item: Item, words: string): HTMLElement {
   const label = document.createElement("label");
-  label.className = "show-choice";
+  label.className = `show-choice show-choice-${item.kind}`;
   const radio = document.createElement("input");
   radio.type = "radio";
   radio.name = `show-${form.conversation}`;
