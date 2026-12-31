@@ -145,3 +145,21 @@ async fn the_deals_of_the_form_come_newest_first_in_pages() {
     let times: Vec<u64> = first.deals.iter().chain(&rest.deals).map(|d| d.formed_at_secs).collect();
     assert!(times.windows(2).all(|pair| pair[0] >= pair[1]), "{times:?}");
 }
+
+#[tokio::test]
+async fn the_card_row_of_the_sender_keeps_what_was_shown() {
+    let shower = Shower::new();
+    let other = Party::new();
+    let deal = shower.deal_with(&other, DealRole::QuoteAuthor, 1).await;
+    shower.show(deal_item(&deal)).await.unwrap();
+    shower.show(ShowItem::StandingCard {}).await.unwrap();
+
+    let kept = shower.card_row("out_1").await.data.unwrap();
+    assert_eq!(kept["agreement"], deal.agreement);
+    assert_eq!(kept["other_did"], other.did);
+    assert!(kept["formed_at_secs"].as_u64().is_some());
+    let numbers = shower.card_row("out_2").await.data.unwrap();
+    assert_eq!(numbers["agreements"], 1);
+    assert_eq!(numbers["outstanding"][0]["currency"], "INR");
+    assert!(numbers.get("conversation").is_none());
+}

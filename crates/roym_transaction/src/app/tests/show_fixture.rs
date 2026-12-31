@@ -16,7 +16,7 @@ use syneroym_roym_core::{
 };
 
 use crate::app::{
-    AGREEMENTS, AgreementRow, get_row, put_row,
+    AGREEMENTS, AgreementRow, CARDS, CardRow, get_row, put_row,
     show_ops::{
         read::{
             ShowableDealsInput, ShowableDealsOutput, StandingNumbers, showable_deals, standing_card,
@@ -140,6 +140,11 @@ impl Shower {
     ) -> Result<ShowOutput, String> {
         let input = ShowInput { conversation: conversation.to_string(), item };
         show_at(&self.fix.host, input, DealFixture::now()).await.map_err(code_of)
+    }
+
+    /// The row of the owner's own card under the message id.
+    pub(crate) async fn card_row(&self, message_id: &str) -> CardRow {
+        get_row(&self.fix.host, CARDS, message_id).await.unwrap().expect("a card row")
     }
 
     /// The last card that the chat took.

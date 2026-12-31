@@ -1,8 +1,10 @@
 //! A person shows their own record to another person in a chat: one of their
 //! deals, or a card of numbers about themself.
 
+pub(crate) mod accept;
 pub mod read;
 pub mod send;
+pub(crate) mod store;
 
 use serde::Serialize;
 use serde_json::{Value, json};
