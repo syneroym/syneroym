@@ -597,3 +597,137 @@ Plan reviewed: the version of `eb01be1d`.
 | P30 | Confirmed | D-G4-4 rule 4 now has the proposed sentence. No other line of the plan states the old limit. T7 agrees with the rule. |
 
 The exchange doc's own-record exception is now in the close-out list of the plan. This round checked only the change of `eb01be1d`.
+
+## Code review round 1 — Claude Sonnet 5.6 (Claude Code), 2026-12-31
+
+Reviewed at `f95665cf`, part 1 of the slice. The base is `main`. This is [PR #476](https://github.com/syneroym/syneroym/pull/476). Line numbers are at `f95665cf`. Part 2 (forwarded reads) is not built, so this round does not cover it.
+
+**The reviewer and the author are the same tool.** The review prompt names Claude Opus 5.6 as the reviewer. This session ran on Claude Sonnet 5.6, and the code was written by Claude Sonnet 5.6. The rule in [session-strategy.md](../../session-strategy.md) asks for a different tool. The owner decides if another tool must repeat this round.
+
+**Counts: 0 blockers, 1 major, 6 minor. 7 open.**
+
+"A temporary test showed" means: a small test was run and then deleted. No code changed.
+
+### What was checked and found correct
+
+- **Receive (D-G4-4).** The steps run in the order of the plan. The signed text of a received card is not kept. The record row is written before the card row. The newer signed record stays.
+- **Send (D-G4-3).** A group chat, an unformed deal and a large card are refused. A shown deal has no quote and no disclosure. A failed send answers `sent: false`. When `obligation` fails, nothing is signed.
+- **Store limits.** The limits use `aggregate` of the data layer. A run of the same SQL on SQLite shows that it works. The 90-day upkeep removes at most 20 rows a run.
+- **Backup.** No bundle holds a shown record. An imported card is marked as not checked, with words in the Hub.
+- **Changed old code.** `check_contacts_deal` runs the same checks in the same order as before. The signing of a contact's deal moved to `show_ops` and does the same.
+- **Wire.** Four new methods, all local. Two new card types. No new wire method. All of it is in the plan or in the Deviations of the RP doc.
+- **`foundAt`.** I traced each value. Each comes from the reader's own choice. For a quote, the enquiry that gives `foundAt` must be signed by the reader, so the other party cannot choose it.
+- **The split of `evidence_list.ts`.** The order of the parts is the same as on `main`.
+- **Living docs, change docs and backlog.** I found no claim that is more than the code does. The test names in the rows `RP-2`, `RP-26` to `RP-31` and `RP-33` exist. The rows of section 8 of the plan are in the backlog.
+- **Comments.** The planning reference check is clean.
+
+### Tests and CI
+
+- CI on `f95665cf`: "Lints, licenses & checks" and the CLA check passed. The six test jobs and Playwright were still running when this round was written.
+- The local branch also has `f5c6de36` ("cargo update", `Cargo.lock` only). CI has not run on it. It is pushed together with this review.
+- Run here: `syneroym-roym-transaction` and `syneroym-roym-core`, 1643 passed. Hub tests, 1635 passed in 145 files. Both counts are the ones in `status.md`.
+- Not run here: `method_contract`, parity, the two-node tests and the demo stories.
+
+### R1 — major — a shown card is not tied to the chat partner, and nothing names who signed it
+
+*Where:* [accept.rs:24](../../../../crates/roym_transaction/src/app/show_ops/accept.rs#L24), [sync.rs:498](../../../../crates/roym_transaction/src/app/sync.rs#L498), [messages.ts:1202](../../../../crates/roym_web/ui/src/screens/messages.ts#L1202), [view_panel.ts:64](../../../../crates/roym_web/ui/src/reputation/view_panel.ts#L64), [shown_deal.ts:17](../../../../crates/roym_web/ui/src/cards/templates/shown_deal.ts#L17), [standing_card.ts:18](../../../../crates/roym_web/ui/src/cards/templates/standing_card.ts#L18).
+
+*Problem.* The receiver's node takes a shown card from any signer who wrote the id of this chat into it (and, for a deal, who is one of its two parties). It does not compare the signer with the sender of the message. `Arrived` does not even have the sender. The received card shows only a title. The button under it opens the view of the signer. The view names nobody.
+
+*Failure case.* Alice is about to accept a quote of Bob. Bob uses changed software. He sends in this chat a standing card and shown deals that D signed. D is a second identity of Bob, or a friend with a good history. Alice presses **What is known about this person** under the card. She reads D's numbers, D's records at the exchanges and the opinions about D, and believes that they are Bob's. The `conversation` field only stops a card that was moved from another chat.
+
+A temporary test showed that the text of the view has neither the DID nor the name of the subject. The test [`a_shown_deal_is_checked_and_kept_without_its_signed_text`](../../../../crates/roym_transaction/src/app/tests/show_accept.rs#L83) already shows that a card from the sender `address`, signed by an unrelated new identity, is accepted.
+
+The code does what D-G4-4 says. The gap is in the decision.
+
+*Fix.*
+
+1. Name the signer on the received card and at the top of the view: the contact name, or else the short DID.
+2. Refuse the card when the signer is a saved contact whose `conversation_address` is not the sender, or when the sender is a saved contact with another DID. This is the rule of `is_contact_at` ([receive.rs:155](../../../../crates/roym_transaction/src/app/contact_ops/receive.rs#L155)).
+3. When the chat already has a checked enquiry or quote from the other side, and the card has another signer, refuse it, or say this on the card and in the view.
+4. For a stranger with no such record, say that the Hub cannot check that the sender is this person.
+
+Points 2 and 3 change D-G4-4. Write the change into the plan and into the Deviations of the RP doc. The owner may choose between refusing and warning.
+
+*Status:* Open
+
+### R2 — minor — the closed group is not asked after a retry
+
+*Where:* [published_part.ts:92](../../../../crates/roym_web/ui/src/reputation/published_part.ts#L92), [evidence_list.ts:188](../../../../crates/roym_web/ui/src/reputation/evidence_list.ts#L188).
+
+*Problem.* `askGroup` is called only in `loadAll`, once, after the first read. The retry button and **Show more** only load records.
+
+*Failure case.* The first read of an exchange fails. The person presses the retry button. Five or more publishers show. The exchange is never asked who they trade with. No label shows, and no line says that this could not be checked. The reader takes the missing label as a good sign. D-G4-7 says that this must not happen. The same happens when the first page has fewer than 5 publishers and **Show more** brings it to 5.
+
+A temporary test showed it: after the retry there were 5 records, 0 calls of `exchange.read-counterparty-sets` and no line.
+
+*Fix.* When a list stops loading and its source was not asked yet, call `askGroup` and draw again. `askGroup` sets `asked` before it waits, so it cannot run twice. Add a test.
+
+*Status:* Open
+
+### R3 — minor — the contacts column has no retry
+
+*Where:* [ask_panel.ts:194](../../../../crates/roym_web/ui/src/contacts/ask_panel.ts#L194), [ask_panel.ts:315](../../../../crates/roym_web/ui/src/contacts/ask_panel.ts#L315).
+
+*Problem.* D-G4-6 says: "A failed read shows its error and a retry in its own part." This part shows only the error.
+
+*Failure case.* `contacts.list` fails once. The column shows the error text and a disabled **Ask** button. The person must close the view and open it again. A temporary test showed it.
+
+*Fix.* Put a retry button beside the error. It reads the contacts and the answers again. Add a test.
+
+*Status:* Open
+
+### R4 — minor — what the exchanges listed is kept until the page is loaded again
+
+*Where:* [published_part.ts:47](../../../../crates/roym_web/ui/src/reputation/published_part.ts#L47), [view_slot.ts:51](../../../../crates/roym_web/ui/src/reputation/view_slot.ts#L51).
+
+*Problem.* `kept` holds the pages of each person, and nothing ever removes them. D-G4-6 asks only that a redraw keeps what is open.
+
+*Failure case.* The reader opens the view in the morning. Later, a new record or a response arrives at the exchange. The reader closes the view and opens it again. The third column has the old records, totals and warnings. The other two columns are read again. Only loading the whole page again helps.
+
+A temporary test showed it: after close and open, `exchange.read-evidence` was called once in total, and `transaction.shown-records` twice.
+
+*Fix.* When the person closes the view with the button, remove the kept entry of that subject. A redraw still keeps it.
+
+*Status:* Open
+
+### R5 — minor — the flood limit is only in the plan
+
+*Where:* [plan, line 403](slice-g4-implementation-plan.md), [RP doc, line 109](../../changes/roym-reputation/change.md), [store.rs:241](../../../../crates/roym_transaction/src/app/show_ops/store.rs#L241).
+
+*Problem.* D-G4-4 names a limit that stays: about 2 000 false identities with one deal each push out all shown deals. Standing cards are removed oldest first, so the same number removes all of them. Neither the known limits of the RP doc nor [deferred-backlog.md](../../deferred-backlog.md) says this.
+
+*Failure case.* One peer in one chat sends a few thousand cards. All records that other people showed are gone. A reader of the living docs or of the backlog does not know that this is possible.
+
+*Fix.* Add one known limit to the RP doc and one row to the backlog.
+
+*Status:* Open
+
+### R6 — minor — parts of T13 and T11 have no test
+
+*Where:* [view_panel.test.ts](../../../../crates/roym_web/ui/src/reputation/view_panel.test.ts), plan T11 and T13.
+
+*Problem.* These cases of the plan have no test:
+
+- The view opens at each place of D-G4-6, with the `foundAt` of the table. Only `viewSlot` alone is tested.
+- A bid and an enquiry never cause a read of the exchange that the other party named. This is a privacy rule.
+- A sender's own card shows what was sent.
+- Many deals in one day, counted with the deal of an opinion.
+
+*Failure case.* A later change gives `foundAt` to the view of a bid. The view then reads the exchange that the bidder chose, and all tests pass.
+
+*Fix.* Add one test for each place, which presses the button and checks the calls of `exchange.read-evidence`. Add tests of the two card templates with data, and one warning test with an opinion.
+
+*Status:* Open
+
+### R7 — minor — `task.md` says that G4 has not started
+
+*Where:* [task.md, line 5](task.md).
+
+*Problem.* The status line says "G4 has not started". Part 1 is built.
+
+*Failure case.* A new session reads the status line and plans the slice as not started.
+
+*Fix.* Say that part 1 of G4 is built and part 2 is not.
+
+*Status:* Open
