@@ -7,7 +7,7 @@ import type { ContactRow } from "./types";
 export type NameOf = (did: string) => string;
 
 /// The list is only for the names, so a failure to read it stops nothing.
-async function namesByDid(): Promise<Map<string, string>> {
+async function fetchNames(): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   try {
     for (const c of await call<ContactRow[]>("contacts.list", {})) {
@@ -17,6 +17,17 @@ async function namesByDid(): Promise<Map<string, string>> {
     console.error("could not read the contact names", err);
   }
   return names;
+}
+
+let reading: Promise<Map<string, string>> | undefined;
+
+/// Many cards of one chat ask at once, so they share the read that is running.
+/// A later caller reads again, so that a new name shows.
+function namesByDid(): Promise<Map<string, string>> {
+  reading ??= fetchNames().finally(() => {
+    reading = undefined;
+  });
+  return reading;
 }
 
 /// A person with no name, or who is not a contact, is shown by their address.

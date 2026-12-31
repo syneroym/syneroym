@@ -72,3 +72,25 @@ describe("who signed a card that was received", () => {
     expect(card.querySelector(".refused-reason")).toBeNull();
   });
 });
+
+describe("many shown cards drawn together", () => {
+  it("read the contacts once, and again at the next draw", async () => {
+    const calls = named("Chitra");
+    const draw = () => [
+      signerLine(OTHER, "unchecked"),
+      renderShownDeal({ agreement: "rec_a", other_did: OTHER, formed_at_secs: 1_777_593_600 }),
+      signerLine(OTHER, "unchecked"),
+    ];
+    const reads = () => calls.filter((c) => c.method === "contacts.list").length;
+    const allNamed = (cards: HTMLElement[]) =>
+      vi.waitFor(() => {
+        for (const card of cards) expect(card.textContent).toContain("Chitra");
+      });
+
+    await allNamed(draw());
+    expect(reads()).toBe(1);
+
+    await allNamed(draw());
+    expect(reads()).toBe(2);
+  });
+});
