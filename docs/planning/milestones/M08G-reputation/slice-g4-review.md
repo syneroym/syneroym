@@ -657,7 +657,7 @@ Points 2 and 3 change D-G4-4. Write the change into the plan and into the Deviat
 
 A refused card says why, because an honest contact who moved to a new address is refused too. In every other case the node takes the card. The card and the view name the signer, and they say that the Hub cannot check that the sender is this person. This changes D-G4-4: the fix updates the plan and the Deviations of the RP doc.
 
-*Status:* Open
+*Status:* Fixed (ad63ba7b, 432c0a78, 70ff545d). The node refuses with `signer-not-sender` in the three cases of the decision, taken literally: a signer at their own kept address is still refused when a second contact has that address. The card and the view name the signer. Both texts that said too much are corrected. Proof: with the node check off, 3 tests of `show_accept` fail; without the card words, and without the note in the view, its Hub test fails.
 
 ### R2 — minor — the closed group is not asked after a retry
 
@@ -671,7 +671,7 @@ A temporary test showed it: after the retry there were 5 records, 0 calls of `ex
 
 *Fix.* When a list stops loading and its source was not asked yet, call `askGroup` and draw again. `askGroup` sets `asked` before it waits, so it cannot run twice. Add a test.
 
-*Status:* Open
+*Status:* Fixed (432c0a78). Also both cases of round 2: the answer is told to the open view, and a failed question has a retry. Proof: asking only in the first read fails 4 tests, not telling the answer fails 6, and keeping `asked` after a failure fails 1.
 
 ### R3 — minor — the contacts column has no retry
 
@@ -683,7 +683,7 @@ A temporary test showed it: after the retry there were 5 records, 0 calls of `ex
 
 *Fix.* Put a retry button beside the error. It reads the contacts and the answers again. Add a test.
 
-*Status:* Open
+*Status:* Fixed (8ea36a83). Proof: with the retry button not wired, 2 tests of `ask_panel` fail.
 
 ### R4 — minor — what the exchanges listed is kept until the page is loaded again
 
@@ -697,7 +697,7 @@ A temporary test showed it: after close and open, `exchange.read-evidence` was c
 
 *Fix.* When the person closes the view with the button, remove the kept entry of that subject. A redraw still keeps it.
 
-*Status:* Open
+*Status:* Fixed (432c0a78). Proof: without dropping the kept entry, 1 test fails.
 
 ### R5 — minor — the flood limit is only in the plan
 
@@ -709,7 +709,7 @@ A temporary test showed it: after close and open, `exchange.read-evidence` was c
 
 *Fix.* Add one known limit to the RP doc and one row to the backlog.
 
-*Status:* Open
+*Status:* Fixed (70ff545d). A known limit in the RP doc and a row in the backlog. No test: it is text.
 
 ### R6 — minor — parts of T13 and T11 have no test
 
@@ -726,7 +726,7 @@ A temporary test showed it: after close and open, `exchange.read-evidence` was c
 
 *Fix.* Add one test for each place, which presses the button and checks the calls of `exchange.read-evidence`. Add tests of the two card templates with data, and one warning test with an opinion.
 
-*Status:* Open
+*Status:* Fixed (8ea36a83, 432c0a78). Tests for each place, both card templates and the count with an opinion's deal. Proof: a `foundAt` for a bid or for an enquiry fails its test, a quote without `foundAt` fails its test, and leaving out the opinions fails the count test.
 
 ### R7 — minor — `task.md` says that G4 has not started
 
@@ -738,7 +738,7 @@ A temporary test showed it: after close and open, `exchange.read-evidence` was c
 
 *Fix.* Say that part 1 of G4 is built and part 2 is not.
 
-*Status:* Open
+*Status:* Fixed (70ff545d)
 
 ## Code review round 2 — Claude Opus 5.6 (Claude Code), 2026-12-31
 
@@ -805,7 +805,7 @@ A temporary test with three places showed both. The first press on the second pl
 
 *Fix.* Keep the open state for a place: the person and an id of the place, such as the message id, "contact" or the intent id. A redraw then opens only what the person opened. Remove the backlog row. Add a test with two places of one person.
 
-*Status:* Open
+*Status:* Fixed (432c0a78). The backlog row is removed (70ff545d). Proof: with the open state kept for the person again, the test with two places fails.
 
 ### R9 — minor — a closed view goes on asking exchanges about the person
 
@@ -817,7 +817,7 @@ A temporary test with three places showed both. The first press on the second pl
 
 *Fix.* Before each exchange, and before `askGroup`, stop when the column has left the page. A view that a redraw made reads the rest by itself. Add a test.
 
-*Status:* Open
+*Status:* Fixed (432c0a78). Proof: without the stop, 1 test fails.
 
 ### R10 — minor — the form "Show my record" does not say clearly which deal is shown, and handles a failed read badly
 
@@ -836,4 +836,8 @@ A temporary test showed points 2, 3 and 4.
 
 *Fix.* Use the contact's name with the short DID after it, in the form and on the sender's own card. Clear the error when a read starts. Add a retry beside the refused numbers. Skip a deal that is already listed. Add tests.
 
-*Status:* Open
+*Status:* Fixed (8ea36a83). All four points. Proof: each of the four tests fails when its fix is taken out.
+
+### After the fixes of rounds 1 and 2
+
+The fix session is Claude Sonnet 5.6. It did not review its own fixes. **0 open.** Run on the fixed branch: 2307 tests of `roym_web`, `roym_transaction` and `roym_core` (1 ignored measurement skipped; parity 361 and 362 ran), the two-node test `roym_shown_records_e2e`, 1666 Hub tests in 147 files, demo stories 20, 96 and 97 once, clippy with `-D warnings` for the three crates, the format check, and the checks for file lengths, duplication, change docs and outbound calls. The full `mise run verify` was not run.
