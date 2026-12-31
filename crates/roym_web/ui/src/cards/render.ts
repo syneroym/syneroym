@@ -12,6 +12,8 @@ import { PaymentRequestData, renderPaymentRequest } from "./templates/payment_re
 import { QuoteData, renderQuote } from "./templates/quote";
 import { ReputationAnswerData, renderReputationAnswer } from "./templates/reputation_answer";
 import { ReputationQuestionData, renderReputationQuestion } from "./templates/reputation_question";
+import { ShownDealData, renderShownDeal } from "./templates/shown_deal";
+import { StandingCardData, renderStandingCard } from "./templates/standing_card";
 import { StepData, renderStep } from "./templates/step";
 
 export interface CardObject {
@@ -61,6 +63,10 @@ export function renderCard(card: CardObject): HTMLElement {
       return renderReputationQuestion(card.data as ReputationQuestionData | undefined);
     case "reputation-answer":
       return renderReputationAnswer(card.data as ReputationAnswerData | undefined);
+    case "shown-deal":
+      return renderShownDeal(card.data as ShownDealData | undefined);
+    case "standing-card":
+      return renderStandingCard(card.data as StandingCardData | undefined);
     default:
       return renderUnknown(card.type, card.version);
   }

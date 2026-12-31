@@ -245,6 +245,14 @@ reputation-answer-title = An answer about a person
 reputation-answer-part-deal = Part { $part } of { $of }: a deal
 reputation-answer-part-opinion = Part { $part } of { $of }: an opinion
 
+shown-deal-title = A shown deal
+shown-deal-you = You showed your deal with { $other }, made on { $date }.
+standing-card-title = Numbers about a person
+standing-card-deals = Deals: { $count }. Different people: { $others }.
+standing-card-first = First deal: { $date }
+standing-card-owes = Promises outstanding: { $totals }
+standing-card-owes-nothing = Promises outstanding: none
+
 # Places and audiences of a listing
 place-editor-at-giver = At my place
 place-editor-at-receiver = At their place

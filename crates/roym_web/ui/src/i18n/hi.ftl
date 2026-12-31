@@ -238,6 +238,14 @@ reputation-answer-title = किसी व्यक्ति के बारे
 reputation-answer-part-deal = भाग { $part }, कुल { $of }: एक सौदा
 reputation-answer-part-opinion = भाग { $part }, कुल { $of }: एक राय
 
+shown-deal-title = दिखाया गया एक सौदा
+shown-deal-you = आपने { $other } के साथ अपना सौदा दिखाया, जो { $date } को बना।
+standing-card-title = किसी व्यक्ति के बारे में संख्याएँ
+standing-card-deals = सौदे: { $count }। अलग-अलग लोग: { $others }।
+standing-card-first = पहला सौदा: { $date }
+standing-card-owes = बाकी वादे: { $totals }
+standing-card-owes-nothing = बाकी वादे: कोई नहीं
+
 place-editor-at-giver = मेरी जगह पर
 place-editor-at-receiver = उनकी जगह पर
 place-remote = ऑनलाइन (दूर से)

@@ -22,6 +22,7 @@ mod not_received;
 mod opinion;
 mod proof;
 mod responses;
+mod show;
 mod size;
 mod support;
 mod windows;

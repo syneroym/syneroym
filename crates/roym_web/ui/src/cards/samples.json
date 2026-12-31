@@ -191,6 +191,25 @@
     "data": { "question_id": "000102030405060708090a0b0c0d0e0f", "part": 1, "of": 2, "kind": "deal" }
   },
   {
+    "type": "shown-deal",
+    "version": 1,
+    "data": {
+      "agreement": "quote-rec-0001",
+      "other_did": "did:key:h7wyoyyenycnykbo8byrownacbw8y6rytnejtefesnhcb1go5doqth8a",
+      "formed_at_secs": 1700000000
+    }
+  },
+  {
+    "type": "standing-card",
+    "version": 1,
+    "data": {
+      "first_agreement_at_secs": 1690000000,
+      "agreements": 3,
+      "distinct_counterparties": 2,
+      "outstanding": [{ "currency": "INR", "total_minor": 150000 }]
+    }
+  },
+  {
     "type": "not-a-real-type",
     "version": 1,
     "data": {}

@@ -24,6 +24,7 @@ mod contact;
 mod final_proof;
 mod opinion;
 mod response;
+mod show;
 
 pub use closing::{
     ExpectedReceipt, OpenedWithdrawal, check_receipt, check_withdrawal, open_withdrawal,
@@ -42,6 +43,9 @@ pub use opinion::{
 pub use response::{
     OpenedResponse, check_newer_snapshot, check_response, check_response_records,
     check_response_with_eeps, open_response,
+};
+pub use show::{
+    OpenedShownDeal, OpenedStandingCard, check_shown_deal, open_shown_deal, open_standing_card,
 };
 
 /// An evidence record whose signature and form are checked. What it says about
@@ -144,6 +148,16 @@ fn proved_view(presentation: &Presentation, now: u64) -> Result<PresentationView
     let view = presentation::verify_presentation(presentation, now)?;
     proof::check_proof(&view)?;
     Ok(view)
+}
+
+/// That a deal is shown with nothing but its receipt halves and the progress
+/// report: what was paid and what was done stays hidden.
+fn check_nothing_beyond_proof(view: &PresentationView) -> Result<(), CheckError> {
+    if view.settlement.is_empty() && view.failures.is_empty() && view.steps.is_empty() {
+        Ok(())
+    } else {
+        Err(CheckError::RecordNotAllowed)
+    }
 }
 
 /// What a signed record says about the deal it shows.
