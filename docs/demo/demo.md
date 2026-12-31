@@ -1522,8 +1522,10 @@ end is published. Bob runs his own exchange and publishes a lesson there. Alice 
 asks, sees the notice that Bob runs the exchange, and accepts. Bob says that he gave
 everything. Alice opens **Publish the outcome**, ticks that she did not receive the lesson
 and publishes. Bob reads the record and answers it. Alice sees the answer. In the deal she
-opens **What is known about this person**, which shows her record under Bob's exchange. Then
-she takes her record back, and Bob sees that it was taken back. Then Alice writes an opinion with the
+opens **What is known about this person**, which shows her record under Bob's exchange.
+Next she sets up her own exchange, names Bob's as a friend and searches only her own. She adds
+Bob as a contact and opens the view from **Contacts**. Her record now stands in the box
+**Through its friend**. Then she takes her record back, and Bob sees that it was taken back. Then Alice writes an opinion with the
 rating Fair. The exchange keeps it closed: Bob's Hub does not show it to him. Bob owns this
 exchange, so he could still read it in his own store, and the form says this to Alice before
 she sends. Bob writes one with the rating Good. Both open, and each reads the other's. Alice raises her rating to Good, and Bob sees the new version, the

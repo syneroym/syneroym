@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c, G2 and G3 are done. Part 1 of G4 (shown records, the view and the labels) is built. Part 2 (forwarded reads) is not built.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: done (2027-01-01). Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c, G2, G3 and both parts of G4 are built.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -176,6 +176,8 @@ Criteria: `RP-26` to `RP-31`, `RP-33`, `RP-34`. Needs: G1a to G3.
 
 Change docs: roym-reputation, roym-value-exchange, roym-obligations, roym-agreements, roym-exchange-membership.
 
+**G4 result (2027-01-01):** a person shows a deal of their own or a card of numbers in a direct chat, and opens one view of another person: what that person showed, what contacts showed and what exchanges list, with labels and no score. Each exchange that the view reads also asks its friend exchanges, one hop, and the reader's node checks each friend's records against that friend. Both parts are in [PR #476](https://github.com/syneroym/syneroym/pull/476). `RP-26` to `RP-31`, `RP-33` and `RP-34` are met. So are `RP-2`, `VX-41` and `VX-51`. The limits went to 4 500 000 bytes for `transaction` and 4 400 000 for `exchange` (owner). The reputation change doc is done. What moved later is in the [deferred backlog](../../deferred-backlog.md). Demo: stories 96 and 97.
+
 ## 4. Order and parallel work
 
 ```text
@@ -202,7 +204,7 @@ None of them blocks the G1a plan.
 | Translation hook point for opinions | G2. |
 | No Hub screen shows a deal to a third party | G4 part 1. |
 | `docs/reputation-design-note.md` still says provider and consumer | G4 close-out rewrites the note. |
-| Times of failure and cancel events can differ between the two nodes | Not planned. See question 2 in section 5. |
+| Times of failure and cancel events can differ between the two nodes | Not planned. The row moved to TBD at the G4 close-out. |
 | More demo stories | Story 96, built in G1c. |
 
 ## 7. Not in this plan

@@ -539,11 +539,16 @@ service, not a statement by a party, and it is never evidence of anything.
 
 Two rules that follow:
 
-- **Payment evidence is not a public listing field.** A `payment-acknowledgement`
-  belongs to the two parties. It is disclosed to a third party only by an
-  explicit, scoped, expiring grant. The requirements are clear that trust
-  signals must not be pushed into one global public store, and search results
-  must not carry a party's payment history by default.
+- **Evidence shows the outcome of a deal, not its hidden fields.** Amounts,
+  payment details, the description, the window, the location and the terms texts
+  belong to the two parties, and nothing shows them to a third person: Roym has
+  no grant for this yet. What one party can show is who the two parties are, one
+  top-level category, which records were signed, such as a payment
+  acknowledgement, and how each commitment ended
+  ([ADR-0032](decisions/0032-disclosure-of-deal-evidence.md)). An EEP record is
+  different: it is shown whole, with its face value. Trust signals are not pushed
+  into one global public store, and search results carry no evidence: a reader
+  asks for it about one person.
 - **Deleting a message does not delete the other party's record.** A person can
   remove their own local copy and ask the other side to do the same. The
   request travels as a message of the reserved content type
@@ -947,6 +952,11 @@ three columns, and opinions stand below them:
   them.
 - **Published:** one part for each exchange that the reader uses, at most four.
   The view says that each exchange can see that the reader looked up this person.
+  Each of them also asks its friend exchanges. Under its records stands one box
+  for each friend, "Through its friend", with the friend's own count, records and
+  opinions. The box says that they were not checked for a closed group. A friend
+  that did not answer has no count. When something of a friend was cut, not
+  checked or did not arrive, **Read there** reads that friend directly.
 
 No number covers more than one source. Above the columns the view can warn: that
 nobody whom the reader trusts stands behind what was read, and that many deals
@@ -1035,7 +1045,8 @@ For the first release (D1):
 - A searcher's node queries each exchange it has been given, in parallel,
   and merges the answers.
 - **Friend exchanges.** An exchange owner may name up to 4 friend exchanges.
-  A search can be passed on to them, one hop, never further. A friend's
+  A search and a read of evidence about a person can be passed on to them, one
+  hop, never further. A friend's
   results come after the exchange's own results, and each names both
   exchanges. A friend that does not answer in time is named. A published want
   that asks to be told of new offerings also goes to each friend, and a match

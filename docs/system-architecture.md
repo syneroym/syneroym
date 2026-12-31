@@ -1057,6 +1057,8 @@ The time to write ends 365 days after the deal formed or reached the exchange. A
 
 **Reading.** A node reads another exchange through its own `exchange` service (`exchange.read-evidence`). It checks every signed part itself and shows each one as checked, failed or not checked. What the exchange only states, such as totals and counterparty sets, is shown as its statement.
 
+A first page can also ask the friend exchanges of that exchange, one hop. The read takes `hops: 1`; the exchange then asks its friends in one batch and adds one part for each friend, with the friend's address, the outcome, and what the friend itself holds. A friend keeps its part small (96 KiB) and marks it when it left something out. The reader's node checks each part against that friend, and all parts share the checks and the size of one read. A part has no next page: the person reads the friend directly. A forwarded search and a forwarded read share one permit, so at most 2 forwarded calls wait at once on a node. A read that asks another exchange makes one try, so a slow exchange gives `source-unreachable` and not an internal error.
+
 Anyone can read the records about one person (`exchange.evidence`). The exchange gives no score and does not say that a record is true: a reader checks every signed part.
 
 **In the Hub.** Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. After the deal formed, the deal panel publishes how it ended, answers the other party's record and withdraws the person's own record. It shows where each send stands, the record of each party for that deal, and, page by page, every record that the home exchange holds about the other party. The exchange has no read by deal, so the Hub reads pages and checks them until it finds the record. Nothing is read before the person opens that part of the panel. Each line about a commitment names who signed it; the writer's progress report is shown as a report, and only where no signed record says the same. The same part writes, changes, takes back and answers opinions, shows where they stand (closed, open to the two parties, or published) and, on request, lists the published opinions about the other party. Before anything is signed it says who will read it. A closed deal says when the other party wrote, from the watch of that deal, so no exchange is asked.
@@ -1238,7 +1240,7 @@ flowchart TD
     MSG -->|"end-to-end encrypted messages that carry cards"| PEER
     OBLIGATION <-->|"verified wire methods (mailbox optional)"| PEER
     DIR -->|"exchange.search, .info, .publish; membership.info, .status, .changes"| SYNORG
-    DIR <-->|"friend exchanges: .search, .forward-want, .forwarded-match"| SYNORG
+    DIR <-->|"friend exchanges: .search, .evidence, .forward-want, .forwarded-match"| SYNORG
     DIR -->|"inbox.notify (mailbox optional)"| PEER
 
     style BROWSER fill:#D6E4F0,stroke:#2E75B6

@@ -1038,9 +1038,10 @@ These two come from the owner's answers to the F5 plan's questions on 2026-12-24
 
 - **EM-28: an as-listed quote with no home exchange is no longer accepted by itself when the enquiry has `found_at`.** Which quotes name a home exchange does not change. The buyer can still accept such a quote by hand. Without this, a deal could form that nobody can publish anything about, although the buyer found the offering at an exchange.
 
-**Decided for M08G slice G4, not built yet (owner, 2026-12-31).**
+**Changed while building M08G (owner, 2026-12-31).**
 
 - **EM-15: the exchange's own removals do not cover evidence and opinions that a friend sends.** For intents, the exchange's hide also covers what its friends send. That does not change. A friend's part of an evidence read is passed on as it came, also when this exchange removed the signer. The part names its source, and the friend's totals would not fit its records any more.
+- **The forwarding permit and limits now serve evidence reads too.** A forwarded evidence read takes the same one start in each 2 seconds as a forwarded search, so at most 2 forwarded calls wait at once with both kinds mixed. It has the same limits of 10 a minute for one verified caller and 60 a minute for one forwarding exchange, counted apart from searches. The rules of EM-33 to EM-37 for search do not change.
 
 ## Close-out
 
