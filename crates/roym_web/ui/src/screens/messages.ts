@@ -20,7 +20,6 @@ import {
   recordForwardBlock,
   RECORD_FORWARD_CONTENT_TYPE,
 } from "../chat/record_forward";
-import { askSlot } from "../contacts/ask_slot";
 import { questionCardSlot, questionNotice } from "../contacts/question_slot";
 import { errText, field, refiller, text } from "../dom";
 import { eepLimitNotice } from "../deals/eep_limit";
@@ -29,6 +28,7 @@ import { languageList } from "../i18n/language_list";
 import { languageName, textLangSelect } from "../i18n/text_lang";
 import { onFeed } from "../events";
 import { readDealWatches } from "../reputation/deal_watches";
+import { viewSlot } from "../reputation/view_slot";
 import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, refusalCode, RpcError } from "../rpc";
 import { whoami } from "../session/login";
@@ -1011,6 +1011,12 @@ function renderEnquiryActions(
   const notIssuedByMe = card.direction === "incoming" || (myDid && card.issuer !== myDid);
   if (!notIssuedByMe) return;
 
+  // Where the enquiry says it was found is the sender's word, so the view does
+  // not read that exchange.
+  if (card.direction === "incoming") {
+    wrap.appendChild(viewSlot({ subject: card.issuer ?? "" }));
+  }
+
   const quoteBtn = text("button", t("quote-request-button"), "button quote-request-button") as HTMLButtonElement;
   quoteBtn.onclick = () => openQuoteForm(wrap, card, convId, refresh, undefined, myDid, peerDid);
   wrap.appendChild(quoteBtn);
@@ -1048,7 +1054,10 @@ function renderCounterpartyQuoteActions(
       foundAt,
       otherDid: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
     }),
-    askSlot((card.data?.quote_author_did as string | undefined) ?? card.issuer ?? ""),
+    viewSlot({
+      subject: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
+      foundAt,
+    }),
   );
   const actionsDiv = document.createElement("div");
   actionsDiv.className = "quote-actions";
@@ -1182,6 +1191,10 @@ export function renderCardActions(
   }
   if (card.card_type === "reputation-question" && card.verified) {
     wrap.appendChild(questionCardSlot(card));
+  }
+  const shown = card.card_type === "shown-deal" || card.card_type === "standing-card";
+  if (shown && card.verified && card.direction === "incoming") {
+    wrap.appendChild(viewSlot({ subject: card.issuer ?? "" }));
   }
 }
 

@@ -1658,4 +1658,3 @@ synorg-friends-ask-too = मित्रों से भी पूछें
 synorg-friends-note-old-wants = पहले से प्रकाशित चाहत नए मित्र को नहीं भेजी जाती।
 synorg-friends-note-wants = खोज आगे न भेजी जाए तब भी चाहतें मित्रों को जाती हैं।
 synorg-friends-save-note = इन बदलावों को रखने के लिए एक्सचेंज की सेटिंग सहेजें।
-contact-ask-open = इस व्यक्ति के बारे में अपने संपर्कों से पूछें

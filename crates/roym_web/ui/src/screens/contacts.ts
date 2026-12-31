@@ -1,6 +1,7 @@
 import { errText, refiller, text } from "../dom";
 import { recordForwardAction } from "../chat/record_forward";
 import { formatLocale, t } from "../i18n/i18n";
+import { viewSlot } from "../reputation/view_slot";
 import { sortByName } from "../names";
 import { call } from "../rpc";
 
@@ -10,6 +11,7 @@ async function openContactProfile(host: HTMLElement, personDid: string): Promise
   panel.className = "contacts-profile-panel";
   panel.appendChild(text("h4", t("contacts-profile-heading"), "contacts-profile-heading"));
   host.appendChild(panel);
+  panel.appendChild(viewSlot({ subject: personDid }));
   try {
     const record = await call<{ envelope?: string } | null>("profile.get", {
       person_did: personDid,

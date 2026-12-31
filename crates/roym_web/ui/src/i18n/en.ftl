@@ -1688,4 +1688,3 @@ synorg-friends-ask-too = Ask friends too
 synorg-friends-note-old-wants = A want that is already published is not sent to a new friend.
 synorg-friends-note-wants = Wants go to friends even when searches do not.
 synorg-friends-save-note = Save the exchange settings to keep these changes.
-contact-ask-open = Ask my contacts about this person
