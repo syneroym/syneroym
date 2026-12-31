@@ -210,11 +210,7 @@ export function renderPublishedPart(
   foundAt: string | undefined,
   onRead: (reads: ReadOfExchange[]) => void,
 ): void {
-  let seen = hosts.records.isConnected;
-  const left = () => {
-    if (hosts.records.isConnected) seen = true;
-    return seen && !hosts.records.isConnected;
-  };
+  const left = () => !hosts.records.isConnected;
   const start = async () => {
     const exchanges = await exchangesToRead(foundAt);
     const sources = exchanges.map((exchange) => sourceOf(subject, exchange));

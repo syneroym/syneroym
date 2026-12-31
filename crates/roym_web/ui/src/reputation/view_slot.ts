@@ -34,9 +34,16 @@ function selfDid(): Promise<string> {
   return self;
 }
 
+/// A redraw builds its content apart from the page and puts it there before the
+/// next task starts.
+const nextTask = () => new Promise<void>((done) => setTimeout(done, 0));
+
 function load(host: HTMLElement, target: ViewTarget): void {
-  Promise.all([import("./view_panel"), loadReputationTexts(), selfDid()])
+  Promise.all([import("./view_panel"), loadReputationTexts(), selfDid(), nextTask()])
     .then(([{ renderView }, , me]) => {
+      // A view asks exchanges about the person, so one that nobody can see is
+      // not drawn.
+      if (!host.isConnected) return;
       if (opened.has(keyOf(target)) && me !== target.subject) renderView(host, target, me);
     })
     .catch((err: unknown) => {

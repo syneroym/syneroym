@@ -10,10 +10,12 @@ import { renderAsListedTap } from "../screens/as_listed_tap";
 import { renderContacts } from "../screens/contacts";
 import { type CardRow, messageElement } from "../screens/messages";
 import { computeNewestQuoteMap } from "../screens/thread_enquiry";
+import { refiller } from "../dom";
 import { renderOfferingPage } from "../shop/offering_page";
 import { envelopeFor, offerPayload } from "../testing/shop";
 import { type Handler, stubRpc } from "../testing/stub-rpc";
 import { renderWantBids } from "../wants/bids";
+import { viewSlot } from "./view_slot";
 
 const me = vi.hoisted(() => ({ did: "did:key:zReader" }));
 vi.mock("../session/login", async (importOriginal) => ({
@@ -276,5 +278,42 @@ describe("where the view opens away from a chat", () => {
     const host = renderAgreementPanelView(view, me.did, async () => {}, async () => {});
 
     expect(await exchangesRead(host, calls, 1)).toEqual([OWN]);
+  });
+});
+
+describe("a view and the page it is on", () => {
+  const press = (slot: HTMLElement) => slot.querySelector<HTMLButtonElement>(".view-open")!.click();
+  const settle = () => new Promise((r) => setTimeout(r, 30));
+
+  it("asks no exchange when the person leaves while the view loads", async () => {
+    const calls = node();
+    await import("./view_panel");
+    const slot = viewSlot({ subject: person("Left"), place: "contact" });
+    document.body.appendChild(slot);
+    press(slot);
+    slot.remove();
+    await settle();
+
+    expect(calls.filter((c) => c.method === "exchange.read-evidence")).toEqual([]);
+    expect(slot.querySelector(".view-panel")).toBeNull();
+  });
+
+  it("is open again in content that a redraw puts on the page", async () => {
+    node();
+    const target = { subject: person("Redrawn"), place: "contact" };
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    // The new content reaches the page some steps after the view is built.
+    const draw = refiller(host, async (into) => {
+      into.appendChild(viewSlot(target));
+      for (let step = 0; step < 100; step++) await Promise.resolve();
+    });
+    await draw();
+    press(host);
+    await vi.waitFor(() => expect(host.querySelector(".view-panel")).not.toBeNull());
+
+    await draw();
+
+    await vi.waitFor(() => expect(host.querySelector(".view-panel")).not.toBeNull());
   });
 });
