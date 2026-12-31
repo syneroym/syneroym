@@ -28,6 +28,7 @@ pub mod progress;
 pub mod progress_ops;
 pub mod quote_ops;
 pub(crate) mod refusal;
+pub mod show_ops;
 pub mod statement_ops;
 pub mod step_ops;
 pub mod sync;
@@ -556,6 +557,8 @@ pub(crate) async fn file_own_card<H: AppHost>(
         cards::claim_card_record(host, conversation, &record_id, message_id, true, false).await?;
     let plain_data = if contact_ops::is_contact_card(card.card_type) {
         contact_ops::card_summary(card.card_type, &envelope.payload)
+    } else if show_ops::is_shown_card(card.card_type) {
+        show_ops::own_card_data(card.card_type, &envelope, now)
     } else {
         disclosures::plain_view(&envelope.payload, card.view)
     };

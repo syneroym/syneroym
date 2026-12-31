@@ -46,7 +46,7 @@ use super::{
     contact_ops::{self, backup as contacts_backup},
     ensure_collections, eventlog_ops, get_bytes,
     outcome_ops::backup as outcomes_backup,
-    put_bytes, put_row,
+    put_bytes, put_row, show_ops,
 };
 
 #[derive(Debug, Serialize)]
@@ -673,7 +673,7 @@ pub(crate) async fn write_imported_cards<H: AppHost>(
                 return Err(Response::invalid_params(format!("card '{id}': invalid row: {e}")));
             }
         };
-        if contact_ops::is_contact_card(&row.card_type) {
+        if contact_ops::is_contact_card(&row.card_type) || show_ops::is_shown_card(&row.card_type) {
             // No history holds these cards, so nothing can check them again.
             row.verified = false;
             row.reason.get_or_insert_with(|| "contact-card-from-backup".to_string());
