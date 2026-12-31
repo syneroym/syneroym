@@ -347,7 +347,11 @@ export function renderAsListedTap(
         foundAt: source.foundAt,
         otherDid: verdict.issuer ?? "",
       }),
-      viewSlot({ subject: verdict.issuer ?? "", foundAt: source.foundAt }),
+      viewSlot({
+        subject: verdict.issuer ?? "",
+        place: `as-listed:${payload.intent_id}`,
+        foundAt: source.foundAt,
+      }),
       sendBtn,
       err,
     );

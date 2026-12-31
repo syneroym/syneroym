@@ -107,7 +107,8 @@ export function appendWantBid(
   loadEnvelope: () => Promise<string | null>,
 ): void {
   const source = hit.sources[0]?.source ?? "";
-  card.appendChild(viewSlot({ subject: hit.issuer, foundAt: source || undefined }));
+  const place = `want:${hit.intent_id}`;
+  card.appendChild(viewSlot({ subject: hit.issuer, place, foundAt: source || undefined }));
   const bidHost = document.createElement("div");
   bidHost.className = "want-hit-bid-form";
   const bidBtn = text("button", t("want-hit-bid"), "button want-hit-bid") as HTMLButtonElement;

@@ -3,7 +3,9 @@
 // it.
 
 import { type ContactsShown, renderAskPanel } from "../contacts/ask_panel";
+import { readContactNames } from "../contacts/names";
 import { text } from "../dom";
+import { shortAddress } from "../groups/words";
 import { t } from "../i18n/i18n";
 import { renderPublishedPart } from "./published_part";
 import { manyInOneDay, type ReadOfExchange, trustWarning } from "./reader_labels";
@@ -53,6 +55,19 @@ function drawWarnings(reads: Reads): void {
   reads.warnings.replaceChildren(...out);
 }
 
+/// Who the view is about. Under a card that was shown in a chat it also says
+/// that the signer may not be the sender.
+function headerOf(target: ViewTarget): HTMLElement[] {
+  const { subject, fromCard } = target;
+  const words = (name: string) => t("view-about", { name });
+  const about = text("p", words(shortAddress(subject)), "view-subject");
+  void readContactNames().then((nameOf) => {
+    about.textContent = words(nameOf(subject));
+  });
+  if (!fromCard) return [about];
+  return [about, text("p", t("shown-sender-unchecked"), "shown-sender-unchecked")];
+}
+
 function column(kind: string, title: string): { box: HTMLElement; body: HTMLElement } {
   const box = document.createElement("div");
   box.className = `view-column view-column-${kind}`;
@@ -81,7 +96,7 @@ export function renderView(host: HTMLElement, target: ViewTarget, self: string):
   const opinions = document.createElement("div");
   opinions.className = "view-opinions";
   columns.append(shown.box, contacts.box, published.box);
-  panel.append(reads.warnings, columns, opinions);
+  panel.append(...headerOf(target), reads.warnings, columns, opinions);
   host.replaceChildren(panel);
 
   renderShownPart(shown.body, subject, (read) => {

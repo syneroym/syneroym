@@ -29,6 +29,7 @@ import { languageName, textLangSelect } from "../i18n/text_lang";
 import { onFeed } from "../events";
 import { readDealWatches } from "../reputation/deal_watches";
 import { showSlot } from "../reputation/show_slot";
+import { signerLine } from "../reputation/signer_line";
 import { viewSlot } from "../reputation/view_slot";
 import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, refusalCode, RpcError } from "../rpc";
@@ -1021,7 +1022,9 @@ function renderEnquiryActions(
   // Where the enquiry says it was found is the sender's word, so the view does
   // not read that exchange.
   if (card.direction === "incoming") {
-    wrap.appendChild(viewSlot({ subject: card.issuer ?? "" }));
+    wrap.appendChild(
+      viewSlot({ subject: card.issuer ?? "", place: `card:${card.message_id}` }),
+    );
   }
 
   const quoteBtn = text("button", t("quote-request-button"), "button quote-request-button") as HTMLButtonElement;
@@ -1063,6 +1066,7 @@ function renderCounterpartyQuoteActions(
     }),
     viewSlot({
       subject: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
+      place: `card:${card.message_id}`,
       foundAt,
     }),
   );
@@ -1201,7 +1205,11 @@ export function renderCardActions(
   }
   const shown = card.card_type === "shown-deal" || card.card_type === "standing-card";
   if (shown && card.verified && card.direction === "incoming") {
-    wrap.appendChild(viewSlot({ subject: card.issuer ?? "" }));
+    const subject = card.issuer ?? "";
+    wrap.append(
+      signerLine(subject),
+      viewSlot({ subject, place: `card:${card.message_id}`, fromCard: true }),
+    );
   }
 }
 

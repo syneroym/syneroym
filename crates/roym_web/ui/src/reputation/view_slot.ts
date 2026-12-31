@@ -9,14 +9,21 @@ import { whoami } from "../session/login";
 export interface ViewTarget {
   /// The person looked up.
   subject: string;
+  /// The place of the button, so that a redraw opens the view only where the
+  /// person opened it.
+  place: string;
   /// The exchange where the reader themself found that person, when they did.
   /// Never a value that the person looked up chose.
   foundAt?: string;
+  /// The button stands under a card that the person in a chat showed.
+  fromCard?: boolean;
 }
 
-/// The people whose view is open, kept while the page is open so that a redraw
+/// The places whose view is open, kept while the page is open so that a redraw
 /// does not close it.
 const opened = new Set<string>();
+
+const keyOf = (target: ViewTarget) => `${target.subject}\n${target.place}`;
 
 let self: Promise<string> | undefined;
 
@@ -30,11 +37,19 @@ function selfDid(): Promise<string> {
 function load(host: HTMLElement, target: ViewTarget): void {
   Promise.all([import("./view_panel"), loadReputationTexts(), selfDid()])
     .then(([{ renderView }, , me]) => {
-      if (opened.has(target.subject) && me !== target.subject) renderView(host, target, me);
+      if (opened.has(keyOf(target)) && me !== target.subject) renderView(host, target, me);
     })
     .catch((err: unknown) => {
-      if (opened.has(target.subject)) host.replaceChildren(text("p", errText(err), "error-text"));
+      if (opened.has(keyOf(target))) host.replaceChildren(text("p", errText(err), "error-text"));
     });
+}
+
+/// Drops what the exchanges listed about the person, so that opening the view
+/// again reads it again.
+function forget(subject: string): void {
+  import("./published_part")
+    .then(({ forgetPublished }) => forgetPublished(subject))
+    .catch((err: unknown) => console.error("could not drop what was read", err));
 }
 
 /// Nothing for the reader themself.
@@ -49,10 +64,11 @@ export function viewSlot(target: ViewTarget): HTMLElement {
   toggle.className = "button view-open";
   toggle.textContent = t("view-open");
   toggle.onclick = () => {
-    if (opened.delete(subject)) {
+    if (opened.delete(keyOf(target))) {
       body.replaceChildren();
+      forget(subject);
     } else {
-      opened.add(subject);
+      opened.add(keyOf(target));
       load(body, target);
     }
   };
@@ -60,6 +76,6 @@ export function viewSlot(target: ViewTarget): HTMLElement {
   void selfDid().then((me) => {
     if (me === subject) box.replaceChildren();
   });
-  if (opened.has(subject)) load(body, target);
+  if (opened.has(keyOf(target))) load(body, target);
   return box;
 }

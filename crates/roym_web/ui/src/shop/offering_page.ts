@@ -294,7 +294,11 @@ export async function renderOfferingPage(
     }));
   }
 
-  host.appendChild(viewSlot({ subject: state.ownerDid, foundAt: state.foundAt }));
+  host.appendChild(viewSlot({
+      subject: state.ownerDid,
+      place: `offering:${state.intentId}`,
+      foundAt: state.foundAt,
+    }));
 
   const actions = document.createElement("div");
   actions.className = "shop-offering-actions";

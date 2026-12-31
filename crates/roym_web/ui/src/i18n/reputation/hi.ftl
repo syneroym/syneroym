@@ -322,6 +322,7 @@ contact-standing-off = आपकी सुरक्षा सेटिंग क
 contact-standing-expired = इस सवाल का जवाब देने का समय खत्म हो गया है।
 contact-standing-not-a-contact = भेजने वाला आपके संपर्कों में नहीं था। कुछ नहीं भेजा जाता।
 contact-standing-too-many = इस संपर्क ने बहुत सारे सवाल पूछे। कुछ नहीं भेजा जाता।
+view-about = { $name } के बारे में क्या पता है
 view-shown-heading = वे क्या दिखाते हैं
 view-shown-stated = भाग लेने वाले का अपना कथन
 view-shown-on = { $date } को दिखाया गया

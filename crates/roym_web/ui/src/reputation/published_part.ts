@@ -14,6 +14,7 @@ import {
   totalsLine,
 } from "./evidence_list";
 import {
+  changed,
   type ListState,
   loadFirst,
   newList,
@@ -48,6 +49,11 @@ interface Source {
 /// that a redraw reads nothing again.
 const kept = new Map<string, Map<string, Source>>();
 
+/// A view that opens after this reads the exchanges again.
+export function forgetPublished(subject: string): void {
+  kept.delete(subject);
+}
+
 function sourceOf(subject: string, exchange: string): Source {
   let ofSubject = kept.get(subject);
   if (!ofSubject) kept.set(subject, (ofSubject = new Map()));
@@ -74,9 +80,11 @@ const reviewers = (source: Source) =>
     rowsOf(source.list.opinions).map((row) => row.item),
   );
 
+/// Asks who the reviewers of an exchange trade with, once. After a failure
+/// only the person asks again.
 async function askGroup(source: Source): Promise<void> {
   const dids = reviewers(source).slice(0, MAX_REVIEWERS);
-  if (source.asked || dids.length < MIN_REVIEWERS) return;
+  if (source.asked || source.groupFailed || dids.length < MIN_REVIEWERS) return;
   source.asked = true;
   const { exchange, subject } = source.list;
   try {
@@ -84,17 +92,21 @@ async function askGroup(source: Source): Promise<void> {
     const out = await call<{ sets: CounterpartySet[] }>("exchange.read-counterparty-sets", params);
     source.group = closedGroup(subject, dids, out.sets);
   } catch {
+    source.asked = false;
     source.groupFailed = true;
   }
+  changed(source.list);
 }
 
-/// One exchange after another, so that each is drawn when it arrives.
-async function loadAll(sources: Source[], redraw: () => void): Promise<void> {
+/// One exchange after another, so that each is drawn when it arrives. A view
+/// that left the page reads no more, because each exchange learns who is looked
+/// up.
+async function loadAll(sources: Source[], left: () => boolean, redraw: () => void): Promise<void> {
   for (const source of sources) {
+    if (left()) return;
     const { list } = source;
     list.open = true;
     if (list.records.pages.length === 0 && !list.error) await loadFirst(list);
-    await askGroup(source);
     redraw();
   }
 }
@@ -127,7 +139,11 @@ const heading = (source: Source) => {
 
 function groupLine(source: Source): HTMLElement[] {
   if (source.groupFailed) {
-    return [text("p", t("view-closed-group-failed"), "view-closed-group")];
+    const retry = button(t("messages-retry-button"), "view-closed-group-retry", () => {
+      source.groupFailed = false;
+      changed(source.list);
+    });
+    return [text("p", t("view-closed-group-failed"), "view-closed-group"), retry];
   }
   if (!source.group) return [];
   const counts = { inside: String(source.group.inside), counted: String(source.group.counted) };
@@ -194,19 +210,23 @@ export function renderPublishedPart(
   foundAt: string | undefined,
   onRead: (reads: ReadOfExchange[]) => void,
 ): void {
+  let seen = hosts.records.isConnected;
+  const left = () => {
+    if (hosts.records.isConnected) seen = true;
+    return seen && !hosts.records.isConnected;
+  };
   const start = async () => {
     const exchanges = await exchangesToRead(foundAt);
     const sources = exchanges.map((exchange) => sourceOf(subject, exchange));
-    let seen = false;
     const redraw = () => {
-      if (hosts.records.isConnected) seen = true;
-      else if (seen) return sources.forEach(({ list }) => list.watchers.delete(redraw));
+      if (left()) return sources.forEach(({ list }) => list.watchers.delete(redraw));
       draw(hosts, sources);
       onRead(sources.map(readOf));
+      for (const source of sources) if (!source.list.loading) void askGroup(source);
     };
     for (const { list } of sources) list.watchers.add(redraw);
     redraw();
-    await loadAll(sources, redraw);
+    await loadAll(sources, left, redraw);
   };
   start().catch((err: unknown) => {
     const retry = button(t("messages-retry-button"), "view-sources-retry", () =>

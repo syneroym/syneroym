@@ -448,7 +448,7 @@ function outcomePart(view: AgreementView, myDid: string, currency: string): HTML
 function partyView(view: AgreementView, myDid: string): HTMLElement[] {
   if (view.pair?.state !== "complete" || !myDid) return [];
   const other = view.quote_author_did === myDid ? view.counterparty_did : view.quote_author_did;
-  return [viewSlot({ subject: other ?? "" })];
+  return [viewSlot({ subject: other ?? "", place: `deal:${view.quote_record_id}` })];
 }
 
 export function populateAgreementPanelView(

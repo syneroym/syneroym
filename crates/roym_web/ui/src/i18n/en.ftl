@@ -101,6 +101,7 @@ card-unknown-body = This client does not understand this card type or version.
 card-refused-title = Unverified { $type } card (v{ $version })
 card-refused-notice = This node received a card of this type, but could not verify it. It is shown so you know it was sent, but cannot be agreed to or acted upon.
 card-refused-reason = Reason: { $reason }
+card-signer-not-sender = This card was not taken. Another person signed it than the one who sent it, as far as your node knows. A contact who moved to a new address is refused too: save them again, and ask them to send the card again.
 card-from-backup = This card came from a backup, and it cannot be checked again.
 
 # The terms shared by the quote and the agreement receipt
@@ -246,6 +247,8 @@ reputation-answer-part-deal = Part { $part } of { $of }: a deal
 reputation-answer-part-opinion = Part { $part } of { $of }: an opinion
 
 view-open = What is known about this person
+shown-signed-by = Signed by { $name }
+shown-sender-unchecked = Your Hub cannot check that the sender of this card is this person.
 show-record-open = Show my record
 shown-deal-title = A shown deal
 shown-deal-you = You showed your deal with { $other }, made on { $date }.

@@ -324,6 +324,7 @@ contact-standing-off = Your Safety settings say not to answer such questions. No
 contact-standing-expired = The time to answer this question has ended.
 contact-standing-not-a-contact = The sender was not in your contacts. Nothing is sent.
 contact-standing-too-many = This contact asked too many questions. Nothing is sent.
+view-about = What is known about { $name }
 view-shown-heading = What they show
 view-shown-stated = Stated by the participant
 view-shown-on = Shown on { $date }

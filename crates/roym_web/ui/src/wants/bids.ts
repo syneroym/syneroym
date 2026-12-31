@@ -153,7 +153,7 @@ function bidCard(bid: BidView, onChanged?: () => Promise<void>): HTMLElement {
     card.append(
       homeNoticeSlot({ homeExchange: bid.home_exchange, otherDid: bid.bidder_did }),
       // The bidder chose the home exchange, so the view does not read it.
-      viewSlot({ subject: bid.bidder_did }),
+      viewSlot({ subject: bid.bidder_did, place: `bid:${bid.quote_id}` }),
     );
   }
 

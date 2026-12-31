@@ -11,7 +11,7 @@ async function openContactProfile(host: HTMLElement, personDid: string): Promise
   panel.className = "contacts-profile-panel";
   panel.appendChild(text("h4", t("contacts-profile-heading"), "contacts-profile-heading"));
   host.appendChild(panel);
-  panel.appendChild(viewSlot({ subject: personDid }));
+  panel.appendChild(viewSlot({ subject: personDid, place: "contact" }));
   try {
     const record = await call<{ envelope?: string } | null>("profile.get", {
       person_did: personDid,
