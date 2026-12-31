@@ -197,6 +197,11 @@ records from each part.
 
 **Owner answer: (a), 2026-12-31** (D-G4-12).
 
+**A tenth point came after the plan fix. Does the reader's own published record stop the warning "nobody
+you trust"?** In story 96 the only record about Bob is by Alice herself, and she is the reader.
+
+**Owner answer: yes, 2026-12-31.** The reader's own record counts (D-G4-7).
+
 ### 2.2 Points found while reading
 
 1. **Nothing in the RP doc stops a person from passing on another person's shown deal.** The record is
@@ -250,6 +255,7 @@ marked as not built yet. The implementer writes the others, and removes that mar
 | RP | The opinions that a contact showed stay under that contact's name, in the second column (D-G4-6). | yes |
 | RP | `transaction.standing-card` answers numbers and signs nothing (D-G4-3). | no |
 | RP | The time of the weak signal "final within 10 minutes" is the signing time of the newest report (D-G4-8). | no |
+| RP | The reader's own published record or opinion also stops the warning of `RP-29` (D-G4-7). | yes |
 | EM | The hide rule of `EM-15` covers what friends send for intents. It does not cover evidence and opinions (D-G4-12). | yes |
 | EM | The permit and the per-caller limits now also serve evidence reads. The rules of EM-33 to EM-37 for search do not change. | no |
 
@@ -392,7 +398,10 @@ deal. With some tens of deals its answer can pass 1 MiB. So the form calls
    limit, oldest arrival first: over 50 deals of one signer, a deal of that signer; over 2 000 deals
    in all, a deal of the signer who holds the most. When several signers hold the most, the oldest of
    their deals goes. So many false identities cannot stop a new person from showing a deal. Standing
-   cards have a limit of 2 000 in all, and the oldest goes.
+   cards have a limit of 2 000 in all, and the oldest goes. Count the deals of each signer with
+   `aggregate` of the data layer. Do not read all rows for it: 2 000 rows with their views can be about
+   22 MB (computed, not measured). One limit stays: about 2 000 false identities with one deal each can
+   still push out the older deal of a person who showed two.
 
 This is a private copy on the reader's node, so the rule of `RP-40` for an exchange ("never remove old
 records to make room") does not apply here.
@@ -456,10 +465,12 @@ DIDs and not records.
 
 **D-G4-7. The two warnings.** Both are pure functions in `reader_labels.ts`.
 
-- **Nobody the reader trusts** (`RP-29`). It shows when no contact gave a checked answer, and no
-  publisher of a *checked* record or opinion has a membership label with the state
-  `valid`. A contact's opinion counts like a deal: its card holds both receipt halves, and the node
-  checks that the contact and the subject are the two parties
+- **Nobody the reader trusts** (`RP-29`). It shows when all three are true: no contact gave a checked
+  answer; no publisher of a *checked* record or opinion has a membership label with the state `valid`;
+  and no *checked* record or opinion was published by the reader. The reader's own record counts,
+  because the reader knows that deal. It needs no membership label. The Hub compares the publisher or
+  the author with the person's own DID. A contact's opinion counts like a deal: its card holds both
+  receipt halves, and the node checks that the contact and the subject are the two parties
   ([contact.rs:187](../../../../crates/roym_core/src/reputation/check/contact.rs#L187)). The warning
   waits until every read of the view has ended. When a read failed, an answer could not be read, or a
   label is unknown, the Hub says "could not be checked completely" and not the warning. The words speak
@@ -586,7 +597,10 @@ search.
 
 **D-G4-14. The reader's side.** `exchange.read-evidence` takes `hops`, 0 or 1, refused with a cursor
 or with `record_ids`. `ask` and `call_remote` get the time as a parameter; the other callers keep
-2 000 ms. With `hops: 1` it is `find_budget_ms(1)`, 2 400 ms.
+2 000 ms. With `hops: 1` it is `find_budget_ms(1)`, 2 400 ms. The call then also carries
+`budget_ms: 2400`, the same value, as `exchange.find` does. Without it the asked exchange uses
+`BASE_MS`, 1 700 ms, and its friends get at most 1 000 ms. With `hops: 0` the call carries no
+`budget_ms`.
 
 **`ask` makes one try** (`idempotent: false`), with and without `hops`. Today the router tries a call
 that timed out up to 3 times, so a slow exchange costs 3 × 2 400 + 300 = 7 500 ms. The host stops a guest
@@ -617,8 +631,8 @@ goes only to exchanges that are read directly. A friend that did not answer has 
 When the part is `truncated`, has something not checked, or did not answer, the box says so and has a
 button **Read there**. It opens a direct list of that exchange with `newList`. The words for the
 outcomes exist in `friend_parts.ts` and `source_errors.ts`. The total of a friend is never added to
-another total. The two warnings of D-G4-7 also read the friend parts for `RP-29`. The closed group
-stays with one exchange.
+another total. The trust warning of D-G4-7 (`RP-29`) also reads the friend parts, and the reader's own
+record counts there too. The closed-group label does not read them. It stays with one exchange.
 
 **D-G4-16. The generic call.** In `roym_federated_query`, `forward` and `execute_and_parse` take the
 method name, the input and the answer type. A small trait on the answer says whether it breaks the
@@ -654,7 +668,8 @@ pull request (Q1).
     standing card. Alice opens the view from the card that Carol sent, asks Bob inside it, and sees
     Bob's answer in the second column.
   - 96: after Bob answered Alice's record, and before she takes it back, Alice opens the view of Bob
-    from his quote. The record stands under Bob's exchange, where she found the offering.
+    from his quote. The record stands under Bob's exchange, where she found the offering. The warning
+    "nobody you trust" does not show, because the record is Alice's own.
 - **S12. Close part 1**: sizes, the change docs for what part 1 meets, the backlog rows of part 1, the
   import pass, `cargo dupes`, `mise run verify`. The full CI run of the draft pull request passes.
 
@@ -668,7 +683,8 @@ before that. It is built in a new session.
   `exchange` now** (Q2).
 - **S14. The friend part**: the three caps, the smaller item, `truncated`. T16, T17.
 - **S15. Asking friends** and the limits. T18 to T20.
-- **S16. `read-evidence` with parts**, and one try for each question. T21, T22, T25.
+- **S16. `read-evidence` with parts**, one try for each question, and the timeout in the two test
+  proxies. T21, T22, T25.
 - **S17. The Hub part.** T23.
 - **S18. Real nodes, the burst, the ceiling, and story 96.** T19, T22, T24. The new scene of story 96
   comes right after the scene of S11. Alice sets up her own exchange (`ensureOwnSynOrg`), names Bob's as
@@ -696,7 +712,7 @@ before that. It is built in a new session.
 | T8 | Service | `shown-records` gives only this person's; 50 large rows stay under 1 MiB, with the printed size; the drive removes at 90 days, 20 a run, and goes on in the next; `showable-deals` with 200 deals of 16 commitments gives pages under 1 MiB, only formed deals, newest first, and `more` |
 | T9 | Contract | the shape of each new method; a stranger gets `-32013` for each. `contract.rs` has 775 lines, so the shapes go into another file. |
 | T10 | Hub, unit | closed group: 5 first-time customers give no label; 4 of 5 counted inside is 80% and shows it; 7 of 10 shows it, and 6 of 10 does not; exactly half inside is not inside; the subject and the reviewer are in no count; a truncated set |
-| T11 | Hub, unit | the trust warning: a contact's deal alone stops it, a contact's opinion alone stops it, an unchecked record does not, a failed read or an answer that could not be read shows the other words; the 10-minute border; 5 and 6 deals in one day, over two sources and with an opinion's deal, a deal that appears twice counts once, and the line has no number of them; a deal with no report says that it does not say how it was made; a failed commitment with no failure record names nobody; a demand before and after its time, with a decline in the record, with one in the response, and beside a response that was not checked, failed or was removed; no text says that the issuer did not answer. The lines of a deal stand in all four cards |
+| T11 | Hub, unit | the trust warning: a contact's deal alone stops it, a contact's opinion alone stops it, the reader's own checked record alone stops it with no membership label, and so does the reader's own opinion, also in a friend part; an unchecked record does not, also when it is the reader's own; a failed read or an answer that could not be read shows the other words; the 10-minute border; 5 and 6 deals in one day, over two sources and with an opinion's deal, a deal that appears twice counts once, and the line has no number of them; a deal with no report says that it does not say how it was made; a failed commitment with no failure record names nobody; a demand before and after its time, with a decline in the record, with one in the response, and beside a response that was not checked, failed or was removed; no text says that the issuer did not answer. The lines of a deal stand in all four cards |
 | T12 | Hub | two shown deals with one counterparty count one; one publisher with a record and an opinion counts once |
 | T13 | Hub | the three headings and their labels; opinions are outside the columns; the opinions of a contact stay with that contact, after the deals; no text has a number over two sources; the line about who sees the look-up; at most 4 exchanges, `foundAt` first and only once; a redraw keeps the view, the ticks and the open form; a failed read touches only its own part; a new card redraws column 1; the view opens at each place of the table in D-G4-6, with the `foundAt` of the table, and never for the person themself; a bid and an enquiry never cause a read of the exchange that the other party named; an own card shows what was sent; the words before sending; every refusal code has words in English and Hindi |
 | T14 | Parity | 361 show a deal; 362 the standing card. Check that the numbers are still free. |
@@ -710,7 +726,7 @@ before that. It is built in a new session.
 | T22 | Parity | 363 a forwarded read in both builds; the largest own page with 4 full parts is checked within 7 000 000 000 instructions, as in [read_evidence_ceiling.rs](../../../../crates/roym_web/tests/dual_build_parity/read_evidence_ceiling.rs). The check takes at most 2 000 ms on the release WASM build. Print the time. |
 | T23 | Hub | a friend box with its own totals, and none for a friend that did not answer; the line about the closed group; a friend of two exchanges has one box that names both; a friend that is on the reader's own list has no box also before its direct read; **Read there** after a cut, after an error and after `not-checked`; an answer without its text has its line, and beside it no line says that there is no answer |
 | T24 | Two-node | [roym_friend_exchanges_e2e.rs](../../../../crates/substrate/tests/roym_friend_exchanges_e2e.rs): a published record at the friend reaches the reader with its source; the friend is off, and the own records still come |
-| T25 | Unit and parity | the options of each call of `ask`: one try, and 2 400 ms with `hops: 1`. An exchange that takes the call and never answers ([slow_friend.rs](../../../../crates/roym_web/tests/dual_build_parity/slow_friend.rs)): the WASM build answers `source-unreachable` in less than 5 seconds. The test must run with the router's default retry policy. The native build has no such limit, so check the time of the WASM build by itself. |
+| T25 | Unit and parity | the options of each call of `ask`: one try (not idempotent, and no idempotency key), and with `hops: 1` a timeout of 2 400 ms and `budget_ms: 2400` in the params. This check proves the one try, because the router tries again only for a call that is idempotent or has a key. An exchange that takes the call and never answers ([slow_friend.rs](../../../../crates/roym_web/tests/dual_build_parity/slow_friend.rs)): both builds answer `source-unreachable`, and the WASM build does it in less than 5 seconds. Parity does not use the router, and the host does not enforce the timeout of a single call. So both test proxies ([test_proxies.rs:111](../../../../crates/roym_web/tests/dual_build_parity/test_proxies.rs#L111)) first learn to stop at `request.timeout` and to answer `ProxyError::Timeout`. The native build has no limit of 5 seconds, so check the time of the WASM build by itself. |
 
 T15 and T24 are needed. Parity uses one owner for all services, so it hides a wrong signer or a wrong
 address.
