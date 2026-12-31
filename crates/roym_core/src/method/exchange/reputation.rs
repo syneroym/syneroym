@@ -244,6 +244,10 @@ pub struct ReadEvidenceInput {
     /// Only these records of the page are checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record_ids: Option<Vec<String>>,
+    /// With 1, the exchange also asks its friend exchanges, one step far. It
+    /// goes with a first page only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hops: Option<u8>,
 }
 
 /// What this node found when it checked one part.
@@ -269,6 +273,28 @@ pub struct ReadEvidenceOutput {
     pub opinion_totals: OpinionTotals,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_opinions_cursor: Option<String>,
+    /// What the friends of the exchange hold, one part each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<ReadEvidencePart>,
+}
+
+/// What one friend exchange answered, checked against that exchange. The totals
+/// are the friend's own count, and are absent when it did not answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadEvidencePart {
+    pub source: String,
+    pub outcome: PartOutcome,
+    #[serde(default)]
+    pub records: Vec<ReadEvidenceItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub totals: Option<EvidenceTotals>,
+    #[serde(default)]
+    pub opinions: Vec<ReadOpinionItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opinion_totals: Option<OpinionTotals>,
+    /// The friend left something out to keep its part small.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
 }
 
 /// One record. The ids and times are what the exchange says about it.

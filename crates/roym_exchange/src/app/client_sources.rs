@@ -7,7 +7,7 @@ use syneroym_roym_core::{
     browse::SourceError,
     clock,
     envelope::Response,
-    exchange::MAX_SOURCES,
+    exchange::{DEFAULT_SOURCE_TIMEOUT_MS, MAX_SOURCES},
     intent::IntentPayload,
     method::{
         self, NoParams, Reply, SiblingError, call_sibling,
@@ -85,7 +85,15 @@ pub(in crate::app) fn remote_reply<O: DeserializeOwned>(raw: &str) -> Reply<O> {
 /// exchange's public statement without adding it as a source.
 async fn probe_info<H: AppHost>(host: &H, did: &str) -> Result<String, ProxyError> {
     let probe_params = json!({ "method": "exchange.info", "params": {} }).to_string();
-    remote_call::call_remote(host, did, services::EXCHANGE, &probe_params, true).await
+    remote_call::call_remote(
+        host,
+        did,
+        services::EXCHANGE,
+        &probe_params,
+        true,
+        DEFAULT_SOURCE_TIMEOUT_MS,
+    )
+    .await
 }
 
 #[derive(Default)]
@@ -307,8 +315,15 @@ pub(crate) async fn publish_to_source<H: AppHost>(
         warning_log::record(host, format!("allow-list: {e}")).await;
     }
     let publish_req = json!({ "method": "exchange.publish", "params": params }).to_string();
-    let raw = match remote_call::call_remote(host, &source, services::EXCHANGE, &publish_req, false)
-        .await
+    let raw = match remote_call::call_remote(
+        host,
+        &source,
+        services::EXCHANGE,
+        &publish_req,
+        false,
+        DEFAULT_SOURCE_TIMEOUT_MS,
+    )
+    .await
     {
         Ok(r) => r,
         Err(e) => {

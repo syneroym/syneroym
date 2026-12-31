@@ -309,6 +309,7 @@ async fn the_opinions_cursor_is_passed_on_and_a_named_opinion_is_read() {
         cursor: None,
         opinions_cursor: Some("earlier".to_string()),
         record_ids: Some(vec![record_id_of(&first)]),
+        hops: None,
     };
 
     let read = read_evidence(&reader.host, input).await.unwrap();
@@ -331,6 +332,7 @@ async fn more_opinions_than_a_page_holds_are_refused() {
         cursor: None,
         opinions_cursor: None,
         record_ids: None,
+        hops: None,
     };
 
     let refused = read_evidence(&reader.host, input).await.unwrap_err();

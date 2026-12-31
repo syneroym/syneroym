@@ -63,8 +63,16 @@ async fn the_largest_evidence_page_is_checked_within_the_instruction_limit() {
 /// reader that trusts the authority.
 async fn read_all_checked(h: &Harness, subject: &Party) -> (Value, Value) {
     drive_exchange(h).await;
-    // The reader trusts the authority, so each publisher's membership is
-    // checked too.
+    trust_the_authority(h).await;
+
+    let home = did_for_service(services::EXCHANGE.name);
+    let asked = json!({ "exchange": home, "subject_did": subject.did });
+    both_rpc(h, "exchange.read-evidence", asked).await
+}
+
+/// Makes the reader trust the exchange's authority, so that each publisher's
+/// membership is checked too. Gives the authority's DID.
+pub(super) async fn trust_the_authority(h: &Harness) -> String {
     let (info, _) = both_rpc(h, "membership.info", json!({})).await;
     let trust = json!({
         "address": info["result"]["address"],
@@ -72,10 +80,7 @@ async fn read_all_checked(h: &Harness, subject: &Party) -> (Value, Value) {
     });
     let (w, n) = both_rpc(h, "trust.add", trust).await;
     assert!(w["result"].is_object() && n["result"].is_object(), "{w} {n}");
-
-    let home = did_for_service(services::EXCHANGE.name);
-    let asked = json!({ "exchange": home, "subject_did": subject.did });
-    both_rpc(h, "exchange.read-evidence", asked).await
+    info["result"]["issuer_did"].as_str().expect("an issuer").to_string()
 }
 
 /// A full deal whose first commitment takes a work step, which a reader has to
@@ -106,30 +111,36 @@ fn added_to(deal: &DealFixture) -> [(&'static str, String); 2] {
     [("exchange.respond", response), ("exchange.withdraw", back)]
 }
 
-#[tokio::test]
-async fn the_largest_page_with_both_lists_is_checked_within_the_instruction_limit() {
-    let h = harness_with_instruction_limit(INSTRUCTION_LIMIT).await;
-    let subject = Party::new();
-    members_exchange(&h, &subject).await;
+/// An exchange that holds more of the largest records and opinions about
+/// `subject` than one answer takes.
+pub(super) async fn seed_both_lists(h: &Harness, subject: &Party) {
+    members_exchange(h, subject).await;
     let mut deals = Vec::new();
     for sequence in 1..=OPINIONS {
         let publisher = Party::new();
-        member(&h, &publisher).await;
+        member(h, &publisher).await;
         deals.push(deal_with_step(publisher, subject.clone(), sequence));
     }
     // The first read makes the collections that the opinions go into.
-    both_rpc(&h, "exchange.evidence", json!({ "subject_did": subject.did })).await;
+    both_rpc(h, "exchange.evidence", json!({ "subject_did": subject.did })).await;
     let opinions: Vec<_> = deals.iter().map(|deal| (deal, full_opinion(deal))).collect();
-    seed_published_opinions(&h, &opinions).await;
+    seed_published_opinions(h, &opinions).await;
     // As many deals have an evidence record too, with all that can be added to
     // both.
     for deal in deals.iter().take(DEALS as usize) {
         for (method, envelope) in records_of(deal).into_iter().chain(added_to(deal)) {
-            let (w, n) = write(&h, method, &envelope).await;
+            let (w, n) = write(h, method, &envelope).await;
             assert!(w["result"]["receipt"].is_string(), "{method} wasm: {w}");
             assert!(n["result"]["receipt"].is_string(), "{method} native: {n}");
         }
     }
+}
+
+#[tokio::test]
+async fn the_largest_page_with_both_lists_is_checked_within_the_instruction_limit() {
+    let h = harness_with_instruction_limit(INSTRUCTION_LIMIT).await;
+    let subject = Party::new();
+    seed_both_lists(&h, &subject).await;
 
     let (w, n) = read_all_checked(&h, &subject).await;
 

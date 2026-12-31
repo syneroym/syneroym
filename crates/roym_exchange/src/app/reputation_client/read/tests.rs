@@ -2,6 +2,7 @@
 //! whatever the test tells it to, with records that carry real signatures.
 
 pub(in crate::app::reputation_client) mod opinions;
+mod parts;
 
 use std::sync::{Arc, Mutex};
 
@@ -71,6 +72,7 @@ impl Reader {
             cursor: None,
             opinions_cursor: None,
             record_ids,
+            hops: None,
         };
         read_evidence(&self.host, input).await.unwrap()
     }
@@ -329,6 +331,7 @@ async fn an_answer_that_is_too_large_or_missing_is_refused_with_a_code() {
         cursor: None,
         opinions_cursor: None,
         record_ids: ids,
+        hops: None,
     };
     let many = vec!["a".to_string(); 21];
     let refused = read_evidence(&reader.host, input(Some(many))).await.unwrap_err();

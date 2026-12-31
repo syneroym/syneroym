@@ -12,6 +12,7 @@ use syneroym_roym_core::{
     browse::{self, BrowseQuery, BrowseResult, ResultCheck},
     clock,
     envelope::Response,
+    exchange::DEFAULT_SOURCE_TIMEOUT_MS,
     intent::{self, MAX_SHOP_ADDRESS_LEN},
     method::{
         Reply,
@@ -36,8 +37,15 @@ pub(crate) async fn shop_browse<H: AppHost>(
         return Err(Response::internal_error("the base taxonomy did not load"));
     };
     let frame = json!({ "method": "shop.browse", "params": query }).to_string();
-    let raw = match remote_call::call_remote(host, &shop_address, services::CATALOG, &frame, true)
-        .await
+    let raw = match remote_call::call_remote(
+        host,
+        &shop_address,
+        services::CATALOG,
+        &frame,
+        true,
+        DEFAULT_SOURCE_TIMEOUT_MS,
+    )
+    .await
     {
         Ok(raw) => raw,
         Err(e) => return Err(shop_call::unreachable(&e)),

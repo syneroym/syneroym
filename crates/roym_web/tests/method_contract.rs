@@ -10,6 +10,9 @@
 #[path = "dual_build_parity/browse_canned.rs"]
 pub(crate) mod browse_canned;
 #[allow(dead_code)]
+#[path = "dual_build_parity/canned_friend.rs"]
+mod canned_friend;
+#[allow(dead_code)]
 #[path = "dual_build_parity/contact_fixtures.rs"]
 pub(crate) mod contact_fixtures;
 #[allow(dead_code)]

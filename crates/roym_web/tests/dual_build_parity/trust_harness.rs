@@ -18,6 +18,7 @@ use tokio::time;
 
 pub(crate) use super::trust_ceiling::{ceiling_issuer_did, warm_ceiling_responses};
 use super::{
+    canned_friend,
     fixtures::peer_identity,
     helpers::{owner_did, owner_identity},
     slow_friend,
@@ -621,6 +622,9 @@ async fn slow_or_oversized_response(target: &str, params: &Value) -> Option<Valu
 pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Option<Value> {
     if target == slow_friend::address() {
         return Some(slow_friend::hold_the_call().await);
+    }
+    if let Some(answer) = canned_friend::answer(target) {
+        return Some(answer);
     }
     if let Some(resp) = trust_hostile::hostile_target_response(target, params) {
         return Some(resp);

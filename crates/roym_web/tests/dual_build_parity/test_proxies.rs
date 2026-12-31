@@ -9,10 +9,11 @@ use std::{
 
 use serde_json::Value;
 use syneroym_rpc::{
-    AuthLevel, CallOrigin, CallerContext, JsonRpcRequest, NativeInvocation, NativeService,
-    ProxyError, ProxyRequest, ServiceProxy, SessionContext,
+    AuthLevel, CallOrigin, CallerContext, DEFAULT_PROXY_CALL_TIMEOUT, JsonRpcRequest,
+    NativeInvocation, NativeService, ProxyError, ProxyRequest, ServiceProxy, SessionContext,
 };
 use syneroym_sandbox_wasm::AppSandboxEngine;
+use tokio::time;
 
 use super::{custom_caller, did_for_service, trust_harness};
 use crate::fixtures_status;
@@ -94,6 +95,18 @@ fn friend_exchange_route(request: &ProxyRequest) -> Option<(String, ForeignCalle
     between_exchanges.then(|| (target.clone(), ForeignCaller::Verified(service_id.clone())))
 }
 
+/// The canned answer for a target that is no service of this harness, given up
+/// at the caller's own time limit, as the router gives a call up. These proxies
+/// stand in for the router, and the host does not limit the time of one call.
+async fn canned_within_the_limit(request: &ProxyRequest) -> Option<Result<Value, ProxyError>> {
+    let limit = request.timeout.unwrap_or(DEFAULT_PROXY_CALL_TIMEOUT);
+    let answer = trust_harness::canned_source_response(&request.target_service, &request.params);
+    match time::timeout(limit, answer).await {
+        Ok(answer) => answer.map(Ok),
+        Err(_) => Some(Err(ProxyError::Timeout(limit))),
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct TestWasmServiceProxy {
     pub(crate) engine: Arc<AppSandboxEngine>,
@@ -114,8 +127,8 @@ impl ServiceProxy for TestWasmServiceProxy {
         let target = request.target_service.as_str();
         *self.targets.lock().unwrap().entry(target.to_string()).or_insert(0) += 1;
 
-        if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
-            return Ok(canned);
+        if let Some(answer) = canned_within_the_limit(&request).await {
+            return answer;
         }
         if let Some(canned) = fixtures_status::canned_authority_response(target, &request.params) {
             return Ok(canned);
@@ -210,8 +223,8 @@ impl ServiceProxy for TestNativeServiceProxy {
         let target = request.target_service.as_str();
         *self.targets.lock().unwrap().entry(target.to_string()).or_insert(0) += 1;
 
-        if let Some(canned) = trust_harness::canned_source_response(target, &request.params).await {
-            return Ok(canned);
+        if let Some(answer) = canned_within_the_limit(&request).await {
+            return answer;
         }
         if let Some(canned) = fixtures_status::canned_authority_response(target, &request.params) {
             return Ok(canned);
