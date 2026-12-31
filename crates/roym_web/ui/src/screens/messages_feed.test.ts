@@ -512,3 +512,68 @@ describe("concurrent thread and list reloads", () => {
     expect(container.textContent).toContain("Opened target thread");
   });
 });
+
+describe("a thread whose cards cannot be read", () => {
+  /** A card read that fails while `failing` says so, and counts its calls. */
+  function cardRead(cards: unknown[]) {
+    const read = { failing: true, calls: 0 };
+    const answer = () => {
+      read.calls++;
+      if (read.failing) throw new Error("node is busy");
+      return { cards };
+    };
+    return { read, answer };
+  }
+
+  it("says so, calls no card unverified, and reads them again", async () => {
+    const { read, answer } = cardRead([REQUEST_CARD]);
+    stubNode([REQUEST_MESSAGE, textMessage("msg-1", "Hello")], [], {
+      "transaction.thread": answer,
+    });
+    const screen = await drawScreen();
+    expect(screen.textContent).toContain("Hello");
+    expect(screen.querySelector(".thread-cards-error")).not.toBeNull();
+    expect(screen.textContent).not.toContain("Unfiled card");
+
+    read.failing = false;
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(screen.querySelector(".thread-cards-error")).toBeNull();
+    expect(screen.querySelector(".quote-request-button")).not.toBeNull();
+  });
+
+  it("keeps the cards it has when a later read fails", async () => {
+    const { read, answer } = cardRead([REQUEST_CARD]);
+    read.failing = false;
+    stubNode([REQUEST_MESSAGE], [], { "transaction.thread": answer });
+    const screen = await drawScreen();
+
+    read.failing = true;
+    await feedReportsChange();
+
+    expect(screen.querySelector(".thread-cards-error")).not.toBeNull();
+    expect(screen.querySelector(".quote-request-button")).not.toBeNull();
+  });
+
+  it("stops asking after a few tries", async () => {
+    const { read, answer } = cardRead([]);
+    stubNode([textMessage("msg-1", "Hello")], [], { "transaction.thread": answer });
+    await drawScreen();
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    expect(read.calls).toBe(6);
+  });
+
+  it("still reads the stored cards when the sync fails", async () => {
+    stubNode([REQUEST_MESSAGE], [REQUEST_CARD], {
+      "transaction.sync": () => {
+        throw new Error("node is busy");
+      },
+    });
+    const screen = await drawScreen();
+
+    expect(screen.querySelector(".quote-request-button")).not.toBeNull();
+    expect(screen.querySelector(".thread-cards-error")).toBeNull();
+  });
+});

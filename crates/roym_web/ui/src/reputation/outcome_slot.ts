@@ -34,7 +34,10 @@ export function isOpened(agreement: string): boolean {
 function load(host: HTMLElement, input: OutcomeInput): void {
   Promise.all([import("./outcome_panel"), loadReputationTexts()])
     .then(([{ renderOutcome }]) => {
-      if (isOpened(input.agreement)) renderOutcome(host, input);
+      // A chat thread can be drawn again while an older drawing still waits for
+      // the node. A panel of that drawing never reaches the page, and must not
+      // take the part over.
+      if (host.isConnected && isOpened(input.agreement)) renderOutcome(host, input);
     })
     .catch((err: unknown) => {
       if (isOpened(input.agreement)) host.replaceChildren(text("p", errText(err), "error-text"));
