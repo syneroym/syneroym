@@ -68,6 +68,16 @@ describe("the closed-group label", () => {
     expect(closedGroup(SUBJECT, reviewers(5), one)).toBeUndefined();
     const withSubject = [SUBJECT, ...reviewers(5)];
     expect(closedGroup(SUBJECT, withSubject, sets(5, 5))).toEqual({ inside: 5, counted: 5 });
+    // Three more who traded with the subject and with one other person are not
+    // counted, so they do not thin out the group.
+    const once = [6, 7, 8].map((n) => ({
+      did: reviewer(n),
+      counterparties: [SUBJECT, `did:key:zOnly${n}`],
+    }));
+    expect(closedGroup(SUBJECT, reviewers(8), [...sets(5, 5), ...once])).toEqual({
+      inside: 5,
+      counted: 5,
+    });
   });
 
   it("counts a cut set with the names that it got", () => {
