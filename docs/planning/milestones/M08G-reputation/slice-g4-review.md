@@ -731,3 +731,101 @@ A temporary test showed it: after close and open, `exchange.read-evidence` was c
 *Fix.* Say that part 1 of G4 is built and part 2 is not.
 
 *Status:* Open
+
+## Code review round 2 — Claude Opus 5.6 (Claude Code), 2026-12-31
+
+Reviewed at `a4fdf280`, part 1 of the slice. The code is the same as in round 1. Only `Cargo.lock` and planning docs changed after `f95665cf`, so the line numbers of round 1 are still right. Part 2 is not built, so this round does not cover it.
+
+**Why there is a second round.** Round 1 ran on the tool that wrote the code. The owner asked for this round on Claude Opus 5.6. The author is Claude Sonnet 5.6, so the reviewer is now a different one. Claude Opus 5.6 also wrote the plan of G4.
+
+**New in this round: 0 blockers, 0 major, 3 minor (R8 to R10).** With R1 to R7: 0 blockers, 1 major, 9 minor. **10 open.**
+
+### The findings of round 1
+
+No fix is made yet, so there is no fix commit to check. I read the code again for each finding.
+
+| Finding | Result | Note |
+| --- | --- | --- |
+| R1 | Confirmed, major | Two texts also say too much, and the fix must correct them. The comment of `check_sent_here` says that a card cannot be passed on as somebody else's. [system-architecture.md](../../../system-architecture.md) says that the records name the chat, "so they cannot be passed on". Both are true only for a card from another chat. |
+| R2 | Confirmed, wider | There are two more cases. See below. |
+| R3 | Confirmed | |
+| R4 | Confirmed | |
+| R5 | Confirmed | |
+| R6 | Confirmed | |
+| R7 | Confirmed | |
+
+**R2, two more cases.**
+
+1. *A redraw while the exchange is asked.* The chat is drawn again before `exchange.read-counterparty-sets` answers. The answer is then kept, but only the old, removed view hears of it. The open view shows no label and no "could not be checked" line until something draws it again. A temporary test showed it: no line after the answer came, and the label after the next redraw.
+2. *A failed question is never asked again.* `asked` is set before the call and stays set ([published_part.ts:80](../../../../crates/roym_web/ui/src/reputation/published_part.ts#L80)). The line "could not be checked" has no retry and stays until the page is loaded again.
+
+The fix of R2 must also tell the watchers of the list when the answer comes, and clear `asked` after a failure, with a retry.
+
+### What was checked and found correct
+
+- **Repeated cards.** `claim_card_record` marks a card that arrives twice as a repeat. The kept row does not change.
+- **Groups.** A sync of a group files no shown card.
+- **Store.** The count for each signer and the removal of the oldest row follow rule 4 of D-G4-4.
+- **Moved code.** `sign_card`, `shown_deal` and the check of what a proof may hold do the same as before, in the same order.
+- **Subjects of the view.** At each place the subject is the signer of the record there, and in a deal panel the other party. The offering page compares its person with the checked signer.
+- **`foundAt`.** No place passes an exchange that the other party chose.
+- **Lists.** `renderList` clears its old watchers, so a redraw of the deal panel does not draw twice.
+- **Labels.** The two warnings, the closed group, the 10-minute line and the count for one day follow D-G4-7 and D-G4-8.
+- **Hindi.** The new texts have the same meaning as the English ones.
+- **Parity 361 and 362, and the two-node test.** I read them. They check what `status.md` says. I did not run them.
+
+### Tests and CI
+
+- CI on `a4fdf280`, when this was written: lints, Tests 1, 2, 5 and 6, Playwright and the CLA check passed. Tests 3 and 4 had not started.
+- The run on `f95665cf` was cancelled by the push of round 1, so it never gave a full result. The push of this round starts a new run. **Check that this run is green. No commit of part 1 has a full green run yet.**
+- Temporary Hub tests proved R8, R9, R10 and the first new case of R2. They were deleted. No code changed.
+
+### R8 — minor — the open state belongs to a person, but the button belongs to a place
+
+*Where:* [view_slot.ts:19](../../../../crates/roym_web/ui/src/reputation/view_slot.ts#L19), [view_slot.ts:51](../../../../crates/roym_web/ui/src/reputation/view_slot.ts#L51), [deferred-backlog.md:614](../../deferred-backlog.md).
+
+*Problem.* `opened` holds only the DID of the person. One chat now has many buttons for the same person: the enquiry, the quote, each shown card and the deal panel. Two things go wrong.
+
+1. The second button does nothing on the first press. That press only removes the person from `opened`.
+2. After a redraw, the view opens at every place of that person. Each view reads `transaction.shown-records` and `contacts.list` again, and follows new cards by itself.
+
+The backlog has a row for the second point. It says that this "costs space and not more reads". That is true only for the exchanges.
+
+*Failure case.* Alice opens the view under Bob's quote. Then she presses the button under his shown deal, and nothing happens. The next message arrives, and the view under the quote closes by itself. Or she opens one view, a message arrives, and all of Bob's cards in the chat show a full view.
+
+A temporary test with three places showed both. The first press on the second place opened nothing. After a redraw, 3 of 3 views were open, and `transaction.shown-records` went from 1 call to 4.
+
+*Fix.* Keep the open state for a place: the person and an id of the place, such as the message id, "contact" or the intent id. A redraw then opens only what the person opened. Remove the backlog row. Add a test with two places of one person.
+
+*Status:* Open
+
+### R9 — minor — a closed view goes on asking exchanges about the person
+
+*Where:* [published_part.ts:92](../../../../crates/roym_web/ui/src/reputation/published_part.ts#L92).
+
+*Problem.* `loadAll` reads up to 4 exchanges, one after another. It never checks if the view is still open. Each exchange that is read learns whom the reader looks up. The view says so itself.
+
+*Failure case.* The reader opens the view, reads the note about the exchanges, and closes the view at once. The Hub still sends the DID of that person to the other exchanges. A temporary test showed it: the view was closed during the first of three reads, and all three exchanges were asked.
+
+*Fix.* Before each exchange, and before `askGroup`, stop when the column has left the page. A view that a redraw made reads the rest by itself. Add a test.
+
+*Status:* Open
+
+### R10 — minor — the form "Show my record" does not say clearly which deal is shown, and handles a failed read badly
+
+*Where:* [show_form.ts:67](../../../../crates/roym_web/ui/src/reputation/show_form.ts#L67), [show_form.ts:75](../../../../crates/roym_web/ui/src/reputation/show_form.ts#L75), [show_form.ts:97](../../../../crates/roym_web/ui/src/reputation/show_form.ts#L97).
+
+*Problem.*
+
+1. A deal is named only by the short DID of the other party and the day. The name of a saved contact is not used. The form warns that the reader will see who the deal was with, but the sender cannot tell who that is.
+2. The error of a failed list stays on the screen after a later read works.
+3. When the numbers cannot be read, the form has no retry for them.
+4. **Older deals** counts from the start of the list. When a new deal forms while the form is open, one deal is listed twice.
+
+*Failure case.* Bob did two jobs on one day, for Chitra and for Dev. Both are his contacts. The form shows two lines that differ only in some letters of a DID. He chooses the wrong one, and Alice learns of a deal that he did not want to show. Deleting the message does not take it back.
+
+A temporary test showed points 2, 3 and 4.
+
+*Fix.* Use the contact's name with the short DID after it, in the form and on the sender's own card. Clear the error when a read starts. Add a retry beside the refused numbers. Skip a deal that is already listed. Add tests.
+
+*Status:* Open
