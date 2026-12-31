@@ -20,6 +20,7 @@ mod counts;
 pub mod drive;
 pub mod evidence;
 pub mod forward_search;
+mod forwarding;
 pub mod friends;
 pub mod held;
 pub mod hide_ops;
@@ -227,7 +228,7 @@ pub async fn invoke<H: AppHost>(host: &H, req: Request) -> Response {
     };
     let is_wire = api::WIRE_REACHABLE.iter().any(|(name, _)| *name == req.method);
     let search_params = (req.method == api::COUNTED_APART).then_some(&req.params);
-    if is_wire && let Err(resp) = forward_search::wire_limits(host, search_params, &caller).await {
+    if is_wire && let Err(resp) = forwarding::wire_limits(host, search_params, &caller).await {
         return resp;
     }
     if let Some(resp) = api::dispatch(host, &req).await {
