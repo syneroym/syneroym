@@ -20,9 +20,9 @@ use syneroym_roym_core::{
 
 use crate::app::{
     AgreementRef, HalfRecordedOutput, ListInput, agreement_ops, as_listed_ops, backup, close_ops,
-    counterparties, decline_ops, defaults_ops, drive, enquiry_ops, eventlog_ops, fulfilment_ops,
-    outcome_ops, payment_ops, present_ops, progress_ops, quote_ops, statement_ops, step_ops, sync,
-    thread, want_bids,
+    contact_ops, counterparties, decline_ops, defaults_ops, drive, enquiry_ops, eventlog_ops,
+    fulfilment_ops, outcome_ops, payment_ops, present_ops, progress_ops, quote_ops, statement_ops,
+    step_ops, sync, thread, want_bids,
 };
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
@@ -89,6 +89,14 @@ syneroym_roym_core::service_methods! {
     "statement.export": statement_ops::export [statement_ops::StatementExportInput => syneroym_roym_core::statement::Statement],
 
     "transaction.bids": want_bids::bids::entry [want_bids::bids::BidsInput => want_bids::bids::BidsOutput],
+    "transaction.answer-contact": contact_ops::answer::answer_contact [contact_ops::answer::AnswerContactInput => contact_ops::answer::AnswerContactOutput],
+    "transaction.contact-question": contact_ops::choose::contact_question [contact_ops::choose::QuestionKey => contact_ops::choose::ContactQuestionOutput],
+    "transaction.contact-questions": contact_ops::choose::contact_questions [NoParams => contact_ops::choose::ContactQuestionsOutput],
+    "transaction.decline-contact": contact_ops::choose::decline_contact [contact_ops::choose::QuestionKey => contact_ops::choose::DeclineContactOutput],
+    "transaction.asked-contacts": contact_ops::asked::asked_contacts [contact_ops::asked::AskedContactsInput => contact_ops::asked::AskedContactsOutput],
+    "transaction.contact-answers": contact_ops::asked::contact_answers [contact_ops::asked::ContactAnswersInput => contact_ops::asked::ContactAnswersOutput],
+    "transaction.ask-contact": contact_ops::ask::ask_contact [contact_ops::ask::AskContactInput => contact_ops::ask::AskContactOutput],
+    "transaction.contact-settings": contact_ops::settings::contact_settings [contact_ops::settings::ContactSettingsInput => contact_ops::settings::ContactSettingsOutput],
     "transaction.counterparties": counterparties::counterparties [counterparties::CounterpartiesInput => counterparties::CounterpartiesOutput],
     "transaction.close-want": want_bids::close::entry [want_bids::close::CloseWantInput => want_bids::close::CloseWantOutput],
     "transaction.sync": sync::sync [sync::SyncInput => sync::SyncOutput],

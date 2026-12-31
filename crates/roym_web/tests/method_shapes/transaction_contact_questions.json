@@ -1,0 +1,13 @@
+{
+  "questions": [
+    {
+      "asker_did": "string",
+      "conversation": "string",
+      "expires_at_secs": "number",
+      "question_id": "string",
+      "sent": "number",
+      "state": "waiting",
+      "subject_did": "string"
+    }
+  ]
+}

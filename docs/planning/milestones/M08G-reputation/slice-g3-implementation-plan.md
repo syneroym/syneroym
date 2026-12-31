@@ -6,9 +6,9 @@
 have a deal with this person?". A contact who had one sees the question, and chooses what to show:
 a deal, their own opinion, or nothing.
 
-Base: branch `feat/m08g-g2b-hub-story` at `a74a755d`, which has G1a, G1b, G1c and both parts of G2.
-The line numbers below are from that commit. PR 470 holds that branch and is not merged yet. Start
-the G3 code on `main` after PR 470 is merged. Written 2026-12-30 by Claude Opus 5.6.
+Base: `main` at `fb02f83e`, which has G1a, G1b, G1c and both parts of G2. The line numbers below are
+from that commit. Branch: `feat/m08g-g3-contact-questions`. Written 2026-12-30 by Claude Opus 5.6,
+and changed the same day after [plan review rounds 1 to 3](slice-g3-review.md).
 
 ## 0. Read first, and the rules
 
@@ -22,8 +22,8 @@ the G3 code on `main` after PR 470 is merged. Written 2026-12-30 by Claude Opus 
   - The ratchet, demo, living-docs and deferred-backlog rules.
 - [session-strategy.md](../../session-strategy.md), [task.md](task.md),
   [ADR-0032](../../../decisions/0032-disclosure-of-deal-evidence.md).
-- **The RP doc**: [roym-reputation/change.md](../../changes/roym-reputation/change.md). Read "Contact
-  questions (G3)" completely. This plan does not repeat every rule of it.
+- **The RP doc**: [roym-reputation/change.md](../../changes/roym-reputation/change.md). Read
+  "Contact questions (G3)" completely. This plan does not repeat every rule of it.
 - **The VX doc**: [roym-value-exchange/change.md](../../changes/roym-value-exchange/change.md), the
   rules of source 2 ("Evidence from the reader's contacts").
 
@@ -52,7 +52,8 @@ asker's `transaction` signs one question for each contact. The contact's `transa
 checks who sent it, and compares the hash with the other parties of its own formed deals. When one
 matches, the Hub of the contact shows the question, and the person chooses what to send. The
 asker's `transaction` checks each answer and keeps what it proves. The Hub shows the ask form and
-the answers at the three places where a person is about to agree to a deal.
+the answers at the three places where a person is about to agree to a deal. A person who makes the
+offer has no such place before they send it. They get one with the view of G4.
 
 ## How this is shown to an end user
 
@@ -177,8 +178,8 @@ with their own signed records.
    for it. The two new card types are filed there, before the dispatch, where the message is at
    hand.
 6. **`cards` rows are in the export, and an own card is stored with its full payload**
-   ([app.rs:536](../../../../crates/roym_transaction/src/app.rs#L536)). An answer would put the whole
-   deal there a second time. D-G3-8 stores a short summary instead.
+   ([app.rs:536](../../../../crates/roym_transaction/src/app.rs#L536)). An answer would put the
+   whole deal there a second time. D-G3-8 stores a short summary instead.
 7. **One guest call has 5 s**
    ([sandbox.rs:68](../../../../crates/core/src/config/sandbox.rs#L68)). Asking 20 contacts in one
    call can pass it, and a failure in the middle is hard to explain. So one call asks one contact,
@@ -197,10 +198,12 @@ with their own signed records.
 Write each one in `## Deviations` of the **RP doc**. All of them are about its design.
 
 - One question and one answer card per local call (D-G3-2, D-G3-6).
+- A `no-match` is checked again while the question is open (D-G3-3).
 - The asker's own node also keeps the limit of 10 questions a day to one contact (D-G3-2).
 - An answer has at most 8 cards (D-G3-6).
 - An answer that was signed in time is accepted when it arrives late (D-G3-7).
-- Answers are in no backup (D-G3-10).
+- The checked view of an answer is in no backup. The signed card is in `conversation.export`, and a
+  few large answers can make the full backup fail (D-G3-10; owner, 2026-12-30).
 - `exchange.read-opinion-state` can return the signed text of the own opinion (Q2).
 - The new size limit of `transaction` (Q4), and where the texts are (Q5).
 
@@ -261,11 +264,11 @@ New Rust code goes into `crates/roym_transaction/src/app/contact_ops.rs` and
 | Method (owner only) | Input | Output |
 | --- | --- | --- |
 | `transaction.ask-contact` | `{ subject_did, contact_did }` | `{ question_id, state, expires_at_secs }` |
-| `transaction.asked-contacts` | `{ subject_did }` | the questions about the subject, newest first, at most 40 |
+| `transaction.asked-contacts` | `{ subject_did }` | the questions about the subject, newest first, at most 40, each with the number of parts that arrived |
 | `transaction.contact-answers` | `{ question_id }` | the checked answers to one question, at most 8 |
-| `transaction.contact-questions` | `{}` | the received questions that wait, at most 100 |
-| `transaction.contact-question` | `{ asker_did, question_id }` | what this person may send |
-| `transaction.answer-contact` | `{ asker_did, question_id, item, of }` | `{ part, sent }` |
+| `transaction.contact-questions` | `{}` | the unexpired received questions that are `waiting` or `begun`, at most 100. It checks `no-match` questions again first. |
+| `transaction.contact-question` | `{ asker_did, question_id }` | what this person may send, and what they sent already: `of`, and for each noted item its `kind`, `agreement`, `part` and `sent` |
+| `transaction.answer-contact` | `{ asker_did, question_id, item, of }` | `{ part, of, sent }`; `sent: false` when the card did not go |
 | `transaction.decline-contact` | `{ asker_did, question_id }` | `{}` |
 | `transaction.contact-settings` | `{ answer_contacts? }` | `{ answer_contacts }`; writes when the field is given |
 
@@ -274,7 +277,9 @@ Every input has `deny_unknown_fields`.
 **D-G3-1. The records.** The two payloads are in the RP doc, under "Records". Both have
 `deny_unknown_fields`. The expiry is only in the payload of the question, never in the envelope. The
 envelope subject is the contact for a question and the asker for an answer. The person of the
-question is never the envelope subject, because the question must not name them.
+question is never the envelope subject, because the question must not name them. A check in
+`roym_core` fixes the formats: `question_id` and `salt` are 32 lower-case hex characters, and
+`subject_hash` is 64. A card with anything else is refused before any hash is made.
 
 **D-G3-2. Ask one contact.** The node refuses, in this order:
 
@@ -283,74 +288,150 @@ question is never the envelope subject, because the question must not name them.
 | `subject-is-owner` | the subject is the owner |
 | `contact-is-subject` | the contact is the subject |
 | `not-a-contact` | `contacts.get` has no row, or the row has no address |
-| `already-asked` | an unexpired question to this contact about this subject exists |
-| `too-many-contacts` | 20 unexpired questions about this subject exist |
+| `already-asked` | an unexpired question to this contact about this subject exists, and its answer is not lost (below) |
+| `too-many-contacts` | 20 unexpired questions about this subject exist, without those with a lost answer |
 | `too-many-questions` | 10 questions to this contact in the last 24 hours |
 
 Then it opens the conversation by `person_did`, takes 32 random bytes from `fresh_salts` (16 for the
 salt, 16 for `question_id`), and signs. It stores the row before it sends, so a crash cannot leave a
-sent question that nobody knows. A row whose card was not sent has the state `not-sent`. It does not
-count for the limits, and the person can ask again. The last limit equals the limit of the
-receiver. Without it, the receiver would drop the question in silence.
+sent question that nobody knows. A row has the state `not-sent` until the send gave a message id.
+The card can still arrive, when the node stopped in between or the failure was not clear. So an
+answer to such a question is accepted (D-G3-7). A `not-sent` question does not count for the limits,
+and the person can ask again. The last limit equals the limit of the receiver. Without it, the
+receiver would drop the question in silence.
 
-**D-G3-3. File a question.** The contact's node checks in this order. The first rule that matches
-decides the state of the row.
+**A lost answer** is a question where more parts arrived than answers are stored. This happens after
+a restore (D-G3-10). The person can ask that contact again at once. The daily limit still counts the
+old question, because the receiver counts it too.
 
-| # | Rule | Result |
-| --- | --- | --- |
-| 1 | the record is valid, and `conversation` is the one it came in | else the card is refused |
-| 2 | it expires at most 3 days after it was signed, and it was not signed in the future (1 day tolerance) | else the card is refused |
-| 3 | the setting is `off` | `off` |
-| 4 | the signer is a contact, and that contact's address is the author of the message | else `not-a-contact` |
-| 5 | `question_id` of this asker is new, or the stored row has the same record id | else the card is refused |
-| 6 | it is not expired | else `expired` |
-| 7 | at most 10 questions of this asker in the last 24 hours, by the time received | else `too-many` |
-| 8 | the hash does not match the asker's own DID | else `about-the-asker` |
-| 9 | the hash matches a DID of `counterparties { limit: 500, formed_only: true }` | `waiting`, else `no-match` |
+**D-G3-3. File a question.** These rules run only for an incoming message.
+[`file_incoming_card`](../../../../crates/roym_transaction/src/app/sync.rs#L461) also sees an own
+card when its card row is missing, for example after a crash. For an outgoing card of the two types
+it stores only the summary row of D-G3-8. The contact's node checks an incoming question in this
+order. The first rule that matches decides.
 
-The row's id is `<asker_did>|<question_id>`, so one asker cannot use up the ids of another. Rule 5
-accepts the same record again, because the node can stop between the question row and the card row.
-Nothing is sent in any of these cases, and filing signs nothing. So the rule that a node does not
-sign for its owner while it answers a stranger is not touched.
+| # | Rule | Result | Question row |
+| --- | --- | --- | --- |
+| 1 | the record and its formats are valid, and `conversation` is the one it came in | else the card is refused | no |
+| 2 | it expires at most 3 days after it was signed, and it was not signed in the future (1 day tolerance) | else the card is refused | no |
+| 3 | this asker has no row with this `question_id` | a row with the same record id stays exactly as it is, and only the card row is written. A row with another record id: the card is refused. | kept |
+| 4 | the setting is `ask` | else `off` | no |
+| 5 | it is not expired | else `expired` | no |
+| 6 | the signer is a contact, and that contact's address is the author of the message | else `not-a-contact` | no |
+| 7 | fewer than 10 question rows of this asker in the last 24 hours, by the time received | else `too-many` | no |
+| 8 | the hash does not match the asker's own DID | else `about-the-asker` | yes |
+| 9 | the hash matches a DID of `counterparties { limit: 500, formed_only: true }` | `waiting`, else `no-match` | yes |
+
+- The row's id is `<asker_did>|<question_id>`, so one asker cannot use up the ids of another.
+- Only a contact can create a row, and at most 10 a day. So strangers cannot fill the store or the
+  export. For a result with no row, the summary in the card row keeps the state.
+- Rule 3 covers a crash between the question row and the card row. It also covers a card that is
+  sent again: a declined or answered question does not come back, and the noted items stay.
+- When `contacts.get` fails, nothing is decided. The sync returns an error and writes no row. The
+  drive tries a chat 5 times
+  ([drive.rs:26](../../../../crates/roym_transaction/src/app/drive.rs#L26)). The next message, or
+  opening the chat, tries again, because the place in the chat did not move. An expired question
+  never gets to this call.
+- `no-match` can be wrong for a moment: the drive can file the question before the message that
+  completes the deal. So `transaction.contact-questions` checks the unexpired `no-match` rows again,
+  at most 100, with one read of the deals, and sets `waiting` where one matches now. While the
+  setting is `off` it checks nothing and returns an empty list.
+
+Filing sends nothing and signs nothing. So the rule that a node does not sign for its owner while it
+answers a stranger is not touched.
 
 **D-G3-4. Nobody but the contact learns the result.** No state of D-G3-3 goes out. The asker's Hub
 shows the same words for "no deal", "off", "declined" and "not a contact".
 
 **D-G3-5. What a person may send.** `transaction.contact-question` lists the 20 newest formed deals
-with the subject. Each has the date, the state, and the opinion if there is one: `kept`, or
-`at-exchange` with the name of the exchange. A stopped or withdrawn opinion is not listed. For an
-opinion `at-exchange` the Hub calls `exchange.read-opinion-state`, as the deal panel does, and
-offers it only when it is published. The node checks this again when it sends.
+with the subject. Each has the date, the state, and the opinion if there is one:
+
+- `kept`, for a deal with no home exchange;
+- `at-exchange` with the name of the exchange, for each deal with a home exchange and an own opinion
+  row, unless the withdrawal of that opinion was accepted. The state of the row does not matter. A
+  `stopped` row can mean that only a change was refused, and the exchange still shows the version
+  before it. After a restore it can mean that this node does not know.
+
+The answer also has `of` and the noted items of D-G3-6. So the form can open again after a reload:
+it shows what went, offers **Send again** for an item that did not go, and keeps the number of
+cards.
+
+The Hub calls `exchange.read-opinion-state` when the person ticks such an opinion, not for every
+deal when the form opens. It keeps the tick only when the opinion is published, and else says why
+not. The node checks this again when it sends.
 
 **D-G3-6. Send one card.** `item` is `{ kind: "deal" | "opinion", agreement }`, and `of` is the
-number of cards the person chose, 1 to 8. The first call fixes `of`. `part` is the number of cards
-sent before, plus one.
+number of cards the person chose, 1 to 8.
+
+First the node looks for the item on the question row. If it was sent already, the node gives the old
+`part` and `of` with `sent: true`, and does nothing else. This check comes before the state and the
+expiry of the question. So a repeat of the last card, after its reply was lost, never gives
+`question-closed` or `question-expired`.
+
+Else the node does this in order:
+
+1. It builds the payload. For an opinion at an exchange it asks the exchange here. A failure in this
+   step notes nothing.
+2. It notes the item on the row as **not sent**, with its `part`, and stores the row. `part` is the
+   lowest number from 1 to `of` that no noted item has. When no number is free, the code is
+   `bad-count`. The first noted item fixes `of`, and the question is now `begun`.
+3. It signs the card and sends it.
+4. It marks the item **sent**, with the message id, only when `conversation.send` gave one. When all
+   `of` items are sent, the question is `answered`.
+
+| What happens | Then |
+| --- | --- |
+| the item is sent already | the old `part` and `of`, and `sent: true`; no second card, also when the question is answered, ended or expired |
+| the item is noted and not sent | the card is made and sent again, with the same `part` and `of` |
+| the send was clearly refused (`SendCardError::Refused`), and this same call made the note | the note is removed. When no other item is noted, `of` is free again and the question is `waiting`. `sent: false` |
+| the send of an older note was clearly refused | the note stays, because the card of an earlier try may be in the outbox; `sent: false` |
+| the send failed in another way, or the node stopped | the note stays, because the card may be in the outbox. The answer is `sent: false`, and the Hub offers **Send again**. |
+| another item comes while one is noted and not sent | it is sent, with its own part. The noted item keeps its part and can go later. |
+
+The asker keeps the first card of a part, so a second card for the same part does no harm.
+
+A noted card can become impossible to send, for example when the opinion was withdrawn meanwhile. It
+does not stop the other items. `transaction.decline-contact` also ends an answer that has begun:
+**Send nothing more**. The cards that went stay with the asker.
+
+The Hub sends the opinions first, and the deals after them. So when the first opinion cannot go,
+`of` is not fixed yet, and the person can still send only the deal. When a later opinion fails, the
+asker sees "1 of 3 parts arrived". The Hub read each state when the person ticked it, so this is
+rare.
+
+What a card holds:
 
 - A deal goes as both halves and the newest progress record, with no quote and no disclosures. Reuse
   `load_deal` and `snapshot`
   ([collect.rs:49](../../../../crates/roym_transaction/src/app/outcome_ops/collect.rs#L49)). They
   are `pub(super)` today and become visible to the app.
-- A kept opinion goes with the text from its row.
+- A kept opinion goes with the signed text from its row. After a restore the row has the words, but
+  no signed text
+  ([backup.rs:18](../../../../crates/roym_transaction/src/app/outcome_ops/backup.rs#L18)). Then the
+  node signs the same words again, through `write_opinion`
+  ([opinion.rs:59](../../../../crates/roym_transaction/src/app/outcome_ops/opinion.rs#L59)), and
+  stores the result. The owner makes this call, so the node may sign. The new record has a new
+  signing date.
 - An opinion at an exchange goes with the text from `exchange.read-opinion-state` (Q2). The state
   must be `published`, the opinion must be checked, and it must not be withdrawn or removed.
-- The node notes the item on the row before it sends. Sending the same item again answers with the
-  old part and sends nothing. So a second press after a failure goes on where the first one
-  stopped.
 
-Codes: `question-unknown`, `question-expired`, `question-closed` (declined, or not `waiting` and not
-begun), `item-not-allowed` (not a formed deal with the subject, or no such opinion), `bad-count`,
-`opinion-not-published`, `opinion-withdrawn`, `opinion-lost` (a kept opinion after a restore),
-`home-exchange-silent`, `answer-too-large`.
+Codes: `question-unknown`, `question-expired`, `question-closed` (neither waiting nor begun),
+`item-not-allowed` (not a formed deal with the subject, or no such opinion), `bad-count`,
+`opinion-not-published`, `opinion-withdrawn`, `home-exchange-silent`, `answer-too-large`.
 
-**D-G3-7. Accept an answer.** The asker's node checks:
+**D-G3-7. Accept an answer.** For an incoming message only (D-G3-3), the asker's node checks:
 
-1. an own question with this `question_id` exists, was sent in this conversation, and the signer is
-   the contact that got it;
+1. an own question row with this `question_id` exists, for this conversation, and the signer is the
+   contact it was made for. The state may be `not-sent`: the answer proves that the question
+   arrived, and the row then becomes sent;
 2. the answer was signed before the question expired. It may arrive later, because a contact can be
    offline for days;
 3. exactly one of `presentation` and `opinion` is there, `part` is 1 to `of`, and `of` is at most 8
    and the same in every card of the question;
-4. this part, and this deal with this kind, was not stored before. The first one stays;
+4. this part, and this deal with this kind, was not stored before. The first one stays. The second
+   card gets a summary row with `repeat: true`, changes nothing, and the Hub hides it, because an
+   honest contact can send a card twice (D-G3-6). When the stored answer has the same record id, the
+   node writes only what is missing, because it stopped between the rows;
 5. a deal: `proved_view` and the two parties are the contact and the subject
    ([check.rs:114](../../../../crates/roym_core/src/reputation/check.rs#L114),
    [:156](../../../../crates/roym_core/src/reputation/check.rs#L156)); no settlement, failure or
@@ -361,42 +442,63 @@ begun), `item-not-allowed` (not a formed deal with the subject, or no such opini
    is the contact, and the subject is the subject.
 
 The two pure checks go to `roym_core/src/reputation/check/contact.rs`, so that they have unit tests
-without a node. A card that fails is refused, with the code as the reason. The asker's node cannot
-prove that a home exchange published the opinion. The contact's node checks it. The Hub does not
-say "published" for such an opinion.
+without a node. A card that fails is refused, with the code as the reason. The node writes the
+answer row, then the sent row, then the card row. The sent row keeps `of` and the parts that
+arrived, as a list, so that a part never counts twice. The asker's node cannot prove that a home
+exchange published the opinion. The contact's node checks it. The Hub does not say "published" for
+such an opinion.
 
 **D-G3-8. What is stored.**
 
 | Collection | One row for | In the export |
 | --- | --- | --- |
 | `contact_questions_sent` | a question that the owner sent | yes, the newest 100 |
-| `contact_questions_received` | a question that the owner got | yes, unexpired ones, at most 100 |
+| `contact_questions_received` | a question that the owner got | yes, at most 100 unexpired rows: `waiting` and `begun` first, then the newest of the others |
 | `contact_answers` | one accepted answer, as a checked view with no signed text | no |
 | `contact_settings` | one row with `answer_contacts` | yes |
 
-`ensure_collections` makes them, with indexes on `subject_did`, `asker_did` and `expires_at_secs`.
+`ensure_collections` makes them, with indexes on `subject_did`, `asker_did`, `expires_at_secs` and
+the mark of D-G3-9. A received row keeps the salt and the hash, for the second look at `no-match`.
 The `cards` row of both card types holds a summary: `question_id`, `expires_at_secs`, `part`, `of`
-and `kind`. It holds no salt, no hash, no deal and no opinion. This is true for an own card too, in
-`file_own_card` and when a sync files an own card. `transaction.thread` adds `standing` and, for the
-person who may know it, `subject_did`. It reads them from the question row, as it does for quotes
-([thread.rs:117](../../../../crates/roym_transaction/src/app/thread.rs#L117)).
+and `kind`. When a received question got no question row, it also has `standing`: `off`, `expired`,
+`not-a-contact` or `too-many` (D-G3-3). It holds no salt, no hash, no deal and no opinion. This is
+true for an own card too, in `file_own_card` and when a sync files an own card. `transaction.thread`
+adds `standing` and, for the person who may know it, `subject_did`. It reads them from the question
+row, as it does for quotes
+([thread.rs:117](../../../../crates/roym_transaction/src/app/thread.rs#L117)). When there is no
+question row, `standing` comes from the summary, and there is no `subject_did`.
 
-**D-G3-9. Upkeep.** `transaction.drive` does this, at most 20 rows a run, oldest first:
+**D-G3-9. Upkeep.** `transaction.drive` does this, oldest first:
 
 - after a question expired: it asks for the delivery status of the own cards of that question (the
   row keeps their message ids), and deletes those that still wait, with `ask_peer: false`. A card
-  that was delivered stays. The row then gets a mark, so that it is not looked at again;
-- 90 days after a question expired: it removes the question row and its answers.
+  that was delivered stays. When all cards of the row are done, the row gets a mark. The drive reads
+  only rows without the mark, through an index. **The limit is 20 cards a run**, not 20 rows. A row
+  with more cards than are left goes on in the next run, so each card has its own mark in the row;
+- 90 days after a question expired: it removes the question row and its answers, at most 20 rows a
+  run.
 
-A failure is a warning of the drive and stops nothing else. The next run tries again.
+A failure is a warning of the drive and stops nothing else. The next run tries again. The upkeep
+runs after the drive has stored its own state, so a run that is out of time loses no state.
 
-**D-G3-10. Backup.** The export has the three sections of D-G3-8 and no signed text, because the
-whole answer must stay under 1 MiB. `contact_ops/backup.rs` checks each row strictly. After an
-import, a card of the two types cannot be verified again. `write_imported_cards`
+**D-G3-10. Backup.** Two exports hold something of a question:
+
+- `transaction.export` has the three sections of D-G3-8, and no signed text of an answer.
+  `contact_ops/backup.rs` checks each row strictly.
+- `conversation.export` has the body of every chat message
+  ([backup.rs:52](../../../../crates/roym_conversation/src/app/backup.rs#L52)). So the signed
+  question and answer cards are in it, with the deal and the opinion. It writes a body at about 7
+  times its size, and it is one answer of at most 1 MiB. So a few large answers can fill it, and
+  then the whole `roymctl roym backup` fails. The owner accepted this limit on 2026-12-30. The
+  [backlog](../../deferred-backlog.md) row about the 1 MiB limit names it.
+
+After an import, a card of the two types cannot be checked again. `write_imported_cards`
 ([backup.rs:638](../../../../crates/roym_transaction/src/app/backup.rs#L638)) gives it the reason
-`contact-card-not-in-backup`, and the Hub says "The content of this card is not part of a backup".
-A waiting question can still be answered, because its row is there. A kept opinion cannot, because
-its text is in no backup (`opinion-lost`).
+`contact-card-from-backup`, and the Hub says "This card came from a backup, and it cannot be checked
+again". The asker's checked view is gone, but the sent row still says how many parts arrived. So the
+Hub says "Bob answered. The answer cannot be shown after a restore. You can ask again.", and not "No
+answer". Asking again is allowed at once (D-G3-2). A waiting question can still be answered, because
+its row is there.
 
 **D-G3-11. The Hub.** All of it is lazy, except the small slots.
 
@@ -412,8 +514,16 @@ its text is in no backup (`opinion-lost`).
   `recordWords` and the rating words. It does not use the exchange cards, because they speak of
   membership and of the day the exchange received a record.
 - `contacts/question_slot.ts` and `question_panel.ts`: a notice at the top of **Messages** when
-  questions wait, and the form that chooses what to send. The same form opens from the card in the
-  thread.
+  questions wait, and the form that chooses what to send. A question with an answer that has begun
+  stays in the notice: "You sent 1 of 3." The same form opens from the card in the thread.
+- **What draws them again.** No new event is needed. `transaction` records `transaction.card` for
+  each new card ([cards.rs:58](../../../../crates/roym_transaction/src/app/cards.rs#L58)), after the
+  question row or the answer row is written. The open ask panel and the notice listen with `onFeed`,
+  as the badge of Matches does
+  ([badge.ts:34](../../../../crates/roym_web/ui/src/matches/badge.ts#L34)). They look at `kind` and
+  at `kinds`, because the events of one chat are joined, and they read again after `reload`. They
+  stop when their element leaves the page. A new read does not touch a form that the person has
+  begun.
 - The two forms are added to `OPEN_WORK`
   ([messages.ts:63](../../../../crates/roym_web/ui/src/screens/messages.ts#L63)), so a redraw does
   not throw away a choice.
@@ -428,25 +538,26 @@ its text is in no backup (`opinion-lost`).
 - No answer: "No answer yet. This says nothing about the person." After 3 days: "No answer. This
   says nothing about the person." Never "no deal" and never "declined".
 - An answer that is not complete: "1 of 2 parts arrived."
+- An opinion that cannot be ticked: "Others cannot read this opinion yet", "You took this opinion
+  back", or "The exchange does not answer now".
 - Before sending: the person's name from the contact list, what they will see, and "They can keep it
   and show it to others."
 - Count contacts, never cards: "2 of 5 contacts answered."
 
-**D-G3-13. Texts.** The texts go to `i18n/reputation/en.ftl` and
-`i18n/reputation/hi.ftl`. The folder is needed, because every `.ftl` file directly in `i18n/` counts
-as a language ([i18n.ts:26](../../../../crates/roym_web/ui/src/i18n/i18n.ts#L26)). `taxonomy/`
-already works this way. A function `loadReputationTexts()` adds the English file to the bundles, and
-every lazy part of `reputation/` and `contacts/` waits for it before it draws. The Hindi file loads
-with Hindi, as the taxonomy does. The tests of the texts read all folders. Texts that the main script
-draws stay in `en.ftl`.
+**D-G3-13. Texts.** The texts go to `i18n/reputation/en.ftl` and `i18n/reputation/hi.ftl`. The
+folder is needed, because every `.ftl` file directly in `i18n/` counts as a language
+([i18n.ts:26](../../../../crates/roym_web/ui/src/i18n/i18n.ts#L26)). `taxonomy/` already works this
+way. A function `loadReputationTexts()` adds the English file to the bundles, and every lazy part of
+`reputation/` and `contacts/` waits for it before it draws. The Hindi file loads with Hindi, as the
+taxonomy does. The tests of the texts read all folders. Texts that the main script draws stay in
+`en.ftl`, and a test keeps it so (T17).
 
 ## 6. Step-by-step changes
 
 Each step builds, and its tests pass. Run `cargo nextest run -p <crate>` after each one.
 
-- **S0. Checks first.** PR 470 is merged. The branch is new, from
-  `main`. Measure both WASM files and the Hub main script, and write the numbers in section 7.4. Run
-  `mise run build:roym` before any parity test, or the WASM side runs old code.
+- **S0. Checks first.** Measure both WASM files and the Hub main script, and write the numbers in
+  section 7.4. Run `mise run build:roym` before any parity test, or the WASM side runs old code.
 - **S1. Records and pure checks** in `roym_core`: the payloads, the constants, `subject_hash`,
   `check/contact.rs`, the rows in `RECORD_TYPES` and `CARD_TYPES`. A Rust test compares `CARD_TYPES`
   with the Hub's list, so [registry.ts](../../../../crates/roym_web/ui/src/cards/registry.ts),
@@ -455,7 +566,8 @@ Each step builds, and its tests pass. Run `cargo nextest run -p <crate>` after e
 - **S2. `formed_only`** in `counterparties`. Both halves are there. T5.
 - **S3. The edge to `profile`**: [roym.toml:87](../../../../crates/roym_core/app/roym.toml#L87) and
   its comment, and [roym.rs:342](../../../../crates/substrate/src/runtime/roym.rs#L342).
-- **S4. Storage**: the collections, the setting, `SCHEMA_VERSION` 16, `transaction.contact-settings`.
+- **S4. Storage**: the collections, the setting, `SCHEMA_VERSION` 16,
+  `transaction.contact-settings`.
 - **S5. Ask and file a question** (D-G3-2, D-G3-3): `ask.rs`, `receive.rs`, the branch in
   `file_incoming_card`, the summary in `file_own_card`, `standing` in `thread`. T6, T7.
 - **S6. The signed text from `exchange`** (Q2): the flag and the field. Only when the state is
@@ -463,16 +575,27 @@ Each step builds, and its tests pass. Run `cargo nextest run -p <crate>` after e
 - **S7. Choose and send** (D-G3-5, D-G3-6). T9, T10.
 - **S8. Accept an answer** (D-G3-7), `asked-contacts` and `contact-answers`. T11.
 - **S9. Upkeep** (D-G3-9) in the drive. On the heap, as `final_proof::watch` is
-  ([drive.rs:86](../../../../crates/roym_transaction/src/app/drive.rs#L86)). T12.
+  ([drive.rs:111](../../../../crates/roym_transaction/src/app/drive.rs#L111)). T12.
 - **S10. Backup** (D-G3-10). T13.
 - **S11. Method shapes and parity**, scenarios 357 to 360. T14, T15.
 - **S12. The three-node test.** T16. Stop here and measure `transaction`.
 - **S13. Move the texts** (D-G3-13), with no new text. All Hub tests pass and the main script gets
-  smaller. T17.
+  smaller. Two tests read only the old folders, and would skip the new one and still pass:
+  [old_service_word.test.ts:11](../../../../crates/roym_web/ui/src/old_service_word.test.ts#L11) and
+  [catalog.test.ts:7](../../../../crates/roym_web/ui/src/i18n/catalog.test.ts#L7). Both must read
+  it. T17.
 - **S14. The Hub, asking side**: slot, panel, answer card. T18, T19.
 - **S15. The Hub, answering side**: notice, form, setting, the thread cards. T20 to T22.
-- **S16. Story 97** (Q6). Move `roym_node` from `20-roym-setup.sh` to `lib.sh`, so that the story can
-  use it for the third node.
+- **S16. Story 97** (Q6). Move `roym_node` from `20-roym-setup.sh` to `lib.sh`, so that the story
+  can use it for the third node. The story must never leave that node running:
+  - its folder is `s3` under the demo folder, and the story removes an old one before it starts;
+  - its pid goes to the demo env file as `S3_PID`, at once after the start. `refuseIfNodesRunning`
+    ([demo-nodes.ts:145](../../../../crates/substrate/tests/e2e/demo-nodes.ts#L145)) and
+    `stopDemoNodes` ([:207](../../../../crates/substrate/tests/e2e/demo-nodes.ts#L207)) read it
+    there, when it is set. So `demo:down` and the teardown stop it too, and copy its log to
+    `e2e-logs/`;
+  - `afterAll` stops it, copies its log, and removes the pid;
+  - the story sets its own time limit, because the default is 180 s. Measure it first.
 - **S17. Close-out**: sections 8 and 9, the import pass, `cargo dupes`, `mise run verify`.
 
 ## 7. Tests and checks
@@ -483,31 +606,31 @@ Each step builds, and its tests pass. Run `cargo nextest run -p <crate>` after e
 | --- | --- | --- |
 | T1 | Unit, core | the hash equals the test vector of the RP doc; two salts give two hashes |
 | T2 | Unit, core | `check/contact.rs`: one failing case for each rule of D-G3-7, points 3, 5 and 6 |
-| T3 | Unit, core | an unknown field in either payload is refused; the wire words hold no old role word |
+| T3 | Unit, core | an unknown field in either payload is refused; the wire words hold no old role word; a salt, hash or id of a wrong length, with capital letters or not hex is refused |
 | T4 | Unit, core | size: a deal with 16 commitments, and an opinion with 16 commitments and 2 000 bytes of text in a script that needs escapes, each in a signed answer in a card. Print the sizes. They must fit in 64 KiB and 160 KiB, or the case gets `answer-too-large`. |
 | T5 | Service | `formed_only` leaves out a deal with one half, on both sides of a deal; without the field the answer is the old one |
-| T6 | Service | each refusal of D-G3-2, at the limit and one below; two contacts get different ids, salts and hashes; a crash after the row and before the card |
-| T7 | Service | each row of D-G3-3, in its order; the same card twice; the same record after a crash between the two rows; a question passed on by another person; a question about the asker, made by hand, because the own node of an asker refuses it; a day later the limit is free again |
+| T6 | Service | each refusal of D-G3-2, at the limit and one below; two contacts get different ids, salts and hashes; a crash after the row and before the card; after a restore, a question with a lost answer does not stop a new one, and the daily limit still counts it. An own card with no card row gets only its summary (D-G3-3). |
+| T7 | Service | each row of D-G3-3, in its order; the same card twice; the same record after a crash between the two rows; a question passed on by another person; a question about the asker, made by hand, because the own node of an asker refuses it; a day later the limit is free again; the same record in a new message does not change a declined or an answered row; `contacts.get` fails once, no row is written, and the next sync files the question; `off`, a stranger and the 11th question write no question row; the deal forms after the question, and the next read says `waiting` |
 | T8 | Service, `exchange` | the text is there only for a published, checked, not withdrawn opinion, and never without the flag |
-| T9 | Service | a sealed and a revealed opinion are refused; a published and a kept one go; a silent home exchange; the other party's opinion is never sent |
-| T10 | Service | a deal answer has no quote and no disclosure; a repeated item sends no second card; `of` cannot change; nothing goes after expiry or after "send nothing" |
-| T11 | Service | each rule of D-G3-7: a wrong signer, a wrong question, a deal of two other people, a second card for one part, an answer that was signed too late, and one that only arrives late |
-| T12 | Service | an expired waiting card is taken back and a delivered one is not; old rows go after 90 days; a run handles 20 rows and the next run goes on |
-| T13 | Service | export and import: no signed text in the bundle, bounds of D-G3-8, a waiting question can be answered after the import, `off` stays `off`, a bad row is refused |
+| T9 | Service | a published opinion with a refused change, and one that a restore stopped, are both offered and sent; a sealed and a revealed opinion are refused; a published and a kept one go; a silent home exchange; the other party's opinion is never sent |
+| T10 | Service | a deal answer has no quote and no disclosure; a repeated item sends no second card, also the last card of an answered question, and after the question expired; the send fails and the second press sends that card with the same part; a crash after the note; a refused send frees `of`; a noted opinion that cannot go does not stop the deal, which takes the next free part; an unclear failure and then a refusal keeps the part; the output of `contact-question` after one part; "Send nothing more" ends an answer that has begun; a first opinion that fails fixes no `of`; a kept opinion is signed again after a restore; `of` cannot change; nothing goes after expiry or after "send nothing" |
+| T11 | Service | each rule of D-G3-7: a wrong signer, a wrong question, a deal of two other people, a second card for one part (kept quiet, not shown as refused), an answer that was signed too late, and one that only arrives late; an answer to a `not-sent` question, which marks it as sent; a crash between the answer row and the card row; an own answer card with no card row is not checked as an incoming one |
+| T12 | Service | an expired waiting card is taken back and a delivered one is not; old rows go after 90 days; a run handles 20 cards, stops inside a row, and the next run goes on there |
+| T13 | Service | export and import: no signed text in `transaction.export`; bounds of D-G3-8, and a waiting question stays in with 150 other rows; the number of arrived parts is still there; the size of one large answer in `conversation.export`, printed, with no claim that 20 of them fit; a waiting question can be answered after the import, `off` stays `off`, a bad row is refused |
 | T14 | Contract | the shape of each new method, and that a stranger gets `-32013` for each |
 | T15 | Parity | 357 ask and file; 358 answer with a deal; 359 answer with a kept opinion; 360 the setting and the backup |
-| T16 | Three-node | real signatures and addresses. Alice asks Bob about Chitra; Bob sends the deal and a kept opinion; Alice reads both. Chitra, who is not in Bob's contact list, asks Bob about Alice: Bob's row says `not-a-contact`, and Chitra gets nothing. |
-| T17 | Hub | every text id has English and Hindi in the right file; a lazy part never draws an id instead of a text, also when it is the first one to load |
-| T18 | Hub | the subject is not in the list; 20 at most; one failed contact does not stop the others; what is open stays open after a redraw |
-| T19 | Hub | "2 of 5 contacts" with three cards from one of them; the words for no answer; no word says that a person had no deal |
-| T20 | Hub | an unpublished opinion is not offered; sending goes on after a failure; the form survives a redraw |
+| T16 | Three-node | real signatures and addresses. Alice asks Bob about Chitra; Bob sends the deal and a kept opinion; Alice reads both. Chitra, who is not in Bob's contact list, asks Bob about Alice: Bob's card says `not-a-contact`, he has no question row, and Chitra gets nothing. |
+| T17 | Hub | every text id has English and Hindi in the right file; a lazy part never draws an id instead of a text, also when it is the first one to load. A test follows the static imports from the entry script, and fails when one of these modules uses an id of `reputation/en.ftl` (`findMessageIds` finds the ids). |
+| T18 | Hub | the subject is not in the list; 20 at most; one failed contact does not stop the others; what is open stays open after a redraw; a `transaction.card` event, also one inside `kinds`, shows a new answer |
+| T19 | Hub | "2 of 5 contacts" with three cards from one of them; the words for no answer; no word says that a person had no deal; after a restore the Hub does not say "No answer" for a question that had one |
+| T20 | Hub | the state is read on the tick and not when the form opens; an unpublished opinion cannot be ticked; opinions go first; **Send again** sends the card that failed; the form opens again after one part and shows `of`, what went and what did not; the form survives a redraw |
 | T21 | Hub | each refusal code of section 5 has words in English and Hindi |
-| T22 | Hub | the notice shows only waiting questions, and goes away after an answer |
+| T22 | Hub | the notice shows a waiting question, also one with an answer that has begun; it comes with a `transaction.card` event, and goes away after the last card or after **Send nothing more** |
 
-T16 is needed. Parity uses one owner for all services, so it hides a wrong signer or a wrong address.
-Pattern for the third node:
-[roym_want_bid_e2e.rs:53](../../../../crates/substrate/tests/roym_want_bid_e2e.rs#L53). A deal with no
-home exchange needs no waiting for publication.
+T16 is needed. Parity uses one owner for all services, so it hides a wrong signer or a wrong
+address. Pattern for the third node:
+[roym_want_bid_e2e.rs:53](../../../../crates/substrate/tests/roym_want_bid_e2e.rs#L53). A deal with
+no home exchange needs no waiting for publication.
 
 ### 7.2 Checks
 
@@ -520,10 +643,10 @@ rule of D-G3-3 and D-G3-7 once by hand, and see that a test fails. Story 97 five
 | --- | --- |
 | An owner cannot sign while it answers a stranger, and parity hides it | filing signs nothing (D-G3-3); T16 |
 | A record signed by any key | the signer is tied to the contact's address and to the deal (D-G3-3, D-G3-7) |
-| A crash between two rows | D-G3-2, D-G3-3 rule 5, D-G3-6; T6, T7 |
+| A crash between two rows | D-G3-2, D-G3-3 rule 3, D-G3-6, D-G3-7; T6, T7 |
 | An export over 1 MiB, or with signed texts | D-G3-8, D-G3-10; T13 |
 | A backup forgot the new store | S10 is a step of its own; T13, T15 |
-| Drive work with no bound, or that stops making progress | D-G3-9: 20 rows, oldest first, with a mark; T12 |
+| Drive work with no bound, or that stops making progress | D-G3-9: 20 cards, oldest first, with a mark; T12 |
 | A code with no words in the Hub | T21 |
 | An open form was lost in a redraw | D-G3-11; T18, T20 |
 | The Hub said more than it knows | D-G3-4, D-G3-12; T19 |
@@ -560,13 +683,17 @@ Change in [deferred-backlog.md](../../deferred-backlog.md):
 | "Contact questions go one level only" and "Contact queries beyond one level" | stay |
 | "More demo stories" | the text of story 97 |
 
+The row about the 1 MiB limit of the three exports already names `conversation.export`. After T13,
+add the measured size of one large answer to it.
+
 Add:
 
 | Row | Reason | Target |
 | --- | --- | --- |
 | **A contact who did not add the asker cannot answer** | The node knows the asker only from its own contact list. The person sees why, and can add them. | TBD |
 | **A deal beyond the 500 newest other parties is not found** | The limit of `counterparties`. | TBD |
-| **Answers of contacts are in no backup** | They are large. The person can ask again. | TBD |
+| **The checked view of a contact's answer is in no backup** | After a restore the asker sees that an answer came, and cannot read it. The signed card is in `conversation.export`, but nothing files it again. The person can ask again. | TBD |
+| **Nobody can ask their contacts before they send an offer** | The ask form is only where a person agrees to a deal. | M08G G4 |
 | **The subject hash can be guessed** | Somebody with changed software can test it against every DID they know. A better way needs a private set protocol. | TBD |
 | **No notification outside the Hub for a waiting question** | The person sees it in Messages. It expires after 3 days. | TBD |
 
@@ -574,10 +701,10 @@ Add:
 
 Living docs describe the result, and name no slice and no `RP-` id.
 
-- [system-architecture.md](../../../system-architecture.md#L1048), "Trust & Reputation": questions to
-  contacts, who learns what, and the weak points of the hash. Also
-  [line 1166](../../../system-architecture.md#L1166) and
-  [line 3178](../../../system-architecture.md#L3178) (thirteen card types), and the edges of
+- [system-architecture.md](../../../system-architecture.md#L1048), "Trust & Reputation": questions
+  to contacts, who learns what, and the weak points of the hash. Also [line
+  1166](../../../system-architecture.md#L1166) and [line
+  3178](../../../system-architecture.md#L3178) (thirteen card types), and the edges of
   `transaction`.
 - [developer-guide.md](../../../developer-guide.md#L2090): the eight methods, their codes and
   limits, the two cards, `formed_only`, `with_signed_text`, and `standing` in
@@ -591,9 +718,9 @@ Living docs describe the result, and name no slice and no `RP-` id.
 - `docs/demo/demo.md`: story 97 and its third node.
 - `AGENTS.md`: the methods and collections of `transaction`, and its edge to `profile`.
 
-Change docs: section 3.1 for the Test cells, 2.3 for the deviations. In the RP doc, tick the G3 task,
-and add story 97 to `demo:`. Both docs stay `draft`, because G4 meets more rows. `task.md` gets a "G3
-result" line, and `status.md` its row.
+Change docs: section 3.1 for the Test cells, 2.3 for the deviations. In the RP doc, tick the G3
+task, and add story 97 to `demo:`. Both docs stay `draft`, because G4 meets more rows. `task.md`
+gets a "G3 result" line, and `status.md` its row.
 
 ## 10. Exit criteria
 
@@ -602,10 +729,12 @@ result" line, and `status.md` its row.
 2. T16 passes on three real nodes.
 3. T9 passes: no answer holds an opinion that the public cannot read, except a kept one.
 4. No state of a received question leaves the contact's node.
-5. An export with questions and answers holds no signed text, and a restore keeps `off`.
+5. `transaction.export` holds no signed text of an answer. A restore keeps `off`, and never says "No
+   answer" for a question that had one.
 6. Every refusal code has words in English and Hindi.
 7. Every component is under its stop, and the owner knows what is left for G4.
-8. Story 97 runs five times in a row, and all stories together stay under 30 minutes.
+8. Story 97 runs five times in a row, and all stories together stay under 30 minutes. A story that
+   fails leaves no node running.
 9. Sections 8 and 9 are done. Each deviation of 2.3 is written in the RP doc.
 10. `mise run verify` passes with no `--skip`.
 

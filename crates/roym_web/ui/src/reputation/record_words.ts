@@ -15,6 +15,7 @@ import type {
   PresentationView,
   ReadEvidenceItem,
   ReadRecord,
+  ReadResponse,
 } from "./types";
 
 export interface Line {
@@ -87,6 +88,10 @@ const NOT_DUE = new Set<string | undefined>([undefined, "promised", "payment-req
 function dateOf(view: PresentationView, recordId: string): string {
   const found = view.records.find((r) => r.record_id === recordId);
   return found ? formatUtcDate(found.issued_at_secs) : t("date-invalid");
+}
+
+export function giverOf(view: PresentationView, c: CommitmentOutcome): string {
+  return partyDid(view, c, "giver");
 }
 
 function partyDid(view: PresentationView, c: CommitmentOutcome, side: Side): string {
@@ -260,18 +265,41 @@ function heading(view: PresentationView, c: CommitmentOutcome, at: number, publi
   return t("record-heading", { n: String(at + 1), kind: kindWords(c), who });
 }
 
+function commitmentLines(
+  record: ReadRecord,
+  answer: ReadResponse | undefined,
+  c: CommitmentOutcome,
+): Line[] {
+  const parts: Part[] = answer ? [record, answer] : [record];
+  const signed = signedThings(parts, c);
+  const reports = reportLines(record, answer?.view, c.id, signed);
+  const lines = record.not_received.includes(c.id)
+    ? disputedLines(record, signed, reports, c)
+    : [...signed.map((s) => s.line), ...reports];
+  return lines.length > 0 ? lines : [{ kind: "nobody", text: t("record-nobody-signed") }];
+}
+
 function commitmentWords(item: ReadEvidenceItem, record: ReadRecord): CommitmentWords[] {
   const answer = item.response?.state === "checked" ? item.response.content : undefined;
-  const parts: Part[] = answer ? [record, answer] : [record];
-  return record.view.commitments.map((c, at) => {
-    const signed = signedThings(parts, c);
-    const reports = reportLines(record, answer?.view, c.id, signed);
-    let lines = record.not_received.includes(c.id)
-      ? disputedLines(record, signed, reports, c)
-      : [...signed.map((s) => s.line), ...reports];
-    if (lines.length === 0) lines = [{ kind: "nobody", text: t("record-nobody-signed") }];
-    return { id: c.id, heading: heading(record.view, c, at, item.publisher_did), lines };
-  });
+  return record.view.commitments.map((c, at) => ({
+    id: c.id,
+    heading: heading(record.view, c, at, item.publisher_did),
+    lines: commitmentLines(record, answer, c),
+  }));
+}
+
+/// The commitments of a view that came with no other record, such as the deal
+/// that a contact shows. `heading` words each one.
+export function viewCommitments(
+  view: PresentationView,
+  heading: (c: CommitmentOutcome, at: number) => string,
+): CommitmentWords[] {
+  const record: ReadRecord = { view, eep: { versions: [] }, not_received: [] };
+  return view.commitments.map((c, at) => ({
+    id: c.id,
+    heading: heading(c, at),
+    lines: commitmentLines(record, undefined, c),
+  }));
 }
 
 type What = "record" | "answer" | "withdrawal";

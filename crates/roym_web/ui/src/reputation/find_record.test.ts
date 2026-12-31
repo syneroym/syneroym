@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadReputationTexts } from "../i18n/i18n";
 import { AGREEMENT, AUTHOR, BUYER, day, evidenceItem, uncheckedItem } from "../testing/evidence";
 import { stubRpc } from "../testing/stub-rpc";
 import { findRecord, MAX_SEARCH_PAGES, type SearchInput } from "./find_record";
+
+await loadReputationTexts();
 
 const HOME = "did:key:zHomeExchangeAddress0001";
 

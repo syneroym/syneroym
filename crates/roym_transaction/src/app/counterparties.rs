@@ -17,6 +17,9 @@ pub(crate) const MAX_LIMIT: u64 = 500;
 pub(crate) struct CounterpartiesInput {
     #[serde(default)]
     pub limit: Option<u64>,
+    /// Lists only the parties of deals that both sides signed.
+    #[serde(default)]
+    pub formed_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,7 +46,7 @@ pub(crate) async fn counterparties<H: AppHost>(
     let limit = input.limit.unwrap_or(DEFAULT_LIMIT).min(MAX_LIMIT) as usize;
     let mut seen = HashSet::new();
     let mut dids = Vec::new();
-    for row in &rows {
+    for row in rows.iter().filter(|row| !input.formed_only || row.is_formed()) {
         if dids.len() >= limit {
             break;
         }

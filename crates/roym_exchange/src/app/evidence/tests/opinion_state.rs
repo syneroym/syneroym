@@ -98,6 +98,7 @@ async fn the_largest_answer_is_read_and_both_authors_are_labelled() {
     let input = ReadOpinionStateInput {
         agreement: deal.agreement.clone(),
         home_exchange: EXCHANGE.to_string(),
+        with_signed_text: false,
     };
 
     let read = read_opinion_state(&asker, input).await.expect("read");

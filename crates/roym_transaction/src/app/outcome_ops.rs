@@ -3,7 +3,7 @@
 //! exchange keeps.
 
 pub(crate) mod backup;
-mod collect;
+pub(super) mod collect;
 mod eeps;
 mod evidence;
 pub(super) mod final_proof;

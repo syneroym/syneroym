@@ -4,6 +4,7 @@ pub mod agreement_ops;
 pub mod backup;
 pub(crate) mod cards;
 pub mod close_ops;
+pub mod contact_ops;
 pub mod counterparties;
 pub mod decide;
 pub mod decline_ops;
@@ -36,6 +37,7 @@ pub mod want_bids;
 #[cfg(test)]
 pub mod tests;
 
+use contact_ops::store;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use syneroym_app_host::{
@@ -73,8 +75,9 @@ use crate::{api, app::quote_ops::checks::QuoteChecks};
 // stores offering versions with the intent record's kind and in-return terms.
 // Version 12 stores the chosen variant of an as-listed tap. Version 14 adds
 // the outcomes rows to the bundle. Version 15 lets such a row be an opinion or
-// a final proof, of a deal with or without a home exchange.
-pub const SCHEMA_VERSION: u32 = 15;
+// a final proof, of a deal with or without a home exchange. Version 16 adds the
+// questions to contacts.
+pub const SCHEMA_VERSION: u32 = 16;
 
 pub(crate) const ENQUIRIES: &str = "enquiries";
 pub(crate) const ENQUIRY_HISTORY: &str = "enquiry_history";
@@ -246,6 +249,11 @@ impl AgreementRow {
         } else {
             (DealRole::Counterparty, &self.quote_author_did)
         }
+    }
+
+    /// Both parties signed their half of the receipt.
+    pub(crate) fn is_formed(&self) -> bool {
+        self.counterparty.is_some() && self.quote_author.is_some()
     }
 
     pub(crate) fn set_half(&mut self, role: DealRole, half: ReceiptHalf) {
@@ -439,7 +447,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
     ensure_coll(host, DEAL_DEFAULTS, &[]).await?;
     ensure_coll(host, CARD_CLAIMS, &[]).await?;
     ensure_coll(host, OUTCOMES, &[idx("state", IndexType::String)]).await?;
-    Ok(())
+    store::ensure_collections(host).await
 }
 
 pub(crate) async fn put_row<H: AppHost, T: Serialize>(
@@ -546,7 +554,11 @@ pub(crate) async fn file_own_card<H: AppHost>(
     let record_id = envelope.record_id().map_err(|e| e.to_string())?;
     let is_repeat =
         cards::claim_card_record(host, conversation, &record_id, message_id, true, false).await?;
-    let plain_data = disclosures::plain_view(&envelope.payload, card.view);
+    let plain_data = if contact_ops::is_contact_card(card.card_type) {
+        contact_ops::card_summary(card.card_type, &envelope.payload)
+    } else {
+        disclosures::plain_view(&envelope.payload, card.view)
+    };
     let card_row = CardRow {
         message_id: message_id.to_string(),
         conversation: conversation.to_string(),

@@ -15,7 +15,7 @@ pub(super) const CLAIM: u32 = 2_000;
 pub(super) const EEP: u32 = 3_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Record {
+pub(in crate::app) struct Record {
     pub id: String,
     pub envelope: String,
 }

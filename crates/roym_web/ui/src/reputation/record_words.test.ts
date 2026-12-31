@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { formatUtcDate } from "../i18n/format";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { BUYER, day, evidenceItem, type ItemSpec, type RecordSpec } from "../testing/evidence";
 import { recordWords } from "./record_words";
 import type { ReadEvidenceItem } from "./types";
+
+await loadReputationTexts();
 
 const date = (n: number) => formatUtcDate(day(n));
 

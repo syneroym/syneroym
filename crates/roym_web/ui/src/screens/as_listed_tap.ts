@@ -7,6 +7,7 @@
 // what they agree to. The panel never sends a tap when a term is missing; it
 // says why instead.
 
+import { askSlot } from "../contacts/ask_slot";
 import { text } from "../dom";
 import { manifestFor } from "../extensions/registry";
 import { currentLanguage, t } from "../i18n/i18n";
@@ -346,6 +347,7 @@ export function renderAsListedTap(
         foundAt: source.foundAt,
         otherDid: verdict.issuer ?? "",
       }),
+      askSlot(verdict.issuer ?? ""),
       sendBtn,
       err,
     );

@@ -14,8 +14,9 @@ use syneroym_roym_core::{
 };
 
 use super::{
-    AGREEMENTS, AgreementRow, DRIVE_PENDING, DRIVE_STATE, as_listed_ops, decide, delete_row,
-    ensure_collections, get_row,
+    AGREEMENTS, AgreementRow, DRIVE_PENDING, DRIVE_STATE, as_listed_ops,
+    contact_ops::upkeep,
+    decide, delete_row, ensure_collections, get_row,
     outcome_ops::{final_proof, state},
     put_row,
     sync::{SyncError, sync_direct},
@@ -117,6 +118,8 @@ pub(crate) async fn drive_at<H: AppHost>(
     let rescanning = state.rescan_offset.is_some();
 
     put_row(host, DRIVE_STATE, "drive", &state).await.map_err(Response::internal_error)?;
+    // After the state is stored, so that a run out of time loses none of it.
+    Box::pin(upkeep::run(host, now, &mut warnings)).await;
 
     Ok(DriveOutput { synced: synced_count, pending: pending_count, rescanning, again, warnings })
 }

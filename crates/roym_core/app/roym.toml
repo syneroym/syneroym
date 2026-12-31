@@ -83,8 +83,10 @@ visibility = "public"
 # as-listed answer reads the current offering version with `intent.get`.
 # `obligation` is here because an `eep-issue` commitment calls `can-issue`
 # before signing, the issue pass calls `issue` and `receive`, and
-# `statement.export` calls `statement-part`.
-depends_on = ["conversation", "scheduling", "catalog", "obligation", "exchange"]
+# `statement.export` calls `statement-part`. `profile` is here because only
+# a contact may be asked about a person, or may ask, and `profile` holds the
+# contacts.
+depends_on = ["conversation", "scheduling", "catalog", "obligation", "exchange", "profile"]
 
 [services.transaction.health_check.rpc]
 interface = "syneroym-roym:transaction/api@0.1.0"

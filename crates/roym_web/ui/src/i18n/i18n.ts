@@ -23,6 +23,12 @@ const TAXONOMY_LOADERS = Object.fromEntries(
   ).map(([path, load]) => [path.slice("./taxonomy/".length, -".ftl".length), load]),
 );
 
+const REPUTATION_LOADERS = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>(["./reputation/*.ftl"], { query: "?raw", import: "default" }),
+  ).map(([path, load]) => [path.slice("./reputation/".length, -".ftl".length), load]),
+);
+
 const STRING_LOADERS = Object.fromEntries(
   Object.entries(
     import.meta.glob<string>(["./*.ftl", "!./en.ftl"], { query: "?raw", import: "default" }),
@@ -35,12 +41,9 @@ const LOADERS: Loaders = Object.fromEntries(
   Object.entries(STRING_LOADERS).map(([tag, loadCatalog]) => [
     tag,
     async () => {
-      const loadTaxonomy = TAXONOMY_LOADERS[tag];
-      const [catalog, taxonomy] = await Promise.all([
-        loadCatalog(),
-        loadTaxonomy ? loadTaxonomy() : Promise.resolve(""),
-      ]);
-      return taxonomy ? `${catalog}\n${taxonomy}` : catalog;
+      const more = [TAXONOMY_LOADERS[tag], REPUTATION_LOADERS[tag]].filter((load) => load);
+      const parts = await Promise.all([loadCatalog(), ...more.map((load) => load())]);
+      return parts.join("\n");
     },
   ]),
 );
@@ -71,10 +74,11 @@ function bundleFor(locale: string, source: string): FluentBundle {
 }
 
 // English exists from the moment this module loads, so `t()` works in unit
-// tests and before `initLanguage()` has finished.
-const EN_SOURCE = EN_BASE_SOURCE + "\n" + EN_TAXONOMY_SOURCE;
+// tests and before `initLanguage()` has finished. `loadReputationTexts()` adds
+// to it later.
+let englishSource = EN_BASE_SOURCE + "\n" + EN_TAXONOMY_SOURCE;
 const START_LOCALE = localeFor(FALLBACK_LANGUAGE);
-const startEnglish = bundleFor(START_LOCALE, EN_SOURCE);
+const startEnglish = bundleFor(START_LOCALE, englishSource);
 let state: State = {
   language: FALLBACK_LANGUAGE,
   locale: START_LOCALE,
@@ -103,19 +107,38 @@ export function pickLanguage(
 /// and `<html lang>`, so `lang` never says `hi` over English text.
 export async function activateWith(tag: string, loaders: Loaders): Promise<void> {
   const locale = localeFor(tag);
-  const english = bundleFor(locale, EN_SOURCE);
-  let active = english;
+  let other: FluentBundle | undefined;
   if (tag !== FALLBACK_LANGUAGE) {
     const load = loaders[tag];
     if (load === undefined) throw new Error(`no string catalog for "${tag}"`);
-    active = bundleFor(locale, await load());
+    other = bundleFor(locale, await load());
   }
-  state = { language: tag, locale, active, english };
+  // Made after the wait, so that it has every English text loaded by now.
+  const english = bundleFor(locale, englishSource);
+  state = { language: tag, locale, active: other ?? english, english };
   document.documentElement.lang = tag;
 }
 
 export function activate(tag: string): Promise<void> {
   return activateWith(tag, LOADERS);
+}
+
+let reputationTexts: Promise<void> | undefined;
+
+async function addReputationEnglish(): Promise<void> {
+  const source = await REPUTATION_LOADERS[FALLBACK_LANGUAGE]();
+  englishSource = `${englishSource}\n${source}`;
+  state.english.addResource(new FluentResource(source));
+}
+
+/// The reputation screens wait for this before they draw. Hindi has its texts
+/// already, and needs the English ones only as the fallback.
+export function loadReputationTexts(): Promise<void> {
+  reputationTexts ??= addReputationEnglish().catch((error: unknown) => {
+    reputationTexts = undefined;
+    throw error;
+  });
+  return reputationTexts;
 }
 
 function readStored(): string | null {

@@ -197,6 +197,9 @@ impl From<&OpinionStateOutput> for OpinionStanding {
 pub struct ReadOpinionStateInput {
     pub agreement: String,
     pub home_exchange: String,
+    /// Also gives the signed text of the caller's own published opinion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub with_signed_text: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -207,6 +210,10 @@ pub struct ReadOpinionStateOutput {
     pub mine: Option<ReadOpinionItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theirs: Option<ReadOpinionItem>,
+    /// Asked for with `with_signed_text`, so the owner can show the opinion to
+    /// another person. Only for a published, checked, standing opinion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mine_signed_text: Option<String>,
 }
 
 /// The most deals that one call names.

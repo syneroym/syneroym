@@ -20,12 +20,17 @@ use crate::{
 };
 
 mod closing;
+mod contact;
 mod final_proof;
 mod opinion;
 mod response;
 
 pub use closing::{
     ExpectedReceipt, OpenedWithdrawal, check_receipt, check_withdrawal, open_withdrawal,
+};
+pub use contact::{
+    AnswerContent, OpenedAnswer, OpenedQuestion, check_answer_content, check_answer_parts,
+    open_answer, open_question,
 };
 pub use final_proof::{
     OpenedFinalProof, OpenedStateRequest, check_final_proof, check_state_request, open_final_proof,
@@ -58,9 +63,30 @@ fn open_record<P: DeserializeOwned>(
     version: u32,
     now: u64,
 ) -> Result<(VerifiedRecord, P), CheckError> {
+    open_record_with(envelope, record_type, version, &VerifyOptions::new(now))
+}
+
+/// The same, for a record whose signing time may be `skew_secs` ahead.
+fn open_record_with_skew<P: DeserializeOwned>(
+    envelope: &str,
+    record_type: &str,
+    version: u32,
+    now: u64,
+    skew_secs: u64,
+) -> Result<(VerifiedRecord, P), CheckError> {
+    let mut options = VerifyOptions::new(now);
+    options.max_clock_skew_secs = skew_secs;
+    open_record_with(envelope, record_type, version, &options)
+}
+
+fn open_record_with<P: DeserializeOwned>(
+    envelope: &str,
+    record_type: &str,
+    version: u32,
+    options: &VerifyOptions<'_>,
+) -> Result<(VerifiedRecord, P), CheckError> {
     let refused = |reason: String| CheckError::RecordRefused(reason);
-    let verified = record::verify_json(envelope, &VerifyOptions::new(now))
-        .map_err(|e| refused(e.to_string()))?;
+    let verified = record::verify_json(envelope, options).map_err(|e| refused(e.to_string()))?;
     if verified.record_type != record_type || verified.version != version {
         return Err(refused(format!("not a {record_type} record this build understands")));
     }

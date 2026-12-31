@@ -121,6 +121,8 @@ async fn exchange_parameter_errors() {
 #[tokio::test]
 async fn exchange_wire_unknown_fields_and_parameters() {
     let h = harness().await;
+    // An answer holds the time of each build's own call, so a successful one
+    // is compared without its clock values.
 
     // exchange.search over wire ignores unknown input fields.
     let (w, n) = h
@@ -129,7 +131,7 @@ async fn exchange_wire_unknown_fields_and_parameters() {
             &env("exchange.search", json!({ "query": json!({ "text": "hedge", "zz": 1 }) })),
         )
         .await;
-    assert_eq!(w, n);
+    assert_eq!(stripped(&w), stripped(&n));
     assert!(w.get("error").is_none(), "wire browse with extra field should succeed: {w}");
     assert!(w.get("result").is_some());
 
@@ -151,13 +153,13 @@ async fn exchange_wire_unknown_fields_and_parameters() {
             &env("membership.status", json!({ "member_did": owner_did(), "zz": 1 })),
         )
         .await;
-    assert_eq!(w, n);
+    assert_eq!(stripped(&w), stripped(&n));
     assert!(w.get("error").is_none(), "wire standing with extra field should succeed: {w}");
     assert!(w.get("result").is_some());
 
     // exchange.info over wire with "zz": 1
     let (w, n) = h.wire_invoke(services::EXCHANGE, &env("exchange.info", json!({ "zz": 1 }))).await;
-    assert_eq!(w, n);
+    assert_eq!(stripped(&w), stripped(&n));
     assert!(w.get("error").is_none(), "wire info with extra field should succeed: {w}");
     assert!(w.get("result").is_some());
 
@@ -180,7 +182,7 @@ async fn exchange_wire_unknown_fields_and_parameters() {
             &env("exchange.publish", json!({ "envelope": envelope, "zz": 1 })),
         )
         .await;
-    assert_eq!(w, n);
+    assert_eq!(stripped(&w), stripped(&n));
     assert!(w.get("error").is_none(), "wire publish with extra field should succeed: {w}");
     assert_eq!(w["result"]["intent_id"], intent_id);
     assert!(w["result"]["record_id"].is_string());

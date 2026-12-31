@@ -16,6 +16,8 @@ pub enum CheckError {
     NotAParty,
     #[error("too many records")]
     TooManyRecords,
+    #[error("the number of this card does not fit the number of cards")]
+    BadCount,
     #[error("this record may not be shown here")]
     RecordNotAllowed,
     #[error("an EEP record does not belong to this deal")]
@@ -51,6 +53,7 @@ impl CheckError {
             Self::NotHomeExchange => "not-home-exchange",
             Self::NotAParty => "not-a-party",
             Self::TooManyRecords => "too-many-records",
+            Self::BadCount => "bad-count",
             Self::RecordNotAllowed => "record-not-allowed",
             Self::EepRecordUnrelated => "eep-record-unrelated",
             Self::EepRecordHasText => "eep-record-has-text",

@@ -107,6 +107,9 @@ function viewOf(spec: RecordSpec, prefix: string): ReadRecord {
   return record;
 }
 
+/// The checked view of a deal by itself, as a contact's answer holds it.
+export const dealView = (spec: RecordSpec = {}) => viewOf(spec, "").view;
+
 export interface ItemSpec extends RecordSpec {
   id?: string;
   publisher?: Party;

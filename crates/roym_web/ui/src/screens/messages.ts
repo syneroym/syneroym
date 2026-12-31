@@ -20,6 +20,8 @@ import {
   recordForwardBlock,
   RECORD_FORWARD_CONTENT_TYPE,
 } from "../chat/record_forward";
+import { askSlot } from "../contacts/ask_slot";
+import { questionCardSlot, questionNotice } from "../contacts/question_slot";
 import { errText, field, refiller, text } from "../dom";
 import { eepLimitNotice } from "../deals/eep_limit";
 import { currentLanguage, t } from "../i18n/i18n";
@@ -60,7 +62,7 @@ import { renderAgreementPanel } from "../deals/agreement_panel";
 /// Things the person has started inside a thread. A redraw from the event
 /// feed waits until they are gone, so it never throws away typed text. An
 /// element inside the thread that holds the person's input belongs here.
-export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor, .outcome-form";
+export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor, .outcome-form, .contact-begun";
 
 interface ConversationRow {
   id: string;
@@ -139,7 +141,7 @@ export async function renderMessages(
   const initialConvId = initial?.conversationId;
   const initialPreFill = initial?.preFill;
 
-  box.appendChild(text("h2", t("messages-title")));
+  box.append(text("h2", t("messages-title")), questionNotice());
 
   const myDid = currentDid || (await whoami())?.person_did || "";
 
@@ -1040,12 +1042,13 @@ function renderCounterpartyQuoteActions(
     wrap.appendChild(text("p", t("messages-waiting-for-other-side"), "quote-waiting-notice"));
     return;
   }
-  wrap.appendChild(
+  wrap.append(
     homeNoticeSlot({
       homeExchange: card.data?.terms?.home_exchange as string | undefined,
       foundAt,
       otherDid: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
     }),
+    askSlot((card.data?.quote_author_did as string | undefined) ?? card.issuer ?? ""),
   );
   const actionsDiv = document.createElement("div");
   actionsDiv.className = "quote-actions";
@@ -1176,6 +1179,9 @@ export function renderCardActions(
   }
   if (card.card_type === "quote" && card.verified) {
     renderQuoteActions(wrap, card, convId, myDid, refresh, newestQuoteMap, peerDid, foundAt);
+  }
+  if (card.card_type === "reputation-question" && card.verified) {
+    wrap.appendChild(questionCardSlot(card));
   }
 }
 

@@ -181,6 +181,16 @@
     }
   },
   {
+    "type": "reputation-question",
+    "version": 1,
+    "data": { "question_id": "000102030405060708090a0b0c0d0e0f", "expires_at_secs": 1900000000 }
+  },
+  {
+    "type": "reputation-answer",
+    "version": 1,
+    "data": { "question_id": "000102030405060708090a0b0c0d0e0f", "part": 1, "of": 2, "kind": "deal" }
+  },
+  {
     "type": "not-a-real-type",
     "version": 1,
     "data": {}

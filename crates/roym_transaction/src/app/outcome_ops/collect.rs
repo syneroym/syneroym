@@ -22,7 +22,7 @@ use crate::app::{
     refusal::refusal,
 };
 
-pub(super) struct Deal {
+pub(in crate::app) struct Deal {
     pub row: AgreementRow,
     pub agreement: String,
     pub owner: String,
@@ -46,7 +46,7 @@ impl Deal {
     }
 }
 
-pub(super) async fn load_deal<H: AppHost>(
+pub(in crate::app) async fn load_deal<H: AppHost>(
     host: &H,
     agreement: &str,
     owner: &str,
@@ -81,7 +81,7 @@ pub(super) async fn load_deal<H: AppHost>(
 }
 
 /// The newest progress record of the deal that this node holds.
-pub(super) async fn snapshot<H: AppHost>(
+pub(in crate::app) async fn snapshot<H: AppHost>(
     host: &H,
     deal: &Deal,
 ) -> Result<Option<Record>, Response> {

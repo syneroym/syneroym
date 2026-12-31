@@ -1,0 +1,5 @@
+{
+  "expires_at_secs": "number",
+  "question_id": "string",
+  "state": "sent"
+}

@@ -1,6 +1,7 @@
 // The bids on one want: side-by-side columns on wide screens, cards on
 // narrow screens, with totals, notices and the four actions.
 
+import { askSlot } from "../contacts/ask_slot";
 import { errText, text } from "../dom";
 import { renderDealTotalsBlock } from "../deals/deal_totals";
 import { t } from "../i18n/i18n";
@@ -149,7 +150,10 @@ function bidCard(bid: BidView, onChanged?: () => Promise<void>): HTMLElement {
   }
   if ((bid.notices ?? []).length > 0) card.appendChild(notices);
   if (bid.state === "open") {
-    card.appendChild(homeNoticeSlot({ homeExchange: bid.home_exchange, otherDid: bid.bidder_did }));
+    card.append(
+      homeNoticeSlot({ homeExchange: bid.home_exchange, otherDid: bid.bidder_did }),
+      askSlot(bid.bidder_did),
+    );
   }
 
   if (bid.decline_code) {

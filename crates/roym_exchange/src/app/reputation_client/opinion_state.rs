@@ -8,15 +8,19 @@ use syneroym_roym_core::{
     envelope::Response,
     method::{
         Reply,
-        exchange::opinions::{
-            MAX_STATE_ANSWER_BYTES, OpinionStanding, OpinionStateInput, OpinionStateOutput,
-            ReadOpinionStateInput, ReadOpinionStateOutput,
+        exchange::{
+            opinions::{
+                MAX_STATE_ANSWER_BYTES, OpinionStanding, OpinionStateInput, OpinionStateOutput,
+                ReadOpinionStateInput, ReadOpinionStateOutput,
+            },
+            reputation::CheckState,
         },
     },
     presentation::PresentationView,
     record::RECORD_OPINION_STATE_REQUEST,
-    reputation::records::{
-        OPINION_STATE_REQUEST_VERSION, OpinionStateRequestPayload, agreement_key,
+    reputation::{
+        records::{OPINION_STATE_REQUEST_VERSION, OpinionStateRequestPayload, agreement_key},
+        windows::OpinionState,
     },
     signing,
 };
@@ -75,7 +79,10 @@ pub(crate) async fn read_opinion_state<H: AppHost>(
     check_agreement(&input.agreement)?;
     let trusted = trust::load_trusted_issuers(host).await.map_err(Response::internal_error)?;
     let (answer, owner) = ask_state(host, &input.agreement, &input.home_exchange).await?;
-    let output = checked(&answer, &input, &owner, &trusted);
+    let mut output = checked(&answer, &input, &owner, &trusted);
+    if input.with_signed_text {
+        output.mine_signed_text = signed_text_of_mine(&answer, &output);
+    }
     watches::answered(host, &input.agreement, &output.standing)
         .await
         .map_err(Response::internal_error)?;
@@ -108,5 +115,20 @@ fn checked(
         let by_another = read.author_did != owner;
         check::only_if(read, |view| by_another && in_the_deal(view))
     });
-    ReadOpinionStateOutput { standing: OpinionStanding::from(answer), mine, theirs }
+    let standing = OpinionStanding::from(answer);
+    ReadOpinionStateOutput { standing, mine, theirs, mine_signed_text: None }
+}
+
+/// The text of the owner's opinion that others can read today: published,
+/// checked, and neither taken back nor removed.
+fn signed_text_of_mine(
+    answer: &OpinionStateOutput,
+    output: &ReadOpinionStateOutput,
+) -> Option<String> {
+    let mine = output.mine.as_ref()?;
+    let stands = output.standing.state == OpinionState::Published
+        && mine.state == CheckState::Checked
+        && mine.withdrawal.is_none()
+        && mine.removed_at_secs.is_none();
+    stands.then(|| answer.mine.as_ref()?.envelope.clone()).flatten()
 }

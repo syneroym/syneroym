@@ -12,12 +12,14 @@ export function renderRefusedCard(type: string, version: number, reason?: string
   title.textContent = t("card-refused-title", { type, version: String(version) });
   card.appendChild(title);
 
+  // A card of a contact question cannot be checked again after an import.
+  const fromBackup = reason === "contact-card-from-backup";
   const desc = document.createElement("p");
   desc.className = "refused-notice";
-  desc.textContent = t("card-refused-notice");
+  desc.textContent = fromBackup ? t("card-from-backup") : t("card-refused-notice");
   card.appendChild(desc);
 
-  if (reason) {
+  if (reason && !fromBackup) {
     const reasonEl = document.createElement("p");
     reasonEl.className = "refused-reason";
     reasonEl.textContent = t("card-refused-reason", { reason });

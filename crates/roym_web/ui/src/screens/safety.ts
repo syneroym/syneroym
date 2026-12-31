@@ -1,4 +1,4 @@
-import { codeOptions, errText, input, refiller, select, text } from "../dom";
+import { checkbox, codeOptions, errText, input, refiller, select, text } from "../dom";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import { call } from "../rpc";
 
@@ -75,6 +75,7 @@ export async function renderSafety(container: HTMLElement) {
 
   box.appendChild(buildReportForm());
   box.appendChild(await buildContactLimitEditor());
+  box.appendChild(await buildContactAnswerSetting());
 
   container.appendChild(box);
 }
@@ -179,6 +180,34 @@ function buildReportForm(): HTMLElement {
 
   wrap.append(kind, subjectId, category, details, fileBtn, status, list);
   void reload();
+  return wrap;
+}
+
+/// Whether the node files a question that a contact asks about a person.
+async function buildContactAnswerSetting(): Promise<HTMLElement> {
+  const wrap = document.createElement("div");
+  wrap.className = "contact-answer-setting";
+  const row = checkbox(t("safety-answer-contacts"));
+  const status = text("p", "", "contact-answer-setting-status");
+  /// The value that the node gave last.
+  let held: boolean | undefined;
+  const show = async (params: { answer_contacts?: "ask" | "off" }) => {
+    status.textContent = "";
+    row.box.disabled = true;
+    try {
+      const out = await call<{ answer_contacts: string }>("transaction.contact-settings", params);
+      held = out.answer_contacts === "ask";
+    } catch (err) {
+      status.textContent = errText(err);
+    }
+    // With no value of the node, the box stays off limits.
+    if (held === undefined) return;
+    row.box.checked = held;
+    row.box.disabled = false;
+  };
+  row.box.onchange = () => void show({ answer_contacts: row.box.checked ? "ask" : "off" });
+  await show({});
+  wrap.append(row.wrap, status);
   return wrap;
 }
 

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { formatUtcDate } from "../i18n/format";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { day } from "../testing/evidence";
 import { opinionItem, uncheckedOpinion } from "../testing/opinion";
 import { opinionCard, ownWords } from "./opinion_card";
+
+await loadReputationTexts();
 
 const card = (item: Parameters<typeof opinionCard>[0], onRead?: () => void) =>
   opinionCard(item, { title: "Their opinion", source: "Guild", onRead });

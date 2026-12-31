@@ -367,6 +367,7 @@ describe("the small screens, in Hindi", () => {
         { report_id: "r2", subject_kind: "intent", subject_id: "Zq-id", category: "harassment", status: "withdrawn" },
       ],
       "contacts.limits": () => ({ window_secs: 60, max_per_window: 3 }),
+      "transaction.contact-settings": () => ({ answer_contacts: "ask" }),
     });
     const host = document.createElement("div");
     await renderSafety(host);

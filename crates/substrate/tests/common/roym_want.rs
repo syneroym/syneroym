@@ -4,9 +4,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
+use syneroym_identity::Identity;
 
 use super::{
-    roym::{RoymNode as Node, boot_pair, wait_delivered, wait_until},
+    roym::{RoymNode as Node, boot_pair, fast_conversation_role, wait_delivered, wait_until},
     roym_exchange::establish_synorg,
 };
 
@@ -72,6 +73,23 @@ pub async fn boot_world() -> WantWorld {
     }
     let exchange_did = wanter.dids["exchange"].clone();
     WantWorld { wanter, exchange, exchange_did }
+}
+
+/// A third node on the same registry, with its own owner and profile.
+pub async fn boot_third(registry_url: &str, display_name: &str) -> Node {
+    let dir = tempfile::tempdir().unwrap().keep();
+    let owner = Identity::generate().unwrap();
+    let mut node = Node::boot(
+        "node-b",
+        dir,
+        Some(registry_url.to_string()),
+        Identity::from_bytes(&owner.to_bytes()),
+        fast_conversation_role(3600),
+    )
+    .await;
+    node.full_bring_up().await;
+    profile_set(&node, display_name).await;
+    node
 }
 
 /// Sets the node's profile with its own conversation service as address.

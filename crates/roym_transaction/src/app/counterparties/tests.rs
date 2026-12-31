@@ -1,6 +1,7 @@
 use syneroym_roym_core::{
     deal::{DealTerms, LocalText},
     lang::LangTag,
+    transaction::ReceiptHalf,
 };
 
 use super::{CounterpartiesInput, counterparties};
@@ -47,11 +48,18 @@ async fn counterparties_are_distinct_newest_first_and_limited() {
     put_row(host, AGREEMENTS, "rec_b", &row("rec_b", owner, "did:key:zB", 300)).await.unwrap();
     put_row(host, AGREEMENTS, "rec_c", &row("rec_c", owner, "did:key:zA", 200)).await.unwrap();
 
-    let out = counterparties(host, CounterpartiesInput { limit: None }).await.unwrap();
+    let out = counterparties(host, CounterpartiesInput { limit: None, formed_only: false })
+        .await
+        .unwrap();
     assert_eq!(out.dids, vec!["did:key:zB", "did:key:zA"]);
-    let limited = counterparties(host, CounterpartiesInput { limit: Some(1) }).await.unwrap();
+    let limited = counterparties(host, CounterpartiesInput { limit: Some(1), formed_only: false })
+        .await
+        .unwrap();
     assert_eq!(limited.dids, vec!["did:key:zB"]);
-    let capped = counterparties(host, CounterpartiesInput { limit: Some(9_999) }).await.unwrap();
+    let capped =
+        counterparties(host, CounterpartiesInput { limit: Some(9_999), formed_only: false })
+            .await
+            .unwrap();
     assert_eq!(capped.dids.len(), 2);
 }
 
@@ -65,6 +73,35 @@ async fn counterparties_name_the_other_party_on_both_sides_of_a_deal() {
     put_row(host, AGREEMENTS, "rec_b", &bought).await.unwrap();
     put_row(host, AGREEMENTS, "rec_c", &row("rec_c", "did:key:zA", owner, 300)).await.unwrap();
 
-    let out = counterparties(host, CounterpartiesInput { limit: None }).await.unwrap();
+    let out = counterparties(host, CounterpartiesInput { limit: None, formed_only: false })
+        .await
+        .unwrap();
     assert_eq!(out.dids, vec!["did:key:zA", "did:key:zProvider"]);
+}
+
+#[tokio::test]
+async fn formed_only_leaves_out_a_deal_that_one_side_has_not_signed() {
+    let f = fixture();
+    let (host, owner) = (&f.host, f.master_did.as_str());
+    let half = |issuer: &str| ReceiptHalf {
+        envelope: String::new(),
+        record_id: format!("half_{issuer}"),
+        issuer: issuer.to_string(),
+        issued_at_secs: 1,
+    };
+    let mut formed = row("rec_a", owner, "did:key:zFormed", 100);
+    formed.counterparty = Some(half("did:key:zFormed"));
+    formed.quote_author = Some(half(owner));
+    let mut quoted = row("rec_b", owner, "did:key:zQuoted", 200);
+    quoted.quote_author = Some(half(owner));
+    let mut accepted = row("rec_c", "did:key:zAccepted", owner, 300);
+    accepted.counterparty = Some(half(owner));
+    for row in [&formed, &quoted, &accepted] {
+        put_row(host, AGREEMENTS, &row.quote_record_id, row).await.unwrap();
+    }
+
+    let input = CounterpartiesInput { limit: None, formed_only: true };
+    let out = counterparties(host, input).await.unwrap();
+
+    assert_eq!(out.dids, vec!["did:key:zFormed"]);
 }

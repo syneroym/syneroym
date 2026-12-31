@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatUtcDate } from "../i18n/format";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import { OPEN_WORK } from "../screens/messages";
 import { AGREEMENT, AUTHOR, BUYER, day, evidenceItem, uncheckedItem } from "../testing/evidence";
 import { type Handler, stubRpc } from "../testing/stub-rpc";
 import type * as slots from "./outcome_slot";
 import type { OutcomeStatus, OutcomeStatusOutput, ReadEvidenceItem } from "./types";
+
+await loadReputationTexts();
 
 const HOME = "did:key:zHomeExchangeAddress0001";
 

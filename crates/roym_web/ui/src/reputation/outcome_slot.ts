@@ -3,7 +3,7 @@
 // them. The code behind it loads apart from the screens.
 
 import { errText, text } from "../dom";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { watchedStanding } from "./deal_watches";
 
 export interface OutcomeCommitment {
@@ -32,8 +32,8 @@ export function isOpened(agreement: string): boolean {
 }
 
 function load(host: HTMLElement, input: OutcomeInput): void {
-  import("./outcome_panel")
-    .then(({ renderOutcome }) => {
+  Promise.all([import("./outcome_panel"), loadReputationTexts()])
+    .then(([{ renderOutcome }]) => {
       if (isOpened(input.agreement)) renderOutcome(host, input);
     })
     .catch((err: unknown) => {

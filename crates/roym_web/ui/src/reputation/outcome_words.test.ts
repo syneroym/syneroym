@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { t } from "../i18n/i18n";
+import { loadReputationTexts, t } from "../i18n/i18n";
 import { RpcError } from "../rpc";
 import {
   earlierVersionWords,
@@ -11,6 +11,8 @@ import {
   writeWords,
 } from "./outcome_words";
 import type { OutcomeKind, OutcomeState, OutcomeStatus } from "./types";
+
+await loadReputationTexts();
 
 const row = (
   state: OutcomeState,

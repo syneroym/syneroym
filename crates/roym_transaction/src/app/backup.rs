@@ -25,10 +25,10 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     backup::{
         self, Bundle, ImportInput, SECTION_AGREEMENT_PROGRESS, SECTION_AGREEMENTS,
-        SECTION_AS_LISTED, SECTION_CARDS, SECTION_DEAL_DEFAULTS, SECTION_DISCLOSURES,
-        SECTION_EEP_HISTORY, SECTION_ENQUIRIES, SECTION_ENQUIRY_HISTORY, SECTION_FULFILMENTS,
-        SECTION_LEDGER, SECTION_OUTCOMES, SECTION_PAYMENTS, SECTION_QUOTE_HISTORY, SECTION_QUOTES,
-        SECTION_STEPS,
+        SECTION_AS_LISTED, SECTION_CARDS, SECTION_CONTACT_RECEIVED, SECTION_CONTACT_SENT,
+        SECTION_CONTACT_SETTINGS, SECTION_DEAL_DEFAULTS, SECTION_DISCLOSURES, SECTION_EEP_HISTORY,
+        SECTION_ENQUIRIES, SECTION_ENQUIRY_HISTORY, SECTION_FULFILMENTS, SECTION_LEDGER,
+        SECTION_OUTCOMES, SECTION_PAYMENTS, SECTION_QUOTE_HISTORY, SECTION_QUOTES, SECTION_STEPS,
     },
     clock, commitment_failure,
     deal::DealTerms,
@@ -42,8 +42,11 @@ use syneroym_roym_core::{
 use super::{
     AGREEMENT_PROGRESS, AGREEMENTS, AS_LISTED, AgreementRow, CARDS, CardRow, DEAL_DEFAULTS,
     DISCLOSURES, EEP_HISTORY, ENQUIRIES, ENQUIRY_HISTORY, FULFILMENTS, LEDGER, PAYMENTS,
-    QUOTE_HISTORY, QUOTES, RecordPointerRow, SCHEMA_VERSION, STEPS, ensure_collections,
-    eventlog_ops, get_bytes, outcome_ops::backup as outcomes_backup, put_bytes, put_row,
+    QUOTE_HISTORY, QUOTES, RecordPointerRow, SCHEMA_VERSION, STEPS,
+    contact_ops::{self, backup as contacts_backup},
+    ensure_collections, eventlog_ops, get_bytes,
+    outcome_ops::backup as outcomes_backup,
+    put_bytes, put_row,
 };
 
 #[derive(Debug, Serialize)]
@@ -103,6 +106,11 @@ pub(crate) async fn export<H: AppHost>(host: &H, _input: NoParams) -> Reply<Bund
     }
     let outcomes = outcomes_backup::export_rows(host).await.map_err(Response::internal_error)?;
     sections.insert(SECTION_OUTCOMES.to_string(), outcomes);
+    let contacts =
+        contacts_backup::export_rows(host, now).await.map_err(Response::internal_error)?;
+    sections.insert(SECTION_CONTACT_SENT.to_string(), contacts.sent);
+    sections.insert(SECTION_CONTACT_RECEIVED.to_string(), contacts.received);
+    sections.insert(SECTION_CONTACT_SETTINGS.to_string(), contacts.settings);
     backup::export_signed_bundle(host, owner, SCHEMA_VERSION, sections, now).await
 }
 
@@ -135,6 +143,8 @@ pub(crate) async fn import<H: AppHost>(
 
     let outcome_rows = bundle.sections.get(SECTION_OUTCOMES).map_or(&[][..], Vec::as_slice);
     let validated_outcomes = outcomes_backup::validate_section(outcome_rows)?;
+
+    let validated_contacts = validate_contact_sections(&bundle.sections)?;
 
     let verified_requests = match verify_imported_enquiries(req_rows, &owner, now) {
         Ok(v) => v,
@@ -203,6 +213,7 @@ pub(crate) async fn import<H: AppHost>(
 
     defaults::write_defaults_section(host, validated_defaults.as_ref()).await?;
     outcomes_backup::write_rows(host, &validated_outcomes).await?;
+    contacts_backup::write_rows(host, &validated_contacts).await?;
 
     let restored = reservations::reserve_again(host, &verified_agreements, &owner, now).await;
     let log_entries_made = eventlog_ops::rebuild_at(host, now).await.map_or(0, |r| r.made);
@@ -212,6 +223,17 @@ pub(crate) async fn import<H: AppHost>(
         reservations_failed: restored.failed,
         log_entries_made,
     })
+}
+
+fn validate_contact_sections(
+    sections: &BTreeMap<String, Vec<Value>>,
+) -> Result<contacts_backup::Validated, Response> {
+    let rows = |name: &str| sections.get(name).map_or(&[][..], Vec::as_slice);
+    contacts_backup::validate_sections(
+        rows(SECTION_CONTACT_SENT),
+        rows(SECTION_CONTACT_RECEIVED),
+        rows(SECTION_CONTACT_SETTINGS),
+    )
 }
 
 async fn import_negotiation_sections<H: AppHost>(
@@ -651,7 +673,11 @@ pub(crate) async fn write_imported_cards<H: AppHost>(
                 return Err(Response::invalid_params(format!("card '{id}': invalid row: {e}")));
             }
         };
-        if let Some(ref rec_id) = row.record_id {
+        if contact_ops::is_contact_card(&row.card_type) {
+            // No history holds these cards, so nothing can check them again.
+            row.verified = false;
+            row.reason.get_or_insert_with(|| "contact-card-from-backup".to_string());
+        } else if let Some(ref rec_id) = row.record_id {
             if let Some((kind, env)) = imported_history.get(rec_id) {
                 let is_verified = match kind.as_str() {
                     "enquiry" => transaction::verify_enquiry(env, now).verified,
