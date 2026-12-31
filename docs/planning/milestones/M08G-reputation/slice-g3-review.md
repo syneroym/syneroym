@@ -373,7 +373,7 @@ No new owner question.
 
 Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](https://github.com/syneroym/syneroym/pull/471). Line numbers are at `e7ed5ea3`.
 
-**Counts: 0 blockers, 1 major, 5 minor. 0 open.** All 6 are fixed (Claude Sonnet 5.6). No reviewer has confirmed them yet.
+**Counts: 0 blockers, 1 major, 5 minor. 0 open.** All 6 are fixed (Claude Sonnet 5.6), and [round 2](#code-review-round-2--claude-opus-56-claude-code-2026-12-31) confirmed them.
 
 "A temporary test showed" means: a small test was run and then deleted. No code changed.
 
@@ -495,3 +495,34 @@ Reviewed at `e7ed5ea3`. The base is `main` at `fb02f83e`. This is [PR #471](http
 - **Expired questions with no card.** The upkeep marks each of them with one write, and these writes do not count in the limit of 20. The plan limits only the cards, and the number of questions a day is limited too.
 - **A card with no message id.** After an unclear failure the node has no id, so the upkeep cannot take that card back. If it arrives after the question expired, the asker's node goes by the signing time, as D-G3-7 says.
 - **The clock of an answer.** An answer that was signed more than 5 minutes ahead of the asker's clock is refused. The plan gives the tolerance of one day only to questions.
+
+## Code review round 2 — Claude Opus 5.6 (Claude Code), 2026-12-31
+
+Reviewed at `dc4e9475`: the fixes of round 1 (`4ade5049` to `dc4e9475`). The base is still `main` at `fb02f83e`. This is still [PR #471](https://github.com/syneroym/syneroym/pull/471).
+
+**Counts: 0 blockers, 0 major, 0 minor new. R1 to R6 confirmed. 0 open.**
+
+### The items of round 1
+
+"Undone" means: one rule of the fix was undone in a copy outside the repository, and the tests ran there. No code of the branch changed.
+
+| Item | Result |
+|---|---|
+| R1 | Confirmed. The form reads `sent`, reads the question again, and shows the words at an item that the node did not keep. A refused first card stops the others while the number of cards is free. Undone in five ways (`sent` not read, no words, the next card still goes, every card taken as refused, no second read): each time a test fails. A temporary test refused the second of two cards after the first one went: the first shows as sent, and the second keeps its tick and has the words. |
+| R2 | Confirmed. `draw` shows the error of the last work. With either of the two errors dropped, a test fails. |
+| R3 | Confirmed. Undone one at a time: the withdrawn check, the removed check, the accepted withdrawal, the check of the owner's own opinion, and the payload limit. Each time exactly one of the four new tests fails. The second size check, on the card body, has no test. The reason in the status line of R3 is accepted. |
+| R4 | Confirmed. The list has the two new types, with the names that the code uses. |
+| R5 | Confirmed. With the question form, the parts or the state not checked, `a_bad_row_refuses_the_whole_import` fails. With the old stop in `look_again`, the new list test fails. By reading: each row that `receive.rs`, `answer.rs` and `choose.rs` can store passes the stricter import. |
+| R6 | Confirmed. With the old screen, the test for a failed save fails. Without the guard, the test for a failed first read fails. |
+
+### Tests and CI
+
+- CI passed on `dc4e9475` ([run](https://github.com/syneroym/syneroym/actions/runs/52812053819)): 7 353 Rust tests in six jobs, none on a second try, 1 573 Hub tests in 141 files, 86 and 4 Playwright tests, 28 demo tests, lints and licences. The benchmark and coverage jobs do not run on this PR.
+- Run here: the contact tests of `transaction` (54 passed), the contact and Safety tests of the Hub (46 passed), `tsc`, `check-file-lengths`, `check-lint-suppressions` and `check-change-docs`. All are clean.
+- The size of `transaction` in `status.md` was not measured again.
+
+### Notes, no item
+
+- **The test that failed once in the author's local run.** It is `exchange_wire_unknown_fields_and_parameters` ([contract_exchange.rs:132](../../../../crates/roym_web/tests/method_contract/contract_exchange.rs#L132)). It compares two answers with their `answered_at_secs`, so it fails when the second changes between the two calls. The test is on `main` and this slice did not change it. It can fail again on any branch.
+- **Clearing the error of the form.** `working` clears the last error before new work starts. No test fails without that line. The only effect would be an old error line that stays too long.
+- **A read that fails once.** When the node kept a card but the first read after it fails, the form shows **Send again** and also "This did not go. You can try again." Both are true. A temporary test showed that **Send again** then sends the card and removes both lines.
