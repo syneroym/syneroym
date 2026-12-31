@@ -454,7 +454,7 @@ No change from round 1.
 
 ## Owner answers — 2026-12-31
 
-The plan fix applies these. P9 stays open until the plan has the change.
+The plan fix applies these. The findings that they name stay open until the plan has the change.
 
 - **Q1, one or two PRs.** The owner's rule: two PRs only if one PR would risk code that drifts from the plan, or less robust code. Reverting part 2 alone is not a requirement. Reviewer: that risk comes from one long build session and one late review, and one branch can handle both. So: **one PR**, with three conditions.
   1. Part 2 is built in a new session.
@@ -462,4 +462,12 @@ The plan fix applies these. P9 stays open until the plan has the change.
   3. S13 keeps its own commits, with no new behaviour. Every test of search passes unchanged.
 
   A draft PR after part 1 gives a full CI run for part 1. The plan fix changes Q1, the two "Pull request" headings of section 6, S12, section 7.2 and exit criterion 10. [task.md](task.md) says "L, two PRs" for G4, so it changes too.
+- **Q2 to Q8.** The owner agrees with the reviewer. Each one is option (a):
+  - Q2: the limit of `transaction` is 4 500 000 bytes and of `exchange` 4 400 000. Measure early, after S3 and after S13. If a build passes a new number, stop and ask.
+  - Q3: one button opens the view. Add the missing places (P2).
+  - Q4: the form is in the chat. P16 and P22 apply to it.
+  - Q5: make a large item smaller, then skip it. Leave out the text of the response first (P6), and give a large opinion a smaller form (P5).
+  - Q6: allow it, and say so before sending.
+  - Q7: extend stories 96 and 97. Story 96 changes so that a friend's record can appear (P18).
+  - Q8: use the G3 function, and change the words of `RP-2`.
 - **P9.** The owner agrees with option (a): a friend's part is passed on as it came. The plan fix writes the difference from `EM-15` in the EM doc and from `RP-40` in the RP doc, and adds both rows to section 2.3.
