@@ -2246,6 +2246,39 @@ A refusal is `-32602`, and `data.code` names it.
 
 `exchange.read-opinion-state` takes an optional `with_signed_text`. The answer then has `mine_signed_text`, so that the owner can show a published opinion to a contact.
 
+##### Shown records
+
+A person can show the other person of a direct chat one of their formed deals, or numbers about all of them. There is no new wire method. Each is a signed record that travels as a card in the chat. `transaction` signs, files, checks and stores them. All methods are for the owner of the node only.
+
+| Card type (version 1) | Payload |
+| --- | --- |
+| `shown-deal` | `{ conversation, presentation }`: both receipt halves and the newest progress record, with no quote and no disclosures |
+| `standing-card` | `{ conversation, first_agreement_at_secs, agreements, distinct_counterparties, outstanding: [{ currency, total_minor }] }`. At most 16 currencies, each once, in order |
+
+The signer is the person the record is about. For a deal the signer is one of its two parties.
+
+| Method | Input | Output |
+| --- | --- | --- |
+| `transaction.standing-card` | `{}` | the numbers as they would be signed now. It signs nothing |
+| `transaction.showable-deals` | `{ limit?, offset? }`, 50 by default and at most | `{ deals: [{ agreement, other_did, formed_at_secs, state? }], more }`: the formed deals, newest first |
+| `transaction.show` | `{ conversation, item }`; `item` is `{ kind: "deal", agreement }` or `{ kind: "standing-card" }` | `{ sent, record_id }`. `sent: false` means that the card did not go; calling again signs a new one |
+| `transaction.shown-records` | `{ subject_did }` | `{ deals, standing_card? }`: what this person showed, newest first, at most 50 deals |
+
+| Code | When |
+| --- | --- |
+| `not-a-direct-chat` | the chat is a group, or has no other party |
+| `deal-not-formed` | both parties have not signed the deal |
+| `nothing-to-show` | there is no formed deal to count |
+| `outstanding-unknown` | `obligation.outstanding` failed. Nothing is signed, so a card never states a total that was not read |
+| `too-many-currencies` | the totals are in more than 16 currencies. The list is never cut |
+| `answer-too-large` | the card does not fit in one signed record |
+
+**What the receiver's node does.** It takes a card only when the signature is good, the record names this chat, and, for a deal, the signer is one of its two parties. It keeps the checked view and no signed text. For one person it keeps the newest standing card and at most 50 deals, and in all at most 2 000 of each. When the store of deals is full, the person with the most deals loses their oldest one, so a new person can always show a deal. When the store of standing cards is full, the oldest card goes. The sender's own copy of the card keeps what was shown.
+
+**Upkeep and backup.** `transaction.drive` removes a shown record 90 days after it arrived, at most 20 a run. No backup holds them. An imported card cannot be checked again and shows the reason `contact-card-from-backup`.
+
+**The view in the Hub.** It reads `transaction.shown-records`, the contact methods above, `exchange.sources`, `exchange.read-evidence` for at most 4 exchanges, and `exchange.read-counterparty-sets` once for each exchange that lists at least 5 other publishers. The warnings and labels are computed in the Hub.
+
 ##### Bad input and parameter validation
 
 When a client sends invalid parameters to a Roym method:
@@ -3213,7 +3246,7 @@ On the owner's node, `quote.from-offering` takes `{enquiry_record_id}` and answe
 
 ### 6.8. Presenting a deal to a third party
 
-A party to a deal can present signed records to a third party with selected fields hidden (such as hiding prices or payee details).
+A party to a deal can present signed records to a third party with selected fields hidden (such as hiding prices or payee details). The Hub does not use this method: a person shows a deal there with [`transaction.show`](#shown-records), which takes no field to reveal.
 
 To build a presentation, call `deal.present`:
 

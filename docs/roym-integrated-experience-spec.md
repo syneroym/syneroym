@@ -504,6 +504,8 @@ one.
 | `eep` | The issuer's Obligation service | One EEP version with its face value, currency, expiry, holder and transferable flag | That the issuer will perform, or that its offering can cover the face value |
 | `reputation-question` | The person who asks | This person asked this contact, in this conversation, about somebody named only by a salted hash, until a stated time | Who the question is about, to a reader who cannot match the hash, or that the two ever had a deal |
 | `reputation-answer` | The contact who answers | The contact chose to show one deal, or one opinion, for this question. The deal inside is proved by the receipts of both parties | That the contact showed every deal, or that an exchange published the opinion. Only the contact's own node checks that |
+| `shown-deal` | The person who shows it, one of the two parties of the deal | The deal formed, as both receipt halves prove, and the newest progress report says how it went | That the sender showed every deal, or chose a typical one |
+| `standing-card` | The person it is about | This person stated these numbers about themself at this time | That the numbers are true. The other parties of the deals did not sign them |
 | `eep-acknowledgement` | The holder | The holder saw a named EEP version, decline or acknowledgement at a stated time | That the holder intends to redeem it |
 | `eep-demand` | The holder | The holder asked an issuer to redeem a named live version against a named offering version, with a redemption notice | That the issuer will answer or redeem it |
 | `eep-decline` | The issuer's Obligation service or the person | The issuer declined a named demand, with a coded reason or an optional person reason | Why the issuer declined beyond what it wrote |
@@ -820,7 +822,7 @@ unknown card type renders it safely and never executes sender-supplied code.
 service) and the participant (the Hub) are built in different slices, and a rule
 decided inside either one gets decided twice, differently.
 
-The first release has **thirteen card types**, and no others:
+The first release has **fifteen card types**, and no others:
 
 | Type | Signed by | Appears at |
 |---|---|---|
@@ -837,6 +839,8 @@ The first release has **thirteen card types**, and no others:
 | `eep` | The issuer's Obligation service | One earnest effort promise version, sent in the conversation of the agreement that made it: the standard sentence, the face value, the expiry, the version and the cause |
 | `reputation-question` | The person who asks | A question to one contact about another person, in their direct chat. It names that person only by a salted hash |
 | `reputation-answer` | The contact who answers | One part of an answer, in the same chat: one deal, or one opinion, that the contact chose to show. The thread shows only which part it is |
+| `shown-deal` | The person who shows it | One formed deal of the sender, in a direct chat. The receiver reads it in the view of that person; the card says nothing about the deal |
+| `standing-card` | The person it is about | Numbers about the sender's own deals, stated by the sender |
 
 ### Where opinions about a deal go
 
@@ -924,10 +928,38 @@ A form that the person is typing in stays open when the thread is drawn again.
 When a new read means that an opinion form can send nothing any more, the form
 keeps the text, says why, and has no send button.
 
+### What is known about a person
+
+At each place where a person meets another, the Hub has **What is known about
+this person**: on a quote, an "Agree as listed" panel, a bid, an offering page, a
+contact, an enquiry, a want, a shown card and a formed deal. The view has three
+columns, and opinions stand below them:
+
+- **What they show:** the standing card and the deals that the person sent to the
+  reader. They are labelled "stated by the participant" and "chosen by the
+  participant".
+- **Your contacts:** what the reader's contacts showed, and the button to ask
+  them.
+- **Published:** one part for each exchange that the reader uses, at most four.
+  The view says that each exchange can see that the reader looked up this person.
+
+No number covers more than one source. Above the columns the view can warn: that
+nobody whom the reader trusts stands behind what was read, and that many deals
+were made with one person on one day. At an exchange it can say that the people
+who wrote about the person mostly trade with each other. Each deal says how it
+was made. None of these is a score.
+
+### Showing your own record
+
+In a chat with one person, **Show my record** sends one formed deal or a card of
+numbers. Before it sends, the Hub says: "They will see who you made this deal
+with, the day, the category and how each part ended. Their Hub shows this for up
+to 90 days, and they can keep a copy. Deleting the message does not take it
+back."
+
 ### Asking your contacts about a person
 
-Before a person agrees to a deal, they can ask their contacts about the other
-person: **Ask my contacts about this person**, under the line about opinions.
+The view of a person has a column for the reader's contacts.
 
 - **Asking.** The person ticks up to 20 contacts and presses Ask. Each contact
   gets its own question in the direct chat. Before that the Hub says: "Each

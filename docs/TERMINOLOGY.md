@@ -295,6 +295,14 @@ neighbourhood.
 - **Subject hash:** the SHA-256 of 16 random bytes and the DID of the person a
   contact question is about. It hides the name from normal programs, and not
   from a contact who tests it against known DIDs.
+- **Shown deal:** a signed card by which a person shows one formed deal of their
+  own to the other person of a direct chat. It has both receipt halves, and no
+  amount and no quote.
+- **Standing card:** a signed card with numbers that a person states about their
+  own deals. Nobody else signed them.
+- **Three sources:** what a person shows themself, what the reader's contacts
+  show, and what exchanges list. The Roym Hub puts them side by side and does not
+  add them up.
 - **`published_to`:** the client-half record of each exchange an intent was
   published to: one row per exchange with the published record id, publish
   time, whether it was withdrawn, and any pending or stopped withdrawal

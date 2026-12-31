@@ -1521,8 +1521,9 @@ Story 96 (`crates/substrate/tests/e2e/demo/96-roym-evidence.spec.ts`) shows how 
 end is published. Bob runs his own exchange and publishes a lesson there. Alice finds it,
 asks, sees the notice that Bob runs the exchange, and accepts. Bob says that he gave
 everything. Alice opens **Publish the outcome**, ticks that she did not receive the lesson
-and publishes. Bob reads the record and answers it. Alice sees the answer and takes her
-record back, and Bob sees that it was taken back. Then Alice writes an opinion with the
+and publishes. Bob reads the record and answers it. Alice sees the answer. In the deal she
+opens **What is known about this person**, which shows her record under Bob's exchange. Then
+she takes her record back, and Bob sees that it was taken back. Then Alice writes an opinion with the
 rating Fair. The exchange keeps it closed: Bob's Hub does not show it to him. Bob owns this
 exchange, so he could still read it in his own store, and the form says this to Alice before
 she sends. Bob writes one with the rating Good. Both open, and each reads the other's. Alice raises her rating to Good, and Bob sees the new version, the
@@ -1536,10 +1537,11 @@ first one and the label "Changed after it was opened".
 Story 97 (`crates/substrate/tests/e2e/demo/97-roym-contacts.spec.ts`) shows how a person asks
 a contact about somebody new. It needs three people, so it starts a third node for Carol
 and stops it at the end (`97-roym-carol.sh` deploys Roym there). Bob makes a deal with Carol
-and keeps an opinion about it. Alice gets an offer from Carol and, before she accepts, presses
-**Ask my contacts about this person** and asks Bob. Bob sees a notice in Messages, chooses the
-deal and his opinion and sends them. Alice reads them under the offer, as "From your contact
-Bob".
+and keeps an opinion about it. Alice gets an offer from Carol. Carol presses **Show my
+record** and sends Alice the deal with Bob and then her numbers. Before she accepts, Alice
+presses **What is known about this person** under the numbers, sees what Carol showed, and
+asks Bob. Bob sees a notice in Messages, chooses the deal and his opinion and sends them.
+Alice reads them beside what Carol showed, as "From your contact Bob".
 
 **Say:** "Nothing is sent until Bob chooses it. There is no score."
 
