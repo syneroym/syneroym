@@ -82,7 +82,7 @@ G3 shows that one PR can work. But G3 changed no code that another feature uses,
 
 *Fix.* Make no second try for a read of evidence: `idempotent: false`, with and without `hops`. The Hub already has a retry button for the person. Do the same for `exchange.read-counterparty-sets`, which uses the same `ask`. The RP doc already has this rule for sends ("Each try of a send is one attempt"). Correct the sentence in D-G4-14. Add a test with an exchange that never answers: the reader gets `source-unreachable` in less than 5 seconds. Parity does not show this alone, because the native build has no such limit. T22 only prints the time of the check. Say which time is too long, and what happens then.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). One try for every question that uses `ask`, so also for `exchange.read-opinion-state`. The check of the largest answer may take 2 000 ms.
 
 #### P2 — major — The view does not open where people need it before an offer, or where the shown card arrives
 
@@ -100,7 +100,7 @@ In all three, the stranger is not a contact, so the Contacts screen does not hel
 
 *Fix.* Add the button to a verified incoming enquiry, to a want that a person can bid on, and to each incoming shown-deal and standing card. The subject is the signer of that record. Then the row in the backlog is really resolved. The RP doc also names "a deal" as a place. Add the button to the deal panel, or write the deviation. Extend T13 to all places. In story 97, let Alice open the view from the card that Carol sent.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). All three moments and the deal panel have the button. D-G4-6 lists every place.
 
 #### P3 — major — The trust warning is false when a contact showed only an opinion
 
@@ -112,7 +112,7 @@ In all three, the stranger is not a contact, so the Contacts screen does not hel
 
 *Fix.* Each checked answer of a contact, a deal or an opinion, stops the warning. Change the bullet and T11. Test an opinion alone. Test also that an answer that could not be read gives the words "could not be checked completely".
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P4 — major — Strangers can fill the store of shown deals, and then nobody can show a deal
 
@@ -124,7 +124,7 @@ In all three, the stranger is not a contact, so the Contacts screen does not hel
 
 *Fix.* A full store must not refuse a new person. When 2 000 is reached, remove the oldest rows of the signer who holds the most rows, and then file the new card. For the 51st deal of one signer, remove the oldest of that signer, or keep the refusal. Give standing cards a limit in all too, and remove the oldest. (An exchange never removes old records to make room, by `RP-40`. This store is a private copy on the reader's node, so that rule does not fit here.) Change T7: 40 signers fill the store, and the deal of a new signer is still filed.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). The 51st deal of one signer removes that signer's oldest. No card is refused for a full store.
 
 #### P5 — minor — In a friend part, opinions can push out the newest record, and a large opinion never fits
 
@@ -145,7 +145,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* In a friend part, put the newest record in first, then the opinions up to their half, then the other records. For an opinion, leave out the first version before the opinion is skipped, and set `truncated`. Add both to T16 with the sizes above.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). An opinion loses only the text of its first version. The entry stays, or the label "revised" would go too.
 
 #### P6 — minor — The subject can remove a publisher's trust label with a long response
 
@@ -157,7 +157,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Leave out the text of the response first. Leave out the membership data only when the item still does not fit. Test it with a response of the largest size: the label stays.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P7 — minor — The plan does not say when an exchange answers in the form of a friend part
 
@@ -169,7 +169,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Write the rule in D-G4-12: the same one as for search. A call with `visited` and a cursor gets an ordinary page and counts as an ordinary call, or is refused. Choose one, and add it to T18 or T20.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). A cursor together with `visited` is refused.
 
 #### P8 — minor — A friend that did not answer has totals of zero
 
@@ -181,7 +181,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Leave out both totals when the outcome is not `ok`. The Hub draws no count then. Add this to T17 and T23.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P9 — minor — A removed signer comes back through a friend, and the owner was not asked
 
@@ -193,7 +193,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Ask the owner: (a) pass the part on as it came, and write the deviation from EM-15 in the EM doc and from `RP-40` in the RP doc; or (b) remove the text of the exchange's removed signers from each part, with the marker, as in its own records. My view is (a). The part names its source, the source keeps its own list, and the totals of the friend would no longer fit its records with (b).
 
-*Status:* Open
+*Status:* Fixed (04735aa7). Owner: (a). The rows are in the RP doc and the EM doc.
 
 #### P10 — minor — One label counts deals over all sources, and another rule forbids it
 
@@ -205,7 +205,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Keep the count over all sources, because the rule needs it, and show no number: "More than 5 of the deals here were made with the same person on one day." Correct D-G4-8 and T11. Count a deal that appears twice only once.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P11 — minor — The second column needs changes that the plan excludes
 
@@ -220,7 +220,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Let the panel give its answers and its state to the view, with a callback. Inside one contact, show the opinions under their own small heading, after the deals. Write in T13 and in the deviations of the RP doc that a contact's opinions stay with the contact.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P12 — minor — A deal with no progress report does not say how it formed
 
@@ -232,7 +232,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Add a line for this case: "This record does not say how the deal was made." Add it to T11.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P13 — minor — The plan does not say which exchange each place passes as `foundAt`
 
@@ -244,7 +244,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Add a small table to D-G4-6: each place, and where its `foundAt` comes from. For a bid, pass none, or show the exchange under the words "named by the bidder". Never use a value that the subject chose as the place of meeting.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). A bid and an enquiry pass none, because the other party chose the value.
 
 #### P14 — minor — "This record shows no answer" can stand beside an answer that was not checked
 
@@ -256,7 +256,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* When a response is there and is not checked, show another line: "A demand was signed. The answer beside this record was not checked." Show the first line only when there is no response, or a checked one with no decline. Add it to T11 and T23.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). One line covers a response that was not checked, failed or was removed.
 
 #### P15 — minor — A person with more than 16 currencies cannot sign a standing card
 
@@ -268,7 +268,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Refuse with a code of its own, for example `too-many-currencies`, and sign nothing. Never cut the list. Add it to T4, and add the words for the Hub.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P16 — minor — The list in "Show my record" is too large for a busy person
 
@@ -280,7 +280,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Give the form a small answer: a local method that lists agreement, other party, day and state of each formed deal, with a limit and a cursor. G3 has such a type for the contact question (`OfferedDeal`). Or call `agreement.list` with a small limit and pages, and say which limit. Add a test with 200 deals.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). A small local method, `transaction.showable-deals`.
 
 #### P17 — minor — The same friend can appear under two exchanges
 
@@ -292,7 +292,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* One box for each friend exchange in the whole view: the first part with the outcome `ok`. The box names the exchanges that asked it. Leave out a friend that is in the list of exchanges to read, from the start. Add both cases to T23.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P18 — minor — Story 96 cannot show a friend part as it is
 
@@ -304,7 +304,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 
 *Fix.* Write the scene in the plan. In story 96, Alice opens the view of Bob from **Contacts**, where there is no `foundAt`, and her only exchange is her own, with Bob's as a friend. Or put the scene in story 95. Say which story sets up the friend, so that the story also runs alone.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). The scene is in story 96, before Alice takes her record back.
 
 #### P19 — minor — Small corrections in the text
 
@@ -315,7 +315,7 @@ The part has 98 304 bytes, and half is 49 152. So after 48 KiB of opinions, the 
 - The close-out misses two docs. [roadmap.md](../../roadmap.md) line 69 still says "planning, Outline" for M08G. The "Progress" paragraph of [M08-overview.md](../M08-overview.md) has one part for each finished sub-milestone and none for M08G. Add both to section 9.
 - D-G4-2 refuses a deal that is not formed with `item-not-allowed`. The function that it uses answers `deal-not-formed` ([collect.rs:58](../../../../crates/roym_transaction/src/app/outcome_ops/collect.rs#L58)). Choose one code, because T13 checks that each code has words in the Hub.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). The code is `deal-not-formed`.
 
 ### Notes, no item
 
@@ -367,7 +367,7 @@ No change from round 1.
 
 *Fix.* Write one function in `record_words.ts` that gives these lines from a checked view. Use it in the record card, the shown deals, `answerCard` and `opinionCard`. Change "moved here with no change of its own". The count of "many deals in one day" takes the deals of opinions too, and counts each agreement once. T11 and T13 test each of the four places.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P21 — minor — A read tells each exchange whom the reader looks up, and nothing says so
 
@@ -379,7 +379,7 @@ No change from round 1.
 
 *Fix.* Add one line in the view: "Each exchange read here can see that you looked up this person." Read an exchange that the subject chose only after a tap. Add the fact to the known limits of the RP doc.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). No place passes an exchange that the subject chose, so none is read by itself.
 
 #### P22 — minor — The sender cannot see what they showed, and cannot take it back
 
@@ -391,7 +391,7 @@ No change from round 1.
 
 *Fix.* Keep in the card summary of an own card the agreement id (for a deal) or the numbers (for a standing card), and draw them. Add to the text before sending: "They keep this for 90 days. Deleting the message does not remove it." Test the summary and the text.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). The form also says that the other person can keep a copy.
 
 #### P23 — minor — A friend part has no closed-group check, and does not say so
 
@@ -403,7 +403,7 @@ No change from round 1.
 
 *Fix.* In each friend box, say: "These records were not checked for a closed group." Or make the call at the friend, and count it in the limits. I recommend the line. Add it to T23.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). The line, as recommended.
 
 #### P24 — minor — The cap of the own page and T17 cannot both hold
 
@@ -415,7 +415,7 @@ No change from round 1.
 
 *Fix.* Say which rule wins. By the limits, the two first items can reach about 500 KiB (computed, not measured). With 4 parts of 96 KiB the answer stays under 1 MiB, but with little room. Write that bound in the table, and let T17 test the whole answer with the largest items, escaping included.
 
-*Status:* Open
+*Status:* Fixed (04735aa7). The first item wins over the cap.
 
 #### P25 — minor — One more living doc line becomes false
 
@@ -425,7 +425,7 @@ No change from round 1.
 
 *Fix.* Add lines 927 to 930 to section 9.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P26 — minor — The missing cursor is a deviation that the plan does not list
 
@@ -435,7 +435,7 @@ No change from round 1.
 
 *Fix.* Add the row to 2.3, and write it in "Deviations" of the RP doc.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 #### P27 — minor — The claim about VX-12 is wider than what two of the columns can show
 
@@ -445,7 +445,7 @@ No change from round 1.
 
 *Fix.* In the VX close-out, say that signed attribution is shown for published evidence only, and that the other two columns show the progress report. Name the test.
 
-*Status:* Open
+*Status:* Fixed (04735aa7)
 
 ### Notes, no item
 
@@ -454,7 +454,7 @@ No change from round 1.
 
 ## Owner answers — 2026-12-31
 
-The plan fix applies these. The findings that they name stay open until the plan has the change.
+The plan fix applied these in `04735aa7`.
 
 - **Q1, one or two PRs.** The owner's rule: two PRs only if one PR would risk code that drifts from the plan, or less robust code. Reverting part 2 alone is not a requirement. Reviewer: that risk comes from one long build session and one late review, and one branch can handle both. So: **one PR**, with three conditions.
   1. Part 2 is built in a new session.
