@@ -22,9 +22,23 @@ import {
 import { button } from "./form_parts";
 import { opinionCard } from "./opinion_card";
 import { recordCard } from "./record_card";
-import type { OpinionTotals, ReadEvidenceItem, ReadOpinionItem } from "./types";
+import type {
+  EvidenceTotals,
+  OpinionTotals,
+  ReadEvidenceItem,
+  ReadEvidencePart,
+  ReadOpinionItem,
+} from "./types";
 
 export { type ListState, newList } from "./evidence_pages";
+
+/// The records and the opinions that the page already shows higher up.
+export interface Shown {
+  records: Set<string>;
+  opinions: Set<string>;
+}
+
+export const nothingShown = (): Shown => ({ records: new Set(), opinions: new Set() });
 
 /// The items that are listed again: the same deal by the same person, after one
 /// that was checked, here or in a list above (`earlier`). An exchange can list
@@ -89,6 +103,37 @@ function itemsOf<T>(
     return text("p", twice(item), "evidence-list-twice");
   });
   return [count, ...drawn];
+}
+
+/// The records and opinions of a friend's part. The part is not a list, so
+/// none of them is read again on its own.
+export function partItems(part: ReadEvidencePart, source: string, earlier: Shown): HTMLElement[] {
+  const records = part.records ?? [];
+  const opinions = part.opinions ?? [];
+  const out: HTMLElement[] = [];
+  if (records.length > 0) {
+    const again = repeated(records, recordKey, earlier.records);
+    const twice = (item: ReadEvidenceItem) =>
+      twiceWords(recordKey(item), earlier.records, t("evidence-list-twice"));
+    const rows = records.map((item) => ({ page: { items: records }, item }));
+    out.push(...itemsOf(rows, again, twice, (_, item) => recordCard(item, { source })));
+  }
+  if (opinions.length > 0) {
+    const again = repeated(opinions, opinionKey, earlier.opinions);
+    const twice = (item: ReadOpinionItem) =>
+      twiceWords(opinionKey(item), earlier.opinions, t("opinion-list-twice"));
+    const rows = opinions.map((item) => ({ page: { items: opinions }, item }));
+    out.push(text("h5", t("opinion-list-heading"), "opinion-list-heading"));
+    if (part.opinion_totals) {
+      out.push(text("p", opinionTotalsLine(part.opinion_totals), "opinion-list-totals"));
+    }
+    const card = (item: ReadOpinionItem) => {
+      const title = t("evidence-list-opinion-by", { name: shortAddress(item.author_did) });
+      return opinionCard(item, { title, source });
+    };
+    out.push(...itemsOf(rows, again, twice, (_, item) => card(item)));
+  }
+  return out;
 }
 
 /// The loaded records, with the button for the next page. `earlier` holds the
@@ -174,12 +219,13 @@ function sortBox(list: ListState): HTMLElement {
   return box;
 }
 
-export function totalsLine(list: ListState): HTMLElement | undefined {
-  if (!list.totals) return undefined;
+/// The exchange's own count of what it holds about the person.
+export function totalsLine(totals?: EvidenceTotals): HTMLElement | undefined {
+  if (!totals) return undefined;
   const line = t("evidence-list-totals", {
-    records: String(list.totals.records),
-    withdrawn: String(list.totals.withdrawn),
-    disputed: String(list.totals.with_not_received),
+    records: String(totals.records),
+    withdrawn: String(totals.withdrawn),
+    disputed: String(totals.with_not_received),
   });
   return text("p", line, "evidence-list-totals");
 }
@@ -199,13 +245,21 @@ export function statusPart(list: ListState): HTMLElement[] {
   return out;
 }
 
+/// The whole list of one exchange: its count, its records and opinions, and
+/// where the read stands.
+export function listParts(list: ListState, earlier: Shown = nothingShown()): HTMLElement[] {
+  const totals = totalsLine(list.totals);
+  return [
+    ...(totals ? [totals] : []),
+    ...(list.records.pages.length > 0 ? [sortBox(list)] : []),
+    ...recordsPart(list, earlier.records),
+    ...opinionsPart(list, earlier.opinions),
+    ...statusPart(list),
+  ];
+}
+
 function draw(list: ListState, host: HTMLElement): void {
-  host.replaceChildren();
-  if (!list.open) return;
-  const totals = totalsLine(list);
-  if (totals) host.appendChild(totals);
-  if (list.records.pages.length > 0) host.appendChild(sortBox(list));
-  host.append(...recordsPart(list), ...opinionsPart(list), ...statusPart(list));
+  host.replaceChildren(...(list.open ? listParts(list) : []));
 }
 
 /// Draws the list in `host`, which is its only place from now on.

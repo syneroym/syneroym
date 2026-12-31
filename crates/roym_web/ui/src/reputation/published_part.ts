@@ -8,8 +8,10 @@ import { call } from "../rpc";
 import {
   disputedFirstBox,
   lowFirstBox,
+  nothingShown,
   opinionsPart,
   recordsPart,
+  type Shown,
   statusPart,
   totalsLine,
 } from "./evidence_list";
@@ -18,11 +20,18 @@ import {
   type ListState,
   loadFirst,
   newList,
-  opinionKey,
-  recordKey,
   rowsOf,
 } from "./evidence_pages";
 import { button } from "./form_parts";
+import {
+  addShown,
+  boxRead,
+  directRead,
+  forgetDirectReads,
+  type FriendBox,
+  friendBoxEl,
+  friendBoxes,
+} from "./friend_boxes";
 import {
   type ClosedGroup,
   closedGroup,
@@ -52,6 +61,7 @@ const kept = new Map<string, Map<string, Source>>();
 /// A view that opens after this reads the exchanges again.
 export function forgetPublished(subject: string): void {
   kept.delete(subject);
+  forgetDirectReads(subject);
 }
 
 function sourceOf(subject: string, exchange: string): Source {
@@ -59,7 +69,7 @@ function sourceOf(subject: string, exchange: string): Source {
   if (!ofSubject) kept.set(subject, (ofSubject = new Map()));
   let source = ofSubject.get(exchange);
   if (!source) {
-    source = { list: newList(exchange, subject), asked: false, groupFailed: false };
+    source = { list: newList(exchange, subject, true), asked: false, groupFailed: false };
     ofSubject.set(exchange, source);
   }
   return source;
@@ -120,18 +130,6 @@ function readOf({ list }: Source): ReadOfExchange {
   };
 }
 
-const keysOf = <T>(items: T[], keyOf: (item: T) => string | undefined) =>
-  items.flatMap((item) => keyOf(item) ?? []);
-
-/// The records and the opinions that the sources above this one already show.
-function shownAbove(sources: Source[], at: number) {
-  const above = sources.slice(0, at).map(readOf);
-  return {
-    records: new Set(above.flatMap((read) => keysOf(read.records, recordKey))),
-    opinions: new Set(above.flatMap((read) => keysOf(read.opinions, opinionKey))),
-  };
-}
-
 const heading = (source: Source) => {
   const name = exchangeName(source.list.exchange);
   return text("h5", t("view-published-at", { name }), "view-source-name");
@@ -155,7 +153,7 @@ function recordsSection(source: Source, earlier: Set<string>): HTMLElement {
   const section = document.createElement("section");
   section.className = "view-source";
   section.appendChild(heading(source));
-  const totals = totalsLine(list);
+  const totals = totalsLine(list.totals);
   if (totals) section.appendChild(totals);
   if (list.records.pages.length > 0) {
     const count = String(reviewers(source).length);
@@ -188,18 +186,52 @@ export interface PublishedHosts {
   opinions: HTMLElement;
 }
 
-function draw(hosts: PublishedHosts, sources: Source[]): void {
+/// What one view has read: the exchanges, and the boxes for their friends.
+function readsOf(sources: Source[]): ReadOfExchange[] {
+  const subject = sources[0]?.list.subject ?? "";
+  const boxes = friendBoxes(sources.map((source) => source.list));
+  return [...sources.map(readOf), ...boxes.map((box) => boxRead(subject, box))];
+}
+
+/// The records of each exchange with the boxes of its friends under them.
+/// `shown` takes what each one shows, in the order of the page.
+function recordColumn(sources: Source[], shown: Shown, redraw: () => void): HTMLElement[] {
+  const boxes = friendBoxes(sources.map((source) => source.list));
+  return sources.map((source) => {
+    const section = recordsSection(source, shown.records);
+    addShown(shown, { ...readOf(source), opinions: [] });
+    const { subject, exchange } = source.list;
+    const under = boxes.filter((box: FriendBox) => box.under === exchange);
+    for (const box of under) {
+      section.appendChild(friendBoxEl(box, { subject, earlier: shown, redraw }));
+      addShown(shown, boxRead(subject, box));
+    }
+    return section;
+  });
+}
+
+function draw(hosts: PublishedHosts, sources: Source[], redraw: () => void): void {
   const note = text("p", t("view-lookup-note"), "view-lookup-note");
-  const above = sources.map((_, at) => shownAbove(sources, at));
-  const records = sources.map((source, at) => recordsSection(source, above[at].records));
-  hosts.records.replaceChildren(note, ...records);
+  const shown = nothingShown();
+  hosts.records.replaceChildren(note, ...recordColumn(sources, shown, redraw));
   if (sources.length === 0) {
     hosts.records.replaceChildren(text("p", t("view-no-exchange"), "view-no-exchange"));
   }
-  const opinions = sources.flatMap((source, at) => opinionsSection(source, above[at].opinions));
+  const opinions = sources.flatMap((source) => {
+    const section = opinionsSection(source, shown.opinions);
+    addShown(shown, { ...readOf(source), records: [] });
+    return section;
+  });
   const title =
     opinions.length > 0 ? [text("h4", t("view-opinions-heading"), "view-opinions-heading")] : [];
   hosts.opinions.replaceChildren(...title, ...opinions);
+}
+
+/// The lists whose changes draw a view again, the direct reads of friends too.
+function listsOf(sources: Source[]): ListState[] {
+  const boxes = friendBoxes(sources.map((source) => source.list));
+  const direct = boxes.map((box) => directRead(sources[0].list.subject, box.part.source));
+  return [...sources.map((source) => source.list), ...direct];
 }
 
 /// Draws the column of the exchanges and their opinions, and reads each one
@@ -215,9 +247,9 @@ export function renderPublishedPart(
     const exchanges = await exchangesToRead(foundAt);
     const sources = exchanges.map((exchange) => sourceOf(subject, exchange));
     const redraw = () => {
-      if (left()) return sources.forEach(({ list }) => list.watchers.delete(redraw));
-      draw(hosts, sources);
-      onRead(sources.map(readOf));
+      if (left()) return listsOf(sources).forEach((list) => list.watchers.delete(redraw));
+      draw(hosts, sources, redraw);
+      onRead(readsOf(sources));
       for (const source of sources) if (!source.list.loading) void askGroup(source);
     };
     for (const { list } of sources) list.watchers.add(redraw);

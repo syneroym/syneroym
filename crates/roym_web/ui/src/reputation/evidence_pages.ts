@@ -8,6 +8,7 @@ import type {
   OpinionTotals,
   ReadEvidenceItem,
   ReadEvidenceOutput,
+  ReadEvidencePart,
   ReadOpinionItem,
 } from "./types";
 
@@ -33,6 +34,9 @@ export interface ListState {
   opinionTotals?: OpinionTotals;
   disputedFirst: boolean;
   lowFirst: boolean;
+  /// Whether the first page also asks the friends of the exchange.
+  askFriends: boolean;
+  parts: ReadEvidencePart[];
   loading: boolean;
   /// The read that is running, when there is one.
   pending?: Promise<void>;
@@ -41,7 +45,7 @@ export interface ListState {
   watchers: Set<() => void>;
 }
 
-export function newList(exchange: string, subject: string): ListState {
+export function newList(exchange: string, subject: string, askFriends = false): ListState {
   return {
     exchange,
     subject,
@@ -50,6 +54,8 @@ export function newList(exchange: string, subject: string): ListState {
     opinions: { pages: [] },
     disputedFirst: false,
     lowFirst: false,
+    askFriends,
+    parts: [],
     loading: false,
     watchers: new Set(),
   };
@@ -65,6 +71,8 @@ interface Asked {
   cursor?: string;
   opinionsCursor?: string;
   ids?: string[];
+  /// 1 asks the friends too. The node takes it for a first page only.
+  hops?: 1;
 }
 
 function read(list: ListState, asked: Asked) {
@@ -74,6 +82,7 @@ function read(list: ListState, asked: Asked) {
     ...(asked.cursor ? { cursor: asked.cursor } : {}),
     ...(asked.opinionsCursor ? { opinions_cursor: asked.opinionsCursor } : {}),
     ...(asked.ids ? { record_ids: asked.ids } : {}),
+    ...(asked.hops ? { hops: asked.hops } : {}),
   });
 }
 
@@ -112,9 +121,10 @@ function addOpinions(list: ListState, cursor: string | undefined, out: ReadEvide
 
 export function loadFirst(list: ListState): Promise<void> {
   return reading(list, async () => {
-    const out = await read(list, {});
+    const out = await read(list, list.askFriends ? { hops: 1 } : {});
     addRecords(list, undefined, out);
     addOpinions(list, undefined, out);
+    list.parts = out.parts ?? [];
   });
 }
 

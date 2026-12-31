@@ -191,6 +191,22 @@ export interface ReadEvidenceOutput {
   opinions?: ReadOpinionItem[];
   opinion_totals?: OpinionTotals;
   next_opinions_cursor?: string;
+  /// What the friends of the exchange gave, when they were asked.
+  parts?: ReadEvidencePart[];
+}
+
+/// What one friend of an exchange gave, checked against that friend. The
+/// totals are its own count, and are absent when it did not answer.
+export interface ReadEvidencePart {
+  source: string;
+  /// How the question to the friend ended.
+  outcome: string;
+  records?: ReadEvidenceItem[];
+  totals?: EvidenceTotals;
+  opinions?: ReadOpinionItem[];
+  opinion_totals?: OpinionTotals;
+  /// Something was left out to keep the part small.
+  truncated?: boolean;
 }
 
 export type OpinionState = "unknown" | "sealed" | "revealed" | "published";

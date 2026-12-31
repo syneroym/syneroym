@@ -55,6 +55,15 @@ describe("the card of an opinion", () => {
     expect(el.textContent).toContain("Now fine.");
   });
 
+  it("says that an answer without its text exists", () => {
+    const item = opinionItem({ response: { text: "I disagree." } });
+    item.response = { ...item.response!, state: "not-checked", content: undefined };
+    const el = card(item);
+
+    expect(el.querySelector(".opinion-card-answer")).toBeNull();
+    expect(linesOf(el, "answer-unread")).toEqual([t("record-answer-unread", { name: "Guild" })]);
+  });
+
   it("shows the answer and says when it was written for an earlier version", () => {
     const el = card(opinionItem({ response: { text: "I disagree.", forRecord: "older" } }));
     expect(el.querySelector(".opinion-card-answer")?.textContent).toContain("I disagree.");

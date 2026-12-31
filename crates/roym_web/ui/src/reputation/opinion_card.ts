@@ -80,7 +80,7 @@ function withdrawalEls(item: ReadOpinionItem): HTMLElement[] {
   return [line("withdrawn", t("record-withdrawn", { label, date }))];
 }
 
-function answerEls(item: ReadOpinionItem): HTMLElement[] {
+function answerEls(item: ReadOpinionItem, source: string): HTMLElement[] {
   const response = item.response;
   if (!response) return [];
   if (response.removed_at_secs !== undefined) {
@@ -91,7 +91,10 @@ function answerEls(item: ReadOpinionItem): HTMLElement[] {
     const code = response.code ?? "";
     return [line("failed", t("record-failed-check", { what: "answer", code }))];
   }
-  if (response.state !== "checked" || !response.content) return [];
+  if (response.state === "not-checked") {
+    return [line("answer-unread", t("record-answer-unread", { name: source }))];
+  }
+  if (!response.content) return [];
   const box = document.createElement("div");
   box.className = "opinion-card-answer";
   box.append(
@@ -105,11 +108,12 @@ function answerEls(item: ReadOpinionItem): HTMLElement[] {
 }
 
 /// The lines of an opinion that was not checked, or that cannot be shown.
-function unshownEls(item: ReadOpinionItem, onRead?: () => void): HTMLElement[] {
+function unshownEls(item: ReadOpinionItem, options: OpinionCardOptions): HTMLElement[] {
+  const { onRead, source } = options;
   if (item.removed_at_secs !== undefined) {
     const date = formatUtcDate(item.removed_at_secs);
     const gone = line("removed", t("opinion-removed", { date }));
-    return [gone, ...answerEls(item), ...withdrawalEls(item)];
+    return [gone, ...answerEls(item, source), ...withdrawalEls(item)];
   }
   if (item.state === "failed") {
     return [line("failed", t("opinion-failed-check", { code: item.code ?? "" }))];
@@ -136,7 +140,7 @@ function dateEls(item: ReadOpinionItem, content: ReadOpinion): HTMLElement[] {
 function bodyEls(item: ReadOpinionItem, options: OpinionCardOptions): HTMLElement[] {
   const content = item.opinion;
   if (item.removed_at_secs !== undefined || item.state !== "checked" || !content) {
-    return unshownEls(item, options.onRead);
+    return unshownEls(item, options);
   }
   const label = item.label ? [line("label", writingLabelWords(item.label))] : [];
   return [
@@ -147,7 +151,7 @@ function bodyEls(item: ReadOpinionItem, options: OpinionCardOptions): HTMLElemen
     ...label,
     ...earlierEls(item),
     ...withdrawalEls(item),
-    ...answerEls(item),
+    ...answerEls(item, options.source),
   ];
 }
 

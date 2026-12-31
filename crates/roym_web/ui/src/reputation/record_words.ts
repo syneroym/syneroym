@@ -380,13 +380,20 @@ function attachedLine(
   return part.state === "failed" ? failedLine(what, part.code) : undefined;
 }
 
-function answerLines(item: ReadEvidenceItem): Line[] {
+function answerLines(item: ReadEvidenceItem, source: string): Line[] {
   const response = item.response;
   if (!response) return [{ kind: "no-answer", text: t("record-no-answer") }];
   const bad = attachedLine("answer", response);
   if (bad) return [bad];
-  if (response.for_record_id === item.record_id) return [];
-  return [{ kind: "earlier-version", text: t("record-answer-earlier") }];
+  const out: Line[] = [];
+  // A friend's part can name an answer and leave its text out.
+  if (response.state === "not-checked") {
+    out.push({ kind: "answer-unread", text: t("record-answer-unread", { name: source }) });
+  }
+  if (response.for_record_id !== item.record_id) {
+    out.push({ kind: "earlier-version", text: t("record-answer-earlier") });
+  }
+  return out;
 }
 
 function withdrawalLines(item: ReadEvidenceItem): Line[] {
@@ -444,6 +451,6 @@ export function recordWords(item: ReadEvidenceItem, source: string, now?: number
   return {
     about: aboutLines(item, record, source, now),
     commitments: commitmentWords(item, record),
-    answer: answerLines(item),
+    answer: answerLines(item, source),
   };
 }
