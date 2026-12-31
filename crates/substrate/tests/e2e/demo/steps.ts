@@ -53,6 +53,12 @@ async function paintCaption(page: Page, text: string) {
 export async function caption(page: Page, text: string): Promise<void> {
   console.log(`\n== ${text} ==`);
   if (!lastCaption.has(page)) {
+    // A screen that stays wrong often follows a warning, and nothing else records it.
+    page.on('console', (message) => {
+      if (message.type() === 'warning' || message.type() === 'error') {
+        console.log(`BROWSER ${message.type()}: ${message.text()}`);
+      }
+    });
     page.on('domcontentloaded', () => {
       const current = lastCaption.get(page);
       if (current) paintCaption(page, current).catch(() => undefined);

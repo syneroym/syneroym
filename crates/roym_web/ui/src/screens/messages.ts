@@ -39,6 +39,7 @@ import { renderCard } from "../cards/render";
 import { renderRefusedCard } from "../cards/refused";
 import { type SearchMatch, searchHits } from "./message_search";
 import { waitingRedraw } from "./thread_redraw";
+import { threadCards } from "./thread_cards";
 import { categoryPicker } from "../taxonomy/category_picker";
 import type { MessagesInitialState, RequestPreFill } from "../navigation";
 import { pollComposer } from "../widgets/composer";
@@ -450,26 +451,14 @@ async function renderThread(
     pane.appendChild(show.host);
   }
 
+  const readCards = threadCards(conv.id, () => void redraw.later());
+
   const fillThread = async (into: DocumentFragment) => {
     if (!isCurrent()) {
       return;
     }
-    const cardMap = new Map<string, CardRow>();
-    let allCards: CardRow[] = [];
-    try {
-      await call("transaction.sync", { conversation: conv.id });
-      const threadRes = await call<{ cards: CardRow[] }>("transaction.thread", {
-        conversation: conv.id,
-      });
-      if (threadRes?.cards) {
-        allCards = threadRes.cards;
-        for (const card of allCards) {
-          cardMap.set(card.message_id, card);
-        }
-      }
-    } catch {
-      // transaction service may be unavailable
-    }
+    const { cards: allCards, failure: cardsFailure } = await readCards();
+    const cardMap = new Map(allCards.map((card) => [card.message_id, card]));
 
     const newestRequestMap = computeNewestRequestMap(allCards);
     const newestQuoteMap = computeNewestQuoteMap(allCards);
@@ -527,13 +516,15 @@ async function renderThread(
     if (widgetListError) {
       into.appendChild(text("p", widgetListError, "widget-list-error error-text"));
     }
+    if (cardsFailure) {
+      into.appendChild(cardsFailure);
+    }
 
     for (const m of messages) {
-      if (
-        m.content_type === "application/vnd.roym.card+json" &&
-        isSkippedRepeatCard(cardMap.get(m.id), newestAgreementCardMap)
-      ) {
-        continue;
+      if (m.content_type === "application/vnd.roym.card+json") {
+        // A card that was not read is left out. It must not be called unverified.
+        const unread = cardsFailure !== undefined && !cardMap.has(m.id);
+        if (unread || isSkippedRepeatCard(cardMap.get(m.id), newestAgreementCardMap)) continue;
       }
       into.appendChild(
         messageElement(
