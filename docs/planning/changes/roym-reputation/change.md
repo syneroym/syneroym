@@ -734,7 +734,7 @@ Each row is a rule of the overview or a sibling document that this design change
 
 - **A restore marks a shown card as not checked,** as it does for a contact's answer. The plan gave the backup nothing to do, but no chat history holds these cards.
 - **The Hub asks an exchange about a closed group only when its list has at least 5 reviewers.** Fewer can never make the label, and each question tells the exchange more about the reader.
-- **The third column and the reading of the lists are in files of their own** (`published_part.ts`, `evidence_pages.ts`), which the plan did not name.
+- **Three Hub files have names that the plan did not give:** the third column (`published_part.ts`), the reading of the lists (`evidence_pages.ts`) and the **Show my record** button (`show_slot.ts`).
 - **Demo story 96 opens the view from the deal panel,** not from the quote. A quote has its button only while it is open, and this deal is formed.
 - **The `transaction` component grew more than the plan estimated.** A local build is 4 446 987 bytes, 201 899 more than before (estimate 60 000 to 150 000), and 53 013 under its limit.
 - **The proof checks look for a quote first, and then for both receipt halves.** So one record gets one code from every caller.
