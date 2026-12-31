@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c, G2 and G3 are done. G4 has not started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c, G2 and G3 are done. Part 1 of G4 (shown records, the view and the labels) is built. Part 2 (forwarded reads) is not built.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 

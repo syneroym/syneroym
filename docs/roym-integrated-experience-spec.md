@@ -504,8 +504,8 @@ one.
 | `eep` | The issuer's Obligation service | One EEP version with its face value, currency, expiry, holder and transferable flag | That the issuer will perform, or that its offering can cover the face value |
 | `reputation-question` | The person who asks | This person asked this contact, in this conversation, about somebody named only by a salted hash, until a stated time | Who the question is about, to a reader who cannot match the hash, or that the two ever had a deal |
 | `reputation-answer` | The contact who answers | The contact chose to show one deal, or one opinion, for this question. The deal inside is proved by the receipts of both parties | That the contact showed every deal, or that an exchange published the opinion. Only the contact's own node checks that |
-| `shown-deal` | The person who shows it, one of the two parties of the deal | The deal formed, as both receipt halves prove, and the newest progress report says how it went | That the sender showed every deal, or chose a typical one |
-| `standing-card` | The person it is about | This person stated these numbers about themself at this time | That the numbers are true. The other parties of the deals did not sign them |
+| `shown-deal` | The person who shows it, one of the two parties of the deal | The deal formed, as both receipt halves prove, and the newest progress report says how it went | That the sender showed every deal, or chose a typical one, or that the person who sent the card is the one who signed it |
+| `standing-card` | The person it is about | This person stated these numbers about themself at this time | That the numbers are true. The other parties of the deals did not sign them. That the person who sent the card is the one who signed it |
 | `eep-acknowledgement` | The holder | The holder saw a named EEP version, decline or acknowledgement at a stated time | That the holder intends to redeem it |
 | `eep-demand` | The holder | The holder asked an issuer to redeem a named live version against a named offering version, with a redemption notice | That the issuer will answer or redeem it |
 | `eep-decline` | The issuer's Obligation service or the person | The issuer declined a named demand, with a coded reason or an optional person reason | Why the issuer declined beyond what it wrote |
@@ -932,8 +932,10 @@ keeps the text, says why, and has no send button.
 
 At each place where a person meets another, the Hub has **What is known about
 this person**: on a quote, an "Agree as listed" panel, a bid, an offering page, a
-contact, an enquiry, a want, a shown card and a formed deal. The view has three
-columns, and opinions stand below them:
+contact, an enquiry, a want, a shown card and a formed deal. The view names the
+person at its top. A shown card names its signer. The card and the view opened
+from it say that the Hub cannot check that the sender is this person. The view has
+three columns, and opinions stand below them:
 
 - **What they show:** the standing card and the deals that the person sent to the
   reader. They are labelled "stated by the participant" and "chosen by the

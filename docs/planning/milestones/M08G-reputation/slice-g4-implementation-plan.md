@@ -392,9 +392,16 @@ deal. With some tens of deals its answer can pass 1 MiB. So the form calls
    step), and **the signer is one of the two parties**. `check_shown_deal`
    ([contact.rs:158](../../../../crates/roym_core/src/reputation/check/contact.rs#L158)) splits: one
    function checks what may be shown, and each caller checks the parties.
-3. The same deal by the same signer: the record that was signed later stays. The same record again is
+3. The signer is not clearly another person than the sender (owner, 2026-12-31). The node refuses the
+   card with `signer-not-sender` in three cases: the signer is a saved contact and the message comes
+   from another address than the one kept for them; the message comes from the address of a saved
+   contact with another DID; or the chat already has a checked enquiry or quote from the other side
+   with another signer. In every other case the node takes the card. The card and the view name the
+   signer and say that the Hub cannot check that the sender is that person. The refused card says
+   why, because an honest contact who moved to a new address is refused too.
+4. The same deal by the same signer: the record that was signed later stays. The same record again is
    a repeat.
-4. A full store never refuses a card. After the new row is written, the node removes what is over a
+5. A full store never refuses a card. After the new row is written, the node removes what is over a
    limit, oldest arrival first: over 50 deals of one signer, a deal of that signer; over 2 000 deals
    in all, a deal of the signer who holds the most. When several signers hold the most, the oldest of
    their deals goes. So many false identities cannot stop a new person from showing a deal. Standing
@@ -425,7 +432,8 @@ New Hub code goes into `reputation/view_slot.ts`, `view_panel.ts`, `shown_part.t
 
 **D-G4-6. The view.** `viewSlot({ subject, foundAt? })` replaces `askSlot` at the first three places of
 this table and is new at the others. It never opens for the person themself. It keeps what is open over
-a redraw, as `ask_slot.ts` does.
+a redraw, for each place and not for the person. The view names the person at its top. When the person
+closes it, what the exchanges listed is dropped, and a closed view asks no further exchange.
 
 | Place | `foundAt` |
 | --- | --- |
@@ -708,7 +716,7 @@ before that. It is built in a new session.
 | T3 | Unit, core and Hub | the card lists agree; a deal with 16 commitments fits in one card, with the printed size |
 | T4 | Service | the standing card counts deals on both sides, one counterparty with two deals once, and no deal with one half; `obligation` fails, and nothing is signed; 16 currencies are signed, and 17 are refused with `too-many-currencies`; no formed deal |
 | T5 | Service | a group chat is refused; an unformed deal is refused with `deal-not-formed`; the shown deal has no quote and no disclosures; a send that fails answers `sent: false` |
-| T6 | Service | each rule of D-G4-4 in its order; a card passed on to another chat is refused; a stop between the two rows; the row of an own card keeps the agreement, the other party and the day, or the numbers, and the row of an incoming card keeps only its kind |
+| T6 | Service | each rule of D-G4-4 in its order; a card passed on to another chat is refused; each of the three cases of another signer is refused, and a stranger, a contact at their own address and an unchecked card are not; a stop between the two rows; the row of an own card keeps the agreement, the other party and the day, or the numbers, and the row of an incoming card keeps only its kind |
 | T7 | Service | an older record does not replace a newer one; the 51st deal of one signer removes that signer's oldest; 40 signers with 50 deals each fill the store, and the deal of a new signer is still filed and stays; the 2 001st standing card removes the oldest; the newest standing card of a signer wins also when it arrives first |
 | T8 | Service | `shown-records` gives only this person's; 50 large rows stay under 1 MiB, with the printed size; the drive removes at 90 days, 20 a run, and goes on in the next; `showable-deals` with 200 deals of 16 commitments gives pages under 1 MiB, only formed deals, newest first, and `more` |
 | T9 | Contract | the shape of each new method; a stranger gets `-32013` for each. `contract.rs` has 775 lines, so the shapes go into another file. |

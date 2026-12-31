@@ -2273,11 +2273,11 @@ The signer is the person the record is about. For a deal the signer is one of it
 | `too-many-currencies` | the totals are in more than 16 currencies. The list is never cut |
 | `answer-too-large` | the card does not fit in one signed record |
 
-**What the receiver's node does.** It takes a card only when the signature is good, the record names this chat, and, for a deal, the signer is one of its two parties. It keeps the checked view and no signed text. For one person it keeps the newest standing card and at most 50 deals, and in all at most 2 000 of each. When the store of deals is full, the person with the most deals loses their oldest one, so a new person can always show a deal. When the store of standing cards is full, the oldest card goes. The sender's own copy of the card keeps what was shown.
+**What the receiver's node does.** It takes a card only when the signature is good, the record names this chat, and, for a deal, the signer is one of its two parties. It also refuses a card when the signer is clearly not the sender: the signer is a saved contact who did not write from their address, the message comes from the address of a saved contact with another DID, or the chat has a checked enquiry or quote from the other side with another signer. The card row then has the reason `signer-not-sender`. It keeps the checked view and no signed text. For one person it keeps the newest standing card and at most 50 deals, and in all at most 2 000 of each. When the store of deals is full, the person with the most deals loses their oldest one, so a new person can always show a deal. When the store of standing cards is full, the oldest card goes. The sender's own copy of the card keeps what was shown.
 
 **Upkeep and backup.** `transaction.drive` removes a shown record 90 days after it arrived, at most 20 a run. No backup holds them. An imported card cannot be checked again and shows the reason `contact-card-from-backup`.
 
-**The view in the Hub.** It reads `transaction.shown-records`, the contact methods above, `exchange.sources`, `exchange.read-evidence` for at most 4 exchanges, and `exchange.read-counterparty-sets` once for each exchange that lists at least 5 other publishers. The warnings and labels are computed in the Hub.
+**The view in the Hub.** It reads `transaction.shown-records`, the contact methods above, `exchange.sources`, `exchange.read-evidence` for at most 4 exchanges, and `exchange.read-counterparty-sets` once for each exchange that lists at least 5 other publishers, and again when the person asks after a failure. The warnings and labels are computed in the Hub.
 
 ##### Bad input and parameter validation
 
