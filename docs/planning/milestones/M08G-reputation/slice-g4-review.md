@@ -471,12 +471,13 @@ The plan fix applied these in `04735aa7`.
   - Q7: extend stories 96 and 97. Story 96 changes so that a friend's record can appear (P18).
   - Q8: use the G3 function, and change the words of `RP-2`.
 - **P9.** The owner agrees with option (a): a friend's part is passed on as it came. The plan fix writes the difference from `EM-15` in the EM doc and from `RP-40` in the RP doc, and adds both rows to section 2.3.
+- **The reader's own record** (asked after the plan fix, applied in `2aabe88a`). A checked record or opinion by the reader also stops the trust warning (`RP-29`, D-G4-7).
 
 ## Plan review round 3 — Claude Sonnet 5.6 (Claude Code), 2026-12-31
 
 Plan reviewed: the version of `04735aa7`, the fix of rounds 1 and 2.
 
-**Summary:** P1 to P27 are confirmed fixed. 2 new items: 0 blocker, 0 major, 2 minor (P28, P29). **2 open.**
+**Summary:** P1 to P27 are confirmed fixed. 2 new items: 0 blocker, 0 major, 2 minor (P28, P29). **0 open.**
 
 ### Check of rounds 1 and 2
 
@@ -531,7 +532,7 @@ I read the fixed plan against each item. Where a fix depends on the code, I chec
 
 *Fix.* Make both test proxies stop at `request.timeout` and answer `ProxyError::Timeout`. Then the test shows that one wait of 2 400 ms ends in `source-unreachable`. "One try" is proved by the check of the call options, because the router tries again only for a call that is idempotent or has a key. Remove the words "with the router's default retry policy".
 
-*Status:* Open
+*Status:* Fixed (2aabe88a)
 
 #### P29 — minor — The plan does not say which time budget the reader sends
 
@@ -543,7 +544,7 @@ I read the fixed plan against each item. Where a fix depends on the code, I chec
 
 *Fix.* In D-G4-14: with `hops: 1`, `read-evidence` sends `budget_ms: 2400`. Add it to the check of the call in T25.
 
-*Status:* Open
+*Status:* Fixed (2aabe88a)
 
 ### Notes, no item
 
