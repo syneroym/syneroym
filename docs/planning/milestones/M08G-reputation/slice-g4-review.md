@@ -817,7 +817,7 @@ A temporary test with three places showed both. The first press on the second pl
 
 *Fix.* Before each exchange, and before `askGroup`, stop when the column has left the page. A view that a redraw made reads the rest by itself. Add a test.
 
-*Status:* Fixed (432c0a78). Proof: without the stop, 1 test fails.
+*Status:* Open. Fixed in part (432c0a78): a view that the person closes asks no further exchange. Round 3 found one case that is left. See [the note of round 3](#r9-the-case-that-is-left).
 
 ### R10 — minor — the form "Show my record" does not say clearly which deal is shown, and handles a failed read badly
 
@@ -841,3 +841,73 @@ A temporary test showed points 2, 3 and 4.
 ### After the fixes of rounds 1 and 2
 
 The fix session is Claude Sonnet 5.6. It did not review its own fixes. **0 open.** Run on the fixed branch: 2307 tests of `roym_web`, `roym_transaction` and `roym_core` (1 ignored measurement skipped; parity 361 and 362 ran), the two-node test `roym_shown_records_e2e`, 1666 Hub tests in 147 files, demo stories 20, 96 and 97 once, clippy with `-D warnings` for the three crates, the format check, and the checks for file lengths, duplication, change docs and outbound calls. The full `mise run verify` was not run.
+
+## Code review round 3 — Claude Opus 5.6 (Claude Code), 2026-12-31
+
+Reviewed at `88513424`, part 1 of the slice. This round checks the fixes of R1 to R10 (`ad63ba7b`, `8ea36a83`, `432c0a78`, `70ff545d`) and looks for new problems in them. Line numbers are at `88513424`. Part 2 is not built.
+
+**New in this round: 0 blockers, 0 major, 2 minor (R11, R12).** R9 goes back to Open. **3 open, all minor.**
+
+### The fixes of rounds 1 and 2
+
+| Finding | Result | Note |
+| --- | --- | --- |
+| R1 | Confirmed | The three cases of the decision are in [partner.rs](../../../../crates/roym_transaction/src/app/show_ops/partner.rs), and each has a test. A contact at their own address, a stranger and an unchecked card are taken. The refusal comes before anything is kept. The advice in the refused card is right: saving a contact again replaces the address. The two texts that said too much are corrected. R11 is about the order of the messages. |
+| R2 | Confirmed | All four cases have a test. A failed question cannot start a loop, because only the button clears `groupFailed`. |
+| R3 | Confirmed | |
+| R4 | Confirmed | |
+| R5 | Confirmed | |
+| R6 | Confirmed | The tests go through the real screens and check which exchanges were read. |
+| R7 | Confirmed | |
+| R8 | Confirmed | Each place has its own key. A chat draws one deal panel for each deal, so the key of the deal panel is used once. |
+| R9 | **Open again** | One case is left. See below. |
+| R10 | Confirmed | |
+
+### R9, the case that is left
+
+*Where:* [published_part.ts:213](../../../../crates/roym_web/ui/src/reputation/published_part.ts#L213), [view_slot.ts:37](../../../../crates/roym_web/ui/src/reputation/view_slot.ts#L37).
+
+The stop works only for a column that was on the page once (`seen`). The person presses the button and leaves the screen while the code of the view still loads. The view is then drawn in a removed element. It was never on the page, so `left()` stays false and all exchanges are asked. A temporary test showed it: 3 of 3 exchanges were asked. The time for this is short, so it is rare.
+
+*Fix.* In `load`, draw the view only when `host.isConnected`. Add a test.
+
+### What else was checked and found correct
+
+- **Order of the checks.** The new check runs after the signature and chat checks and before the card row changes. It runs only for an incoming card.
+- **A failed read of the contacts.** The sync stops with an error and tries again later. No card is taken without the check.
+- **Cost on the node.** One chat holds at most 2 000 cards, so the read of the chat's cards has a limit.
+- **Docs.** The plan, the Deviations and the known limits of the RP doc, the backlog and the living docs say the same three cases.
+- **Several views of one person.** Two open places share one read of each exchange, and closing one does not break the other.
+
+### Tests and CI
+
+- **CI on `88513424` passed in full**: lints, Tests 1 to 6, Playwright and the CLA check. This is the first full green run of part 1.
+- Run here: `syneroym-roym-transaction` and `syneroym-roym-core`, 1647 passed. Hub tests, 1666 passed in 147 files. The Hub count is the one in `status.md`.
+- Temporary tests proved R9, R11 and R12. They were deleted. No code changed.
+- Not run here: `method_contract`, parity, the two-node tests and the demo stories. CI ran them.
+
+### R11 — minor — a card that comes before the quote is not compared with it
+
+*Where:* [partner.rs:64](../../../../crates/roym_transaction/src/app/show_ops/partner.rs#L64), [signer_line.ts:9](../../../../crates/roym_web/ui/src/reputation/signer_line.ts#L9), [change.md, known limits](../../changes/roym-reputation/change.md).
+
+*Problem.* The third case of the decision looks only at enquiries and quotes that are already in the chat. Nothing looks again when a quote comes later. The code does what the decision says, but the sender chooses the order.
+
+*Failure case.* This is the case of R1. Bob, a stranger, first sends the card that D signed, and then his quote. The card is taken and stays. The same card after the quote is refused. A temporary test showed both. The Hub now holds a quote of Bob and a card of D in one chat, and it says only that it "cannot check" the sender. The known limit names only "a stranger with no enquiry or quote in the chat".
+
+It is minor, because the card and the view name the signer and warn.
+
+*Fix.* Let the Hub compare when it draws. The thread already has all cards. When a checked enquiry or quote from the other side has another signer, put a clear line in the place of "cannot check": another person signed this card than the one who sent the enquiry or quote. Say it on the card and in the view. No change on the node is needed. Add a test with the card before the quote, and add the order to the known limit.
+
+*Status:* Open
+
+### R12 — minor — each shown card reads the whole contact list on each redraw
+
+*Where:* [signer_line.ts:15](../../../../crates/roym_web/ui/src/reputation/signer_line.ts#L15), [shown_deal.ts:33](../../../../crates/roym_web/ui/src/cards/templates/shown_deal.ts#L33), [names.ts:10](../../../../crates/roym_web/ui/src/contacts/names.ts#L10).
+
+*Problem.* The fix of R1 and R10 reads `contacts.list` once for each shown card, each time the chat is drawn. The answer is the whole list, with no limit.
+
+*Failure case.* A peer sends many standing cards. The chat draws up to 200 messages, so each new message causes up to 200 reads of all contacts. A temporary test with 40 cards showed 40 calls for one draw and 80 after the second.
+
+*Fix.* Share one read for all cards that are drawn together. For example, `namesByDid` keeps the running promise and drops it when it ends. A later draw then reads again, so a new name still shows. Add a test that counts the calls.
+
+*Status:* Open
