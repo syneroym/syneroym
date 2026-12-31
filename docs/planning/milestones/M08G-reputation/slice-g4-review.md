@@ -915,3 +915,44 @@ It is minor, because the card and the view name the signer and warn.
 ### After the fixes of round 3
 
 The fix session is Claude Sonnet 5.6. It did not review its own fixes. **0 open.** No Rust code changed. Run on the fixed branch: 1674 Hub tests in 147 files, the Hub build, demo stories 20, 96 and 97 once, and the checks for file lengths, duplication and change docs. The full `mise run verify` was not run.
+
+## Code review round 4 — Claude Opus 5.6 (Claude Code), 2026-12-31
+
+Reviewed at `c88ec781`, part 1 of the slice. This round checks the fixes of R9, R11 and R12 (`bb2afca6`, `e1660ff5`, `55518966`, `c88ec781`) and looks for new problems in them. Line numbers are at `c88ec781`. `d51a61cd` closed the round in the docs and has no code. Part 2 is not built.
+
+**New in this round: 0 blockers, 0 major, 1 minor (R13). R9, R11 and R12 are confirmed. 1 open.**
+
+### The fixes of round 3
+
+| Finding | Result | Note |
+|---|---|---|
+| R9 | Confirmed | A person who leaves while the view loads causes no question to an exchange. The new check for this breaks the Matches screen: see R13. |
+| R11 | Confirmed | The card and the view warn, whichever came first. An outgoing quote and a quote that is not checked do not count. |
+| R12 | Confirmed | Cards that are drawn together share one read. The next draw reads again. |
+
+### What else was checked and found correct
+
+- **The tests prove the fixes.** Each fix was removed in a copy of the Hub. Without the page check 1 test fails, without the wait 1, without the shared read 1, and without the comparison 2.
+- **Other places with a view.** In the chat, the offering page, "Agree as listed", bids, contacts, search results and the deal panel, nothing waits for the node between the view and the page. Only Matches does.
+- **Docs.** The known limits, the backlog, the experience spec, the requirements, the architecture and the developer guide say the same about the order of the messages.
+
+### Tests and CI
+
+- Run here at `c88ec781`: Hub tests, 1674 passed in 147 files, and the type check. The checks for file lengths, duplication, module layout, lint suppressions, Roym dependencies and change docs pass.
+- **CI has not finished on these fixes.** The last full green run is on `46a35afb`, before them. The fixes were pushed during this round.
+- A temporary test proved R13. It ran in copies outside the repository, before and after the fix. No code changed.
+- Not run here: Rust tests (no Rust code changed) and the demo stories.
+
+### R13 — minor — an open view is blank after Matches is drawn again
+
+*Where:* [view_slot.ts:48](../../../../crates/roym_web/ui/src/reputation/view_slot.ts#L48), [screen.ts:382](../../../../crates/roym_web/ui/src/matches/screen.ts#L382).
+
+*Problem.* The fix of R9 waits one task and then draws the view only when its place is on the page. The comment says that a redraw puts its content on the page before the next task. That is not true for Matches. `appendPage` builds the card of the first match and then asks the node (`intent.get`) for the next one. The list goes on the page only after the last answer. The check has then already said no, and nothing draws the view later.
+
+*Failure case.* A person has two or more matches for their offerings and opens "What is known about this person" on the first. A new match arrives, or the person goes to another tab and comes back. The view is now empty, but the Hub still counts it as open. The first press on the button shows nothing, because it closes the view. The second press opens it. A temporary test showed this with 2 and 5 matches. With 1 match the view opens again. Before `bb2afca6` it opened again with 1, 2 and 5.
+
+It is minor, because nothing wrong is shown and a second press helps.
+
+*Fix.* In `appendPage`, first read `own` for all items and mark the hidden ones as seen, and then build the cards. No call to the node is then left between a card and the page. This was tried in a copy: the temporary test and the 21 tests of Matches pass. Add a test with two matches that draws the screen twice, with a node that answers after some milliseconds. A node that answers at once does not show the problem. Say in the comment of `nextTask` that a screen must not wait for the node after it has built a view.
+
+*Status:* Open
