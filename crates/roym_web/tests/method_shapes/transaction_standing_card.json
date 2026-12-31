@@ -1,0 +1,6 @@
+{
+  "agreements": "number",
+  "distinct_counterparties": "number",
+  "first_agreement_at_secs": "number",
+  "outstanding": []
+}

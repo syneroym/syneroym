@@ -1,0 +1,10 @@
+{
+  "deals": [
+    {
+      "agreement": "string",
+      "formed_at_secs": "number",
+      "other_did": "string"
+    }
+  ],
+  "more": "boolean"
+}

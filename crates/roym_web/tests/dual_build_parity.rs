@@ -134,6 +134,8 @@ mod scheduling;
 mod search_scripts;
 #[path = "dual_build_parity/shop.rs"]
 mod shop;
+#[path = "dual_build_parity/shown_records.rs"]
+mod shown_records;
 #[path = "dual_build_parity/slow_friend.rs"]
 mod slow_friend;
 #[path = "dual_build_parity/split.rs"]

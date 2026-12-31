@@ -90,6 +90,8 @@ mod shapes_obligation;
 mod shapes_opinions;
 #[path = "method_contract/shapes_scheduling.rs"]
 mod shapes_scheduling;
+#[path = "method_contract/shapes_shown.rs"]
+mod shapes_shown;
 #[path = "method_contract/shapes_transaction.rs"]
 mod shapes_transaction;
 

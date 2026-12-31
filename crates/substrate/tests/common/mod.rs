@@ -43,6 +43,7 @@ pub mod mailbox_world;
 pub mod outbox;
 pub mod passport;
 pub mod roym;
+pub mod roym_contacts;
 pub mod roym_exchange;
 pub mod roym_flow;
 pub mod roym_group;
