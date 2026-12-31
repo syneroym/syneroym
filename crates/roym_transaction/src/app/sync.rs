@@ -495,12 +495,12 @@ pub(crate) async fn file_incoming_card<H: AppHost>(
         });
     }
 
+    let author = m.get("author").and_then(Value::as_str).unwrap_or_default();
     if show_ops::is_shown_card(&card.card_type) {
-        let arrived = accept::Arrived { envelope: &card.envelope, conversation, now };
+        let arrived = accept::Arrived { envelope: &card.envelope, author, conversation, now };
         return accept::file_card(host, row, arrived).await;
     }
     if contact_ops::is_contact_card(&card.card_type) {
-        let author = m.get("author").and_then(Value::as_str).unwrap_or_default();
         let arrived = contact_ops::Arrived { envelope: &card.envelope, author, conversation, now };
         return contact_ops::file_card(host, row, arrived).await;
     }

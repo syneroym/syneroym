@@ -11,6 +11,7 @@ use syneroym_roym_core::{
 
 use super::{
     own_card_data,
+    partner::{self, NOT_THE_SENDER},
     store::{self, SHOWN_DEALS, STANDING_CARDS, ShownDealRow, StandingRow, deal_row_id},
 };
 use crate::app::{
@@ -23,6 +24,8 @@ use crate::app::{
 /// The card that arrived, with what filing it needs to know.
 pub(crate) struct Arrived<'a> {
     pub(crate) envelope: &'a str,
+    /// The chat address that the message came from.
+    pub(crate) author: &'a str,
     pub(crate) conversation: &'a str,
     pub(crate) now: u64,
 }
@@ -45,6 +48,11 @@ pub(crate) async fn file_card<H: AppHost>(
         Err(e) => return refuse_card(host, row, e.code()).await,
     };
     let (signer, record_id) = shown.signed_by();
+    if row.direction == Direction::Incoming
+        && partner::is_another_person(host, &signer, card.author, card.conversation).await?
+    {
+        return refuse_card(host, row, NOT_THE_SENDER).await;
+    }
     row.issuer = Some(signer);
     row.record_id = Some(record_id);
     // The record row is written before the card row, so that a stop in between

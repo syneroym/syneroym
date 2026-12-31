@@ -2,6 +2,7 @@
 //! deals, or a card of numbers about themself.
 
 pub(crate) mod accept;
+mod partner;
 pub mod read;
 pub mod send;
 pub(crate) mod store;

@@ -81,8 +81,9 @@ pub fn check_shown_deal(
     Ok(view)
 }
 
-/// The card names its signer, and the chat it was sent in, so that a card
-/// cannot be passed on as somebody else's.
+/// The card names its signer, and the chat it was sent in, so that a card from
+/// another chat is refused. Whether the signer is the person who sent it in
+/// this chat is for the receiving node to judge.
 fn check_sent_here(
     verified: &VerifiedRecord,
     named: &str,

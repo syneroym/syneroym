@@ -13,7 +13,7 @@ use syneroym_roym_core::{
     transaction::DealRole,
 };
 
-use super::contact_fixture::{ContactFixture, contact_fixture, message};
+use super::contact_fixture::{ContactFixture, address_of, contact_fixture, message};
 use crate::app::{
     self, CARDS, CardRow, get_row, put_row,
     show_ops::store::{
@@ -113,6 +113,69 @@ async fn a_card_that_must_not_be_shown_is_refused_and_keeps_nothing() {
         assert_eq!(card_row(&reader, id).await.reason.as_deref(), Some(code));
     }
     assert_eq!(rows_in(&reader, SHOWN_DEALS).await, 0);
+}
+
+/// Whether the card from `signer` that came from `author` was taken.
+async fn taken(reader: &ContactFixture, id: &str, signer: &Party, author: &str) -> bool {
+    let card = standing_card(signer, 3);
+    let filed = reader.deliver(&message(id, author, &card), DealFixture::now()).await;
+    if filed.refused {
+        assert_eq!(card_row(reader, id).await.reason.as_deref(), Some("signer-not-sender"));
+    }
+    !filed.refused
+}
+
+/// A card that the other side sent in this chat, as this node filed it.
+async fn hold_card(reader: &ContactFixture, card_type: &str, signer: &Party, verified: bool) {
+    let like = standing_card(&Party::new(), 1);
+    reader.deliver(&message("held", "address", &like), DealFixture::now()).await;
+    let mut row = card_row(reader, "held").await;
+    row.card_type = card_type.to_string();
+    row.issuer = Some(signer.did.clone());
+    row.verified = verified;
+    put_row(&reader.fix.host, CARDS, "held", &row).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_card_of_a_contact_who_writes_from_elsewhere_is_refused() {
+    let reader = contact_fixture();
+    let (friend, stranger) = (Party::new(), Party::new());
+    reader.add_contact(&friend);
+
+    assert!(!taken(&reader, "m1", &friend, "address").await);
+    assert!(taken(&reader, "m2", &friend, &address_of(&friend)).await);
+    assert!(taken(&reader, "m3", &stranger, "address").await);
+    assert_eq!(rows_in(&reader, STANDING_CARDS).await, 2);
+}
+
+#[tokio::test]
+async fn a_card_from_the_address_of_a_contact_with_another_signer_is_refused() {
+    let reader = contact_fixture();
+    let friend = Party::new();
+    reader.add_contact(&friend);
+
+    assert!(!taken(&reader, "m1", &Party::new(), &address_of(&friend)).await);
+    assert_eq!(rows_in(&reader, STANDING_CARDS).await, 0);
+}
+
+#[tokio::test]
+async fn a_card_that_another_signer_than_the_enquiry_or_quote_made_is_refused() {
+    for card_type in ["enquiry", "quote"] {
+        let reader = contact_fixture();
+        let partner = Party::new();
+        hold_card(&reader, card_type, &partner, true).await;
+
+        assert!(!taken(&reader, "m1", &Party::new(), "address").await, "{card_type}");
+        assert!(taken(&reader, "m2", &partner, "address").await, "{card_type}");
+    }
+}
+
+#[tokio::test]
+async fn a_card_that_was_not_checked_does_not_say_who_the_partner_is() {
+    let reader = contact_fixture();
+    hold_card(&reader, "quote", &Party::new(), false).await;
+
+    assert!(taken(&reader, "m1", &Party::new(), "address").await);
 }
 
 #[tokio::test]

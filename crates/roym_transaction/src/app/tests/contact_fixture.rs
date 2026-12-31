@@ -44,17 +44,15 @@ pub(crate) fn with_contacts(fix: TestFixture) -> ContactFixture {
         let input: Value = serde_json::from_str(&params).unwrap();
         let did = input["person_did"].as_str().unwrap();
         Ok(match held.lock().unwrap().get(did) {
-            Some(address) => json!({
-                "person_did": did,
-                "display_name": null,
-                "conversation_address": address,
-                "favourite": false,
-                "added_at_secs": 1,
-                "from_profile_record": null,
-            })
-            .to_string(),
+            Some(address) => contact_row(did, address).to_string(),
             None => "null".to_string(),
         })
+    });
+    let held = Arc::clone(&contacts);
+    fix.host.on_call("profile", "contacts.list", move |_| {
+        let rows: Vec<Value> =
+            held.lock().unwrap().iter().map(|(did, address)| contact_row(did, address)).collect();
+        Ok(json!(rows).to_string())
     });
     fix.host.on_call("conversation", "conversation.open", |params| {
         let input: Value = serde_json::from_str(&params).unwrap();
@@ -62,6 +60,17 @@ pub(crate) fn with_contacts(fix: TestFixture) -> ContactFixture {
         Ok(json!({ "conversation_id": format!("conv:{did}"), "peer_address": did }).to_string())
     });
     ContactFixture { fix, contacts }
+}
+
+fn contact_row(did: &str, address: &str) -> Value {
+    json!({
+        "person_did": did,
+        "display_name": null,
+        "conversation_address": address,
+        "favourite": false,
+        "added_at_secs": 1,
+        "from_profile_record": null,
+    })
 }
 
 pub(crate) fn address_of(person: &Party) -> String {
