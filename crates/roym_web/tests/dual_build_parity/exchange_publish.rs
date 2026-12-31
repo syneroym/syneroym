@@ -259,6 +259,15 @@ fn find_time_fits_the_real_sandbox_defaults() {
     );
 }
 
+/// An evidence read that asks friends makes one try, so what is left of the
+/// guest call after it is the time to check the answer.
+#[test]
+fn one_question_that_asks_friends_fits_the_real_sandbox_defaults() {
+    let epoch_ms = AppSandboxRole::default().dispatch_epoch_timeout_secs.saturating_mul(1000);
+    let question_ms = exchange::find_budget_ms(1);
+    assert!(u64::from(question_ms + DISPATCH_HEADROOM_MS) < epoch_ms);
+}
+
 fn signed_want(slug: &str, issued_at: u64, closes_at_secs: u64, boxed: bool) -> (String, String) {
     let intent_id = syneroym_roym_core::intent::derive_intent_id(
         &peer_did(),

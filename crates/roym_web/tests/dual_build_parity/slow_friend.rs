@@ -15,6 +15,7 @@ use tokio::time;
 static HELD_NOW: AtomicUsize = AtomicUsize::new(0);
 static HELD_AT_ONCE: AtomicUsize = AtomicUsize::new(0);
 static HELD_IN_ALL: AtomicUsize = AtomicUsize::new(0);
+static HELD_EVIDENCE: AtomicUsize = AtomicUsize::new(0);
 
 pub(crate) fn address() -> String {
     derive_did_key(&Identity::from_bytes(&[200; 32]).public_key())
@@ -26,6 +27,11 @@ pub(crate) fn held_at_once() -> usize {
 
 pub(crate) fn held_in_all() -> usize {
     HELD_IN_ALL.load(Ordering::SeqCst)
+}
+
+/// How many of the held calls were evidence reads.
+pub(crate) fn held_evidence() -> usize {
+    HELD_EVIDENCE.load(Ordering::SeqCst)
 }
 
 /// Counts one held call for as long as it lives, also when the caller gives
@@ -47,8 +53,11 @@ impl Drop for Held {
     }
 }
 
-pub(crate) async fn hold_the_call() -> Value {
+pub(crate) async fn hold_the_call(params: &Value) -> Value {
     let _held = Held::start();
+    if params.to_string().contains("exchange.evidence") {
+        HELD_EVIDENCE.fetch_add(1, Ordering::SeqCst);
+    }
     time::sleep(Duration::from_secs(30)).await;
     Value::String(json!({ "result": {} }).to_string())
 }

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
+  addFriend,
   closeEverything,
   conversationWith,
   ensureOwnSynOrg,
@@ -13,6 +14,7 @@ import {
   openMessages,
   publishListing,
   rpcCall,
+  searchOnly,
   sendQuote,
   sendRequestFromForm,
   threadMessage,
@@ -87,7 +89,10 @@ test('Roym evidence story: a deal ends, and both write what they think of it', a
   test.setTimeout(900_000);
   const env = readDemoEnv();
   const need = (key: string) => requireEnv(env, key, SCRIPT);
-  const alice = { hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), addr: need('ALICE_ADDR') };
+  const alice = {
+    hub: need('ALICE_HUB_URL'), key: need('ALICE_KEY'), addr: need('ALICE_ADDR'),
+    exchangeDid: need('ALICE_EXCHANGE_DID'),
+  };
   const bob = {
     hub: need('BOB_HUB_URL'), key: need('BOB_KEY'), did: need('BOB_DID'), addr: need('BOB_ADDR'),
     exchangeDid: need('BOB_EXCHANGE_DID'), shopAddr: need('BOB_SHOP_ADDR'),
@@ -246,7 +251,34 @@ test('Roym evidence story: a deal ends, and both write what they think of it', a
       await expect(view.locator('.view-column-contacts .ask-panel')).toBeVisible();
       await expect(view.locator('.view-warning-nobody')).toHaveCount(0);
       await view.locator('.view-open').click();
+    });
 
+    await step(page, "Alice's screen: the same record, through her own exchange", async () => {
+      // She runs an exchange now, names Bob's as its friend, and searches only her own.
+      await ensureOwnSynOrg(page, alice.exchangeDid, category, 'en');
+      await addFriend(page, bob.exchangeDid, "Bob's exchange");
+      await searchOnly(page, alice.exchangeDid);
+      const contactName = `Bob the teacher (${runTag})`;
+      const added = await rpcCall(page, 'contacts.upsert', {
+        person_did: bob.did, display_name: contactName, conversation_address: bob.addr,
+      });
+      expect(added.result).toBeTruthy();
+      await page.getByRole('button', { name: hubMessage('en', 'tab-contacts'), exact: true }).click();
+      const contact = page.locator('.contacts-screen .contact-item', { hasText: contactName });
+      await contact.locator('.contacts-profile-button').click();
+      const view = contact.locator('.view-part');
+      await view.locator('.view-open').click();
+      const friend = view.locator(`.view-friend[data-source="${bob.exchangeDid}"]`);
+      await expect(friend.locator('.evidence-record')).toContainText(answerText, {
+        timeout: DELIVERY_WAIT_MS,
+      });
+      await expect(view.locator('.view-warning-nobody')).toHaveCount(0);
+    });
+
+    await step(page, "Alice's screen: take her record back", async () => {
+      await openMessages(page);
+      await openConversation(page, bob.addr);
+      const panel = await openAgreementPanel(page, quoteRecordId, DELIVERY_WAIT_MS);
       await panel.locator('.outcome-withdraw').click();
       const form = panel.locator('.outcome-withdraw-form');
       await form.locator('.outcome-withdraw-label').selectOption('settled-otherwise');

@@ -67,18 +67,44 @@ async fn scenario_342_a_search_passed_on_to_a_friend_matches_the_native_and_wasm
 /// it may. A caller then tries again.
 const ALL_INSTANCES_BUSY: &str = "concurrent limit";
 
-/// Searches as one caller, again and again, until the time is over.
-async fn search_until(engine: Arc<AppSandboxEngine>, caller_did: String, end: Instant) {
-    let search = env("exchange.search", json!({ "query": {}, "hops": 1 })).to_string();
+/// How long a burst lasts: at least the first time, and longer only until a
+/// call of each kind was passed on, but never past the second time.
+#[derive(Clone, Copy)]
+struct Burst {
+    shortest: Instant,
+    longest: Instant,
+}
+
+impl Burst {
+    fn starting_now() -> Self {
+        let now = Instant::now();
+        Self { shortest: now + Duration::from_secs(5), longest: now + Duration::from_secs(20) }
+    }
+
+    fn goes_on(self) -> bool {
+        let now = Instant::now();
+        let evidence = slow_friend::held_evidence();
+        let both = evidence > 0 && slow_friend::held_in_all() > evidence;
+        now < self.longest && (now < self.shortest || !both)
+    }
+}
+
+/// Makes one call as one caller, again and again, until the burst is over.
+async fn call_in_a_burst(
+    engine: Arc<AppSandboxEngine>,
+    caller_did: String,
+    call: Value,
+    burst: Burst,
+) {
     let request = JsonRpcRequest {
         jsonrpc: "2.0".to_string(),
         method: "invoke".to_string(),
-        params: json!([search]),
+        params: json!([call.to_string()]),
         id: None,
         idempotency_key: None,
     };
     let exchange = did_for_service("exchange");
-    while Instant::now() < end {
+    while burst.goes_on() {
         let answer = engine
             .execute_wasm_json_from_wire(
                 &exchange,
@@ -88,7 +114,7 @@ async fn search_until(engine: Arc<AppSandboxEngine>, caller_did: String, end: In
             )
             .await;
         if let Err(error) = answer {
-            assert!(error.to_string().contains(ALL_INSTANCES_BUSY), "a search failed: {error}");
+            assert!(error.to_string().contains(ALL_INSTANCES_BUSY), "a call failed: {error}");
         }
         time::sleep(Duration::from_millis(50)).await;
     }
@@ -108,7 +134,7 @@ async fn drive_when_free(h: &Harness) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_burst_of_searches_waits_for_a_slow_friend_in_at_most_two_batches() {
+async fn a_burst_of_searches_and_reads_waits_for_a_slow_friend_in_at_most_two_batches() {
     let h = harness().await;
     let authority = FixtureAuthority::new("forward-burst");
     let now = clock::now_secs();
@@ -119,11 +145,14 @@ async fn a_burst_of_searches_waits_for_a_slow_friend_in_at_most_two_batches() {
     let (w, _) = both_rpc(&h, "exchange.set-settings", settings).await;
     assert!(w["result"].is_object(), "set-settings: {w}");
 
-    let end = Instant::now() + Duration::from_secs(5);
+    let search = env("exchange.search", json!({ "query": {}, "hops": 1 }));
+    let read = env("exchange.evidence", json!({ "subject_did": member, "hops": 1 }));
+    let burst = Burst::starting_now();
     let mut callers = JoinSet::new();
     for i in 0..20 {
         let caller = format!("did:key:zBurstCaller{i}");
-        callers.spawn(search_until(h.wasm.engine.clone(), caller, end));
+        let call = if i % 2 == 0 { &search } else { &read };
+        callers.spawn(call_in_a_burst(h.wasm.engine.clone(), caller, call.clone(), burst));
     }
     time::sleep(Duration::from_millis(2_500)).await;
     let drive = drive_when_free(&h).await;
@@ -134,7 +163,9 @@ async fn a_burst_of_searches_waits_for_a_slow_friend_in_at_most_two_batches() {
     assert!(drive["result"].is_object(), "exchange.drive: {drive}");
     let rows = service_row_count(&h, true, "exchange", "status_cache").await;
     assert_eq!(rows, 1, "the drive read its remote authority");
-    assert!(slow_friend::held_in_all() >= 2, "searches were passed on");
+    let evidence = slow_friend::held_evidence();
+    assert!(evidence > 0, "an evidence read was passed on");
+    assert!(slow_friend::held_in_all() > evidence, "a search was passed on");
     let most = slow_friend::held_at_once();
     assert!(most <= 2, "{most} batches waited at once");
 }

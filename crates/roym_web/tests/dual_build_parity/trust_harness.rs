@@ -621,7 +621,7 @@ async fn slow_or_oversized_response(target: &str, params: &Value) -> Option<Valu
 /// hostile forgers first, the `hNewer` source, then the trust sources.
 pub(crate) async fn canned_source_response(target: &str, params: &Value) -> Option<Value> {
     if target == slow_friend::address() {
-        return Some(slow_friend::hold_the_call().await);
+        return Some(slow_friend::hold_the_call(params).await);
     }
     if let Some(answer) = canned_friend::answer(target) {
         return Some(answer);

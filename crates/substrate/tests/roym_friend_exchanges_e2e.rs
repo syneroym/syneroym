@@ -5,8 +5,9 @@
     clippy::panic,
     dead_code
 )]
-//! Two friend exchanges on two real substrate nodes: a search passed on to a
-//! friend, and a want passed on, matched there and notified here.
+//! Two friend exchanges on two real substrate nodes: a search and an evidence
+//! read passed on to a friend, and a want passed on, matched there and notified
+//! here.
 //!
 //! Skips when the Roym wasm artifacts are absent (`mise run build:roym`).
 
@@ -15,6 +16,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rustls::crypto::aws_lc_rs;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use syneroym_roym_core::{
+    deal::CommitmentKind,
+    testing::deal::{DealFixture, EvidenceOptions, Party},
+    transaction::DealRole,
+};
 use tokio::time::sleep;
 
 mod common;
@@ -23,6 +29,7 @@ use common::{
     roym::{RoymNode as Node, boot_node, roym_artifacts_present, wait_until},
     roym_exchange::establish_synorg,
     roym_match::{inbox_items, publish_offering_locally, publish_want_to},
+    roym_reputation::from_elsewhere,
 };
 
 const CATEGORIES: &[&str] = &["groceries"];
@@ -76,6 +83,21 @@ async fn friends() -> (Node, Node) {
     )
     .await;
     (home, far)
+}
+
+/// Publishes a record about `subject` at the exchange of `node`, as a customer
+/// from elsewhere does. The exchange then takes every publisher.
+async fn publish_about(node: &Node, subject: &Party) {
+    let mut settings = node.rpc_ok("exchange.settings", json!({})).await;
+    settings["policy"] = json!({ "mode": "open" });
+    node.rpc_ok("exchange.set-settings", settings).await;
+    let owed = [(DealRole::QuoteAuthor, CommitmentKind::Fulfilment)];
+    let home = &node.dids["exchange"];
+    let deal = DealFixture::between(subject.clone(), Party::new(), home, &owed, 1);
+    from_elsewhere(node, "exchange.publish", &subject.offering("repairs")).await;
+    let evidence = deal.evidence(DealRole::Counterparty, EvidenceOptions::default());
+    let taken = from_elsewhere(node, "exchange.publish-evidence", &evidence).await;
+    assert!(taken["receipt"].is_string(), "{taken}");
 }
 
 fn artifacts_missing() -> bool {
@@ -135,6 +157,42 @@ async fn a_search_reaches_a_friend_and_still_answers_when_it_is_off() {
     let found = find(&home).await;
     assert_eq!(hit_ids(&found), vec![near.as_str()], "{found}");
     assert_ne!(friend_part(&found, &far_exchange)["outcome"], "ok", "{found}");
+
+    far.teardown().await;
+    home.teardown().await;
+}
+
+#[tokio::test]
+async fn a_record_at_a_friend_reaches_the_reader_with_its_source() {
+    let _guard = common::serial_guard().await;
+    let _ = aws_lc_rs::default_provider().install_default();
+    if artifacts_missing() {
+        return;
+    }
+    let (home, mut far) = friends().await;
+    let subject = Party::new();
+    publish_about(&home, &subject).await;
+    publish_about(&far, &subject).await;
+    let read = json!({
+        "exchange": home.dids["exchange"],
+        "subject_did": subject.did,
+        "hops": 1,
+    });
+
+    let got = home.rpc_ok("exchange.read-evidence", read.clone()).await;
+    assert_eq!(got["records"][0]["state"], "checked", "{got}");
+    let part = &got["parts"][0];
+    assert_eq!(part["source"], far.dids["exchange"], "{got}");
+    assert_eq!(part["outcome"], "ok", "{got}");
+    assert_eq!(part["records"][0]["state"], "checked", "{got}");
+    assert_eq!(part["totals"]["records"], 1, "{got}");
+
+    far.stop(None).await;
+    // One question is passed on in each time step of two seconds.
+    sleep(Duration::from_secs(2)).await;
+    let got = home.rpc_ok("exchange.read-evidence", read).await;
+    assert_eq!(got["records"][0]["state"], "checked", "{got}");
+    assert_ne!(got["parts"][0]["outcome"], "ok", "{got}");
 
     far.teardown().await;
     home.teardown().await;

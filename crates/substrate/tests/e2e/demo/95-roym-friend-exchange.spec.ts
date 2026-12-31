@@ -1,42 +1,19 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readDemoEnv } from '../demo-nodes';
 import {
+  addFriend,
   ensureOwnSynOrg,
   hubMessage,
   loginWithDelegatedKey,
   pickCategory,
   publishExistingListing,
-  rpcCall,
+  searchOnly,
 } from '../hub-helpers';
 import { DELIVERY_WAIT_MS, newSession, requireEnv, step } from './steps';
 
 const SCRIPT = '20-roym-setup.sh';
 
 test.describe.configure({ mode: 'serial' });
-
-/** Name one friend exchange in the SynOrg settings and save them. */
-async function addFriend(page: Page, address: string, label: string) {
-  await page.getByRole('button', { name: hubMessage('en', 'tab-synorg'), exact: true }).click();
-  const friends = page.locator('.exchange-friends');
-  await expect(friends).toBeVisible({ timeout: 15_000 });
-  await friends.getByPlaceholder(hubMessage('en', 'synorg-friends-add-address')).fill(address);
-  await friends.getByPlaceholder(hubMessage('en', 'synorg-friends-add-label')).fill(label);
-  await friends.locator('.add-friend').click();
-  await expect(friends.locator(`.friend-row[data-address="${address}"]`)).toHaveCount(1);
-  await page.locator('.save-exchange-settings').click();
-  await expect(page.locator('.exchange-save-status')).toHaveText(hubMessage('en', 'common-saved'), {
-    timeout: 15_000,
-  });
-}
-
-/** Leave `exchangeDid` as the only exchange this person searches. */
-async function searchOnly(page: Page, exchangeDid: string) {
-  const listed = await rpcCall(page, 'exchange.sources', {});
-  for (const source of (listed.result?.sources ?? []) as Array<{ did: string }>) {
-    await rpcCall(page, 'exchange.remove-source', { did: source.did });
-  }
-  await rpcCall(page, 'exchange.add-source', { did: exchangeDid, label: 'My exchange' });
-}
 
 /**
  * List a kurta on Bob's exchange. The location box is ticked, because a want
