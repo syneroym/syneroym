@@ -1,5 +1,6 @@
 //! What a person can show, and what goes on the wire when they do.
 
+use serde::de::DeserializeOwned;
 use syneroym_roym_core::{
     record::{Envelope, RECORD_SHOWN_DEAL, RECORD_STANDING_CARD},
     reputation::show::{ShownDealPayload, StandingCardPayload},
@@ -13,7 +14,7 @@ use super::{
 };
 use crate::app::show_ops::send::ShowItem;
 
-fn payload_of<T: serde::de::DeserializeOwned>(shower: &Shower) -> (String, T) {
+fn payload_of<T: DeserializeOwned>(shower: &Shower) -> (String, T) {
     let card = shower.card();
     let envelope = Envelope::from_json(&card.envelope).unwrap();
     (card.card_type, serde_json::from_value(envelope.payload).unwrap())

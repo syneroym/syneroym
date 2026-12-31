@@ -23,6 +23,7 @@ use syneroym_roym_core::{
     },
 };
 
+pub(crate) use self::store::ensure_collections;
 use crate::app::{outcome_ops::collect, refusal::refusal};
 
 /// Whether `card_type` is a card by which a person shows their own record.

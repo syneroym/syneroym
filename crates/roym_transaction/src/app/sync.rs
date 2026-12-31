@@ -33,8 +33,11 @@ use self::cards::{file_enquiry_card, file_quote_card};
 use super::{
     AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, as_listed_ops,
     cards as app_cards, contact_ops, decide, disclosures, eep_issue, eep_return,
-    ensure_collections, eventlog_ops, get_row, hooks::ExtensionHooks, progress_ops, put_row,
-    show_ops, want_bids,
+    ensure_collections, eventlog_ops, get_row,
+    hooks::ExtensionHooks,
+    progress_ops, put_row,
+    show_ops::{self, accept},
+    want_bids,
 };
 
 #[derive(Debug, Deserialize)]
@@ -493,8 +496,8 @@ pub(crate) async fn file_incoming_card<H: AppHost>(
     }
 
     if show_ops::is_shown_card(&card.card_type) {
-        let arrived = show_ops::accept::Arrived { envelope: &card.envelope, conversation, now };
-        return show_ops::accept::file_card(host, row, arrived).await;
+        let arrived = accept::Arrived { envelope: &card.envelope, conversation, now };
+        return accept::file_card(host, row, arrived).await;
     }
     if contact_ops::is_contact_card(&card.card_type) {
         let author = m.get("author").and_then(Value::as_str).unwrap_or_default();

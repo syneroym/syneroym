@@ -449,7 +449,7 @@ pub(crate) async fn ensure_collections<H: AppHost>(host: &H) -> Result<(), Strin
     ensure_coll(host, CARD_CLAIMS, &[]).await?;
     ensure_coll(host, OUTCOMES, &[idx("state", IndexType::String)]).await?;
     store::ensure_collections(host).await?;
-    show_ops::store::ensure_collections(host).await
+    show_ops::ensure_collections(host).await
 }
 
 pub(crate) async fn put_row<H: AppHost, T: Serialize>(

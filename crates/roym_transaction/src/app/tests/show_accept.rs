@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use syneroym_roym_core::{
     deal::{CommitmentKind, transition::CommitmentState},
+    paging,
     presentation::{PRESENTATION_VERSION, Presentation},
     record::{RECORD_SHOWN_DEAL, RECORD_STANDING_CARD},
     reputation::show::{
@@ -14,7 +15,7 @@ use syneroym_roym_core::{
 
 use super::contact_fixture::{ContactFixture, contact_fixture, message};
 use crate::app::{
-    CARDS, CardRow, get_row, put_row,
+    self, CARDS, CardRow, get_row, put_row,
     show_ops::store::{
         MAX_DEALS_PER_SIGNER, MAX_SHOWN_DEALS, MAX_STANDING_CARDS, SHOWN_DEALS, STANDING_CARDS,
         ShownDealRow, StandingRow, deal_row_id,
@@ -75,7 +76,7 @@ async fn card_row(reader: &ContactFixture, id: &str) -> CardRow {
 }
 
 async fn rows_in(reader: &ContactFixture, collection: &str) -> usize {
-    syneroym_roym_core::paging::count(&reader.fix.host, collection, None).await.unwrap()
+    paging::count(&reader.fix.host, collection, None).await.unwrap()
 }
 
 #[tokio::test]
@@ -144,7 +145,7 @@ async fn a_stop_between_the_two_rows_is_repaired_by_the_next_sync() {
     let card = shown_card(&subject, &deal, CONVERSATION);
     deliver(&reader, "m1", &card, DealFixture::now()).await;
     let kept = deal_row(&reader, &subject, &deal.agreement).await.unwrap();
-    crate::app::delete_row(&reader.fix.host, CARDS, "m1").await.unwrap();
+    app::delete_row(&reader.fix.host, CARDS, "m1").await.unwrap();
 
     deliver(&reader, "m1", &card, DealFixture::now() + 5).await;
 
@@ -208,13 +209,9 @@ async fn a_full_store_still_takes_the_deal_of_a_new_person() {
     let card = shown_card(&subject, &deal, CONVERSATION);
     deliver(&reader, "m0", &card, DealFixture::now()).await;
     let like = deal_row(&reader, &subject, &deal.agreement).await.unwrap();
-    crate::app::delete_row(
-        &reader.fix.host,
-        SHOWN_DEALS,
-        &deal_row_id(&subject.did, &deal.agreement),
-    )
-    .await
-    .unwrap();
+    app::delete_row(&reader.fix.host, SHOWN_DEALS, &deal_row_id(&subject.did, &deal.agreement))
+        .await
+        .unwrap();
     // 40 people with 50 deals each, and the first of them holds the oldest.
     for number in 0..MAX_SHOWN_DEALS {
         hold_deal_row(&reader, &like, &format!("did:key:z{:02}", number / 50), number).await;

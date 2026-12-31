@@ -13,6 +13,7 @@ use syneroym_roym_core::{
 
 use super::{
     contact_fixture::{ContactFixture, contact_fixture, message},
+    contact_send_fixture,
     show_fixture::Shower,
 };
 use crate::app::{
@@ -109,7 +110,7 @@ async fn the_deals_that_can_be_shown_come_in_small_pages() {
     let exchange = Party::new().did;
     let other = Party::new();
     let deal = DealFixture::between(shower.owner.clone(), other, &exchange, &owed, 1);
-    super::contact_send_fixture::hold_deal(&shower.fix.host, &deal, "rec_0000").await;
+    contact_send_fixture::hold_deal(&shower.fix.host, &deal, "rec_0000").await;
     shower.copy_deal("rec_0000", 199).await;
     shower.drop_other_half_of("rec_0007").await;
 

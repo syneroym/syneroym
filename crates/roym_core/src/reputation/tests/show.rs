@@ -17,6 +17,7 @@ use crate::{
             StandingTotal,
         },
     },
+    statement::MAX_SAFE_INTEGER,
     testing::deal::{CONVERSATION, DealFixture, Party},
     transaction::DealRole::QuoteAuthor,
 };
@@ -169,7 +170,7 @@ fn the_totals_of_a_standing_card_have_one_form() {
         vec![total("INR", 1), total("INR", 2)],
         vec![total("INR", 1), total("EUR", 2)],
         vec![total("INR", -1)],
-        vec![total("INR", crate::statement::MAX_SAFE_INTEGER + 1)],
+        vec![total("INR", MAX_SAFE_INTEGER + 1)],
         vec![total("rupees", 1)],
     ];
     for (index, outstanding) in wrong.into_iter().enumerate() {
