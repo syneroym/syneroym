@@ -817,7 +817,7 @@ A temporary test with three places showed both. The first press on the second pl
 
 *Fix.* Before each exchange, and before `askGroup`, stop when the column has left the page. A view that a redraw made reads the rest by itself. Add a test.
 
-*Status:* Open. Fixed in part (432c0a78): a view that the person closes asks no further exchange. Round 3 found one case that is left. See [the note of round 3](#r9-the-case-that-is-left).
+*Status:* Fixed (432c0a78, bb2afca6). A view is drawn only in a column that is on the page. The Hub waits one task before it looks, because a redraw adds its content a moment after it builds it. Proof: without the check, the test where the person leaves fails; without the wait, the test with a redraw fails.
 
 ### R10 — minor — the form "Show my record" does not say clearly which deal is shown, and handles a failed read badly
 
@@ -898,7 +898,7 @@ It is minor, because the card and the view name the signer and warn.
 
 *Fix.* Let the Hub compare when it draws. The thread already has all cards. When a checked enquiry or quote from the other side has another signer, put a clear line in the place of "cannot check": another person signed this card than the one who sent the enquiry or quote. Say it on the card and in the view. No change on the node is needed. Add a test with the card before the quote, and add the order to the known limit.
 
-*Status:* Open
+*Status:* Fixed (e1660ff5, 55518966). The card and the view warn when a checked enquiry or quote from the other side has another signer. The order is in the known limit. Proof: with no comparison 2 tests fail, with no line in the view 2 fail, and counting an outgoing or an unchecked quote fails 1 test each.
 
 ### R12 — minor — each shown card reads the whole contact list on each redraw
 
@@ -910,4 +910,8 @@ It is minor, because the card and the view name the signer and warn.
 
 *Fix.* Share one read for all cards that are drawn together. For example, `namesByDid` keeps the running promise and drops it when it ends. A later draw then reads again, so a new name still shows. Add a test that counts the calls.
 
-*Status:* Open
+*Status:* Fixed (c88ec781). Cards that are drawn together share one read. Proof: with a read for each card 1 test fails, and with the read kept for good 1 test fails.
+
+### After the fixes of round 3
+
+The fix session is Claude Sonnet 5.6. It did not review its own fixes. **0 open.** No Rust code changed. Run on the fixed branch: 1674 Hub tests in 147 files, the Hub build, demo stories 20, 96 and 97 once, and the checks for file lengths, duplication and change docs. The full `mise run verify` was not run.
