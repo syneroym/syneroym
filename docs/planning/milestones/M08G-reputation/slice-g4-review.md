@@ -451,3 +451,15 @@ No change from round 1.
 
 - **T9 and the file size.** `contract.rs` in `method_contract` has 775 of 800 lines. Put the new shapes in another file.
 - **The count in the third column.** `RP-27` counts distinct counterparties for each source. D-G4-6 names the number only for "What they show". Say what the third column counts, over which loaded pages.
+
+## Owner answers — 2026-12-31
+
+The plan fix applies these. P9 stays open until the plan has the change.
+
+- **Q1, one or two PRs.** The owner's rule: two PRs only if one PR would risk code that drifts from the plan, or less robust code. Reverting part 2 alone is not a requirement. Reviewer: that risk comes from one long build session and one late review, and one branch can handle both. So: **one PR**, with three conditions.
+  1. Part 2 is built in a new session.
+  2. Part 1 gets a code review and its fixes on the branch, before part 2 starts.
+  3. S13 keeps its own commits, with no new behaviour. Every test of search passes unchanged.
+
+  A draft PR after part 1 gives a full CI run for part 1. The plan fix changes Q1, the two "Pull request" headings of section 6, S12, section 7.2 and exit criterion 10. [task.md](task.md) says "L, two PRs" for G4, so it changes too.
+- **P9.** The owner agrees with option (a): a friend's part is passed on as it came. The plan fix writes the difference from `EM-15` in the EM doc and from `RP-40` in the RP doc, and adds both rows to section 2.3.
