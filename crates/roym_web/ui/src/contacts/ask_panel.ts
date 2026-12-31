@@ -5,12 +5,24 @@ import { text } from "../dom";
 import { onFeed } from "../events";
 import { shortAddress } from "../groups/words";
 import { formatLocale, t } from "../i18n/i18n";
+import type { ReadState } from "../reputation/reader_labels";
+import type { PresentationView } from "../reputation/types";
 import { sortByName } from "../names";
 import { call } from "../rpc";
 import { answerCard } from "./answer_card";
 import { bringsCard, markOpenWork } from "./open_work";
 import { contactErrText } from "./refusals";
 import type { AskedQuestion, ContactAnswers, ContactRow } from "./types";
+
+/// What the panel has read of the answers, for a view that says more about them.
+export interface ContactsShown {
+  state: ReadState;
+  /// The answers that arrived and can be shown.
+  answers: number;
+  /// Whether an answer arrived that cannot be shown.
+  unreadable: boolean;
+  views: PresentationView[];
+}
 
 /// The most contacts that the node lets a person ask about one person.
 const MAX_ASKED = 20;
@@ -41,6 +53,7 @@ interface Panel {
   results: HTMLElement;
   failure: HTMLElement;
   reads: number;
+  onRead?: (shown: ContactsShown) => void;
 }
 
 const nameOf = (panel: Panel, did: string) => panel.names.get(did) ?? shortAddress(did);
@@ -103,10 +116,18 @@ function contactGroup(panel: Panel, question: AskedQuestion): HTMLElement {
     group.appendChild(text("p", contactErrText(read), "error-text"));
     return group;
   }
-  for (const answer of read.answers) {
-    const key = `contact:${question.question_id}:${answer.part}`;
-    const card = { content: answer.content, contactDid: question.contact_did, name, key };
-    group.appendChild(answerCard(card));
+  const cardsOf = (kind: "deal" | "opinion") =>
+    read.answers
+      .filter((answer) => answer.content.kind === kind)
+      .map((answer) => {
+        const key = `contact:${question.question_id}:${answer.part}`;
+        return answerCard({ content: answer.content, contactDid: question.contact_did, name, key });
+      });
+  group.append(...cardsOf("deal"));
+  const opinions = cardsOf("opinion");
+  if (opinions.length > 0) {
+    const heading = text("h5", t("contact-answer-opinions-heading"), "contact-answer-subheading");
+    group.append(heading, ...opinions);
   }
   if (isLost(panel, question)) {
     group.appendChild(text("p", t("contact-answer-lost", { name }), "contact-answer-lost"));
@@ -136,6 +157,15 @@ function drawResults(panel: Panel): void {
   );
 }
 
+function report(panel: Panel, state: ReadState): void {
+  const reads = [...panel.answers.values()];
+  const answers = reads.flatMap((read) => (read instanceof Error ? [] : read.answers));
+  const unreadable =
+    reads.some((read) => read instanceof Error) || panel.asked.some((q) => isLost(panel, q));
+  const views = answers.map((answer) => answer.content.view);
+  panel.onRead?.({ state, answers: answers.length, unreadable, views });
+}
+
 async function readAnswers(question: AskedQuestion): Promise<[string, ContactAnswers | Error]> {
   const { question_id } = question;
   try {
@@ -160,9 +190,11 @@ async function refresh(panel: Panel): Promise<void> {
     panel.asked = out.questions;
     panel.answers = new Map(read);
     panel.failure.textContent = "";
+    report(panel, "read");
   } catch (err) {
     if (mine !== panel.reads) return;
     panel.failure.textContent = contactErrText(err);
+    report(panel, "failed");
   }
   drawRows(panel);
   drawResults(panel);
@@ -260,8 +292,13 @@ function follow(panel: Panel): void {
   });
 }
 
-export function renderAskPanel(host: HTMLElement, subject: string): void {
+export function renderAskPanel(
+  host: HTMLElement,
+  subject: string,
+  onRead?: (shown: ContactsShown) => void,
+): void {
   const panel = newPanel(subject);
+  panel.onRead = onRead;
   const list = document.createElement("div");
   list.appendChild(text("p", t("contact-ask-reading")));
   panel.send.onclick = () => void ask(panel);
@@ -280,5 +317,6 @@ export function renderAskPanel(host: HTMLElement, subject: string): void {
     .catch((err: unknown) => {
       list.replaceChildren();
       panel.failure.textContent = contactErrText(err);
+      report(panel, "failed");
     });
 }

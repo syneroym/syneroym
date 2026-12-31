@@ -324,3 +324,30 @@ contact-standing-off = Your Safety settings say not to answer such questions. No
 contact-standing-expired = The time to answer this question has ended.
 contact-standing-not-a-contact = The sender was not in your contacts. Nothing is sent.
 contact-standing-too-many = This contact asked too many questions. Nothing is sent.
+view-shown-heading = What they show
+view-shown-stated = Stated by the participant
+view-shown-on = Shown on { $date }
+view-total-note = The total of promises is stated by the issuer and not checked.
+view-shown-chosen = Chosen by the participant
+view-shown-deal-made = Deal made on { $date }
+view-shown-commitment =
+    { $n }. { $kind }, from { $who ->
+        [subject] this person
+       *[other] the other person
+    }
+view-shown-others = Different people in these deals: { $count }
+view-shown-nothing = They showed nothing that is still here.
+view-contacts-heading = Your contacts
+view-published-heading = Published at exchanges
+view-published-at = Published at { $name }
+view-lookup-note = Each exchange read here can see that you looked up this person.
+view-no-exchange = You have no exchange to read from.
+view-publishers = Different people with a checked record or opinion here: { $count }
+view-closed-group = The exchange's list says that { $inside } of { $counted } reviewers mostly trade with each other.
+view-closed-group-failed = It could not be checked whether the reviewers mostly trade with each other.
+view-warn-nobody = Nobody whom you trust stands behind the records read here. Be careful.
+view-warn-incomplete = What was read here could not be checked completely.
+view-warn-many-in-day = More than 5 of the deals here were made with the same person on one day.
+view-opinions-heading = Opinions
+view-already-shown = This is already shown above.
+contact-answer-opinions-heading = Opinions

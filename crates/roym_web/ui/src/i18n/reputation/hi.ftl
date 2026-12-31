@@ -322,3 +322,30 @@ contact-standing-off = आपकी सुरक्षा सेटिंग क
 contact-standing-expired = इस सवाल का जवाब देने का समय खत्म हो गया है।
 contact-standing-not-a-contact = भेजने वाला आपके संपर्कों में नहीं था। कुछ नहीं भेजा जाता।
 contact-standing-too-many = इस संपर्क ने बहुत सारे सवाल पूछे। कुछ नहीं भेजा जाता।
+view-shown-heading = वे क्या दिखाते हैं
+view-shown-stated = भाग लेने वाले का अपना कथन
+view-shown-on = { $date } को दिखाया गया
+view-total-note = वादों का कुल जोड़ जारी करने वाले का कथन है और जाँचा नहीं गया है।
+view-shown-chosen = भाग लेने वाले ने चुने
+view-shown-deal-made = सौदा { $date } को बना
+view-shown-commitment =
+    { $n }. { $kind }, देने वाला: { $who ->
+        [subject] यह व्यक्ति
+       *[other] दूसरा व्यक्ति
+    }
+view-shown-others = इन सौदों में अलग-अलग लोग: { $count }
+view-shown-nothing = उनका दिखाया हुआ यहाँ अब कुछ नहीं है।
+view-contacts-heading = आपके संपर्क
+view-published-heading = एक्सचेंजों पर प्रकाशित
+view-published-at = { $name } पर प्रकाशित
+view-lookup-note = यहाँ पढ़ा गया हर एक्सचेंज देख सकता है कि आपने इस व्यक्ति के बारे में खोजा।
+view-no-exchange = पढ़ने के लिए आपके पास कोई एक्सचेंज नहीं है।
+view-publishers = यहाँ जाँचे हुए रिकॉर्ड या राय वाले अलग-अलग लोग: { $count }
+view-closed-group = एक्सचेंज की सूची कहती है कि { $counted } में से { $inside } राय देने वाले ज़्यादातर आपस में ही लेन-देन करते हैं।
+view-closed-group-failed = यह जाँचा नहीं जा सका कि राय देने वाले ज़्यादातर आपस में ही लेन-देन करते हैं या नहीं।
+view-warn-nobody = यहाँ पढ़े गए रिकॉर्ड के पीछे कोई ऐसा नहीं है जिस पर आप भरोसा करते हैं। सावधान रहें।
+view-warn-incomplete = यहाँ पढ़ी गई चीज़ों की पूरी जाँच नहीं हो सकी।
+view-warn-many-in-day = यहाँ के 5 से ज़्यादा सौदे एक ही दिन में एक ही व्यक्ति के साथ बने।
+view-opinions-heading = राय
+view-already-shown = यह ऊपर पहले से दिखाया गया है।
+contact-answer-opinions-heading = राय

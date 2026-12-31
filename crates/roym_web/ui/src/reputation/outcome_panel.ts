@@ -444,12 +444,12 @@ function listSection(state: DealState, loaded: Loaded, home: string): HTMLElemen
       state.list.open = false;
       renderList(host, state.list);
     } else {
-      state.list.host = host;
+      renderList(host, state.list);
       openList(state.list);
     }
   });
   if (state.list?.open) {
-    state.list.host = host;
+    renderList(host, state.list);
     openList(state.list);
   }
   return [open, host];
