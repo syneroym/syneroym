@@ -951,12 +951,14 @@ three columns, and opinions stand below them:
 - **Your contacts:** what the reader's contacts showed, and the button to ask
   them.
 - **Published:** one part for each exchange that the reader uses, at most four.
-  The view says that each exchange can see that the reader looked up this person.
-  Each of them also asks its friend exchanges. Under its records stands one box
-  for each friend, "Through its friend", with the friend's own count, records and
-  opinions. The box says that they were not checked for a closed group. A friend
-  that did not answer has no count. When something of a friend was cut, not
-  checked or did not arrive, **Read there** reads that friend directly.
+  The view says that each exchange can see that the reader looked up this person,
+  and that their friend exchanges can see that somebody did. Each of them also
+  asks its friend exchanges. Under its records stands one box for each friend,
+  "Through its friend", with the friend's own count, records and opinions. The
+  box says that they were not checked for a closed group. A friend that did not
+  answer has no count. When something of a friend was cut, not checked or did
+  not arrive, **Read there** reads that friend directly, and that friend then
+  learns who is asking.
 
 No number covers more than one source. Above the columns the view can warn: that
 nobody whom the reader trusts stands behind what was read, and that many deals
