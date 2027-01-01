@@ -959,7 +959,7 @@ flowchart TD
     subgraph MATCH["Query"]
         Q[Searcher match expression] --> RESOLVE[Resolve routing descriptor]
         RESOLVE --> L1
-        L1 --> RANK[Rank: keyword + geo + reputation + ad-boost + recency]
+        L1 --> RANK[Rank: keyword + geo + ad-boost + recency]
         RANK --> VERIFY[Client verifies signature/expiry]
         VERIFY --> RESP[Response]
     end
@@ -969,7 +969,16 @@ flowchart TD
 
 **Placement:** a protocol-defined Routing Schema (spatial cell, category, ...) plus rendezvous hashing maps each Publication deterministically onto leaf index shards. Listing owners compute their own placement, so no coordinator is needed.
 
-**Ranking:** transparent weighted formula (keyword relevance, geo proximity, reputation, ad-boost, recency). The weights are published open source. The ad-boost has a cap, and row 15 of the [Resolved Architecture TBD Items](#resolved-architecture-tbd-items) gives its value. There is no auction at first (row 17). The reputation signal depends on the reputation design, which is not frozen: see [Trust & Reputation](#trust--reputation). This formula orders the answer to one query. Suggesting items with no query is a separate design: see [Recommendation Algorithm](#recommendation-algorithm).
+**Ranking:** transparent weighted formula (keyword relevance, geo proximity, ad-boost, recency). The weights are published open source. The ad-boost has a cap, and row 15 of the [Resolved Architecture TBD Items](#resolved-architecture-tbd-items) gives its value. There is no auction at first (row 17). This formula orders the answer to one query. Suggesting items with no query is a separate design: see [Recommendation Algorithm](#recommendation-algorithm).
+
+**Reputation in ranking:** reputation is not a signal in this formula. We can evaluate it later, but ranking by reputation has downsides:
+
+- **Starvation.** A new listing owner has no deals, so search shows them low. Then they get few or no deals, and they cannot build a reputation.
+- **Concentration.** Listing owners at the top get more deals, so more reputation, so they stay at the top.
+- **A central judge.** An exchange that ranks by reputation decides whom a searcher trusts. Today each reader decides that (see [Trust & Reputation](#trust--reputation)).
+- **Fake deals.** A higher position is a reason to make deals between identities of one person.
+
+An evaluation must show how it handles each of these.
 
 **Smallest version of this option:** Publications, one or two routing dimensions (spatial + category), flat leaf-shard lookup, and client-side verification. This is enough for cross-cluster federation.
 
@@ -1396,7 +1405,7 @@ Notes on the flow:
 >   + 0.1 × recency                  // freshness of catalog entry
 > ```
 >
-> Searcher session context (query history, viewed items) is kept **only in local app storage**, never transmitted. Collaborative signals are computed from **aggregate anonymized counts** published by the listing owner substrate. No individual searcher data leaves their device. The reputation design is not frozen, see [Trust & Reputation](#trust--reputation).
+> Searcher session context (query history, viewed items) is kept **only in local app storage**, never transmitted. Collaborative signals are computed from **aggregate anonymized counts** published by the listing owner substrate. No individual searcher data leaves their device. The `listing_owner_reputation` term is not decided. We can evaluate it, but it has downsides such as starvation of new listing owners: see **Reputation in ranking** under [Discovery & Matching](#discovery--matching). The reputation design is not frozen, see [Trust & Reputation](#trust--reputation).
 
 ### Local Producer-Distributor Mesh
 
@@ -1828,7 +1837,7 @@ This section lists the design decisions for the open items of the architecture, 
 | 12 | Bilateral obligations and credit replacement | Earnest effort promises (`eep` records via the `obligation` service) replace bilateral IOU mutual credit and any internal Syneroym coin; no native ledger token and no coin legal review gate | [Payments](#payments) | Built |
 | 13 | Recommendation algorithm | Client-side scoring formula; no participant data transmitted; collaborative signals from anonymized aggregates. It suggests items without a query, and is separate from search ranking (row 15). | [Recommendation Algorithm](#recommendation-algorithm) | Envisioned |
 | 14 | Discovery partitioning and consistency model | Built: the searcher's node asks the exchanges that the person chose, merges the answers, and verifies every listing itself. Envisioned, as one option and not the plan: publications placed via protocol routing schema + rendezvous hashing onto leaf index shards; cache-only indexes. | [Discovery & Matching](#discovery--matching) | Built in part. Leaf index shards are Envisioned. |
-| 15 | Discovery ranking algorithm | Transparent weighted formula (5 signals); ad boost capped at 0.3; formula published open-source. Today there is no formula: an exchange orders hits by the time of issue, newest first. | [Discovery & Matching](#discovery--matching) | Envisioned |
+| 15 | Discovery ranking algorithm | Transparent weighted formula (4 signals); ad boost capped at 0.3; formula published open-source. Reputation is not a signal. It can be evaluated later, with its downsides such as starvation. Today there is no formula: an exchange orders hits by the time of issue, newest first. | [Discovery & Matching](#discovery--matching) | Envisioned |
 | 16 | Decentralized bootstrap fallback | Built: `pkarr` signed packets carry the signed endpoint record of each node to the BitTorrent DHT (BEP 0044), and the community registry is asked first. Envisioned: the bootstrap server mirrors its relay list as `pkarr` signed packets on the BitTorrent DHT; 24h local cache; community governance key. | [Bootstrap Server & DHT Fallback](#bootstrap-server--dht-fallback) | Built in part. The relay list mirror is Envisioned. |
 | 17 | Ad auction mechanics and placement limits | Ad boost is a float on the Publication, from 0.0 up to the cap in row 15; no auction at first; elevated placement within local cluster only | [Discovery & Matching](#discovery--matching) | Envisioned |
 
