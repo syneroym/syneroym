@@ -46,6 +46,9 @@ pub(crate) mod issuer;
 /// for an offering of the EEP's issuer.
 pub(crate) async fn send<H: AppHost>(host: &H, input: DemandSendInput) -> Reply<DemandSendOutput> {
     let now = clock::now_secs();
+    if super::transfer::lock::holds(host, &input.eep_id, input.version).await? {
+        return Err(refused("eep-being-passed"));
+    }
     let latest = receive::latest_held_live(host, &input.eep_id, input.version, now).await?;
     let (intent_record, intent) =
         verify_offering(host, &input.intent_envelope, &latest.issuer_did, now).await?;

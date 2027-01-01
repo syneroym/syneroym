@@ -2,6 +2,7 @@
 
 mod cleanup;
 mod outbox;
+pub(crate) mod transfer;
 
 use serde_json::{Value, json};
 use syneroym_app_host::{
@@ -89,6 +90,7 @@ pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutpu
         poll_issuer_sends(host, now, &outbox.polls, remaining_polled).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
     let lapsed_more = lapse_claims(host, now).await?;
+    let transfer_more = transfer::process(host, now).await.unwrap_or(false);
     let (cleaned, cleaned_more, cleanup_errors) = cleanup::run(host, now, &held, &outbox).await;
     Ok(DriveOutput {
         sent: held_sent + outbox_sent,
@@ -107,6 +109,7 @@ pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutpu
             || pending_declines_more
             || pending_splits_more
             || lapsed_more
+            || transfer_more
             || cleaned_more,
     })
 }

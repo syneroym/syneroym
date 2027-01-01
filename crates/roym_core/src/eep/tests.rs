@@ -256,13 +256,10 @@ fn a_version_with_an_unknown_field_does_not_parse() {
 }
 
 #[test]
-fn a_transferred_or_unknown_cause_is_cause_not_supported() {
+fn an_unknown_cause_is_cause_not_supported() {
     let s = signer();
     let version = matched_version(&s);
     let mut value = version.payload.clone();
-    value["cause"] = json!({ "kind": "transferred", "endorsement": "rec_e" });
-    assert_eq!(parse_payload(&value), Err(EepError::CauseNotSupported));
-
     value["cause"] = json!({ "kind": "made-transferable", "request": "rec_r" });
     assert_eq!(parse_payload(&value), Err(EepError::CauseNotSupported));
 

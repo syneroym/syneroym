@@ -10,10 +10,17 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub mod ledger;
+pub mod transfer;
 pub use ledger::{
     EepLogListInput, EepLogListOutput, EepLogRebuildOutput, LimitCheckInput, LimitCheckOutput,
     LimitItem, LimitListOutput, LimitReturnItem, LimitSetInput, OutstandingOutput,
     OutstandingTotal, StatementPartInput,
+};
+pub use transfer::{
+    AskAgainInput, DoubleSpendProofInput, DoubleSpendProofOutput, EndorseInput, EndorseOutput,
+    EndorsementView, ForDeal, LockWord, ReissueInput, TakeInput, TakeOutput, TransferAnswer,
+    TransferCheckInput, TransferCheckOutput, TransferLockInput, TransferLockOutput, TransferSide,
+    TransferStateInput, TransferStateOutput, TransferUnlockInput,
 };
 
 use crate::{
@@ -148,6 +155,8 @@ pub struct HeldCheckInput {
     pub version: u32,
     pub eep_record: String,
     pub issuer_did: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_deal: Option<ForDeal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

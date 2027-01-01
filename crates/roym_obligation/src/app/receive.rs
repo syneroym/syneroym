@@ -84,6 +84,9 @@ pub(crate) async fn held_check_at<H: AppHost>(
     input: HeldCheckInput,
     now: u64,
 ) -> Reply<HeldCheckOutput> {
+    if super::transfer::lock::holds(host, &input.eep_id, input.version).await? {
+        return Err(refused("eep-being-passed"));
+    }
     let latest = latest_held_live(host, &input.eep_id, input.version, now).await?;
     let env = record::Envelope::from_json(&latest.envelope)
         .map_err(|e| Response::internal_error(e.to_string()))?;
@@ -93,6 +96,23 @@ pub(crate) async fn held_check_at<H: AppHost>(
     }
     if latest.issuer_did != input.issuer_did {
         return Err(refused("eep-terms-mismatch"));
+    }
+    if let Some(for_deal) = &input.for_deal {
+        store::ensure_held(host).await.map_err(Response::internal_error)?;
+        let row = store::ReturningRow {
+            agreement: for_deal.agreement.clone(),
+            commitment_id: for_deal.commitment_id.clone(),
+            quote_expires_at_secs: for_deal.quote_expires_at_secs,
+        };
+        let key = store::returning_key(&input.eep_id, input.version, &for_deal.agreement);
+        let bytes = store::row_bytes(&row).map_err(Response::internal_error)?;
+        let _ = store::create_rows(host, HELD, vec![(key.clone(), bytes)])
+            .await
+            .map_err(Response::internal_error)?;
+        if super::transfer::lock::holds(host, &input.eep_id, input.version).await? {
+            let _ = store::delete_row(host, HELD, &key).await;
+            return Err(refused("eep-being-passed"));
+        }
     }
     Ok(HeldCheckOutput { held: true })
 }

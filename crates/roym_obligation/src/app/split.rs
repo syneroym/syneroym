@@ -48,6 +48,9 @@ pub(crate) async fn request<H: AppHost>(
     input: SplitRequestInput,
 ) -> Reply<SplitRequestOutput> {
     let now = clock::now_secs();
+    if super::transfer::lock::holds(host, &input.eep_id, input.version).await? {
+        return Err(crate::app::refused("eep-being-passed"));
+    }
     let latest = receive::latest_held_live(host, &input.eep_id, input.version, now).await?;
     let eep_env = Envelope::from_json(&latest.envelope)
         .map_err(|e| Response::internal_error(e.to_string()))?;

@@ -26,6 +26,9 @@ pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
 pub const EEP_LOG: &str = "eep_log";
 
+mod transfer;
+pub use transfer::*;
+
 pub const SALT_ID: &str = "salt";
 pub const RESTORE_LATEST_ID: &str = "restore:latest";
 

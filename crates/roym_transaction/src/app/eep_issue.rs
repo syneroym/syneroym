@@ -433,6 +433,7 @@ pub(crate) async fn held_check<H: AppHost>(
         version: terms.version,
         eep_record: terms.eep_record,
         issuer_did: issuer_did.to_string(),
+        for_deal: None,
     };
     match call_sibling::<_, HeldCheckInput, HeldCheckOutput>(
         host,

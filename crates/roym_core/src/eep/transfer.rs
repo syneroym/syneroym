@@ -56,6 +56,21 @@ impl RefusalReason {
     }
 }
 
+/// The `eep` field of an `eep-transfer` commitment: the version A holds,
+/// what B gets, and the earlier refusals that A must name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EepTransferTerms {
+    pub eep_id: String,
+    pub version: u32,
+    pub eep_record: String,
+    pub issuer_did: String,
+    pub face_value_minor: i64,
+    pub version_envelope: String,
+    #[serde(default)]
+    pub refusals: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum UsedBy {

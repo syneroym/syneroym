@@ -234,6 +234,7 @@ async fn held_check_verifies_latest_live_version_record_and_issuer() {
         version: 1,
         eep_record: rec_id.clone(),
         issuer_did: alice.master_did.clone(),
+        for_deal: None,
     };
     let before_queries = bob.host.queries().len();
     assert!(receive::held_check(&bob.host, good.clone()).await.unwrap().held);
