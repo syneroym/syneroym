@@ -5,7 +5,7 @@ use syneroym_app_host::types::invocation::CallerOrigin;
 use syneroym_roym_core::{
     clock,
     envelope::Request,
-    exchange::{FORWARD_PER_CALLER_MINUTE, FORWARDED_PER_MINUTE},
+    exchange::{FORWARD_GAP_SECS, FORWARD_PER_CALLER_MINUTE, FORWARDED_PER_MINUTE},
     method::exchange::friends::PartOutcome,
     testing::TestHost,
 };
@@ -88,4 +88,35 @@ async fn one_caller_asks_friends_at_most_ten_times_a_minute_and_keeps_its_own_pa
     }
     assert_eq!(counters(&exchange.host, "count:min:out-ev:"), 1);
     assert_eq!(counters(&exchange.host, "count:min:out:"), 0, "{CALLER}");
+}
+
+/// Makes one read that asks friends, and tells whether the friend got no call
+/// because of a limit.
+async fn is_held_back(host: &TestHost, method: &str) -> bool {
+    let answer = invoke(host, call(method, json!({ "hops": 1 }))).await;
+    let result = answer.result.expect("an answer");
+    result["parts"][0]["outcome"] == json!(PartOutcome::RateLimited)
+}
+
+#[tokio::test]
+async fn a_search_and_an_evidence_read_share_the_one_start_of_a_step() {
+    let step = || clock::now_secs() / FORWARD_GAP_SECS;
+    for (first, second) in
+        [("exchange.search", "exchange.evidence"), ("exchange.evidence", "exchange.search")]
+    {
+        // Again when a step ended between the two reads.
+        loop {
+            let exchange = person(&[BOB]);
+            answers(&exchange.host, BOB, &one_record(BOB));
+            exchange.host.on_call(BOB, "exchange.search", |_| Ok("{}".to_string()));
+            let started = step();
+            let first_held_back = is_held_back(&exchange.host, first).await;
+            let second_held_back = is_held_back(&exchange.host, second).await;
+            if step() == started {
+                assert!(!first_held_back, "{first} takes the start");
+                assert!(second_held_back, "{second} comes after {first}");
+                break;
+            }
+        }
+    }
 }

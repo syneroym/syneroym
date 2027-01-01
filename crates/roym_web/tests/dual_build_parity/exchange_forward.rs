@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use syneroym_roym_core::{clock, services};
+use syneroym_roym_core::{clock, exchange::FORWARD_GAP_SECS, services};
 use syneroym_rpc::JsonRpcRequest;
 use syneroym_sandbox_wasm::AppSandboxEngine;
 use tokio::{task::JoinSet, time};
@@ -67,6 +67,11 @@ async fn scenario_342_a_search_passed_on_to_a_friend_matches_the_native_and_wasm
 /// it may. A caller then tries again.
 const ALL_INSTANCES_BUSY: &str = "concurrent limit";
 
+/// How long every caller of a burst makes the same kind of call. It covers two
+/// steps of the forwarding permit, so each kind gets a step in which the other
+/// kind does not compete.
+const KIND_BLOCK_SECS: u64 = 4;
+
 /// How long a burst lasts: at least the first time, and longer only until a
 /// call of each kind was passed on, but never past the second time.
 #[derive(Clone, Copy)]
@@ -89,27 +94,32 @@ impl Burst {
     }
 }
 
-/// Makes one call as one caller, again and again, until the burst is over.
+/// Searches or reads evidence, again and again, until the burst is over. The
+/// caller has a new name in each step of the forwarding permit, because one
+/// name may pass on only a few calls a minute.
 async fn call_in_a_burst(
     engine: Arc<AppSandboxEngine>,
-    caller_did: String,
-    call: Value,
+    number: usize,
+    calls: [Value; 2],
     burst: Burst,
 ) {
-    let request = JsonRpcRequest {
+    let [search, read] = calls.map(|call| JsonRpcRequest {
         jsonrpc: "2.0".to_string(),
         method: "invoke".to_string(),
         params: json!([call.to_string()]),
         id: None,
         idempotency_key: None,
-    };
+    });
     let exchange = did_for_service("exchange");
     while burst.goes_on() {
+        let now = clock::now_secs();
+        let request = if (now / KIND_BLOCK_SECS).is_multiple_of(2) { &search } else { &read };
+        let caller_did = format!("did:key:zBurstCaller{number}-{}", now / FORWARD_GAP_SECS);
         let answer = engine
             .execute_wasm_json_from_wire(
                 &exchange,
                 services::EXCHANGE.interface,
-                &request,
+                request,
                 Some(custom_caller(&caller_did)),
             )
             .await;
@@ -149,10 +159,9 @@ async fn a_burst_of_searches_and_reads_waits_for_a_slow_friend_in_at_most_two_ba
     let read = env("exchange.evidence", json!({ "subject_did": member, "hops": 1 }));
     let burst = Burst::starting_now();
     let mut callers = JoinSet::new();
-    for i in 0..20 {
-        let caller = format!("did:key:zBurstCaller{i}");
-        let call = if i % 2 == 0 { &search } else { &read };
-        callers.spawn(call_in_a_burst(h.wasm.engine.clone(), caller, call.clone(), burst));
+    for number in 0..20 {
+        let calls = [search.clone(), read.clone()];
+        callers.spawn(call_in_a_burst(h.wasm.engine.clone(), number, calls, burst));
     }
     time::sleep(Duration::from_millis(2_500)).await;
     let drive = drive_when_free(&h).await;
