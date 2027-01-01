@@ -1024,7 +1024,7 @@ Run the burst at least five times, also away from a change of the minute.
 
 *Fix.* Show the direct list only after it has given something (`loaded`). Until then keep the part, and add `statusPart(list)` below it when the list is open. This was tried in a copy: the temporary test and the 428 tests of `src/reputation` pass. Add a test with a failed direct read.
 
-*Status:* Open.
+*Status:* Fixed (2898f83d). The part stays until the direct read has given something, with the state of the read below it. Proof: with the old box code the new test with a failed direct read fails.
 
 ### R16 — minor — a friend that was read only with **Read there** has no line about the closed group
 
@@ -1034,7 +1034,7 @@ Run the burst at least five times, also away from a change of the minute.
 
 *Fix.* Show the line when the part is `ok` or the direct list has given something. Tried in the same copy. Add the check to the test "are read directly after no answer".
 
-*Status:* Open.
+*Status:* Fixed (2898f83d). The line shows when the part is `ok` or the direct read has given something. Proof: with the line for an `ok` part only, the test "are read directly after no answer" fails.
 
 ### R17 — minor — the view does not say that friend exchanges learn who is looked up
 
@@ -1044,7 +1044,7 @@ Run the burst at least five times, also away from a change of the minute.
 
 *Fix.* Add one sentence to the note, in both languages, for example: "Their friend exchanges can see that somebody looked up this person." Correct the comment. Make the spec say the same.
 
-*Status:* Open.
+*Status:* Fixed (36b5a6cf). One more sentence in the note, in both languages. The comment of `readThere` is corrected. The RP doc, the experience spec and the architecture doc say the same. No test: it is text, and the test of the note compares it by its key.
 
 ### R18 — minor — four rules of the forwarded read have no failing test
 
@@ -1061,7 +1061,7 @@ Run the burst at least five times, also away from a change of the minute.
 
 *Fix.* Add one check for each. For the first, use opinions that fill their half of the part, and a newest record that does not fit beside them. First see the test fail with the order changed.
 
-*Status:* Open.
+*Status:* Fixed (745a8872). One check for each rule. For the first, a small opinion stands beside the large ones, so that opinions that go in first push out the record; the test also checks the label. Proof: each of the four rules was broken alone, and each time one test failed.
 
 ### What else was checked and found correct
 
