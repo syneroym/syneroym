@@ -9,6 +9,7 @@ use syneroym_roym_core::{
     membership::{MembershipLabel, MembershipVerdict},
     method::exchange::{
         friends::PartOutcome,
+        opinions::OpinionItem,
         reputation::{
             CheckState, EvidenceItem, EvidenceOutput, EvidencePart, EvidenceTotals,
             ReadEvidenceInput, ReadEvidenceItem, ReadEvidenceOutput,
@@ -119,6 +120,26 @@ async fn a_label_comes_from_the_pairs_of_the_parts_source() {
 }
 
 #[tokio::test]
+async fn a_person_whose_membership_a_part_left_out_gets_no_label() {
+    let reader = Reader::new();
+    let (bob, author, other) = (Party::new(), Party::new(), Party::new());
+    let theirs = record_at(&bob.did, &author, &other);
+    let whole = part(&bob.did, vec![item(&theirs, &author.did)]);
+    let left_out = EvidencePart { memberships_left_out: vec![author.did.clone()], ..whole.clone() };
+    let mut labels = Vec::new();
+    for part in [whole, left_out] {
+        answers(&reader, &EvidenceOutput { parts: vec![part], ..Default::default() });
+
+        let answer = read(&reader, &other.did).await;
+
+        let record = &answer.parts[0].records[0];
+        assert_eq!(record.state, CheckState::Checked);
+        labels.push(record.membership.is_some());
+    }
+    assert_eq!(labels, [true, false]);
+}
+
+#[tokio::test]
 async fn the_parts_share_the_checks_of_one_call() {
     let reader = Reader::new();
     let (author, other) = (Party::new(), Party::new());
@@ -157,8 +178,17 @@ async fn parts_that_no_exchange_sends_are_refused() {
     let reader = Reader::new();
     let bob = Party::new().did;
     let five: Vec<EvidencePart> = (0..5).map(|_| part(&Party::new().did, Vec::new())).collect();
+    let listed = item(&record_at(&bob, &Party::new(), &Party::new()), &bob);
+    let many_records = part(&bob, vec![listed; 51]);
+    let opinion: OpinionItem = serde_json::from_value(json!({
+        "record_id": "o", "author_did": bob, "received_at_secs": 1, "first_received_at_secs": 1,
+    }))
+    .unwrap();
+    let many_opinions = EvidencePart { opinions: vec![opinion; 51], ..part(&bob, Vec::new()) };
     let cases = [
         (five, "evidence-answer-too-large"),
+        (vec![many_records], "evidence-answer-too-large"),
+        (vec![many_opinions], "evidence-answer-too-large"),
         (vec![part(&bob, Vec::new()), part(&bob, Vec::new())], "evidence-parts-refused"),
         (vec![part(HOME, Vec::new())], "evidence-parts-refused"),
         (vec![part("bob", Vec::new())], "evidence-parts-refused"),

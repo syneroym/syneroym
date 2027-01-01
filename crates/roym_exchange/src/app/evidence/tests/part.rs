@@ -134,6 +134,21 @@ async fn membership_data_that_does_not_fit_is_left_out_and_the_person_is_named()
 }
 
 #[tokio::test]
+async fn membership_data_too_large_to_be_given_at_all_marks_the_part_as_cut() {
+    let (exchange, publisher) = with_member(400);
+    seed_by(&exchange, &publisher.did, SUBJECT, 1, 10, 0);
+
+    let ordinary = EvidenceInput { visited: Vec::new(), ..ask(SUBJECT) };
+    let whole = read::evidence(&exchange.host, ordinary).await.expect("a page");
+    let answer = part(&exchange, ask(SUBJECT)).await;
+
+    assert!(whole.memberships.is_empty(), "too large to be given at all");
+    assert!(answer.truncated);
+    assert_eq!(ids(&answer), ["rec_0001"]);
+    assert_eq!(answer.memberships_left_out, [publisher.did]);
+}
+
+#[tokio::test]
 async fn a_record_that_is_too_large_alone_is_skipped_and_the_next_one_is_there() {
     let exchange = Exchange::new();
     seed(&exchange, SUBJECT, 1, 200 * 1024, 0);
@@ -163,9 +178,18 @@ async fn the_totals_count_all_and_more_records_set_the_mark() {
     assert_eq!(two.totals.records, 5);
 }
 
+/// A deal about `subject` with one commitment, which keeps its texts small.
+async fn small_deal(exchange: &Exchange, subject: &Party) -> DealFixture {
+    deal_with(exchange, subject, 1).await
+}
+
 /// A deal about `subject` with many commitments, which makes its texts large.
 async fn large_deal(exchange: &Exchange, subject: &Party) -> DealFixture {
-    let owed = [(DealRole::QuoteAuthor, CommitmentKind::Fulfilment); 16];
+    deal_with(exchange, subject, 16).await
+}
+
+async fn deal_with(exchange: &Exchange, subject: &Party, commitments: usize) -> DealFixture {
+    let owed = vec![(DealRole::QuoteAuthor, CommitmentKind::Fulfilment); commitments];
     let deal = DealFixture::between(Party::new(), subject.clone(), EXCHANGE, &owed, 1);
     exchange.listed(deal).await
 }
@@ -190,13 +214,19 @@ async fn large_opinions_do_not_push_out_the_newest_record_and_keep_their_label()
         let deal = large_deal(&exchange, &subject).await;
         revised_opinion(&exchange, &deal).await;
     }
+    // One large opinion leaves room for the record. With a small one beside it,
+    // the opinions together do not.
+    let deal = small_deal(&exchange, &subject).await;
+    revised_opinion(&exchange, &deal).await;
     seed(&exchange, &subject.did, 1, LARGE_RECORD, 0);
 
     let answer = part(&exchange, ask(&subject.did)).await;
 
     assert!(answer.truncated);
     assert_eq!(ids(&answer), ["rec_0001"]);
-    assert_eq!(answer.opinion_totals.opinions, 3);
+    assert_eq!(answer.opinion_totals.opinions, 4);
+    assert!(!answer.opinions.is_empty());
+    assert!(answer.opinions.iter().all(|opinion| opinion.first.is_some()), "the label \"revised\"");
 }
 
 #[tokio::test]
