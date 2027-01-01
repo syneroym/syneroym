@@ -185,7 +185,11 @@ struct SignedSplit {
     envelopes: Vec<String>,
 }
 
-async fn sign_split_records<H: AppHost>(host: &H, ctx: &SplitContext) -> Reply<SignedSplit> {
+async fn sign_split_records<H: AppHost>(
+    host: &H,
+    ctx: &SplitContext,
+    holders: &[String],
+) -> Reply<SignedSplit> {
     let total = u32::try_from(ctx.payload.parts.len())
         .map_err(|_| Response::internal_error("split part count overflows u32"))?;
     let mut part_refs = Vec::with_capacity(ctx.payload.parts.len());
@@ -210,7 +214,7 @@ async fn sign_split_records<H: AppHost>(host: &H, ctx: &SplitContext) -> Reply<S
             prior: None,
             status: EepStatus::Live,
             issuer_did: ctx.ver_payload.issuer_did.clone(),
-            holder_did: ctx.ver_payload.holder_did.clone(),
+            holder_did: holders[idx].clone(),
             issuer_address: ctx.ver_payload.issuer_address.clone(),
             currency: ctx.ver_payload.currency.clone(),
             face_value_minor: part_req.face_value_minor,
@@ -233,7 +237,7 @@ async fn sign_split_records<H: AppHost>(host: &H, ctx: &SplitContext) -> Reply<S
         part_refs.push(SplitPartRef {
             eep_id: part_id,
             face_value_minor: part_req.face_value_minor,
-            holder_did: ctx.ver_payload.holder_did.clone(),
+            holder_did: holders[idx].clone(),
         });
     }
 
@@ -295,6 +299,7 @@ async fn queue_pending_split<H: AppHost>(
         commitment_id: "split".to_string(),
         quote_expires_at_secs: now,
         created_at_secs: now,
+        purpose: store::ClaimPurpose::Split,
     };
     let req_row = SplitReqRow {
         request_record_id: req_id.to_string(),
@@ -399,7 +404,8 @@ pub(crate) async fn process_pending_split<H: AppHost>(
         ver_v,
         ver_payload,
     };
-    let signed = sign_split_records(host, &ctx).await?;
+    let holders = vec![ctx.ver_payload.holder_did.clone(); ctx.payload.parts.len()];
+    let signed = sign_split_records(host, &ctx, &holders).await?;
     let chunks = wire::deliver_chunks(
         &row.request_record_id,
         &signed.envelopes,
@@ -441,12 +447,12 @@ fn build_split_rows(
     ctx: &SplitContext,
     round: u32,
     signed: &SignedSplit,
-    chunks: &[wire::DeliverChunk],
+    deliveries: &[wire::DeliverChunk],
     now: u64,
 ) -> Reply<Vec<(String, Vec<u8>)>> {
     let req_id = &ctx.request_record_id;
     let mut rows: Vec<(String, Vec<u8>)> =
-        Vec::with_capacity(2 + signed.part_rows.len() + chunks.len() * 2);
+        Vec::with_capacity(2 + signed.part_rows.len() + deliveries.len() * 2);
     rows.push((
         confirmed_key(&ctx.ver_payload.eep_id, ctx.ver_payload.version, round),
         row_bytes(&ConfirmedRow { at_secs: now }).map_err(Response::internal_error)?,
@@ -461,7 +467,7 @@ fn build_split_rows(
             row_bytes(part_row).map_err(Response::internal_error)?,
         ));
     }
-    for chunk in chunks {
+    for chunk in deliveries {
         let send_row = ReqSendRow {
             request_record_id: req_id.to_string(),
             chunk: chunk.number,

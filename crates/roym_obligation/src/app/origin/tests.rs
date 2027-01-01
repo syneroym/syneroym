@@ -66,6 +66,7 @@ async fn keep(host: &TestHost, side: Side, eep_id: &str, cause: Cause) {
                 envelope,
                 eep_id: eep_id.to_string(),
                 version: 1,
+                holder_did: "did:key:zHolder".to_string(),
                 issuer_did: "did:key:zIssuer".to_string(),
                 issuer_address: "did:key:zIssuerAddress".to_string(),
                 status: "live".to_string(),

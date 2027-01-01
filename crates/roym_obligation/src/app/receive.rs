@@ -54,12 +54,23 @@ pub(crate) async fn latest_held_live<H: AppHost>(
     else {
         return Err(refused("eep-not-held"));
     };
-    if let Some(next_v) = version.checked_add(1)
-        && store::get_row::<H, HeldRow>(host, HELD, &held_key(eep_id, next_v))
+    let mut newest = version;
+    while let Some(next_v) = newest.checked_add(1) {
+        if store::get_row::<H, HeldRow>(host, HELD, &held_key(eep_id, next_v))
             .await
             .map_err(Response::internal_error)?
             .is_some()
-    {
+        {
+            newest = next_v;
+        } else {
+            break;
+        }
+    }
+    if newest != version {
+        return Err(refused("eep-not-held"));
+    }
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    if !latest.is_mine(&me) {
         return Err(refused("eep-not-held"));
     }
     if latest.status != "live" || now >= latest.expires_at_secs {
@@ -156,6 +167,8 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
     }
 
     let verdict = records::revocation_word(verified.revocation_status);
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    let mine = payload.holder_did == me;
     let ack_payload = EepAcknowledgementPayload {
         acknowledges: verified.record_id.clone(),
         record_type: AcknowledgedType::Eep,
@@ -164,7 +177,8 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
         issuer_did: payload.issuer_did.clone(),
         holder_did: payload.holder_did.clone(),
     };
-    let ack_envelope = records::sign_acknowledgement(host, &ack_payload).await?;
+    let ack_envelope =
+        if mine { records::sign_acknowledgement(host, &ack_payload).await? } else { String::new() };
     let idempotency_key = record::content_digest("ack_", &json!({ "acks": [&verified.record_id] }))
         .map_err(|e| Response::internal_error(e.to_string()))?;
     let request = json!({
@@ -180,6 +194,7 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
         envelope: envelope.to_string(),
         eep_id: payload.eep_id.clone(),
         version: payload.version,
+        holder_did: payload.holder_did.clone(),
         issuer_did: payload.issuer_did.clone(),
         issuer_address: payload.issuer_address.clone(),
         status: payload.status.as_str().to_string(),
@@ -205,11 +220,17 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
         deposit_first: true,
     };
 
-    let rows = vec![
-        (key.clone(), store::row_bytes(&held).map_err(Response::internal_error)?),
-        (ack_key(&verified.record_id), store::row_bytes(&ack).map_err(Response::internal_error)?),
-        (out_key(&idempotency_key), store::row_bytes(&out).map_err(Response::internal_error)?),
-    ];
+    let mut rows = vec![(key.clone(), store::row_bytes(&held).map_err(Response::internal_error)?)];
+    if mine {
+        rows.push((
+            ack_key(&verified.record_id),
+            store::row_bytes(&ack).map_err(Response::internal_error)?,
+        ));
+        rows.push((
+            out_key(&idempotency_key),
+            store::row_bytes(&out).map_err(Response::internal_error)?,
+        ));
+    }
     let clash = store::create_rows(host, HELD, rows).await.map_err(Response::internal_error)?;
     if clash.is_some() {
         // The other call stored all three rows. Its acknowledgement is the
@@ -395,12 +416,14 @@ async fn deliver_store<H: AppHost>(
         envelope: text.to_string(),
         eep_id: payload.eep_id.clone(),
         version: payload.version,
+        holder_did: payload.holder_did.clone(),
         issuer_did: payload.issuer_did.clone(),
         issuer_address: payload.issuer_address.clone(),
         status: payload.status.as_str().to_string(),
         expires_at_secs: payload.expires_at_secs,
         revocation: verdict,
     };
+    let me = signing::owner_did(host).await.map_err(|e| DeliveryDrop::Internal(e.to_string()))?;
     let pending = PendingAckRow {
         decline_record_id: verified.record_id.clone(),
         record_type: AcknowledgedType::Eep,
@@ -411,13 +434,13 @@ async fn deliver_store<H: AppHost>(
         issuer_address: payload.issuer_address.clone(),
         version_envelope: Some(text.to_string()),
     };
-    let rows = vec![
-        (key.clone(), store::row_bytes(&held).map_err(DeliveryDrop::Internal)?),
-        (
+    let mut rows = vec![(key.clone(), store::row_bytes(&held).map_err(DeliveryDrop::Internal)?)];
+    if payload.holder_did == me {
+        rows.push((
             pending_ack_key(&verified.record_id),
             store::row_bytes(&pending).map_err(DeliveryDrop::Internal)?,
-        ),
-    ];
+        ));
+    }
     let clash = store::create_rows(host, HELD, rows).await.map_err(DeliveryDrop::Internal)?;
     if clash.is_some() {
         let row = store::get_row::<H, HeldRow>(host, HELD, &key)

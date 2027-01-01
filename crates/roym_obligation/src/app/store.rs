@@ -88,11 +88,18 @@ pub struct HeldRow {
     pub envelope: String,
     pub eep_id: String,
     pub version: u32,
+    pub holder_did: String,
     pub issuer_did: String,
     pub issuer_address: String,
     pub status: String,
     pub expires_at_secs: u64,
     pub revocation: String,
+}
+
+impl HeldRow {
+    pub(crate) fn is_mine(&self, me: &str) -> bool {
+        self.holder_did == me
+    }
 }
 
 /// One acknowledgement this node signed and queued, and its send state.
@@ -373,6 +380,16 @@ pub struct DeclRecRow {
     pub demand_record_id: String,
 }
 
+/// What a claim round is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClaimPurpose {
+    #[default]
+    Return,
+    Split,
+    Transfer,
+}
+
 /// One claim round on a live EEP version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaimRow {
@@ -380,6 +397,8 @@ pub struct ClaimRow {
     pub commitment_id: String,
     pub quote_expires_at_secs: u64,
     pub created_at_secs: u64,
+    #[serde(default)]
+    pub purpose: ClaimPurpose,
 }
 
 /// Why a claim round was freed.

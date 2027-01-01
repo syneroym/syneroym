@@ -13,6 +13,7 @@ use syneroym_roym_core::{
     method::Reply,
     paging,
     record::Envelope,
+    signing,
 };
 
 use super::store::{
@@ -147,10 +148,14 @@ pub(crate) async fn read_holder_rows<H: AppHost>(host: &H) -> Reply<HolderRows> 
     let raw = paging::filter_map(host, HELD, None, |row| Some((row.id, row.payload)))
         .await
         .map_err(Response::internal_error)?;
+    let owner =
+        signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
     let mut out = HolderRows::default();
     for (id, payload) in raw {
         if id.starts_with("held:") {
-            if let Ok(row) = serde_json::from_slice::<HeldRow>(&payload) {
+            if let Ok(row) = serde_json::from_slice::<HeldRow>(&payload)
+                && row.is_mine(&owner)
+            {
                 out.versions.push(row);
             }
         } else if id.starts_with("fork:") {
@@ -170,12 +175,15 @@ pub(crate) async fn read_holder_rows<H: AppHost>(host: &H) -> Reply<HolderRows> 
 /// `held`. Rows of other kinds that share the index (`demand:`, `split:`,
 /// `holdings:`) are filtered out.
 pub(crate) async fn held_from<H: AppHost>(host: &H, issuer_did: &str) -> Reply<Vec<HeldRow>> {
+    let owner =
+        signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
     let filter = Some(json!({ "issuer_did": issuer_did }).to_string());
     paging::filter_map(host, HELD, filter, |row| {
         if !row.id.starts_with("held:") {
             return None;
         }
-        serde_json::from_slice::<HeldRow>(&row.payload).ok()
+        let held = serde_json::from_slice::<HeldRow>(&row.payload).ok()?;
+        held.is_mine(&owner).then_some(held)
     })
     .await
     .map_err(Response::internal_error)

@@ -400,6 +400,7 @@ fn stage_expired_split(now: u64) -> (Person, Person, String, String, &'static st
             commitment_id: "split".to_string(),
             quote_expires_at_secs: now,
             created_at_secs: now,
+            purpose: crate::app::store::ClaimPurpose::Split,
         },
     );
     alice.host.set_storage_row(

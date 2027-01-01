@@ -11,10 +11,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
+pub mod chain;
 pub mod evidence;
 pub mod log;
 pub mod requests;
 pub mod resolve;
+
+pub use chain::check_chain_step;
 
 use crate::{
     deal::{CommitmentKind, transition::EepOutcome},
@@ -600,34 +603,6 @@ pub fn life_is_inside(issued_at_secs: u64, expires_at_secs: u64, life_secs: u64)
     let actual = expires_at_secs.saturating_sub(issued_at_secs);
     let floor = life_secs.saturating_sub(MAX_ISSUE_CLOCK_GAP_SECS);
     actual >= floor && actual <= life_secs
-}
-
-/// The rule for a version that extends one this node already holds: the
-/// version link, the unchanged EEP id, issuer, holder, currency and face
-/// value, and a `transferable` flag that never changes in this build.
-pub fn check_chain_step(prior: &VerifiedRecord, next: &VerifiedRecord) -> Result<(), EepError> {
-    let prior_payload = parse_payload(&prior.payload)?;
-    let next_payload = parse_payload(&next.payload)?;
-    if next_payload.version != prior_payload.version.saturating_add(1)
-        || next_payload.prior.as_deref() != Some(prior.record_id.as_str())
-    {
-        return Err(EepError::ChainBroken);
-    }
-    if next_payload.eep_id != prior_payload.eep_id
-        || next_payload.issuer_did != prior_payload.issuer_did
-        || next_payload.holder_did != prior_payload.holder_did
-    {
-        return Err(EepError::ChainBroken);
-    }
-    if next_payload.currency != prior_payload.currency
-        || next_payload.face_value_minor != prior_payload.face_value_minor
-    {
-        return Err(EepError::ChainBroken);
-    }
-    if next_payload.transferable != prior_payload.transferable {
-        return Err(EepError::TransferableChanged);
-    }
-    check_payload(&next_payload, next)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -166,6 +166,7 @@ pub(crate) async fn claim_at<H: AppHost>(
         commitment_id: input.commitment_id.clone(),
         quote_expires_at_secs: input.quote_expires_at_secs,
         created_at_secs: now,
+        purpose: store::ClaimPurpose::Return,
     };
     let key_row =
         KeyRow { eep_id: input.eep_id.clone(), version: input.version, round: next_round };
