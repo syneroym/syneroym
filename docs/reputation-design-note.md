@@ -200,6 +200,40 @@ not with fake deals.
 Today **For you** on the reader's node already moves contacts and past
 counterparties up, however the deal ended. Steps 2 and 3 can help there too.
 
+**Another way: a claim that the reader can check.** This one uses published
+records.
+
+- A person publishes counts, not a rank: for example deals, deals that ended
+  well, and different counterparties. With the counts they publish a commitment
+  to the full list, as in
+  [Showing that a history is complete](#showing-that-a-history-is-complete).
+- The exchange passes the claim on. It does not order by it.
+- The reader decides, on their own node, whether claims change the order.
+  Until it is checked, a claim is only what the person says.
+- The reader picks records at random after the commitment, and the person shows
+  them. The reader sees the counterparty identities in that sample. The same
+  identity many times means few different people. Contacts of the reader count
+  for more than strangers.
+- If a signed claim contradicts a signed record, the reader has proof that
+  others can check. No answer is not proof.
+
+What this does not solve:
+
+- **Left-out deals.** A deal that was never added to the list cannot be picked.
+  A person who leaves out every bad deal claims that all deals ended well, and
+  every sample agrees.
+- **Small lies.** If 10 of 200 listed records are false, a check of 20 records
+  finds at least one about 2 times in 3. Many readers who pick on their own find
+  it more often.
+- **Fake identities.** New identities are cheap, so many different
+  counterparties prove nothing alone. A group that mostly deals with itself is a
+  warning, not a proof.
+- **Privacy.** Each shown record names a counterparty. Many checks show much of
+  a person's customer list.
+- **A rule changes.** Search results carry no evidence today
+  ([ADR-0032](decisions/0032-disclosure-of-deal-evidence.md), decision 7). A
+  claim in results needs a new decision.
+
 ## What Roym does not do
 
 - One merged score, or a rank of people by reputation. A rank in search results
