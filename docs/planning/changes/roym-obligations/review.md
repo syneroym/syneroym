@@ -2337,7 +2337,7 @@ who gets both cards can make the same proof.
 - Add test rows: acknowledgement, demand or split request with an endorsement,
   and refused-then-passed-again, are all refused by the proof.
 
-**Status:** Open
+**Status:** Fixed, as proposed, with one addition. A proof is only two `eep-endorsement` records ("Double spend"). A new endorsement names every refusal that the holder got before, in `after_refusals`. Addition: an endorsement now has an end date (`valid_until_secs`), so a second endorsement after that date is no double spend either. A split request or an acknowledgement is never a proof. OB-78, OB-80, OB-82 and OB-113 are changed.
 
 ### P50 — blocker — A partial transfer loses both new parts
 
@@ -2374,7 +2374,7 @@ way back, and the Hub offers it only on a held EEP of I, which B may not have.
 - Extend OB-93 and OB-85: after a partial transfer, after each restart and after
   "Ask again", B holds its part and A holds its part.
 
-**Status:** Open
+**Status:** Fixed, as proposed. Checked in `accept_v1_delivery`: it needs the node's own split request. The cause `split` gets the field `endorsement`. "Partial transfer" now gives the two acceptance rules and the one `deliver` call. OB-85 and OB-93 are changed.
 
 ### P51 — blocker — The transfer lock can stay for ever
 
@@ -2416,7 +2416,7 @@ buyer does not pay, and the giver loses the use of its EEP.
   swap has. Then A's lock has an end even when I never answers.
 - Add one criterion for each of the four cases.
 
-**Status:** Open
+**Status:** Fixed, with both of your ideas. Checked in `release_ended`: it frees only `failed` and `cancelled`. "The transfer lock" now has a table of four ends. The end date of the endorsement gives every lock a certain end, also when the issuer never answers. The old holder can ask the issuer itself. Its answer goes to the new holder as a card, so the endorsement needs no address of the new holder. New rows OB-115 and OB-116; OB-91 is changed.
 
 ### P52 — blocker — In a swap, one party can get the other's EEP and keep its own
 
@@ -2455,7 +2455,7 @@ gone and never uses B's leg, B cannot use its EEP again.
 - Add criteria: I1 offline past the date; a new deposit after the mailbox time
   limit; a request for the second leg with no reissue of the first.
 
-**Status:** Open
+**Status:** Fixed, and the recommendation of OQ 32 is changed. With the order rule that you propose, the swap record is almost the same as two transfers where the second waits for the first. So the document now recommends that form (option B), with no new record. Option A stays designed, with your order rule and with an end for both locks. Option B changes an overview rule, so the owner decides. OB-105 is rewritten. OB-106 holds only for option A, with your three cases.
 
 ### P53 — major — The double spender can keep the loser from getting proof
 
@@ -2478,7 +2478,7 @@ the stored record to every later loser. Then there is no signing work to limit
 and no daily cap. The writer accepts it for any endorsement of that version
 except the one that won. Change OB-84 and OB-94.
 
-**Status:** Open
+**Status:** Fixed, as proposed. The issuer signs one refusal for each used version and sends the stored record to every later loser. The daily limit is gone. OB-79, OB-84 and OB-94 are changed.
 
 ### P54 — major — The issuer can stop a valid transfer by being slow
 
@@ -2501,7 +2501,7 @@ for `transferred`. Change OB-83 and the table. If the owner wants to keep the
 old expiry, then a refusal must count against I when B's proof shows a request
 in time.
 
-**Status:** Open
+**Status:** Fixed, with another expiry rule. The arrival decides, as OB-54 does for a demand. But the new version gets back only the waiting days (at most 30), not 30 new days: with 30 new days, two people could pass an EEP between them each month and it would never end. New owner question 36 has all three options. OB-75 and OB-83 are changed. Limit, now in the text: an issuer that is silent until the endorsement ends stops the transfer, and no record blames it.
 
 ### P55 — major — The end states blame people who did nothing wrong
 
@@ -2533,7 +2533,7 @@ settled ends `cancelled`. Name the other end "no answer seen"; say
 RP-32 and the view rules what a reader sees for `refused` and for each new end,
 and whom it is about. Add table rows and tests.
 
-**Status:** Open
+**Status:** Fixed. A commitment that waits ends after the one it waits for (table "Track ends"). A transfer whose `after` was not settled ends `cancelled`. `issuer-silent` is replaced by `no-answer-seen`, which counts against nobody. I did not keep `issuer-silent` for the case with a `delivered` receipt, because an evidence record carries no mailbox receipt in version 1, so no reader could check it. A new table says what a reader sees for each end. New rows OB-120 and OB-122; OB-89 is changed.
 
 ### P56 — major — The issuer's `version-unknown` answer never arrives
 
@@ -2558,7 +2558,7 @@ counts against I, and it opens A's lock. Or write the acceptance rule for the
 decline, and what `holder_did` then means. Add it to the OB rows. In OB-95, say
 that the signed decline goes only for demand and split requests.
 
-**Status:** Open
+**Status:** Fixed, with your first option. Checked in `decline::accept`. For a reissue, `version-unknown` is a value of the signed refusal. It is not an allowed reason of VX-27 and always counts against the issuer. It opens the lock. OB-81 and OB-95 are changed, and the deviation is recorded.
 
 ### P57 — major — After a restore, A cannot learn that it gave an EEP away
 
@@ -2583,7 +2583,7 @@ holds, and let I answer each one: still yours, or used, with the record that
 used it. After a known restore, A's node signs no endorsement for a version from
 before the backup until I has answered. Add a criterion.
 
-**Status:** Open
+**Status:** Fixed, as proposed. Checked in `receive_holdings`. The holdings request lists the versions that the holder believes it holds, and the issuer answers each one. After a known restore, the node signs no endorsement before that answer. New row OB-118.
 
 ### P58 — major — The write order of a refusal is not given
 
@@ -2608,7 +2608,7 @@ rests on; the drive checks the reason again; one `create` of the signed refusal
 and its `out:` rows. Say when a reissue claim round is released. Add restart rows
 and extend OB-85.
 
-**Status:** Open
+**Status:** Fixed. "Steps of a refusal" gives the rows, the fence and the order. One difference: the drive does not check the reason again. The row fixes what was true when it was written, so the answer is the same after every restart. The restart table and the races have the new cases. New row OB-117; OB-84 and OB-85 are changed.
 
 ### P59 — major — The issuer can choose the exchange for its own evidence
 
@@ -2630,7 +2630,7 @@ version 1 whose `home_exchange` differs from `terms.home_exchange`, also when
 one side is `null`. Add a test to OB-96. When the field is `null`, warn B before
 Accept that it cannot publish about this issuer.
 
-**Status:** Open
+**Status:** Fixed, as proposed. The first holder's node and the writer compare `home_exchange` with the deal, also for `null`. The Hub warns before Accept. New row OB-119.
 
 ### P60 — major — What a new holder publishes is not complete
 
@@ -2662,7 +2662,7 @@ list of decline codes that can be published, without `version-superseded`,
 `eep-closed`, `eep-claimed`, `eep-expired` and `demand-late`. Say what line the
 view shows for each. Add criteria.
 
-**Status:** Open
+**Status:** Fixed. "What a new holder can publish" has a table of the allowed records with the line for each, and refuses every other decline code. The privacy table says what readers of an exchange see, and the Hub tells the publisher that the report names another person. OQ 35 lists this as a new disclosure. New row OB-123. Your extra option for OQ 31 (no need for a publication) is in the question as option D, but I do not recommend it: one person can make two free keys and sign an EEP from one to the other, so the version is no gate.
 
 ### P61 — minor — Fork settlement names the wrong holder, and may have no address
 
@@ -2682,7 +2682,7 @@ node.
 address when a demand or split request shows the version. Else send the new EEP
 with that holder's next request or holdings answer, and say so in the Hub.
 
-**Status:** Open
+**Status:** Fixed, as proposed. The new EEP goes to the holder of the version in the fork row. That row keeps the address when a request shows it; otherwise the new EEP goes out with that holder's next request. The Hub asks the issuer to check its keys first. OB-108 is changed.
 
 ### P62 — minor — Partial transfers avoid the split limits
 
@@ -2701,7 +2701,7 @@ not let it refuse.
 **Fix:** Allow only a delay: a daily cap of reissues for one EEP and its parts,
 with `retry-later`. Give a first value and a test.
 
-**Status:** Open
+**Status:** Fixed. 5 reissues a day for one EEP, then `retry-later`. A part starts with its parent's count of that day. A count shared by all parts would let one holder delay the others. New owner question 37 and new row OB-121.
 
 ### P63 — minor — The payment rule has no place in the state tables
 
@@ -2720,7 +2720,7 @@ with no answer. The rule never cancels the payment, and it ends against B.
 final and none is `reissued`. Cover a commitment of the same party, or say why
 not.
 
-**Status:** Open
+**Status:** Fixed, as proposed. "Bundles" has the table for each kind. The rule covers every end that is not `reissued`. A commitment of the same party is not covered, with the reason. The reason code is now `transfer-not-done`. OB-104 is changed.
 
 ### P64 — minor — The slice split misses some dependencies and parts
 
@@ -2744,7 +2744,7 @@ PR 2 has no rule for the warning it shows.
 the single-transfer part of OB-103 to H1 PR 2. Add a partial transfer to story
 82, or remove that wording. Name the parts of OB-93, OB-96 and OB-97.
 
-**Status:** Open
+**Status:** Fixed. H3 needs H2 for the close-out, and for swap evidence only with OQ 32 option A. The part of OB-103 for one transfer is in H1 PR 2. The task list names the parts of the shared rows. OB-93 now names service tests, one multi-node run and story 82.
 
 ### P65 — minor — Criteria with no source, and small contradictions
 
@@ -2770,7 +2770,7 @@ reader believes that offerings of one EEP cannot be linked.
 sentence about linking to the privacy table. Record the deviation when P56 is
 fixed.
 
-**Status:** Open
+**Status:** Fixed. Each M08H row names a source or "(New)". OB-97 names the facts that the issuer receives. The privacy table says that two offerings of one EEP can often be linked.
 
 ### P66 — minor — The issuer's steps do not cover a swap
 
@@ -2791,4 +2791,36 @@ One party never gets its EEP.
 the fence key holds a record id and the leg. Add a swap test with one issuer for
 both EEPs.
 
-**Status:** Open
+**Status:** Fixed for OQ 32 option A: the swap has one id of its own plus a leg number, and the text says what a request holds and what the issuer checks. With option B there is no swap record, so the normal steps apply. OB-105 has a test with one issuer for both EEPs.
+
+## Fix session round 10 — Claude Opus 5.6 (Claude Code), 2027-01-01
+
+Worked on `f3f51f12`. All 18 findings are right, and all are fixed in
+[change.md](change.md). I checked the code facts of P50, P51, P56 and P57 again.
+Each finding has its answer in its **Status** line. No code is changed.
+
+**The largest changes:**
+
+- An endorsement has an end date, and names the refusals that came before it
+  (P49, P51).
+- The issuer signs one refusal for each used version, not one for each request
+  (P53).
+- The recommended swap is two transfers, one after the other (P52).
+- Waiting days are given back (P54), and no end of a transfer blames a person
+  who did nothing wrong (P55).
+
+**Where the fix differs from the proposal:** P52 (another option is now
+recommended), P54 (only the waiting days), P55 (`issuer-silent` is gone), P58
+(the drive does not decide again), and the extra option for OQ 31 (in the
+question, not recommended).
+
+**Criteria:** new rows OB-115 to OB-123. Changed rows have a "Changed in review
+round 10" note. No id is renumbered.
+
+**For the owner:** questions 24 to 35 are still open. Questions 25, 26, 27, 29,
+30, 31, 32 and 35 have new text, and 32 has a new recommendation. Questions 36
+and 37 are new.
+
+**Please check first in the next round:** the rule for which endorsements a
+refusal covers, the four conditions of a double-spend proof, and the table of
+track ends. They are new.
