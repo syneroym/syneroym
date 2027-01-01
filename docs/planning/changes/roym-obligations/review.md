@@ -2900,7 +2900,7 @@ refusal that covers it. For the honest case of line 1504 (a lost answer), use
 the rule of P57 also after a lock ends by date: A's node asks I about its
 versions before it signs again. Add this case to OB-80 and OB-113.
 
-**Status:** Open
+**Status:** Fixed, as proposed. Proof rule 4 has no time rule when I used one of the two endorsements. For the honest case, A's node may sign again only with I's signed answer about the earlier endorsement. One addition: an unsigned answer would not protect an honest A from an issuer that signs a back-dated version later. So `endorsement-ended` is now a signed refusal for one endorsement, and the next endorsement names it. OB-78, OB-80, OB-113 and OB-115 are changed.
 
 ### P68 — blocker — No node checks the end date that the old holder writes
 
@@ -2923,7 +2923,7 @@ compute. B's node and the writer treat another value as no endorsement: the
 commitment stays `promised` and ends `not-endorsed`, which is about the right
 person. Add cases to OB-91 and OB-92.
 
-**Status:** Open
+**Status:** Fixed, with a small change and one addition. The end date is the earlier of 30 days after the signing time and 7 days before the track end. Both times can be computed by B's node and the writer: the signing time is in the envelope, and the agreement time is the same on both nodes (checked, `sync.rs:638`). "Track end minus 7 days" alone could lock the EEP for 60 days when `after` names a payment. I checks the 30 days. Another value is no endorsement, and the commitment ends `not-endorsed`. Addition: with a correct date, A could still hold the card back until the last hour. So a card that comes too late to a running node does not count either ("Which endorsement counts"). OB-74, OB-91 and OB-92 are changed.
 
 ### P69 — blocker — A made-up refusal id turns off the proof
 
@@ -2945,7 +2945,7 @@ gives an error and signs nothing when one is missing, is not signed by I, or is
 for another version. A `double-spend` refusal also carries the refusals that the
 winner named, so a reader can check rule 3. Add the case to OB-74 and OB-80.
 
-**Status:** Open
+**Status:** Fixed, as proposed. The reissue request carries the refusals, and I gives an error when one is missing, not signed by I, or for another version. A `double-spend` refusal carries the winner's refusals. `refusal-missing` is now an error to the caller, not the answer "no proof". OB-74 and OB-80 are changed.
 
 ### P70 — major — An old refusal cancels a new buyer's endorsement
 
@@ -2965,7 +2965,7 @@ endorsement that it answered. Any other endorsement is judged by the state at
 that time. Limit these refusals by delay, as OQ 37 does. Add the case to OB-82
 and OB-84.
 
-**Status:** Open
+**Status:** Fixed, as proposed. A refusal is now for the version (the state never goes back) or for one endorsement (`endorsement: "rec_…"`). The second kind never answers another endorsement. Limit: 5 a day for one version, then `retry-later`. OB-82 and OB-84 are changed.
 
 ### P71 — major — A late request can get an in-time request refused
 
@@ -2985,7 +2985,7 @@ OB-83.
 answers only a request that also arrived late. Add the two-request case to
 OB-83.
 
-**Status:** Open
+**Status:** Fixed. Each request is judged by its own arrival. `eep-expired` is for one endorsement, and I signs it only 7 days after the late request. By then I has every request that a mailbox stored in time. OB-83 is changed.
 
 ### P72 — major — Waiting days are lost after 7 days
 
@@ -3005,7 +3005,7 @@ days" and can pass only with a stored time that no real mailbox gives.
 `take:` row). I takes the earliest stored time that it can check. Say the limit
 for an issuer with no mailbox. Change the OQ 36 example and OB-83 to fit.
 
-**Status:** Open
+**Status:** Fixed, as proposed. Checked in `mailbox.rs:336`: 7 days. B's node sends the proof of its first deposit with a later request (`first_deposit`), and I checks it with the deposit proof check that exists. The limit for an issuer with no mailbox is in the text, in OQ 36 and on the quote card. The example of OQ 36 is right with this proof. OB-83 is changed.
 
 ### P73 — major — A split part does not come back after a restore
 
@@ -3033,7 +3033,7 @@ transfer to OB-118 and a split to the holdings test. Also: when I does not know
 a listed version, answer `version-unknown` for it. Else A can never pass that
 EEP.
 
-**Status:** Open
+**Status:** Fixed. The split part is OB-124, which was added after this round. For a listed version that I does not know, I sends a signed `version-unknown` decline, only to a requester that it knows as a holder. The holder's node then takes a decline for a holdings request. This opens the way to pass the EEP. OB-118 has both cases, and a partial transfer.
 
 ### P74 — major — The loser's endorsement has no countersign now
 
@@ -3051,7 +3051,7 @@ before the signature. B's endorsement no longer counts, and the proof fails.
 names, as an acknowledgement counts for a version. Put the request in the
 evidence. Add a test.
 
-**Status:** Open
+**Status:** Fixed, as proposed, with a stronger one beside it. B's reissue request is a countersign of the endorsement. The mailbox's stored time of that call is one too, because the call carries the endorsement. The request is in the evidence. New row OB-125.
 
 ### P75 — minor — Track ends do not follow a chain of `after`
 
@@ -3066,7 +3066,7 @@ payment can end on day 44. The lesson ends on day 30, against A.
 **Fix:** When a chain of `after` reaches a transfer, each commitment in it ends
 at least 7 days after the ones it names. Add the chain to OB-120.
 
-**Status:** Open
+**Status:** Fixed, as proposed. The rule holds for a whole chain of `after`, with the example. OB-120 is changed.
 
 ### P76 — minor — A double-spend refusal with no proof has no view line
 
@@ -3081,7 +3081,7 @@ an honest I is blamed.
 
 **Fix:** Add the line "the issuer says it was already passed on", about nobody.
 
-**Status:** Open
+**Status:** Fixed, as proposed. Also a line for `endorsement-ended`, about nobody. OB-122 is changed.
 
 ### P77 — minor — H1 PR 1 writes the ADR before its questions are decided
 
@@ -3096,7 +3096,7 @@ has not decided.
 **Fix:** Make PR 1 need OQ 24 to 32, or say that the ADR leaves out what is not
 decided.
 
-**Status:** Open
+**Status:** Fixed. The owner decided every question on 2027-01-01, so PR 1 waits for none.
 
 ### P78 — minor — Option A: leg 2 can move after the transfer ended
 
@@ -3112,4 +3112,31 @@ agreement. With no `after` between the two commitments, its track ends on day
 **Fix:** Let the commitment of leg 2 name leg 1 in `after`, or end leg 2 seven
 days before its track end. This matters only with OQ 32 option A.
 
-**Status:** Open
+**Status:** Closed. The owner chose OQ 32 option B, so there is no second leg. The design of option A is removed, and OB-106 says "Not built".
+
+## Fix session round 11 — Claude Opus 5.6 (Claude Code), 2027-01-01
+
+Worked on `26dd0487`, with the OB-124 edits that were in the working tree. All 12
+findings are right. 11 are fixed in [change.md](change.md), and P78 is closed by
+an owner decision. With P72, P75, P76, P73 and P77, the open parts of P54, P55,
+P57 and P64 are fixed too. No code is changed.
+
+**The largest changes:**
+
+- A fixed rule gives the end date of an endorsement, and both parties check it
+  (P68).
+- A refusal is for the version or for one endorsement (P70).
+- A second endorsement always needs the issuer's signed answer to the first one,
+  so the proof needs no time rule for a used endorsement (P67).
+- The request carries the refusals and the first deposit proof (P69, P72).
+
+**Owner decisions, 2027-01-01:** questions 24 to 37 are decided, all as
+recommended. The owner's comments: 26 gets one more cost (split first, then
+pass). 27 and 32 need the fix of P68. Each question has its decision line.
+
+**Criteria:** new row OB-125. OB-106 is not built. Changed rows name round 11.
+Four rows are added to the deferred backlog for what M08H leaves out.
+
+**Please check first in the next round:** "Which endorsement counts" (the
+`overdue` mark), the order of the table of the issuer's answers, and the 7-day
+wait before `eep-expired`. They are new.
