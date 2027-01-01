@@ -33,7 +33,8 @@ part 1 is merged, on a new branch from `main`.
   [VX](../../changes/roym-value-exchange/change.md) (the overview),
   [AG](../../changes/roym-agreements/change.md),
   [RP](../../changes/roym-reputation/change.md) and
-  [MB](../../changes/service-mailbox/change.md) (the mailbox). H1 changes no rule in RP and MB. MB was not in
+  [MB](../../changes/service-mailbox/change.md) (the mailbox). H1 changes `RP-12` in RP (for `eep-transfer`
+  and `transfer-not-done`). H1 changes no rule in MB. MB was not in
   the list of change docs for this plan, but `task.md` names it for H1, so it was read too.
 
 ### Terms used in this plan
@@ -254,7 +255,8 @@ Write each test name only in the doc that owns the row.
 | VX | `VX-19` for one transfer | 2 | through `OB-103` |
 | AG | `AG-26`, and `AG-4` for `eep-transfer` | 2 | `OB-82`, `OB-89`, `OB-91` |
 
-`VX-29` and the open part of `VX-24` stay open for H2. RP and MB: no row is met or changed.
+`VX-29` and the open part of `VX-24` stay open for H2. RP: `RP-12` is narrowed for `eep-transfer` and
+`transfer-not-done` (part 2, B2). MB: no row is met or changed.
 
 ### 3.2 Schema and record versions
 
@@ -476,6 +478,16 @@ default `Return`. Today a split is known only by the word in `commitment_id`
 ([split.rs:295](../../../../crates/roym_obligation/src/app/split.rs#L295)). A reissue round gets no row
 in `open_claims`, as a split. So `lapse_claims` never frees it.
 
+Two readers of claim rounds check `purpose` so a pending reissue does not look like a redemption:
+
+- `ledger.rs` ([ledger.rs:140](../../../../crates/roym_obligation/src/app/ledger.rs#L140)) and `views.rs`
+  ([views.rs:73](../../../../crates/roym_obligation/src/app/views.rs#L73),
+  [views.rs:123](../../../../crates/roym_obligation/src/app/views.rs#L123)): keep `Transfer` apart from
+  `Return`, so I's wallet shows that the EEP is being passed, not redeemed.
+- `coded_version_check` ([wire_request.rs:315](../../../../crates/roym_obligation/src/app/wire_request.rs#L315)):
+  when the active round's `purpose` is `Transfer`, answer `retry-later` instead of declining with
+  `eep-claimed`.
+
 *The limits.* `day:reissue:<id>` (5) and `day:refusal:<id>:<v>` (5) use `limits::bump`, as
 `take_decline_day` does ([limits.rs:77](../../../../crates/roym_obligation/src/app/limits.rs#L77)). When
 I signs a partial transfer, it writes the parent's count of that day to both parts.
@@ -485,7 +497,7 @@ runs can sign the same thing at one time. Then only the first stored one may be 
 
 | I's rows in `eeps` | Made by | Holds |
 | --- | --- | --- |
-| `answer:<endorsement>` | `create` | reissue or refusal, the facts, the arrival, the two addresses |
+| `answer:<endorsement>` | `create` | reissue or refusal, the facts, the arrival, the two addresses, the send number |
 | `pendreissue:<endorsement>` | the same `create` | the request, v, the endorsement and the round |
 | `refusal:<id>:<v>` | `create` | the reason and the facts of a refusal for the version |
 | `refsig:<refusal row id>` | `create` | the signed refusal |
@@ -508,7 +520,12 @@ again, at most three times, and then answers `retry-later`. `handle_split_clash`
 with no answer. Do not copy it.
 
 *Sending again.* `hour:answer:<endorsement>:<hash of the address>` with a limit of 1. Over the limit, the
-direct reply is still `{}`.
+direct reply is still `{}`. Each send of an answer or a stored refusal gets its own key:
+`<request record id>:<send number>:<chunk>` (in place of `<request record id>:<chunk>` at
+[wire.rs:56](../../../../crates/roym_obligation/src/app/wire.rs#L56)). Keep the send number in the
+`answer:` row, and raise it in the same write that makes the new `out:` rows. Update `deliver_chunks`
+([wire.rs:44](../../../../crates/roym_obligation/src/app/wire.rs#L44)) to take the send number as an
+input. This avoids collisions in the `out:` row, the `sent:` row, and the receiver fence.
 
 **D-H1-9. The drive.** `drive.rs` has 714 lines. New work goes into `drive/transfer.rs`, with one call
 from `drive_at`. In each run, in this order, and each with its own small limit and with an error in one
@@ -526,10 +543,13 @@ Without this, it deletes their `out:` and `sent:` rows as orphans. It also gets 
 refusals.
 
 **D-H1-10. The request: one signed record, several calls.** B sends the request in call 1 with the key
-`<request id>:1`. Each call lives for `min(7 days, until valid_until_secs)`. When a call has ended and no
-answer is there, the node makes the next one, with `first_deposit` = the first deposit proof it has. At
-most 5 calls fit in 30 days. The same code sends A's own request, 7 days after A's endorsement. "Ask
-again" signs a new request and starts at call 1, at most once an hour.
+`<request id>:1`. Each call lives for `min(7 days, until valid_until_secs)`. Make the next call when
+the last call ended without reaching I (`call-failed`, `given-up`, `undeliverable` from
+`demand_state_word` at [drive.rs:562](../../../../crates/roym_obligation/src/app/drive.rs#L562)) and no
+answer is there, with `first_deposit` = the first deposit proof it has. After `delivered`, wait 7 days
+(as A's own request does) before making the next call. At most 5 calls fit in 30 days. The same code
+sends A's own request, 7 days after A's endorsement. "Ask again" signs a new request and starts at call
+1, at most once an hour. I's answers use their own send numbers per D-H1-8.
 
 `wire::check_request_size` allows 48 KiB. A request with 8 refusals and a deposit proof may come close.
 T5 prints the real size. When a call is too large, the node sends it with no proof.
@@ -581,11 +601,20 @@ declines a day. An acknowledgement gets no signed answer, as the criterion says.
 - The request names up to 64 versions. I's answer has three kinds of entry, and each one is taken on its
   own: a version that is still the latest, the version after it (with the parts that name the holder), or
   the decline `version-unknown`.
+- In `holdings.rs` ([holdings.rs:132](../../../../crates/roym_obligation/src/app/holdings.rs#L132)), I
+  answers `eep-unknown` only when I knows no version of the requester at all, not when
+  `live_latest_held_versions` is empty.
+- In `receive/decline.rs` ([decline.rs:20](../../../../crates/roym_obligation/src/app/receive/decline.rs#L20)),
+  A's node also accepts an `eep-decline` that answers a holdings request (not only a demand or a split
+  request), and stores I's word in `asked:<id>:<v>`.
 - A's node stores I's word in `asked:<id>:<v>` with the time. `usable_for_transfer` refuses with
   `ask-issuer-first` when a `restore:` row exists, v was signed before the backup time, and no `asked:`
   row is newer than the restore.
 - It also refuses when an earlier endorsement of v has ended by its date with no answer.
 - `import` puts one request for each issuer into the queue. It signs nothing itself: the drive does.
+  While a version stored before the backup time has no `asked:` row newer than the restore,
+  `drive/transfer.rs` sends a holdings request for the next 64 of those versions, at most once an hour
+  per issuer.
 - The backup carries every new row, because `held` and `eeps` are in it. `rebuild_outbox`
   ([backup.rs](../../../../crates/roym_obligation/src/app/backup.rs)) must know the new prefixes:
   `pendreissue:`, `late:`, an `answer:` or `refusal:` row with no `refsig:`, and all send rows.
@@ -649,22 +678,30 @@ file `hooks/lock.rs` has three functions:
 
 `failure_rule` answers `None` for `eep-transfer`, and it says so before it calls `hold_owner`.
 
-**D-H1-18. The pass of `transaction`.** `app/eep_transfer.rs`, called in `sync_direct` after
-`eep_return::run` ([sync.rs:103](../../../../crates/roym_transaction/src/app/sync.rs#L103)). For each
-formed deal with a transfer that is not final:
+**D-H1-18. The pass of `transaction`.** `app/eep_transfer.rs`, called in `sync_direct` **after**
+`tick_conversation_at` ([sync.rs:173](../../../../crates/roym_transaction/src/app/sync.rs#L173)). For each
+formed deal with an `eep-transfer` commitment, whatever the state of the commitment or of the
+agreement, each step checks its own facts:
 
 ```text
 if I am the giver:
-    final, and no endorsement            -> transfer-unlock
+    transfer-state says `held` (no endorsement), and the commitment is final
+                                         -> transfer-unlock
     `after` settled, time left, no endorsement, commitment not final
                                          -> find my own card, endorse { existing }, send the card
     an answer to my own request exists   -> send it to B as a card (once)
 if I am the receiver:
-    an endorsement card was filed        -> take
+    an endorsement card was filed and there is no take row (also after an end)
+                                         -> take
     an answer card was filed             -> receive
 if I am the writer:
     transfer-state -> Endorsement (only if it counts), EepVersion, Refusal -> transition_at
 ```
+
+- Write a ledger row when nothing is left to do for the commitment on this node (as `eep_return` does
+  with `eep-resolved:`). Until that row exists, `collect_candidates`
+  ([drive.rs:227](../../../../crates/roym_transaction/src/app/drive.rs#L227)) keeps the conversation in
+  its candidates, also when the agreement is terminal.
 
 - "Settled" and "final" are read from the newest snapshot that this node has. When A is not the writer
   and has no snapshot, A computes the track end itself.
@@ -762,7 +799,8 @@ Each step builds, and its tests pass. Commit after each step.
 - **A6. B's side.** `transfer/take.rs`, `transfer/ask.rs` (shared by B and A), `receive/transfer.rs`,
   `transfer-state`, `ask-again`. **Measure `obligation` now** (Q2).
 - **A7. Partial transfer.** D-H1-12, in `reissue/partial.rs`.
-- **A8. Forks, holdings and restore.** D-H1-13 and D-H1-14.
+- **A8. Forks, holdings and restore.** D-H1-13 and D-H1-14: the `eep-unknown` check in `holdings.rs`,
+  holdings declines in `receive/decline.rs`, and the drive's next-64 loop.
 - **A9. The proof, the log, the limit check.** `eep.double-spend-proof` and the countersigns. The events
   `eep-passed`, `eep-taken`, `eep-reissued` and `reissue-refused` in `eep/log.rs`. `limit.check` adds
   `take:` rows with no answer.
@@ -786,7 +824,10 @@ Each step builds, and its tests pass. Commit after each step.
   | `eep/resolve.rs:45`, `transition.rs:101` | D-H1-19 |
   | `deal.rs:320` `counterparty_closes_at_once` | no change: the transfer has its own cancel rule |
   | `eep_issue.rs:451`, `:468` | the gate of D-H1-21 |
-  | `reputation/not_received.rs`, `reputation/eep_records.rs` | no evidence about a transfer yet |
+  | `reputation/eep_records.rs` | no transfer EEP records yet (H3) |
+  | `reputation/not_received.rs` | allow `eep-transfer` only for `ended-unconfirmed` (`not-endorsed`), or `promised` under rule (c); refuse `endorsed`, `reissued`, `refused`, `cancelled`, `no-answer-seen`, and any commitment ended `transfer-not-done` |
+  | `deal/transition.rs:68` (`is_final`) | add `Reissued` and `Refused` |
+  | `eventlog.rs:240` (`derive_commitments`), `:338` (`failure_event`) | `Reissued` gives `CommitmentSettled`; `Refused` gives `CommitmentFailed`; `Endorsed` stays in the open arm with no log entry |
   | Hub: every `c.kind === "eep-return"` and `"eep-issue"` | search `crates/roym_web/ui/src` |
 
 - **B3. The gates and the lock.** `hooks/lock.rs`, the mark of an unfinished return (D-H1-4), `require_eep_gates`, the cancel rule in `cancel_at`
@@ -797,7 +838,11 @@ Each step builds, and its tests pass. Commit after each step.
 - **B5. The pass.** D-H1-18, with the running clock.
 - **B6. The writer.** The events from `transfer-state`. The statement, `close_ops.rs:191` and
   `eventlog_ops/gather.rs:131` treat the kind as the other EEP kinds. The backup accepts the new ledger
-  rows ([backup/eep.rs](../../../../crates/roym_transaction/src/app/backup/eep.rs)). **Measure again.**
+  rows ([backup/eep.rs](../../../../crates/roym_transaction/src/app/backup/eep.rs)). In
+  `write_imported_cards` ([backup.rs:676](../../../../crates/roym_transaction/src/app/backup.rs#L676)),
+  treat `eep-endorsement` and `eep-reissue-refusal` like contact cards and shown cards: no history store
+  holds them in `transaction`, so import sets `verified: false` with a reason of their own
+  (`transfer-card-from-backup`), not `referenced record history not present in import`. **Measure again.**
 - **B7. The Hub: form and quote card.** D-H1-21 and D-H1-22.
 - **B8. The Hub: wallet, agreement panel, words.** Also the words for the new states in shown and
   published deals. They follow the table "What a reader sees for each end", but without the lines that
@@ -820,17 +865,17 @@ Names say what is true, for example `a_second_endorse_returns_the_stored_one`.
 | T3 | Unit | The countersigns of `OB-125`: saved by B's request, by the mailbox's time, by I's version. Not saved by A's own request, and not with none. |
 | T4 | Unit and service | `home_exchange`: same, different, and `null` on each side; on the holder's node and on the writer's node. A demand quote for a split part is compared. |
 | T5 | Service, I | Admission: one case for each line of `OB-74`. After a bad request there is no row and no record, and the junk counter has grown. An anchor that cannot be read gives `retry-later` and no row. Prints the size of the largest request. |
-| T6 | Unit and service, I | `decide`: every row of the table, and each pair of rows that could both fit. Then with real rows: both orders for two transfers, for a transfer and a claim, and for a transfer and a split; two requests at one time; 20 losers and one refusal; 5 reissues a day; 64 live EEPs of B. |
+| T6 | Unit and service, I | `decide`: every row of the table, and each pair of rows that could both fit. Then with real rows: both orders for two transfers, for a transfer and a claim, and for a transfer and a split; two requests at one time; 20 losers and one refusal; 5 reissues a day; 64 live EEPs of B. A demand or split request during a pending reissue gets `retry-later`, and I's wallet shows that the EEP is being passed, not redeemed. |
 | T7 | Service, I | **A stop after each write** of a reissue, a partial transfer and both kinds of refusal. Then a restart: one answer, and both A and B get it. Use a test host that fails at write number *n*, and run *n* from 1 until the flow is complete. So a new write is tested without a new test. Also two drives at one time, one just before the end date and one just after it. |
 | T8 | Service, A | Lock and endorse: each refusal code; two `endorse` calls at one time give one record; a transfer and a return at one time, both orders; `unlock` against `endorse`, both orders; each end of the lock in `OB-115` with a moved clock; the next endorsement names all refusals. |
 | T9 | Service, A and B | What `deliver` and `receive` take and drop (D-H1-12). A makes no acknowledgement for a version that names B. |
 | T10 | Service, A | After the reissue: one case for each reader in D-H1-11. When B passes it back, A holds v+2. `limit.check` counts an EEP on its way in. |
 | T11 | Unit and service | Partial transfer on all three sides. The sum is equal. "Ask again" brings the same parts. A part under one major unit is refused. The day count goes to the parts. |
 | T12 | Service, I | A fork in a demand, in a split request and in an acknowledgement. |
-| T13 | Service | `OB-118` and `OB-124`. An old backup of A, and one of I. After I's restore and catch-up, a repeat of the winner's request gets v+1 (2.2, point 3). |
-| T14 | Service | The exact fields of each call that leaves A, B and I. |
+| T13 | Service | `OB-118` and `OB-124`. An old backup of A (including when A passed its only EEP, and with 65 live versions taking two hourly requests), and one of I. After I's restore and catch-up, a repeat of the winner's request gets v+1 (2.2, point 3). |
+| T14 | Service | The exact fields of each call that leaves A, B and I. A `delivered` call waits 7 days before the next send; `call-failed`, `given-up` and `undeliverable` send the next call. |
 | T15 | Unit and service | The log on the three nodes. The positions at the end of a period. |
-| T16 | Parity, and **real node** | New `dual_build_parity/reissue.rs`: one whole and one partial transfer, and one refusal, in both builds. New `roym_eep_reissue_e2e.rs`: a real issuer node. The test itself holds the keys of A and B, signs as they would, and calls `obligation.reissue` from outside (as [mailbox_client.rs](../../../../crates/substrate/tests/common/mailbox_client.rs) calls a service). I signs v+1 and one refusal. |
+| T16 | Parity, and **real node** | New `dual_build_parity/reissue.rs`: one whole and one partial transfer, and one refusal, in both builds. New `roym_eep_reissue_e2e.rs`: a real issuer node. The test itself holds the keys of A and B, signs as they would, and calls `obligation.reissue` from outside (as [mailbox_client.rs](../../../../crates/substrate/tests/common/mailbox_client.rs) calls a service). I signs v+1 and one refusal. With the real queue and the real receiver fence: B runs the first answer and refuses it, B calls again, and B gets the EEP. |
 
 T16's real node is not optional. Parity uses one owner for everything, so it hides a service that tries to
 sign while it answers a stranger.
@@ -839,13 +884,13 @@ sign while it answers a stranger.
 
 | # | Kind | What it checks |
 | --- | --- | --- |
-| T17 | Unit, core | The whole state table, every state and every event. A new file, because `transition/tests.rs` has 691 lines. |
+| T17 | Unit, core | The whole state table, every state and every event. A new file, because `transition/tests.rs` has 691 lines. `is_final` covers `reissued` and `refused`, and one event-log test checks `reissued` (`commitment-settled`), `refused` (`commitment-failed`) and `endorsed` (no entry yet). |
 | T18 | Unit, core | Track ends with chains of `after`, among them "EEP, payment, lesson". `settle_waiting` with a chain of three. A deal without a transfer has the same ends as before. `TransfersEnded`: the three ends of a transfer, and a payment that was already claimed. |
-| T19 | Unit, core | `endorsement_counts`: the end date with a 60-second difference and with 61; signed before the deal; overdue. A return beside a transfer, one case for each end. |
-| T20 | Service | The lock through the deal: not formed; final with no endorsement; no snapshots; the 30 days after a silent writer. A confirm never makes a `commitment-failure`. |
+| T19 | Unit, core | `endorsement_counts`: the end date with a 60-second difference and with 61; signed before the deal; overdue. A return beside a transfer, one case for each end. `check_not_received`: allows `eep-transfer` only for `ended-unconfirmed` (`not-endorsed`) or `promised` under rule (c); refuses `endorsed`, `reissued`, `refused`, `cancelled`, `no-answer-seen`, and any commitment ended `transfer-not-done`. |
+| T20 | Service | The lock through the deal: not formed; final with no endorsement (including when A is the writer, and the tick ends the transfer and closes the agreement in one sync); no snapshots; the 30 days after a silent writer. A confirm never makes a `commitment-failure`. One backup test checks that restored `eep-endorsement` and `eep-reissue-refusal` cards carry `verified: false` and `transfer-card-from-backup`. |
 | T21 | Service | `OB-91` with the running clock: a node that is always on, one that runs 8 hours a day, and one that was off until day 26. Once with A and once with B as the writer. |
 | T22 | Service | `OB-82`, `OB-90` and `OB-92`, one case for each check, on each side. An old quote after a new refusal, with A and with B as its author. |
-| T23 | Hub | The form and its order; Accept off, on and "Check again"; each warning; each wallet and deal state; the refusal words; "Ask again"; the limit notice for the issuer; the view at three places with no `foundAt`; every code has words in both languages. |
+| T23 | Hub | The form and its order; Accept off, on and "Check again"; each warning; each wallet and deal state; the refusal words; "Ask again"; the limit notice for the issuer; the view at three places with no `foundAt`; every code has words in both languages; the "not received" box is hidden for disallowed `eep-transfer` and `transfer-not-done` commitments. |
 | T24 | Three nodes | New `roym_eep_transfer_e2e.rs`: a whole transfer with all nodes on, and nobody acts after the deal forms; a part of ₹200; two receivers, where one gets the proof; A asks when B is off; I with no mailbox and off at first. The statement and the log on each node. |
 | T25 | Three nodes | New `roym_eep_transfer_mailbox_e2e.rs`: I is off and has a mailbox. |
 | T26 | Parity | A deal with a transfer in both builds, up to `reissued` and up to `refused`. |
@@ -970,7 +1015,9 @@ Change docs, each fact only in the doc that owns it:
   `eep-transfer`. The state table (line 677) gets `cancelled` and `ended-unconfirmed` with their reasons.
   The reason codes `not-endorsed`, `no-answer-seen`, `awaited-not-settled` and
   `transfer-not-done`. The track ends.
-- **RP** and **MB**: no text changes. Check that no sentence there is now false.
+- **RP**: `RP-12` is narrowed for `eep-transfer` and `transfer-not-done` (already updated in this
+  review fold).
+- **MB**: no text changes. Check that no sentence there is now false.
 
 Then [task.md](task.md): a "H1 result" paragraph, and the sizes.
 [status.md](status.md): the row of H1 names both pull requests.
