@@ -39,12 +39,13 @@ const ok = (source: string, more: Partial<ReadEvidencePart> = {}): ReadEvidenceP
 
 /// What each exchange answers. An answer comes after some milliseconds, as a
 /// node's does.
-function node(answers: Record<string, Partial<ReadEvidenceOutput>>) {
+function node(answers: Record<string, Partial<ReadEvidenceOutput> | RpcError>) {
   return stubRpc({
     "exchange.sources": () => ({ sources: [{ did: GUILD }, { did: MARKET }] }),
     "exchange.read-evidence": async ({ exchange }) => {
       await new Promise((r) => setTimeout(r, 5));
-      return { records: [], totals, ...answers[exchange as string] };
+      const answer = answers[exchange as string];
+      return answer instanceof RpcError ? answer : { records: [], totals, ...answer };
     },
     "exchange.read-counterparty-sets": () => new RpcError(-32602, "source-unreachable", "Other"),
     "transaction.shown-records": () => ({ deals: [] }),
@@ -214,6 +215,31 @@ describe("the friends of an exchange", () => {
     expect(all(box(slot, NEAR), ".evidence-list-totals")).toEqual([
       t("evidence-list-totals", { records: "3", withdrawn: "0", disputed: "1" }),
     ]);
+    expect(all(box(slot, NEAR), ".view-friend-no-group-check")).toEqual([
+      t("view-friend-no-group-check"),
+    ]);
+  });
+
+  it("keep the records of a part when the direct read fails", async () => {
+    const calls = node({
+      [GUILD]: { parts: [ok(NEAR, { records: [listed("r2", "a2")], truncated: true })] },
+      [MARKET]: { records: [listed("r2", "a2")] },
+      [NEAR]: new RpcError(-32602, "source-unreachable", "Other"),
+    });
+    const slot = await open();
+
+    box(slot, NEAR).querySelector<HTMLButtonElement>(".view-friend-read")!.click();
+    await vi.waitFor(() =>
+      expect(box(slot, NEAR).querySelector(".evidence-list-error")).not.toBeNull(),
+    );
+
+    expect(box(slot, NEAR).querySelectorAll(".evidence-record")).toHaveLength(1);
+    expect(box(slot, NEAR).querySelector(".view-friend-read")).toBeNull();
+    box(slot, NEAR).querySelector<HTMLButtonElement>(".evidence-list-retry")!.click();
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.params.exchange === NEAR)).toHaveLength(2),
+    );
+    expect(box(slot, NEAR).querySelectorAll(".evidence-record")).toHaveLength(1);
   });
 
   it("share one direct read between two places", async () => {

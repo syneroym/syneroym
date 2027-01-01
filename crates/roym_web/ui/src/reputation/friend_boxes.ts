@@ -6,7 +6,14 @@ import { text } from "../dom";
 import { exchangeName } from "../exchanges/exchange_names";
 import { sourceErrorWords } from "../exchanges/source_errors";
 import { t } from "../i18n/i18n";
-import { listParts, openList, partItems, type Shown, totalsLine } from "./evidence_list";
+import {
+  listParts,
+  openList,
+  partItems,
+  type Shown,
+  statusPart,
+  totalsLine,
+} from "./evidence_list";
 import { type ListState, newList, opinionKey, recordKey, rowsOf } from "./evidence_pages";
 import { button } from "./form_parts";
 import type { ReadOfExchange } from "./reader_labels";
@@ -126,7 +133,7 @@ export interface BoxPlace {
 }
 
 /// Reads the friend directly. Only the person starts this, because the friend
-/// then learns who is looked up.
+/// then learns who is asking.
 function readThere(place: BoxPlace, friend: string): HTMLElement {
   return button(t("view-friend-read-there"), "view-friend-read", () => {
     openList(directRead(place.subject, friend));
@@ -144,16 +151,19 @@ export function friendBoxEl(box: FriendBox, place: BoxPlace): HTMLElement {
     const names = askedBy.map((did) => exchangeName(did)).join(", ");
     el.appendChild(text("p", t("view-friend-asked-by", { names }), "view-friend-asked-by"));
   }
-  if (part.outcome === "ok") {
-    el.appendChild(text("p", t("view-friend-no-group-check"), "view-friend-no-group-check"));
-  }
   const list = directRead(place.subject, part.source);
   list.watchers.add(place.redraw);
-  if (list.open) {
-    el.append(...listParts(list, place.earlier));
+  const read = loaded(list);
+  if (part.outcome === "ok" || read) {
+    el.appendChild(text("p", t("view-friend-no-group-check"), "view-friend-no-group-check"));
+  }
+  if (read) {
+    el.append(...listParts(read, place.earlier));
     return el;
   }
+  // The part stays until the direct read has given something.
   el.append(...partEls(part, name, place.earlier));
-  if (!complete(part)) el.appendChild(readThere(place, part.source));
+  if (list.open) el.append(...statusPart(list));
+  else if (!complete(part)) el.appendChild(readThere(place, part.source));
   return el;
 }
