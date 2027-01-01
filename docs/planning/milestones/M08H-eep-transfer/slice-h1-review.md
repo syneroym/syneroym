@@ -61,7 +61,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 - Write a ledger row when nothing is left to do, as `eep_return` does. Until then, the drive keeps the conversation in its candidates, also when the agreement is terminal.
 - Add to T20: the deal where A is the writer, the tick ends the transfer and closes the agreement in one sync, and the lock is gone after that sync.
 
-*Status:* Fixed (c6614d88)
+*Status:* Open. Fixed in part in `c6614d88`, reopened in round 3. **What remains is minor.** See the round 3 note.
 
 **Round 2 note.** The loop, the guards and the candidate list are right. Two points are not.
 
@@ -70,6 +70,14 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
    - **Fix:** in `sync_direct`, run `take` and the writer's step before the tick, and the unlock and card steps after it. `agreement.get` and `agreement.progress` do not tick a deal that has an open transfer. Test a writer that was off past the track end, with a sync first and with `agreement.get` first. Both give `reissued`.
 2. **"Nothing is left to do" has no end.** When I never answers, the step "an answer to my own request exists" never runs, so the ledger row is never written. Such a deal stays in the candidate list for ever, and it shares the 8 places of each drive run with live deals.
    - **Fix:** say for each role what "nothing left" means. Write the row in any case when a last date has passed, for example 30 days after the track end.
+
+**Round 3 note.** The order of the pass and the two screen reads are right now. One point is left, in the ledger row (the row that says that a node has finished with one commitment).
+
+The receiver writes it when the commitment is final and "no endorsement card is filed". The plan compares the row with `eep-resolved:`, and `eep_return` skips a commitment that has that row ([eep_return.rs:118](../../../../crates/roym_transaction/src/app/eep_return.rs#L118)). So a card that arrives later is never taken. The same decision says "take … (also after an end)".
+
+**Failure case:** B is the writer and was off past the track end. Its drive runs before A's card arrives. It ends the transfer and writes the row. Then the card arrives, and the pass skips it. A's own request already made I reissue to B. B's node accepts v+1 only with a take row (D-H1-12), so B never gets the EEP.
+
+**Fix:** say that only `collect_candidates` reads the row. The pass does not skip a commitment because of it, as each step has its own guard. A new card starts a sync anyway.
 
 ### P2 — major — I "sends the answer again" under the same key, so nothing arrives
 
@@ -85,7 +93,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Give each send its own key: `<request record id>:<send number>:<chunk>`. Keep the send number in the `answer:` row, and raise it in the same write that makes the new `out:` rows. Use this for `SendAgain` and for stored refusals. Say that the existing `deliver_chunks` gets the send number as an input. Add one test with the real queue and the real receiver fence: B runs the first answer and refuses it, B calls again, B gets the EEP.
 
-*Status:* Fixed (c6614d88)
+*Status:* Fixed (c6614d88). Confirmed in round 3.
 
 **Round 2 note.** The send number is right for an answer that has an `answer:` row. A stored refusal of a **version** also goes to each later loser. Its row is `refusal:<id>:<v>`, and such a loser has no `answer:` row. So there is no place for its send number, and a repeat can use the same key again.
 
@@ -107,7 +115,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** In `check_not_received`, allow an `eep-transfer` commitment only when it is `ended-unconfirmed` with `not-endorsed` (the case that the OB doc allows), or `promised` under the rule of today. Refuse `endorsed`, `reissued`, `refused`, `cancelled` and `no-answer-seen`. Refuse every commitment that ended `transfer-not-done`. Hide the "not received" box for these in the Hub. Add unit tests. Change `RP-12` in the RP doc, and change section 9 to say so.
 
-*Status:* Fixed (c6614d88)
+*Status:* Open. Fixed in part in `c6614d88`, reopened in round 3. **What remains is minor.** See the round 3 note.
 
 **Round 2 note.** The plan does what I asked in round 1, and what I asked was too wide. The new refusals also apply when the publisher is **not** the writer. Then the writer can block "not received" by what it writes in its own snapshot. Two documents say that it must not be able to:
 
@@ -126,6 +134,12 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 - The honest case of round 1 is then handled by the publisher's node: it offers the box only when its own view shows that it did not get the thing.
 - The RP doc is `status: done`, and its new `RP-12` text describes code of part 2. Move this edit to part 2 (step B10), with its tests. Then `main` does not state a rule that part 1 does not build.
 
+**Round 3 note.** The exchange rule is right, and the RP doc is back as it was. One test row is not right. T23 says that the publisher's node hides the box for `endorsed`, `reissued`, `refused`, `cancelled`, `no-answer-seen` and `transfer-not-done`, whoever the writer is. The node builds its list with the exchange's own rule ([evidence.rs:143](../../../../crates/roym_transaction/src/app/outcome_ops/evidence.rs#L143)), and no build step adds a second rule.
+
+**Failure case:** built as T23 says, a writer that records its own transfer as `cancelled` still blocks the other party, now in the app.
+
+**Fix:** the node lists what `check_not_received` passes. It takes out only a thing that its own rows show that it got, for example a transfer whose new EEP version the node holds. Say this in B6, and write T23 in the same words.
+
 ### P4 — minor — Three parts of the holdings recovery are not in the steps
 
 **Where:** D-H1-14, A8. [holdings.rs:132](../../../../crates/roym_obligation/src/app/holdings.rs#L132), [decline.rs:20](../../../../crates/roym_obligation/src/app/receive/decline.rs#L20).
@@ -140,7 +154,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Add the three changes to A8. For the third: while a version stored before the backup has no `asked:` row, the drive sends a request for the next 64 of them, at most one an hour for each issuer. Add "A passed its only EEP" and "65 live versions" to T13.
 
-*Status:* Fixed (c6614d88)
+*Status:* Open. Fixed in part in `c6614d88`, reopened in round 3. **What remains is minor.** See the round 3 note.
 
 **Round 2 note.** All three changes are in the plan. But the new loop of the third change has no stop. I proposed it in this form in round 1.
 
@@ -150,6 +164,15 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 **Failure case:** I is off for a month. A's node then has about 720 waiting calls for one issuer. The limit of one service is 10 000 waiting calls ([types.rs:92](../../../../crates/async_queue/src/queue/types.rs#L92)). Some silent issuers fill it, and then `obligation` can queue no call at all. When I has a mailbox, A's node also deposits one message each hour, and each stays for up to 7 days. That is 168 of the 500 places of I's mailbox ([mailbox.rs:61](../../../../crates/core/src/config/mailbox.rs#L61)). Three such holders leave no place for other people.
 
 **Fix:** at most one open holdings request for each issuer. Make the next one only when the earlier one has its answer, or its call has ended, with the waiting times of D-H1-10. Ask only for live versions, and ask the ones first that were asked longest ago. Add one test: the issuer is off for three days, and one request waits.
+
+**Round 3 note.** One open request for each issuer is right. Two rules were lost when the text was changed.
+
+1. **No stop.** The old text asked "while a version stored before the backup time has no `asked:` row newer than the restore". The new text has no such condition. Read as written, the node asks for ever, in turn over all live versions.
+2. **No time between two requests.** The words "at most once an hour" are gone. I answers one holdings request an hour for one holder. A request that follows an answer at once is usually refused with `rate-limited`. That is `call-failed`, so the node waits 7 days.
+
+**Failure case:** A has 65 live versions of one issuer. The second request is refused, and A cannot pass that version for a week (`ask-issuer-first`). T13 expects two requests in turn.
+
+**Fix:** ask only while a live version from before the backup has no `asked:` row newer than the restore. Wait at least one hour after the last request to that issuer.
 
 ### P5 — minor — "A call has ended" can use all five calls in a few minutes
 
@@ -161,7 +184,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Say which ends count. Make the next call when the last one ended **without** reaching I (`call-failed`, `given-up`, `undeliverable`). After `delivered`, wait (for example 7 days, as A's own request does). Add one test.
 
-*Status:* Fixed (c6614d88)
+*Status:* Fixed (c6614d88). Confirmed in round 3.
 
 **Round 2 note.** The wait after `delivered` is right. The list of states is wrong. `call-failed` means that the receiver **got** the call and answered with an error ([outbox_forwarding.rs:273](../../../../crates/router/src/proxy/outbox_forwarding.rs#L273)). `undeliverable` also covers a refusal that the receiver signed ([outbox_parked.rs:242](../../../../crates/router/src/proxy/outbox_parked.rs#L242)). So both mean that I was reached. Also, `status-lost` is not named ([drive.rs:283](../../../../crates/roym_obligation/src/app/drive.rs#L283)).
 
@@ -210,7 +233,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 Checked: the changes of `35dd1479` to the plan and to the RP doc, at `e7c84790`. The code was read at the same commit. No build and no test was run.
 
-**Summary:** 0 blocker, 3 major (P1, P3, P4), 3 minor (P2, P5, P9) reopened or added in round 2. All 6 fixed in `c6614d88` (0 open).
+**Summary:** 0 blocker, 3 major (P1, P3, P4), 3 minor (P2, P5, P9) reopened or added in round 2. All 6 were marked fixed in `c6614d88`. Round 3 reopened P1, P3, P4 and P9.
 
 | Item | Result |
 | --- | --- |
@@ -241,4 +264,29 @@ One thing for the owner: the fix of P3 changed `RP-12`, a rule of a finished doc
 
 **Fix:** put the address number into the key, for example `<request record id>:<send time>:<address number>:<chunk>`. Make one set of rows when the two addresses are equal. Say this in D-H1-8, for the first send and for each later one.
 
-*Status:* Fixed (c6614d88)
+*Status:* Open. Fixed in part in `c6614d88`, reopened in round 3. **What remains is minor.** See the round 3 note.
+
+**Round 3 note.** The `out:` rows are right now. The same write has a second row for each chunk, the *send row*, which keeps the state of that delivery. Its id has only the request and the chunk number, for example `reqsend:<request>:<chunk>` for a split ([split.rs:471](../../../../crates/roym_obligation/src/app/split.rs#L471)). I did not name this row in round 2. With two addresses its id appears twice, and `create` writes nothing. At a later send the id exists already, with the same result.
+
+**Fix:** the send row id also takes the send time and the address number. Say this in D-H1-8. The new cases of T16 find this, so it is also safe to leave it to the builder.
+
+## Plan review round 3 — Claude Sonnet 5.6 (Claude Code), 2027-01-01
+
+Checked: the changes of `c6614d88` to the plan and to the RP doc, at `c2bca03e`. The code was read at the same commit. No build and no test was run.
+
+**Summary:** 0 blocker, 0 major, 4 minor (P1, P3, P4, P9) are open. There is no new item. Each of the four needs one or two sentences in the plan. The notes are under the items.
+
+| Item | Result |
+| --- | --- |
+| P1 | Open again, minor. The order is right. The ledger row can stop a late `take`. |
+| P2 | Confirmed. The key is right. The send row is in P9. |
+| P3 | Open again, minor. The exchange rule is right. T23 asks the node to hide too much. |
+| P4 | Open again, minor. The stop condition and the hour between requests are gone. |
+| P5 | Confirmed. The states are right. |
+| P9 | Open again, minor. The send rows still use one id twice. |
+
+The RP doc is the same as before round 1. Its `RP-12` change now comes in part 2 (step B10).
+
+### Open questions
+
+No question is open. My view of Q1 to Q4 is the same as before: I agree with (a) for all four. The owner has still to see the new `RP-12` rule before step B10. My view: it is right, because the receiver can still answer a writer that records a false end.
