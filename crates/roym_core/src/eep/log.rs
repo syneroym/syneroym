@@ -281,6 +281,38 @@ fn derive_demands(facts: &LogFacts<'_>, now_secs: u64, entries: &mut Vec<EepLogE
     }
 }
 
+/// Builds one transfer log entry from the service's facts.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn transfer_entry(
+    event: EepLogEvent,
+    role: EepRole,
+    eep_id: &str,
+    version: u32,
+    counterparty_did: &str,
+    currency: &str,
+    face_value_minor: i64,
+    agreement: Option<String>,
+    records: Vec<String>,
+    occurred_at_secs: u64,
+    id: String,
+) -> EepLogEntry {
+    EepLogEntry {
+        id,
+        occurred_at_secs,
+        recorded_at_secs: 0,
+        event,
+        role,
+        eep_id: eep_id.to_string(),
+        version,
+        counterparty_did: counterparty_did.to_string(),
+        currency: currency.to_string(),
+        face_value_minor,
+        agreement,
+        records,
+    }
+}
+
 fn version_entry(role: EepRole, ver: &VersionFact<'_>) -> EepLogEntry {
     let (event, agreement) = if ver.caught_up {
         (EepLogEvent::EepCaughtUp, cause_agreement(&ver.payload.cause))
@@ -299,9 +331,15 @@ fn version_entry(role: EepRole, ver: &VersionFact<'_>) -> EepLogEntry {
             Cause::Reinstated { agreement, .. } => {
                 (EepLogEvent::EepReinstated, Some(agreement.clone()))
             }
-            Cause::Split { .. } => (EepLogEvent::EepSplit, None),
+            Cause::Split { endorsement, .. } => match (role, endorsement) {
+                (EepRole::Issuer, Some(_)) => (EepLogEvent::EepReissued, None),
+                _ => (EepLogEvent::EepSplit, None),
+            },
             Cause::SplitPart { .. } => (EepLogEvent::EepSplitPart, None),
-            Cause::Transferred { .. } => (EepLogEvent::EepReissued, None),
+            Cause::Transferred { .. } => match role {
+                EepRole::Issuer => (EepLogEvent::EepReissued, None),
+                EepRole::Holder => (EepLogEvent::EepReceived, None),
+            },
         }
     };
     eep_entry(

@@ -87,6 +87,42 @@ pub(crate) async fn take_decline_day<H: AppHost>(
     }
 }
 
+/// Counts one reissue for one EEP today. Over the limit answers
+/// `rate-limited`, which the caller maps to `retry-later`.
+pub(crate) async fn take_reissue_day<H: AppHost>(
+    host: &H,
+    eep_id: &str,
+    now: u64,
+) -> Result<(), Response> {
+    let key = format!("day:reissue:{eep_id}");
+    bump(host, &key, now, 5, Window::Day).await
+}
+
+/// Counts one version-unknown refusal for one EEP version today.
+pub(crate) async fn take_refusal_day<H: AppHost>(
+    host: &H,
+    eep_id: &str,
+    version: u32,
+    now: u64,
+) -> Result<(), Response> {
+    let key = format!("day:refusal:{eep_id}:{version}");
+    bump(host, &key, now, 5, Window::Day).await
+}
+
+/// Copies the parent's count of the day to a new part's eep id.
+pub(crate) async fn copy_reissue_day<H: AppHost>(
+    host: &H,
+    from_eep_id: &str,
+    to_eep_id: &str,
+    now: u64,
+) {
+    let from_key = format!("day:reissue:{from_eep_id}");
+    let to_key = format!("day:reissue:{to_eep_id}");
+    if let Ok(n) = wire_slot::current_count(host, STORE, &from_key, now, Window::Day).await {
+        let _ = wire_slot::set_count(host, STORE, &to_key, now, Window::Day, n).await;
+    }
+}
+
 /// Counts one send to one target address. `Ok(false)` means the hourly
 /// pace is full, so the drive leaves the row for a later pass.
 pub(crate) async fn take_send<H: AppHost>(

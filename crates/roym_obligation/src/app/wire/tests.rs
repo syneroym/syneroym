@@ -336,6 +336,7 @@ async fn acknowledge_accepts_decline_acknowledgement_once_and_rejects_bad_target
                 last_read_at_secs: 0,
                 proofs: vec![],
                 final_read: false,
+                final_at_secs: None,
             },
         },
     );

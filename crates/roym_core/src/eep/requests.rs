@@ -29,6 +29,7 @@ pub const MAX_REASON_BYTES: usize = 512;
 pub const MIN_SPLIT_PARTS: usize = 2;
 pub const MAX_SPLIT_PARTS: usize = 16;
 pub const MAX_LIVE_EEPS_PER_ISSUER: usize = 64;
+pub const MAX_HOLDINGS_VERSIONS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -107,11 +108,21 @@ pub struct EepSplitRequestPayload {
     pub reply_to: String,
 }
 
+/// One version the holder believes it holds, in a holdings request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingsVersionRef {
+    pub eep_id: String,
+    pub version: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EepHoldingsRequestPayload {
     pub issuer_did: String,
     pub reply_to: String,
+    #[serde(default)]
+    pub versions: Vec<HoldingsVersionRef>,
 }
 
 /// Checks every field rule of an `eep-demand` record.
@@ -320,6 +331,14 @@ pub fn check_holdings_request(
         return Err(EepError::HoldingsShape("issuer_did must differ from the holder".to_string()));
     }
     check_address(&payload.reply_to, "reply_to").map_err(EepError::HoldingsShape)?;
+    if payload.versions.len() > MAX_HOLDINGS_VERSIONS {
+        return Err(EepError::HoldingsShape(format!("at most {MAX_HOLDINGS_VERSIONS} versions")));
+    }
+    for v in &payload.versions {
+        if v.eep_id.is_empty() || v.version == 0 {
+            return Err(EepError::HoldingsShape("invalid version entry".to_string()));
+        }
+    }
     Ok(())
 }
 

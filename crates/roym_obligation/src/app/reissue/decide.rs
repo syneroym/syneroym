@@ -6,7 +6,6 @@ use syneroym_roym_core::eep::transfer::RefusalReason;
 pub(crate) struct NextVersion {
     pub(crate) endorsement: Option<String>,
     pub(crate) record_id: String,
-    pub(crate) cause_kind: String,
 }
 
 #[derive(Debug, Clone)]
@@ -19,7 +18,7 @@ pub(crate) enum RoundState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum UsedByChoice {
     None,
-    DoubleSpend { endorsement_id: String },
+    DoubleSpend { endorsement_id: String, next_record_id: String },
     NextVersion { record_id: String },
     Agreement { agreement: String },
 }
@@ -38,6 +37,7 @@ pub(crate) struct ReissueFacts<'a> {
     pub(crate) endorsement_id: &'a str,
     pub(crate) version: u32,
     pub(crate) latest: Option<u32>,
+    pub(crate) forked: bool,
     pub(crate) next: Option<NextVersion>,
     pub(crate) round: RoundState,
     pub(crate) transferable: bool,
@@ -48,6 +48,12 @@ pub(crate) struct ReissueFacts<'a> {
 }
 
 pub(crate) fn decide(f: &ReissueFacts<'_>) -> Decision {
+    if f.forked {
+        return Decision::RefuseEndorsement {
+            reason: RefusalReason::VersionUnknown,
+            used_by: UsedByChoice::None,
+        };
+    }
     if let Some(next) = &f.next {
         if next.endorsement.as_deref() == Some(f.endorsement_id) {
             return Decision::SendAgain;
@@ -55,7 +61,10 @@ pub(crate) fn decide(f: &ReissueFacts<'_>) -> Decision {
         if let Some(other) = &next.endorsement {
             return Decision::RefuseVersion {
                 reason: RefusalReason::DoubleSpend,
-                used_by: UsedByChoice::DoubleSpend { endorsement_id: other.clone() },
+                used_by: UsedByChoice::DoubleSpend {
+                    endorsement_id: other.clone(),
+                    next_record_id: next.record_id.clone(),
+                },
             };
         }
         return Decision::RefuseVersion {

@@ -18,21 +18,24 @@ use super::{
     super::{
         limits, records, refused,
         store::{
-            self, HELD, HeldRow, LockUse, OwnRequestRow, SendState, TakeRow, ask_key, held_key,
-            lockuse_key, out_key, take_key,
+            self, HELD, LockUse, OwnRequestRow, SendState, TakeRow, ask_key, lockuse_key, out_key,
+            take_key,
         },
     },
     lock::locks_for_commitment,
-    take::build_out,
     verify_signed,
 };
 
+/// Signs and queues A's own request for an endorsement that has had no
+/// answer for 7 days, once. A repeat returns the stored row.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn create_own_request<H: AppHost>(
     host: &H,
     agreement: &str,
     commitment_id: &str,
     eep_id: &str,
     version: u32,
+    eep_record: &str,
     endorsement_id: &str,
     endorsement_envelope: &str,
     version_envelope: &str,
@@ -41,20 +44,25 @@ pub(crate) async fn create_own_request<H: AppHost>(
     valid_until_secs: u64,
     now: u64,
 ) -> Reply<OwnRequestRow> {
+    if let Some(existing) = store::get_row::<H, OwnRequestRow>(host, HELD, &ask_key(endorsement_id))
+        .await
+        .map_err(Response::internal_error)?
+    {
+        return Ok(existing);
+    }
     let reply_to = admit::service_id(host).await;
     let payload = EepReissueRequestPayload {
         eep_id: eep_id.to_string(),
         version,
-        eep_record: crate::app::transfer::record_id_of(version_envelope)?,
+        eep_record: eep_record.to_string(),
         endorsement: endorsement_id.to_string(),
         reply_to,
     };
     let request_envelope = records::sign_reissue_request(host, &payload).await?;
     let verified = verify_signed(&request_envelope)?;
     let record_id = verified.record_id.clone();
-    let retry_until = crate::app::transfer::take::take_end(valid_until_secs, now);
-    let out = build_out(
-        &record_id,
+    let retry_until = super::take::take_end(valid_until_secs, now);
+    let out = super::take::build_out(
         &request_envelope,
         version_envelope,
         endorsement_envelope,
@@ -62,7 +70,7 @@ pub(crate) async fn create_own_request<H: AppHost>(
         None,
         issuer_did,
         retry_until,
-    )?;
+    );
     let send = SendState::new(format!("{record_id}:1"));
     let row = OwnRequestRow {
         agreement: agreement.to_string(),
@@ -75,20 +83,25 @@ pub(crate) async fn create_own_request<H: AppHost>(
         send: send.clone(),
         send_count: 1,
         created_at_secs: now,
+        version_envelope: version_envelope.to_string(),
+        endorsement_envelope: endorsement_envelope.to_string(),
+        issuer_did: issuer_did.to_string(),
+        refusals: refusals.to_vec(),
+        valid_until_secs,
+        first_deposit: None,
     };
     let rows = vec![
         (ask_key(endorsement_id), store::row_bytes(&row).map_err(Response::internal_error)?),
         (out_key(&send.idempotency_key), store::row_bytes(&out).map_err(Response::internal_error)?),
     ];
     let clash = store::create_rows(host, HELD, rows).await.map_err(Response::internal_error)?;
-    if clash.is_some() {
-        if let Some(winner) =
+    if clash.is_some()
+        && let Some(winner) =
             store::get_row::<H, OwnRequestRow>(host, HELD, &ask_key(endorsement_id))
                 .await
                 .map_err(Response::internal_error)?
-        {
-            return Ok(winner);
-        }
+    {
+        return Ok(winner);
     }
     Ok(row)
 }
@@ -98,106 +111,168 @@ pub(crate) async fn create_own_request<H: AppHost>(
 pub(crate) async fn ask_again<H: AppHost>(host: &H, input: AskAgainInput) -> Reply<WireOk> {
     let now = clock::now_secs();
     let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
-    // B's take row first.
-    if let Some((id, mut row)) = find_take(host, &input.agreement, &input.commitment_id).await? {
-        limits::bump(
-            host,
-            &format!("hour:ask-again:{id}:{}", hash(&me)),
-            now,
-            1,
-            limits::Window::Hour,
-        )
-        .await?;
-        let payload: EepReissueRequestPayload = serde_json::from_value(
-            Envelope::from_json(&row.request_envelope)
-                .map_err(|e| Response::internal_error(e.to_string()))?
-                .payload,
-        )
-        .map_err(|_| refused("eep-invalid"))?;
-        let new_request = records::sign_reissue_request(host, &payload).await?;
-        let verified = verify_signed(&new_request)?;
-        row.request_envelope = new_request;
-        row.request_record_id = verified.record_id.clone();
-        row.send_count = row.send_count.saturating_add(1);
-        row.send = SendState::new(format!("{}:{}", row.request_record_id, row.send_count));
-        let endorsement = verify_signed(&row.endorsement_envelope)?;
-        let valid_until = serde_json::from_value::<
-            syneroym_roym_core::eep::transfer::EepEndorsementPayload,
-        >(endorsement.payload.clone())
-        .map_err(|_| refused("eep-invalid"))?
-        .valid_until_secs;
-        let version_env = find_version_env(host, &row.eep_id, row.version).await?;
-        let out = build_out(
-            &row.request_record_id,
-            &row.request_envelope,
-            &version_env,
-            &row.endorsement_envelope,
-            &row.refusals,
-            row.first_deposit.as_deref(),
-            &endorsement.issuer,
-            crate::app::transfer::take::take_end(valid_until, now),
-        )?;
-        let rows = vec![
-            (take_key(&id), store::row_bytes(&row).map_err(Response::internal_error)?),
-            (
-                out_key(&row.send.idempotency_key),
-                store::row_bytes(&out).map_err(Response::internal_error)?,
-            ),
-        ];
-        store::create_rows(host, HELD, rows).await.map_err(Response::internal_error)?;
+    if let Some(done) = ask_again_take(host, &input, &me, now).await? {
+        return Ok(done);
+    }
+    if ask_again_own(host, &input, &me, now).await? {
         return Ok(WireOk {});
     }
-    // A's own request.
-    for (eep_id, version, round, _) in
+    Err(refused("eep-not-held"))
+}
+
+async fn ask_again_take<H: AppHost>(
+    host: &H,
+    input: &AskAgainInput,
+    me: &str,
+    now: u64,
+) -> Reply<Option<WireOk>> {
+    let Some((id, mut row)) = find_take(host, &input.agreement, &input.commitment_id).await? else {
+        return Ok(None);
+    };
+    if row.answer.is_some() {
+        return Err(refused("already-answered"));
+    }
+    hourly_ask_limit(host, &id, me, now).await?;
+    let endorsement = verify_signed(&row.endorsement_envelope)?;
+    let payload: EepReissueRequestPayload = serde_json::from_value(
+        Envelope::from_json(&row.request_envelope)
+            .map_err(|e| Response::internal_error(e.to_string()))?
+            .payload,
+    )
+    .map_err(|_| refused("eep-invalid"))?;
+    let new_payload =
+        EepReissueRequestPayload { reply_to: admit::service_id(host).await, ..payload };
+    let request_envelope = records::sign_reissue_request(host, &new_payload).await?;
+    let verified = verify_signed(&request_envelope)?;
+    let valid_until = endorsement_valid_until(&endorsement)?;
+    row.request_envelope = request_envelope.clone();
+    row.request_record_id = verified.record_id.clone();
+    row.send_count = 1;
+    row.send = SendState::new(format!("{}:1", row.request_record_id));
+    let out = super::take::build_out(
+        &request_envelope,
+        &row.version_envelope,
+        &row.endorsement_envelope,
+        &row.refusals,
+        row.first_deposit.as_deref(),
+        &endorsement.issuer,
+        super::take::take_end(valid_until, now),
+    );
+    store::put_row(host, HELD, &take_key(&id), &row).await.map_err(Response::internal_error)?;
+    store::put_row(host, HELD, &out_key(&row.send.idempotency_key), &out)
+        .await
+        .map_err(Response::internal_error)?;
+    Ok(Some(WireOk {}))
+}
+
+async fn ask_again_own<H: AppHost>(
+    host: &H,
+    input: &AskAgainInput,
+    me: &str,
+    now: u64,
+) -> Reply<bool> {
+    for (eep_id, version, round, lock) in
         locks_for_commitment(host, &input.agreement, &input.commitment_id).await?
     {
-        if let Some(LockUse::Endorsed {
-            record_id: endorsement_id,
+        let Some(LockUse::Endorsed {
             envelope: endorsement_env,
+            record_id: endorsement_id,
             valid_until_secs,
             after_refusals,
             ..
         }) = store::get_row::<H, LockUse>(host, HELD, &lockuse_key(&eep_id, version, round))
             .await
             .map_err(Response::internal_error)?
-        {
-            limits::bump(
-                host,
-                &format!("hour:ask-again:{endorsement_id}:{}", hash(&me)),
-                now,
-                1,
-                limits::Window::Hour,
-            )
-            .await?;
-            let version_env = find_version_env(host, &eep_id, version).await?;
-            let endorsement = verify_signed(&endorsement_env)?;
-            create_own_request(
-                host,
-                &input.agreement,
-                &input.commitment_id,
-                &eep_id,
-                version,
-                &endorsement_id,
-                &endorsement_env,
-                &version_env,
-                &after_refusals,
-                &endorsement.issuer,
-                valid_until_secs,
-                now,
-            )
-            .await?;
-            return Ok(WireOk {});
-        }
+        else {
+            continue;
+        };
+        hourly_ask_limit(host, &endorsement_id, me, now).await?;
+        let held =
+            store::get_row::<H, store::HeldRow>(host, HELD, &store::held_key(&eep_id, version))
+                .await
+                .map_err(Response::internal_error)?
+                .ok_or_else(|| refused("eep-not-held"))?;
+        let held_env = Envelope::from_json(&held.envelope)
+            .map_err(|e| Response::internal_error(e.to_string()))?;
+        let eep_record =
+            held_env.record_id().map_err(|e| Response::internal_error(e.to_string()))?;
+        let endorsement = verify_signed(&endorsement_env)?;
+        let reply_to = admit::service_id(host).await;
+        let payload = EepReissueRequestPayload {
+            eep_id: eep_id.clone(),
+            version,
+            eep_record,
+            endorsement: endorsement_id.clone(),
+            reply_to,
+        };
+        let request_envelope = records::sign_reissue_request(host, &payload).await?;
+        let verified = verify_signed(&request_envelope)?;
+        let send = SendState::new(format!("{}:1", verified.record_id));
+        let out = super::take::build_out(
+            &request_envelope,
+            &held.envelope,
+            &endorsement_env,
+            &lock.refusals,
+            None,
+            &endorsement.issuer,
+            super::take::take_end(valid_until_secs, now),
+        );
+        let existing = store::get_row::<H, OwnRequestRow>(host, HELD, &ask_key(&endorsement_id))
+            .await
+            .map_err(Response::internal_error)?;
+        let row = OwnRequestRow {
+            agreement: input.agreement.clone(),
+            commitment_id: input.commitment_id.clone(),
+            endorsement_id: endorsement_id.clone(),
+            eep_id,
+            version,
+            request_envelope,
+            request_record_id: verified.record_id.clone(),
+            send: send.clone(),
+            send_count: 1,
+            created_at_secs: existing.as_ref().map_or(now, |r| r.created_at_secs),
+            version_envelope: held.envelope.clone(),
+            endorsement_envelope: endorsement_env.clone(),
+            issuer_did: endorsement.issuer.clone(),
+            refusals: lock.refusals.clone(),
+            valid_until_secs,
+            first_deposit: existing.as_ref().and_then(|r| r.first_deposit.clone()),
+        };
+        let _ = after_refusals;
+        store::put_row(host, HELD, &out_key(&send.idempotency_key), &out)
+            .await
+            .map_err(Response::internal_error)?;
+        store::put_row(host, HELD, &ask_key(&endorsement_id), &row)
+            .await
+            .map_err(Response::internal_error)?;
+        return Ok(true);
     }
-    Err(refused("eep-not-held"))
+    Ok(false)
 }
 
-async fn find_version_env<H: AppHost>(host: &H, eep_id: &str, version: u32) -> Reply<String> {
-    store::get_row::<H, HeldRow>(host, HELD, &held_key(eep_id, version))
-        .await
-        .map_err(Response::internal_error)?
-        .map(|r| r.envelope)
-        .ok_or_else(|| refused("eep-not-held"))
+async fn hourly_ask_limit<H: AppHost>(
+    host: &H,
+    endorsement_id: &str,
+    me: &str,
+    now: u64,
+) -> Reply<()> {
+    let hash = syneroym_roym_core::record::content_digest("ask_", &json!({ "did": me }))
+        .map(|s| s.chars().take(16).collect::<String>())
+        .unwrap_or_default();
+    limits::bump(
+        host,
+        &format!("hour:ask-again:{endorsement_id}:{hash}"),
+        now,
+        1,
+        limits::Window::Hour,
+    )
+    .await
+}
+
+fn endorsement_valid_until(verified: &syneroym_roym_core::record::VerifiedRecord) -> Reply<u64> {
+    let p: syneroym_roym_core::eep::transfer::EepEndorsementPayload =
+        serde_json::from_value(verified.payload.clone()).map_err(|_| refused("eep-invalid"))?;
+    Ok(p.valid_until_secs)
 }
 
 async fn find_take<H: AppHost>(
@@ -215,8 +290,4 @@ async fn find_take<H: AppHost>(
         .await
         .map_err(Response::internal_error)?;
     Ok(rows.into_iter().next())
-}
-
-fn hash(s: &str) -> String {
-    syneroym_roym_core::record::content_digest("a_", &json!({ "p": s })).unwrap_or_default()
 }

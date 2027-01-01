@@ -11,6 +11,7 @@ pub struct LockRow {
     pub commitment_id: String,
     pub to_did: String,
     pub part_minor: Option<i64>,
+    /// The refusal envelopes of earlier rounds that this lock names.
     pub refusals: Vec<String>,
     pub created_at_secs: u64,
     pub quote_expires_at_secs: u64,
@@ -40,6 +41,7 @@ pub struct LockFreeRow {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockAnswerRow {
+    /// `version` or `refusal`.
     pub kind: String,
     pub record_id: String,
     pub envelope: String,
@@ -57,6 +59,7 @@ pub struct ReturningRow {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StoredAnswer {
+    /// `reissued` or `refused`.
     pub kind: String,
     pub record_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -68,9 +71,13 @@ pub struct StoredAnswer {
 pub struct TakeRow {
     pub endorsement_envelope: String,
     pub endorsement_id: String,
+    /// The version A held that the endorsement names.
+    pub version_envelope: String,
     pub eep_id: String,
     pub version: u32,
     pub eep_record: String,
+    pub issuer_did: String,
+    /// The refusal envelopes the endorsement names.
     pub refusals: Vec<String>,
     pub agreement: String,
     pub commitment_id: String,
@@ -83,8 +90,10 @@ pub struct TakeRow {
     pub first_deposit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<StoredAnswer>,
+    /// For a partial transfer, the closing version I signed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closing_version: Option<String>,
+    pub created_at_secs: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,6 +110,18 @@ pub struct OwnRequestRow {
     pub send_count: u32,
     #[serde(default)]
     pub created_at_secs: u64,
+    #[serde(default)]
+    pub version_envelope: String,
+    #[serde(default)]
+    pub endorsement_envelope: String,
+    #[serde(default)]
+    pub issuer_did: String,
+    #[serde(default)]
+    pub refusals: Vec<String>,
+    #[serde(default)]
+    pub valid_until_secs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_deposit: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,6 +146,7 @@ pub struct PendingReissueRow {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnswerOutcome {
+    /// `pending-reissue`, `pending-refusal`, `reissued` or `refused`.
     pub kind: String,
     pub record_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -137,6 +159,8 @@ pub struct AnswerOutcome {
 pub struct AnswerRow {
     #[serde(default)]
     pub kind: String,
+    #[serde(default)]
+    pub request_record_id: String,
     pub endorsement_id: String,
     pub eep_id: String,
     pub version: u32,
@@ -167,6 +191,18 @@ pub struct RefusalRow {
     pub reply_to_endorsement: String,
     pub arrived_at_secs: u64,
     pub created_at_secs: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusalWaitRow {
+    #[serde(default)]
+    pub kind: String,
+    pub request_record_id: String,
+    pub eep_id: String,
+    pub version: u32,
+    pub endorsement_id: String,
+    pub reply_to_request: String,
+    pub reply_to_endorsement: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,7 +239,18 @@ pub struct LateRow {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DoneRow {
+    /// `reissued` or `ended`.
     pub kind: String,
+    pub at_secs: u64,
+    #[serde(default)]
+    pub record_id: String,
+    #[serde(default)]
+    pub envelopes: Vec<String>,
+}
+
+/// `asked:<eep_id>:<version>` on A's node: when I answered for this version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedRow {
     pub at_secs: u64,
 }
 
@@ -228,6 +275,10 @@ pub fn returning_key(eep_id: &str, version: u32, agreement: &str) -> String {
     format!("returning:{eep_id}:{version}:{agreement}")
 }
 #[must_use]
+pub fn asked_key(eep_id: &str, version: u32) -> String {
+    format!("asked:{eep_id}:{version}")
+}
+#[must_use]
 pub fn take_key(endorsement_id: &str) -> String {
     format!("take:{endorsement_id}")
 }
@@ -240,10 +291,6 @@ pub fn answer_key(endorsement_id: &str) -> String {
     format!("answer:{endorsement_id}")
 }
 #[must_use]
-pub fn pendreissue_key(endorsement_id: &str) -> String {
-    format!("pendreissue:{endorsement_id}")
-}
-#[must_use]
 pub fn pending_reissue_key(endorsement_id: &str) -> String {
     format!("pendingreissue:{endorsement_id}")
 }
@@ -254,6 +301,10 @@ pub fn pending_reissue_row_key(endorsement_id: &str) -> String {
 #[must_use]
 pub fn refusal_key(eep_id: &str, version: u32) -> String {
     format!("refusal:{eep_id}:{version}")
+}
+#[must_use]
+pub fn refusalwait_key(eep_id: &str, version: u32, request_id: &str) -> String {
+    format!("refusalwait:{eep_id}:{version}:{request_id}")
 }
 #[must_use]
 pub fn refsig_key(row_id: &str) -> String {

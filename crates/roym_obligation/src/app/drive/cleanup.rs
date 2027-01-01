@@ -92,6 +92,8 @@ async fn clean_held_pairs<H: AppHost>(
         .chain(held.demands.iter().map(|(_, r)| &r.send))
         .chain(held.splits.iter().map(|(_, r)| &r.send))
         .chain(held.holdings.iter().map(|(_, r)| &r.send))
+        .chain(held.takes.iter().map(|(_, r)| &r.send))
+        .chain(held.asks.iter().map(|(_, r)| &r.send))
         .filter(|send| !(super::is_final(&send.state) && send.final_read))
         .map(|send| send.idempotency_key.as_str())
         .collect();

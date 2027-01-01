@@ -52,6 +52,7 @@ fn ack_row(key: &str) -> (String, AckRow) {
                 last_read_at_secs: 0,
                 proofs: vec![],
                 final_read: false,
+                final_at_secs: None,
             },
         },
     )
@@ -706,6 +707,7 @@ async fn polling_a_demand_maps_call_failed_and_undeliverable_and_copies_mailbox(
                     last_read_at_secs: 0,
                     proofs: vec![],
                     final_read: false,
+                    final_at_secs: None,
                 },
                 answer: None,
                 price_check: None,

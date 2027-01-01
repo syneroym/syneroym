@@ -13,12 +13,11 @@ use syneroym_roym_core::{
     method::Reply,
     paging,
     record::Envelope,
-    signing,
 };
 
 use super::store::{
-    DeclineRow, EEPS, ForkRow, HELD, HeldRow, HolderDemandRow, IssuerDemandRow, ReceivedAckRow,
-    VersionRow,
+    DeclineRow, EEPS, ForkRow, HELD, HeldRow, HolderDemandRow, IssuerDemandRow, LockAnswerRow,
+    LockUse, ReceivedAckRow, RefSigRow, TakeRow, VersionRow,
 };
 
 /// The rows of `eeps` that the views, the log, the total and the statement
@@ -31,6 +30,7 @@ pub(crate) struct IssuerRows {
     pub(crate) open_rounds: BTreeSet<(String, u32)>,
     pub(crate) demands: Vec<(String, IssuerDemandRow)>,
     pub(crate) declines: Vec<(String, DeclineRow)>,
+    pub(crate) ref_sigs: Vec<RefSigRow>,
 }
 
 /// The rows of `held` that the views, the log, the limits and the statement
@@ -40,6 +40,9 @@ pub(crate) struct HolderRows {
     pub(crate) versions: Vec<HeldRow>,
     pub(crate) forks: Vec<ForkRow>,
     pub(crate) demands: Vec<(String, HolderDemandRow)>,
+    pub(crate) takes: Vec<TakeRow>,
+    pub(crate) lock_uses: Vec<(String, LockUse)>,
+    pub(crate) lock_answers: Vec<LockAnswerRow>,
 }
 
 /// A parsed EEP version envelope, ready to lend a [`PositionSource`].
@@ -133,6 +136,10 @@ pub(crate) async fn read_issuer_rows<H: AppHost>(host: &H) -> Reply<IssuerRows> 
             && let Ok(row) = serde_json::from_slice::<DeclineRow>(&payload)
         {
             out.declines.push((id, row));
+        } else if id.starts_with("refsig:")
+            && let Ok(row) = serde_json::from_slice::<RefSigRow>(&payload)
+        {
+            out.ref_sigs.push(row);
         }
     }
 
@@ -148,14 +155,10 @@ pub(crate) async fn read_holder_rows<H: AppHost>(host: &H) -> Reply<HolderRows> 
     let raw = paging::filter_map(host, HELD, None, |row| Some((row.id, row.payload)))
         .await
         .map_err(Response::internal_error)?;
-    let owner =
-        signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
     let mut out = HolderRows::default();
     for (id, payload) in raw {
         if id.starts_with("held:") {
-            if let Ok(row) = serde_json::from_slice::<HeldRow>(&payload)
-                && row.is_mine(&owner)
-            {
+            if let Ok(row) = serde_json::from_slice::<HeldRow>(&payload) {
                 out.versions.push(row);
             }
         } else if id.starts_with("fork:") {
@@ -166,6 +169,18 @@ pub(crate) async fn read_holder_rows<H: AppHost>(host: &H) -> Reply<HolderRows> 
             && let Ok(row) = serde_json::from_slice::<HolderDemandRow>(&payload)
         {
             out.demands.push((id, row));
+        } else if id.starts_with("take:")
+            && let Ok(row) = serde_json::from_slice::<TakeRow>(&payload)
+        {
+            out.takes.push(row);
+        } else if id.starts_with("lockuse:")
+            && let Ok(row) = serde_json::from_slice::<LockUse>(&payload)
+        {
+            out.lock_uses.push((id, row));
+        } else if id.starts_with("lockanswer:")
+            && let Ok(row) = serde_json::from_slice::<LockAnswerRow>(&payload)
+        {
+            out.lock_answers.push(row);
         }
     }
     Ok(out)
@@ -175,15 +190,12 @@ pub(crate) async fn read_holder_rows<H: AppHost>(host: &H) -> Reply<HolderRows> 
 /// `held`. Rows of other kinds that share the index (`demand:`, `split:`,
 /// `holdings:`) are filtered out.
 pub(crate) async fn held_from<H: AppHost>(host: &H, issuer_did: &str) -> Reply<Vec<HeldRow>> {
-    let owner =
-        signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
     let filter = Some(json!({ "issuer_did": issuer_did }).to_string());
     paging::filter_map(host, HELD, filter, |row| {
         if !row.id.starts_with("held:") {
             return None;
         }
-        let held = serde_json::from_slice::<HeldRow>(&row.payload).ok()?;
-        held.is_mine(&owner).then_some(held)
+        serde_json::from_slice::<HeldRow>(&row.payload).ok()
     })
     .await
     .map_err(Response::internal_error)

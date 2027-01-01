@@ -49,21 +49,20 @@ pub(crate) async fn receive_demand<H: AppHost>(host: &H, input: DemandInput) -> 
         AdmitResult::Admitted(adm) => adm,
     };
 
+    let target = DeclineTarget {
+        record_id: &adm.req_v.record_id,
+        holder_did: &adm.req_v.issuer,
+        eep_id: &adm.payload.eep_id,
+        version: adm.payload.version,
+        reply_to: &adm.payload.reply_to,
+        answer_by_secs: adm.payload.answer_by_secs,
+    };
+    if adm.forked {
+        send_coded_decline(host, target, DeclineCode::VersionUnknown, now).await?;
+        return Ok(WireOk {});
+    }
     if let Some(code) = coded_failure(host, &adm.latest, &adm.payload, adm.reached_at).await? {
-        send_coded_decline(
-            host,
-            DeclineTarget {
-                record_id: &adm.req_v.record_id,
-                holder_did: &adm.req_v.issuer,
-                eep_id: &adm.payload.eep_id,
-                version: adm.payload.version,
-                reply_to: &adm.payload.reply_to,
-                answer_by_secs: adm.payload.answer_by_secs,
-            },
-            code,
-            now,
-        )
-        .await?;
+        send_coded_decline(host, target, code, now).await?;
         return Ok(WireOk {});
     }
 

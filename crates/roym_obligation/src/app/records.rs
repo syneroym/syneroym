@@ -31,7 +31,7 @@ use syneroym_roym_core::{
 
 use crate::app::{
     refused,
-    store::{self, AckRow, EEPS, HELD, ReceivedAckRow, ack_key},
+    store::{self, AckRow, EEPS, HELD, ReceivedAckRow, RefSigRow, TakeRow, ack_key, take_key},
 };
 
 /// Verifies one envelope with the issuer's and the holder's revocations and
@@ -69,6 +69,57 @@ pub(crate) async fn verify_with_revocations<H: AppHost>(
     }
 }
 
+/// Like `revocations::load`, but an unreadable anchor is an error so a wire
+/// handler can answer `retry-later` and store nothing.
+pub(crate) async fn load_revocations_strict<H: AppHost>(
+    host: &H,
+    masters: &[&str],
+    now: u64,
+) -> Result<record::RevocationSet, Response> {
+    use syneroym_app_host::types::revocations::RevocationReason as WitReason;
+    let mut set = record::RevocationSet::new(now);
+    let mut seen = std::collections::BTreeSet::new();
+    for master in masters {
+        if !seen.insert(*master) {
+            continue;
+        }
+        let anchor =
+            host.revoked_keys((*master).to_string()).await.map_err(|_| refused("retry-later"))?;
+        let entries = anchor
+            .entries
+            .into_iter()
+            .map(|entry| record::RevokedKey {
+                key: entry.key,
+                revoked_at_secs: entry.revoked_at_secs,
+                effective_from_secs: entry.effective_from_secs,
+                reason: match entry.reason {
+                    WitReason::Retired => record::RevocationReason::Retired,
+                    WitReason::Compromised => record::RevocationReason::Compromised,
+                },
+            })
+            .collect();
+        set.add_anchor(
+            master,
+            record::AnchorRevocations { entries, signed_at_secs: anchor.signed_at_secs },
+        );
+    }
+    Ok(set)
+}
+
+/// Verifies a record with an already loaded revocation set and countersigns.
+pub(crate) fn verify_with_set(
+    text: &str,
+    now: u64,
+    set: &record::RevocationSet,
+    countersigns: &[record::Countersign],
+) -> Result<VerifiedRecord, Response> {
+    let opts = VerifyOptions::new(now)
+        .allowing_expired()
+        .with_revocations(set)
+        .with_countersigns(countersigns);
+    record::verify_json(text, &opts).map_err(|e| invalid_eep(&e))
+}
+
 /// Every identity a record may be signed under: the envelope issuer and the
 /// payload's issuer and holder DIDs.
 pub(crate) fn masters_of(text: &str) -> Vec<String> {
@@ -76,7 +127,7 @@ pub(crate) fn masters_of(text: &str) -> Vec<String> {
         return Vec::new();
     };
     let mut masters = vec![env.issuer.clone()];
-    for field in ["issuer_did", "holder_did"] {
+    for field in ["issuer_did", "holder_did", "from_did", "to_did"] {
         if let Some(did) = env.payload.get(field).and_then(Value::as_str) {
             masters.push(did.to_string());
         }
@@ -128,7 +179,147 @@ async fn stored_countersigns<H: AppHost>(
             }
         }
     }
+    // An endorsement can also be saved by the new holder's reissue request,
+    // by the mailbox time of that request, or by the issuer's version.
+    if env.record_type == record::RECORD_EEP_ENDORSEMENT
+        && let Some(end) =
+            serde_json::from_value::<eep::transfer::EepEndorsementPayload>(env.payload.clone()).ok()
+    {
+        push_endorsement_counters(host, &end, &record_id, now, set, &mut out).await;
+    }
     out
+}
+
+async fn push_endorsement_counters<H: AppHost>(
+    host: &H,
+    end: &eep::transfer::EepEndorsementPayload,
+    record_id: &str,
+    now: u64,
+    set: &record::RevocationSet,
+    out: &mut Vec<record::Countersign>,
+) {
+    // A's own request does not count; B's request does.
+    if let Ok(rows) = paging::filter_map(host, HELD, None, |row| {
+        if !row.id.starts_with("take:") {
+            return None;
+        }
+        Some((row.id, serde_json::from_slice::<TakeRow>(&row.payload).ok()?))
+    })
+    .await
+    {
+        for (_, take) in rows {
+            if take.endorsement_id != record_id {
+                continue;
+            }
+            {
+                let opts = VerifyOptions::new(now).allowing_expired().with_revocations(set);
+                if let Ok(req_v) = record::verify_json(&take.request_envelope, &opts)
+                    && req_v.issuer != end.from_did
+                    && let Some(counter) = record::Countersign::from_verified(&req_v, record_id)
+                {
+                    out.push(counter);
+                }
+            }
+            if let Some(proof) = &take.first_deposit {
+                let interface = syneroym_roym_core::services::OBLIGATION.interface.to_string();
+                if let Ok(checked) = host.check_deposit_proof(proof.clone(), interface).await
+                    && request_proof_matches(&checked.request, record_id)
+                    && let Some(counter) = record::Countersign::from_deposit(
+                        record_id,
+                        &checked.mailbox,
+                        checked.stored_at_secs,
+                        &format!(
+                            "sha256:{}",
+                            syneroym_roym_core::image::sha256_hex(proof.as_bytes())
+                        ),
+                        true,
+                    )
+                {
+                    out.push(counter);
+                }
+            }
+        }
+    }
+    // The issuer's version whose cause names this endorsement.
+    let eep_filter = Some(json!({ "eep_id": end.eep_id }).to_string());
+    if let Ok(rows) = paging::filter_map(host, EEPS, eep_filter, |row| {
+        if !row.id.starts_with("ver:") {
+            return None;
+        }
+        serde_json::from_slice::<store::VersionRow>(&row.payload).ok()
+    })
+    .await
+    {
+        for ver in rows {
+            let Some(parsed) = crate::app::ledger::parse_version_envelope(&ver.envelope) else {
+                continue;
+            };
+            let names = match &parsed.payload.cause {
+                eep::Cause::Transferred { endorsement } => endorsement == record_id,
+                eep::Cause::Split { endorsement: Some(id), .. } => id == record_id,
+                _ => false,
+            };
+            if names {
+                push_record_counter(host, &ver.envelope, record_id, now, set, out).await;
+            }
+        }
+    }
+    // The issuer's refusal that names this endorsement.
+    let ref_filter = Some(json!({ "eep_id": end.eep_id }).to_string());
+    if let Ok(rows) = paging::filter_map(host, EEPS, ref_filter, |row| {
+        if !row.id.starts_with("refsig:") {
+            return None;
+        }
+        serde_json::from_slice::<RefSigRow>(&row.payload).ok()
+    })
+    .await
+    {
+        for sig in rows {
+            let Ok(env) = record::Envelope::from_json(&sig.envelope) else { continue };
+            let Ok(p) =
+                serde_json::from_value::<eep::transfer::EepReissueRefusalPayload>(env.payload)
+            else {
+                continue;
+            };
+            if p.endorsement.as_deref() == Some(record_id) {
+                push_record_counter(host, &sig.envelope, record_id, now, set, out).await;
+            }
+        }
+    }
+    let _ = take_key;
+}
+
+fn request_proof_matches(request_json: &str, endorsement_id: &str) -> bool {
+    let Ok(req) = serde_json::from_str::<syneroym_roym_core::envelope::Request>(request_json)
+    else {
+        return false;
+    };
+    if req.method != "obligation.reissue" {
+        return false;
+    }
+    req.params
+        .get("endorsement")
+        .and_then(Value::as_str)
+        .and_then(|text| record::Envelope::from_json(text).ok())
+        .and_then(|e| e.record_id().ok())
+        .as_deref()
+        == Some(endorsement_id)
+}
+
+async fn push_record_counter<H: AppHost>(
+    _host: &H,
+    text: &str,
+    names_record_id: &str,
+    now: u64,
+    set: &record::RevocationSet,
+    out: &mut Vec<record::Countersign>,
+) {
+    let opts = VerifyOptions::new(now).allowing_expired().with_revocations(set);
+    if let Ok(verified) = record::verify_json(text, &opts)
+        && let Some(counter) = record::Countersign::from_verified(&verified, names_record_id)
+    {
+        out.push(counter);
+    }
 }
 
 fn acknowledges(ack_envelope: &str, record_id: &str) -> bool {

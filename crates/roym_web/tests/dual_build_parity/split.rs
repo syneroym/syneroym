@@ -72,10 +72,9 @@ fn peer_split_request(issuer: &str, version_env: &str, holder: &str) -> String {
             "eep_record": eep_record,
             "issuer_did": issuer,
             "parts": [
-                { "face_value_minor": 8_000, "holder_did": null },
-                { "face_value_minor": 12_000, "holder_did": null },
+                { "face_value_minor": 8_000 },
+                { "face_value_minor": 12_000 },
             ],
-            "endorsement": null,
             "reply_to": holder,
         }),
         None,
@@ -92,6 +91,7 @@ fn peer_holdings_request(issuer: &str, holder: &str) -> String {
         json!({
             "issuer_did": issuer,
             "reply_to": holder,
+            "versions": [],
         }),
         None,
         at,

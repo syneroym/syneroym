@@ -24,6 +24,7 @@ fn holdings_request_json(holder: &Person, issuer_did: &str, reply_to: &str) -> S
     let payload = EepHoldingsRequestPayload {
         issuer_did: issuer_did.to_string(),
         reply_to: reply_to.to_string(),
+        versions: Vec::new(),
     };
     let draft = RecordDraft {
         version: 1,

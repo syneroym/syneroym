@@ -141,6 +141,10 @@ pub(crate) async fn receive_split<H: AppHost>(host: &H, input: SplitInput) -> Re
         answer_by_secs: adm.ver_payload.expires_at_secs,
     };
 
+    if adm.forked {
+        send_coded_decline(host, target, DeclineCode::VersionUnknown, now).await?;
+        return Ok(WireOk {});
+    }
     if let Some(code) =
         coded_version_check(host, &adm.latest, adm.payload.version, adm.reached_at).await?
     {

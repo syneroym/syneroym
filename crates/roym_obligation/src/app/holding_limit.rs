@@ -149,6 +149,8 @@ pub(crate) async fn check_at<H: AppHost>(
     for pos in &currency_pos {
         held_minor = held_minor.saturating_add(pos.face_value_minor);
     }
+    held_minor = held_minor
+        .saturating_add(incoming_take_minor(host, &input.issuer_did, &input.currency).await?);
 
     let mut returned_minor: i64 = 0;
     let mut seen_eeps = BTreeSet::new();
@@ -177,6 +179,47 @@ pub(crate) async fn check_at<H: AppHost>(
     let over = limit_minor.is_some_and(|l| projected_checked.is_none_or(|p| p > l));
 
     Ok(LimitCheckOutput { held_minor, projected_minor, limit_minor, over })
+}
+
+/// EEPs on their way in: take rows with no answer for this issuer and
+/// currency.
+async fn incoming_take_minor<H: AppHost>(host: &H, issuer_did: &str, currency: &str) -> Reply<i64> {
+    let takes: Vec<store::TakeRow> =
+        syneroym_roym_core::paging::filter_map(host, store::HELD, None, |r| {
+            if !r.id.starts_with("take:") {
+                return None;
+            }
+            let row: store::TakeRow = serde_json::from_slice(&r.payload).ok()?;
+            (row.answer.is_none() && row.issuer_did == issuer_did).then_some(row)
+        })
+        .await
+        .map_err(Response::internal_error)?;
+    let mut total = 0i64;
+    for take in takes {
+        let Some(version) = parse_payload_of(&take.version_envelope) else {
+            continue;
+        };
+        if version.issuer_did != issuer_did || version.currency != currency {
+            continue;
+        }
+        let part = syneroym_roym_core::record::Envelope::from_json(&take.endorsement_envelope)
+            .ok()
+            .and_then(|env| {
+                serde_json::from_value::<syneroym_roym_core::eep::transfer::EepEndorsementPayload>(
+                    env.payload,
+                )
+                .ok()
+            })
+            .and_then(|p| p.part_minor);
+        let face = if let Some(part) = part { part } else { version.face_value_minor };
+        total = total.saturating_add(face);
+    }
+    Ok(total)
+}
+
+fn parse_payload_of(text: &str) -> Option<syneroym_roym_core::eep::EepPayload> {
+    let env = syneroym_roym_core::record::Envelope::from_json(text).ok()?;
+    syneroym_roym_core::eep::parse_payload(&env.payload).ok()
 }
 
 /// Holder-side forks are excluded so one promise signed twice is never counted

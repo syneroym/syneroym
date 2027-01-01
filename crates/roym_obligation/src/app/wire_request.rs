@@ -27,7 +27,7 @@ use super::{
     catch_up::{self, CatchUp},
     claim,
     demand::decline::DeclineTarget,
-    limits, records,
+    fork, limits, records,
     store::{
         self, DeclineRow, EEPS, OUTBOX, PendingDeclineRow, PendingRowIndex, VersionRow,
         decline_key, issuer_demand_key, pending_decline_key, pending_decline_row_key, req_key,
@@ -116,6 +116,7 @@ pub(crate) struct AdmittedRequest<P> {
     pub latest: VersionRow,
     pub reached_at: u64,
     pub via_mailbox: Option<String>,
+    pub forked: bool,
 }
 
 pub(crate) enum AdmitResult<P> {
@@ -190,11 +191,11 @@ async fn verify_revocations_and_stored(
     pure: &PureVerified<impl RequestSpec>,
     versions: &[VersionRow],
     now: u64,
-) -> Reply<Result<(), &'static str>> {
+) -> Reply<Result<bool, &'static str>> {
     // Revocations run only after confirming this node issued the EEP.
-    if records::verify_eep(host, ver_text, now).await.is_err() {
+    let Ok((verified, payload)) = records::verify_eep(host, ver_text, now).await else {
         return Ok(Err("eep-invalid"));
-    }
+    };
     if records::verify_with_revocations(
         host,
         req_text,
@@ -209,9 +210,10 @@ async fn verify_revocations_and_stored(
     if let Some(stored) = versions.iter().find(|v| v.version == pure.payload.version())
         && stored.envelope != ver_text
     {
-        return Ok(Err("eep-invalid"));
+        fork::check_issuer_fork_verified(host, &verified, &payload, ver_text, now).await?;
+        return Ok(Ok(true));
     }
-    Ok(Ok(()))
+    Ok(Ok(false))
 }
 
 /// Admits a holder request (`obligation.demand` or `obligation.split`) in the
@@ -272,11 +274,12 @@ pub(crate) async fn admit_request<H: AppHost, S: RequestSpec>(
     };
     versions.push(latest.clone());
 
-    if let Err(code) =
-        verify_revocations_and_stored(host, req_text, ver_text, &pure, &versions, now).await?
-    {
-        return wire::junk(host, now, code).await;
-    }
+    let forked =
+        match verify_revocations_and_stored(host, req_text, ver_text, &pure, &versions, now).await?
+        {
+            Ok(forked) => forked,
+            Err(code) => return wire::junk(host, now, code).await,
+        };
 
     let delivery = admit::delivery(host).await;
     let reached_at = delivery.as_ref().map_or(now, |d| d.stored_at_secs);
@@ -289,6 +292,7 @@ pub(crate) async fn admit_request<H: AppHost, S: RequestSpec>(
         latest,
         reached_at,
         via_mailbox,
+        forked,
     })))
 }
 

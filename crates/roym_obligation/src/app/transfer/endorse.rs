@@ -22,13 +22,12 @@ use super::{
         store::{self, HELD, HeldRow, LockFreeRow, LockUse, held_key, lockuse_key},
     },
     lock::locks_for_commitment,
-    verify_signed,
+    record_id_of, verify_signed,
 };
 
 pub(crate) async fn endorse<H: AppHost>(host: &H, input: EndorseInput) -> Reply<EndorseOutput> {
     let now = clock::now_secs();
     store::ensure_held(host).await.map_err(Response::internal_error)?;
-    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
     let locks = locks_for_commitment(host, &input.agreement, &input.commitment_id).await?;
     let Some((eep_id, version, round, lock)) = locks.into_iter().last() else {
         return Err(refused("eep-not-held"));
@@ -56,57 +55,29 @@ pub(crate) async fn endorse<H: AppHost>(host: &H, input: EndorseInput) -> Reply<
         .await
         .map_err(Response::internal_error)?
         .ok_or_else(|| refused("eep-not-held"))?;
-    let version_env =
-        Envelope::from_json(&held.envelope).map_err(|e| Response::internal_error(e.to_string()))?;
-    let version_verified =
-        record::verify(&version_env, &record::VerifyOptions::new(now).allowing_expired())
-            .map_err(|e| Response::internal_error(e.to_string()))?;
+    let (version_verified, version_payload) =
+        records::verify_eep(host, &held.envelope, now).await?;
+    let after_refusals = refusal_ids(&lock.refusals)?;
 
-    let (envelope, record_id, valid_until_secs) = if let Some(existing) = input.existing {
-        let verified = verify_signed(&existing)?;
-        let payload: EepEndorsementPayload =
-            serde_json::from_value(verified.payload.clone()).map_err(|_| refused("eep-invalid"))?;
-        if payload.from_did != me
-            || payload.agreement != input.agreement
-            || payload.commitment_id != input.commitment_id
-            || payload.to_did != lock.to_did
-            || payload.part_minor != lock.part_minor
-            || payload.after_refusals != lock.refusals
-        {
-            return Err(refused("eep-invalid"));
-        }
-        super::verify_endorsement_fields(&payload, &verified, &version_verified)?;
-        (existing, verified.record_id, payload.valid_until_secs)
-    } else {
-        let mut valid_until = endorsement_end(now, input.track_end_secs)
-            .ok_or_else(|| refused("endorsement-ended"))?;
-        let signed =
-            sign_once(host, &held, &version_verified, &lock, &eep_id, version, valid_until).await?;
-        let verified = verify_signed(&signed)?;
-        let real_end = endorsement_end(verified.issued_at_secs, input.track_end_secs)
-            .ok_or_else(|| refused("endorsement-ended"))?;
-        let (signed, verified) = if real_end != valid_until {
-            valid_until = real_end;
-            let again =
-                sign_once(host, &held, &version_verified, &lock, &eep_id, version, valid_until)
-                    .await?;
-            let v = verify_signed(&again)?;
-            (again, v)
-        } else {
-            (signed, verified)
-        };
-        let payload: EepEndorsementPayload =
-            serde_json::from_value(verified.payload.clone()).map_err(|_| refused("eep-invalid"))?;
-        super::verify_endorsement_fields(&payload, &verified, &version_verified)?;
-        (signed, verified.record_id, payload.valid_until_secs)
-    };
-
+    let (envelope, record_id, valid_until_secs, issued_at_secs) = choose_endorsement(
+        host,
+        input.existing.clone(),
+        &input,
+        &version_verified,
+        &version_payload,
+        &lock,
+        &eep_id,
+        version,
+        &after_refusals,
+        now,
+    )
+    .await?;
     let use_row = LockUse::Endorsed {
         envelope: envelope.clone(),
         record_id: record_id.clone(),
-        issued_at_secs: verify_signed(&envelope)?.issued_at_secs,
+        issued_at_secs,
         valid_until_secs,
-        after_refusals: lock.refusals.clone(),
+        after_refusals,
         part_minor: lock.part_minor,
     };
     let bytes = store::row_bytes(&use_row).map_err(Response::internal_error)?;
@@ -128,18 +99,103 @@ pub(crate) async fn endorse<H: AppHost>(host: &H, input: EndorseInput) -> Reply<
     Ok(EndorseOutput { envelope, record_id, valid_until_secs })
 }
 
-async fn sign_once<H: AppHost>(
+#[expect(clippy::too_many_arguments, reason = "endorsement signs from its lock and version")]
+async fn choose_endorsement<H: AppHost>(
     host: &H,
-    held: &HeldRow,
-    version_verified: &syneroym_roym_core::record::VerifiedRecord,
+    existing: Option<String>,
+    input: &EndorseInput,
+    version_verified: &record::VerifiedRecord,
+    version_payload: &eep::EepPayload,
     lock: &store::LockRow,
     eep_id: &str,
     version: u32,
+    after_refusals: &[String],
+    now: u64,
+) -> Reply<(String, String, u64, u64)> {
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    if let Some(existing) = existing {
+        let verified = verify_own_endorsement(&existing)?;
+        let payload: EepEndorsementPayload =
+            serde_json::from_value(verified.payload.clone()).map_err(|_| refused("eep-invalid"))?;
+        if payload.from_did != me
+            || payload.agreement != input.agreement
+            || payload.commitment_id != input.commitment_id
+            || payload.to_did != lock.to_did
+            || payload.part_minor != lock.part_minor
+            || payload.after_refusals != after_refusals
+        {
+            return Err(refused("eep-invalid"));
+        }
+        super::verify_endorsement_fields(&payload, &verified, version_verified)?;
+        return Ok((
+            existing,
+            verified.record_id,
+            payload.valid_until_secs,
+            verified.issued_at_secs,
+        ));
+    }
+    let mut valid_until =
+        endorsement_end(now, input.track_end_secs).ok_or_else(|| refused("endorsement-ended"))?;
+    let signed = sign_once(
+        host,
+        version_verified,
+        version_payload,
+        lock,
+        eep_id,
+        version,
+        after_refusals,
+        valid_until,
+    )
+    .await?;
+    let verified = verify_signed(&signed)?;
+    let real_end = endorsement_end(verified.issued_at_secs, input.track_end_secs)
+        .ok_or_else(|| refused("endorsement-ended"))?;
+    let (signed, verified) = if real_end != valid_until {
+        valid_until = real_end;
+        let again = sign_once(
+            host,
+            version_verified,
+            version_payload,
+            lock,
+            eep_id,
+            version,
+            after_refusals,
+            valid_until,
+        )
+        .await?;
+        let v = verify_signed(&again)?;
+        (again, v)
+    } else {
+        (signed, verified)
+    };
+    let payload: EepEndorsementPayload =
+        serde_json::from_value(verified.payload.clone()).map_err(|_| refused("eep-invalid"))?;
+    super::verify_endorsement_fields(&payload, &verified, version_verified)?;
+    Ok((signed, verified.record_id, payload.valid_until_secs, verified.issued_at_secs))
+}
+
+fn refusal_ids(envelopes: &[String]) -> Reply<Vec<String>> {
+    envelopes.iter().map(|text| record_id_of(text)).collect()
+}
+
+fn verify_own_endorsement(text: &str) -> Reply<syneroym_roym_core::record::VerifiedRecord> {
+    let env = Envelope::from_json(text).map_err(|e| Response::internal_error(e.to_string()))?;
+    let opts = record::VerifyOptions::new(env.issued_at_secs).allowing_expired();
+    record::verify(&env, &opts).map_err(|e| Response::internal_error(e.to_string()))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn sign_once<H: AppHost>(
+    host: &H,
+    version_verified: &record::VerifiedRecord,
+    version_payload: &eep::EepPayload,
+    lock: &store::LockRow,
+    eep_id: &str,
+    version: u32,
+    after_refusals: &[String],
     valid_until_secs: u64,
 ) -> Reply<String> {
     let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
-    let version_payload =
-        eep::parse_payload(&version_verified.payload).map_err(eep::EepError::into_response)?;
     let payload = EepEndorsementPayload {
         eep_id: eep_id.to_string(),
         version,
@@ -151,9 +207,8 @@ async fn sign_once<H: AppHost>(
         agreement: lock.agreement.clone(),
         commitment_id: lock.commitment_id.clone(),
         valid_until_secs,
-        after_refusals: lock.refusals.clone(),
+        after_refusals: after_refusals.to_vec(),
         reply_to: syneroym_roym_core::admit::service_id(host).await,
     };
-    let _ = held;
     records::sign_endorsement(host, &payload, version_payload.expires_at_secs).await
 }

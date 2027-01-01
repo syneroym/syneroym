@@ -329,6 +329,7 @@ fn check_split_and_holdings_validators() {
     let holdings = EepHoldingsRequestPayload {
         issuer_did: issuer.master_did.clone(),
         reply_to: "did:key:zHolderObl".to_string(),
+        versions: Vec::new(),
     };
     let holdings_env = holder.sign_record(
         RECORD_EEP_HOLDINGS_REQUEST,

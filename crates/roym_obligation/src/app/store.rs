@@ -188,6 +188,8 @@ pub struct SendState {
     pub proofs: Vec<String>,
     #[serde(default)]
     pub final_read: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_at_secs: Option<u64>,
 }
 
 impl SendState {
@@ -200,6 +202,7 @@ impl SendState {
             last_read_at_secs: 0,
             proofs: vec![],
             final_read: false,
+            final_at_secs: None,
         }
     }
 }

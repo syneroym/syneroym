@@ -23,8 +23,9 @@ use syneroym_roym_core::{
 use super::{
     records, refused,
     store::{
-        self, HELD, HeldRow, HolderDemandRow, HolderSplitRow, LockUse, RESTORE_LATEST_ID,
-        RestoreRow, ReturningRow, SETTINGS, held_key,
+        self, AskedRow, HELD, HeldRow, HolderDemandRow, HolderSplitRow, LockAnswerRow, LockUse,
+        RESTORE_LATEST_ID, RestoreRow, ReturningRow, SETTINGS, asked_key, held_key, lockanswer_key,
+        lockuse_key,
     },
 };
 
@@ -32,7 +33,8 @@ use super::{
 pub(crate) struct Usable {
     pub(crate) held: HeldRow,
     pub(crate) payload: EepPayload,
-    pub(crate) payload_record_id: String,
+    pub(crate) record_id: String,
+    pub(crate) refusal_ids: Vec<String>,
 }
 
 /// The fields a transfer check, lock or endorsement tests against A's state.
@@ -45,9 +47,10 @@ pub(crate) struct TransferWant<'a> {
     pub(crate) refusals: &'a [String],
 }
 
-/// The shared rule of `transfer-check` and `transfer-lock`: A still holds the
-/// live transferable version, no lock holds it, nothing else uses it, its
-/// issuer has answered after a restore, and the quote names every refusal.
+/// The shared rule of `transfer-check` and `transfer-lock`: A still holds
+/// the live transferable version, no lock holds it, nothing else uses it,
+/// its issuer has answered after a restore, and the quote names every
+/// refusal A holds for an earlier endorsement of this version.
 pub(crate) async fn usable_for_transfer<H: AppHost>(
     host: &H,
     want: &TransferWant<'_>,
@@ -90,7 +93,10 @@ pub(crate) async fn usable_for_transfer<H: AppHost>(
         return Err(refused("eep-not-transferable"));
     }
     if let Some(to_did) = want.to_did
-        && (to_did == &me || to_did == &payload.issuer_did || to_did == &payload.holder_did)
+        && (!syneroym_roym_core::person::is_did_key(to_did)
+            || to_did == me
+            || to_did == payload.issuer_did
+            || to_did == payload.holder_did)
     {
         return Err(refused("eep-transfer-party"));
     }
@@ -103,13 +109,25 @@ pub(crate) async fn usable_for_transfer<H: AppHost>(
     if ask_issuer_first(host, &row, want.eep_id, want.version, now).await? {
         return Err(refused("ask-issuer-first"));
     }
+    let refusal_ids = check_refusal_envelopes(
+        host,
+        want.refusals,
+        want.eep_id,
+        want.version,
+        want.eep_record,
+        want.issuer_did,
+        now,
+    )
+    .await?;
     let known_refusals = lock::refusals_for_version(host, want.eep_id, want.version).await?;
-    for id in &known_refusals {
-        if !want.refusals.iter().any(|r| r == id) {
-            return Err(refused("quote-misses-refusal"));
-        }
+    let mut quote_sorted = refusal_ids.clone();
+    quote_sorted.sort();
+    let mut known_sorted = known_refusals.clone();
+    known_sorted.sort();
+    if quote_sorted != known_sorted {
+        return Err(refused("quote-misses-refusal"));
     }
-    Ok(Usable { held: row, payload, payload_record_id: record_id })
+    Ok(Usable { held: row, payload, record_id, refusal_ids })
 }
 
 /// True while an open demand, open split request or unfinished return uses
@@ -149,7 +167,7 @@ async fn in_use<H: AppHost>(host: &H, eep_id: &str, version: u32, now: u64) -> R
     Ok(returning.iter().any(|(_, row)| now < row.quote_expires_at_secs.saturating_add(30 * 86_400)))
 }
 
-async fn returning_rows_for<H: AppHost>(
+pub(crate) async fn returning_rows_for<H: AppHost>(
     host: &H,
     eep_id: &str,
     version: u32,
@@ -180,11 +198,9 @@ async fn ask_issuer_first<H: AppHost>(
         .await
         .map_err(Response::internal_error)?;
     if let Some(restore) = restore {
-        let env = Envelope::from_json(&row.envelope).ok();
-        let issued_at = env.map_or(0, |e| e.issued_at_secs);
+        let issued_at = Envelope::from_json(&row.envelope).map_or(0, |e| e.issued_at_secs);
         if issued_at <= restore.backup_at_secs {
-            let key = format!("asked:{eep_id}:{version}");
-            let asked_at = store::get_row::<H, AskedRow>(host, HELD, &key)
+            let asked_at = store::get_row::<H, AskedRow>(host, HELD, &asked_key(eep_id, version))
                 .await
                 .map_err(Response::internal_error)?
                 .map(|a| a.at_secs);
@@ -193,56 +209,34 @@ async fn ask_issuer_first<H: AppHost>(
             }
         }
     }
-    let uses: Vec<LockUse> = syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
-        if !r.id.starts_with("lockuse:") {
-            return None;
-        }
-        serde_json::from_slice(&r.payload).ok()
-    })
-    .await
-    .map_err(Response::internal_error)?;
-    let _ = uses;
-    let prefix = format!("lockuse:{eep_id}:{version}:");
-    let rows: Vec<(String, LockUse)> =
-        syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
-            if !r.id.starts_with(&prefix) {
-                return None;
-            }
-            Some((r.id, serde_json::from_slice(&r.payload).ok()?))
-        })
-        .await
-        .map_err(Response::internal_error)?;
-    for (id, use_row) in rows {
-        if let LockUse::Endorsed { valid_until_secs, .. } = use_row {
-            let round = id.rsplit(':').next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
-            let answered = store::get_row::<H, crate::app::store::LockAnswerRow>(
-                host,
-                HELD,
-                &crate::app::store::lockanswer_key(eep_id, version, round),
-            )
-            .await
-            .map_err(Response::internal_error)?
-            .is_some();
-            if !answered
-                && now >= valid_until_secs.saturating_add(eep::transfer::ENDORSEMENT_GRACE_SECS)
-            {
-                return Ok(true);
-            }
+    let locks = lock::all_locks(host, eep_id, version).await?;
+    for (round, _) in locks {
+        let Some(LockUse::Endorsed { valid_until_secs, .. }) =
+            store::get_row::<H, LockUse>(host, HELD, &lockuse_key(eep_id, version, round))
+                .await
+                .map_err(Response::internal_error)?
+        else {
+            continue;
+        };
+        let answered =
+            store::get_row::<H, LockAnswerRow>(host, HELD, &lockanswer_key(eep_id, version, round))
+                .await
+                .map_err(Response::internal_error)?
+                .is_some();
+        if !answered
+            && now >= valid_until_secs.saturating_add(eep::transfer::ENDORSEMENT_GRACE_SECS)
+        {
+            return Ok(true);
         }
     }
     Ok(false)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct AskedRow {
-    pub at_secs: u64,
 }
 
 pub(crate) async fn transfer_check<H: AppHost>(
     host: &H,
     input: TransferCheckInput,
 ) -> Reply<syneroym_roym_core::method::obligation::TransferCheckOutput> {
-    use syneroym_roym_core::method::obligation::{TransferCheckOutput, TransferSide};
+    use syneroym_roym_core::method::obligation::TransferSide;
     let now = syneroym_roym_core::clock::now_secs();
     match input.side {
         TransferSide::Giver => {
@@ -255,15 +249,8 @@ pub(crate) async fn transfer_check<H: AppHost>(
                 refusals: &input.terms.refusals,
             };
             let usable = usable_for_transfer(host, &want, now).await?;
-            let mailbox = store::get_row::<H, store::MailboxOfRow>(
-                host,
-                HELD,
-                &store::mailbox_of_key(&input.terms.issuer_did),
-            )
-            .await
-            .map_err(Response::internal_error)?
-            .map(|m| m.value);
-            Ok(TransferCheckOutput {
+            let mailbox = mailbox_of(host, &input.terms.issuer_did).await?;
+            Ok(syneroym_roym_core::method::obligation::TransferCheckOutput {
                 issuer_mailbox: mailbox,
                 expires_at_secs: usable.held.expires_at_secs,
                 home_exchange: usable.payload.home_exchange,
@@ -274,12 +261,18 @@ pub(crate) async fn transfer_check<H: AppHost>(
     }
 }
 
+async fn mailbox_of<H: AppHost>(host: &H, issuer_did: &str) -> Reply<Option<String>> {
+    Ok(store::get_row::<H, store::MailboxOfRow>(host, HELD, &store::mailbox_of_key(issuer_did))
+        .await
+        .map_err(Response::internal_error)?
+        .map(|m| m.value))
+}
+
 async fn check_receiver_side<H: AppHost>(
     host: &H,
     input: &TransferCheckInput,
     now: u64,
 ) -> Reply<syneroym_roym_core::method::obligation::TransferCheckOutput> {
-    use syneroym_roym_core::method::obligation::TransferCheckOutput;
     let (verified, payload) = records::verify_eep(host, &input.terms.version_envelope, now).await?;
     if payload.version != input.terms.version
         || payload.eep_id != input.terms.eep_id
@@ -295,6 +288,7 @@ async fn check_receiver_side<H: AppHost>(
     {
         return Err(refused("eep-terms-mismatch"));
     }
+    check_part(&payload, input.terms.face_value_minor)?;
     if payload.expires_at_secs <= now {
         return Err(refused("eep-expired"));
     }
@@ -311,15 +305,8 @@ async fn check_receiver_side<H: AppHost>(
         now,
     )
     .await?;
-    let mailbox = store::get_row::<H, store::MailboxOfRow>(
-        host,
-        HELD,
-        &store::mailbox_of_key(&input.terms.issuer_did),
-    )
-    .await
-    .map_err(Response::internal_error)?
-    .map(|m| m.value);
-    Ok(TransferCheckOutput {
+    let mailbox = mailbox_of(host, &input.terms.issuer_did).await?;
+    Ok(syneroym_roym_core::method::obligation::TransferCheckOutput {
         issuer_mailbox: mailbox,
         expires_at_secs: payload.expires_at_secs,
         home_exchange: payload.home_exchange,
@@ -327,8 +314,27 @@ async fn check_receiver_side<H: AppHost>(
     })
 }
 
-/// Checks that each refusal is another issuer-signed refusal of this version
-/// for another endorsement.
+/// A partial transfer leaves both parts at least one major unit.
+pub(crate) fn check_part(payload: &EepPayload, face_value_minor: i64) -> Reply<()> {
+    if face_value_minor == payload.face_value_minor {
+        return Ok(());
+    }
+    let Some(exponent) = syneroym_roym_core::money::currency_minor_exponent(&payload.currency)
+    else {
+        return Err(refused("eep-invalid"));
+    };
+    let one_major = 10_i64.pow(exponent);
+    if face_value_minor < one_major
+        || payload.face_value_minor.saturating_sub(face_value_minor) < one_major
+    {
+        return Err(refused("eep-invalid"));
+    }
+    Ok(())
+}
+
+/// Checks that the supplied refusal envelopes are valid issuer-signed
+/// refusals of this version for other endorsements, and returns their ids in
+/// the supplied order.
 pub(crate) async fn check_refusal_envelopes<H: AppHost>(
     host: &H,
     refusals: &[String],
@@ -337,10 +343,11 @@ pub(crate) async fn check_refusal_envelopes<H: AppHost>(
     eep_record: &str,
     issuer_did: &str,
     now: u64,
-) -> Reply<()> {
+) -> Reply<Vec<String>> {
     if refusals.len() > eep::transfer::MAX_AFTER_REFUSALS {
         return Err(refused("eep-invalid"));
     }
+    let mut ids = Vec::with_capacity(refusals.len());
     for text in refusals {
         let verified =
             records::verify_with_revocations(host, text, now, &[issuer_did, issuer_did]).await?;
@@ -372,8 +379,12 @@ pub(crate) async fn check_refusal_envelopes<H: AppHost>(
         if !one_endorsement {
             return Err(refused("eep-invalid"));
         }
+        if ids.iter().any(|id| id == &verified.record_id) {
+            return Err(refused("eep-invalid"));
+        }
+        ids.push(verified.record_id);
     }
-    Ok(())
+    Ok(ids)
 }
 
 /// The record id of an envelope string, or `eep-invalid`.
@@ -392,14 +403,15 @@ pub(crate) fn verify_endorsement_fields(
     check_endorsement(p, env, version).map_err(eep::EepError::into_response)
 }
 
-/// Verifies one endorsement envelope against a verified version.
+/// Verifies one signed record on its own timestamps, allowing expiry.
 pub(crate) fn verify_signed(text: &str) -> Reply<VerifiedRecord> {
     let env = Envelope::from_json(text).map_err(|e| Response::internal_error(e.to_string()))?;
-    record::verify(&env, &VerifyOptions::new(env.issued_at_secs))
+    record::verify(&env, &VerifyOptions::new(env.issued_at_secs).allowing_expired())
         .map_err(|e| Response::internal_error(e.to_string()))
 }
 
-/// `eep.double-spend-proof`: verifies the records and checks the proof.
+/// `eep.double-spend-proof`: verifies the records with their keys and
+/// checks the proof.
 pub(crate) async fn proof<H: AppHost>(
     host: &H,
     input: syneroym_roym_core::method::obligation::DoubleSpendProofInput,
@@ -449,3 +461,6 @@ async fn verify_any<H: AppHost>(host: &H, text: &str, now: u64) -> Reply<record:
     let refs: Vec<&str> = masters.iter().map(String::as_str).collect();
     records::verify_with_revocations(host, text, now, &refs).await
 }
+
+#[cfg(test)]
+mod tests;

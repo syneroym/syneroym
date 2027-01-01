@@ -127,6 +127,11 @@ pub(crate) async fn receive<H: AppHost>(host: &H, input: ReceiveInput) -> Reply<
     let (verified, payload) = records::verify_eep(host, &input.envelope, now).await?;
     let _ =
         fork::check_issuer_fork_verified(host, &verified, &payload, &input.envelope, now).await?;
+    if let Some(crate::app::receive::transfer::Accept::Taken { revocation, fork }) =
+        transfer::accept_eep_local(host, &verified, &payload, &input.envelope, now).await?
+    {
+        return Ok(ReceiveOutput { verified: true, revocation, fork });
+    }
     if payload.holder_did != person {
         return Err(refused("not-holder"));
     }
@@ -230,6 +235,7 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
             last_read_at_secs: 0,
             proofs: vec![],
             final_read: false,
+            final_at_secs: None,
         },
     };
     let out = OutRow {
@@ -264,7 +270,7 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
     Ok((verdict, false))
 }
 
-async fn handle_existing_held<H: AppHost>(
+pub(crate) async fn handle_existing_held<H: AppHost>(
     host: &H,
     existing: &HeldRow,
     verified: &record::VerifiedRecord,
@@ -319,14 +325,14 @@ pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<
     Ok(WireOk {})
 }
 
-pub(super) enum DeliveryDrop {
+pub(crate) enum DeliveryDrop {
     /// The record does not extend a chain or answer a request this node sent,
     /// or it does not verify. It is dropped and counted.
     Invalid,
     Internal(String),
 }
 
-async fn accept_delivery<H: AppHost>(
+pub(crate) async fn accept_delivery<H: AppHost>(
     host: &H,
     answers: Option<&str>,
     text: &str,
@@ -336,10 +342,16 @@ async fn accept_delivery<H: AppHost>(
     if env.record_type == record::RECORD_EEP_DECLINE {
         return decline::accept(host, answers, text, now).await;
     }
+    if env.record_type == record::RECORD_EEP_REISSUE_REFUSAL {
+        return transfer::accept_refusal(host, text, now).await;
+    }
     if env.record_type != record::RECORD_EEP {
         return Err(DeliveryDrop::Invalid);
     }
     let payload = eep::parse_payload(&env.payload).map_err(|_| DeliveryDrop::Invalid)?;
+    if try_transfer_delivery(host, answers, text, &payload, now).await? {
+        return Ok(());
+    }
     if let Some(prior_version) = payload.version.checked_sub(1)
         && let Some(prior_record_id) = payload.prior.as_deref()
         && let Some(prior_row) =
@@ -360,14 +372,107 @@ async fn accept_delivery<H: AppHost>(
         }
         .map_err(|_| DeliveryDrop::Invalid)?;
         eep::check_chain_step(&prior_verified, &verified).map_err(|_| DeliveryDrop::Invalid)?;
-        return deliver_store(host, &verified, &payload, text, now).await;
+        let result = deliver_store(host, &verified, &payload, text, now).await;
+        if result.is_ok()
+            && let Some(req_id) = answers
+        {
+            mark_asked_for_request(host, req_id, now).await;
+        }
+        return result;
     }
 
     if payload.prior.is_none() && matches!(payload.cause, Cause::SplitPart { .. }) {
+        if let Some(result) = try_holdings_part(host, answers, text, &payload, now).await? {
+            return result;
+        }
         return accept_v1_delivery(host, answers, text, &payload, now).await;
     }
 
-    accept_holdings_delivery(host, answers, text, &payload, now).await
+    let result = accept_holdings_delivery(host, answers, text, &payload, now).await;
+    if result.is_ok()
+        && let Some(req_id) = answers
+    {
+        mark_asked_for_request(host, req_id, now).await;
+    }
+    result
+}
+
+async fn try_transfer_delivery<H: AppHost>(
+    host: &H,
+    answers: Option<&str>,
+    text: &str,
+    payload: &EepPayload,
+    now: u64,
+) -> Result<bool, DeliveryDrop> {
+    let is_transfer = matches!(
+        payload.cause,
+        Cause::Transferred { .. }
+            | Cause::Split { endorsement: Some(_), .. }
+            | Cause::SplitPart { .. }
+    );
+    if !is_transfer {
+        return Ok(false);
+    }
+    let (verified, verified_payload) =
+        records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
+    let taken =
+        transfer::accept_eep_deliver(host, &verified, &verified_payload, text, now).await.map_err(
+            |resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()),
+        )?;
+    if taken.is_none() {
+        return Ok(false);
+    }
+    if let Some(req_id) = answers {
+        mark_asked_for_request(host, req_id, now).await;
+    }
+    Ok(true)
+}
+
+async fn try_holdings_part<H: AppHost>(
+    host: &H,
+    answers: Option<&str>,
+    text: &str,
+    payload: &EepPayload,
+    now: u64,
+) -> Result<Option<Result<(), DeliveryDrop>>, DeliveryDrop> {
+    let Some(req_id) = answers else { return Ok(None) };
+    let Some(req_row) =
+        store::get_row::<H, HolderHoldingsRow>(host, HELD, &holder_holdings_key(req_id))
+            .await
+            .map_err(DeliveryDrop::Internal)?
+    else {
+        return Ok(None);
+    };
+    if req_row.issuer_did != payload.issuer_did || req_row.holder_did != payload.holder_did {
+        return Ok(None);
+    }
+    let existing: Vec<HeldRow> = paging::filter_map(
+        host,
+        HELD,
+        Some(json!({ "eep_id": payload.eep_id }).to_string()),
+        |row| serde_json::from_slice(&row.payload).ok(),
+    )
+    .await
+    .map_err(DeliveryDrop::Internal)?;
+    if existing.iter().any(|row| row.version > payload.version) {
+        return Ok(Some(Err(DeliveryDrop::Invalid)));
+    }
+    let (verified, payload) =
+        records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
+    let result = deliver_store(host, &verified, &payload, text, now).await;
+    if result.is_ok() {
+        transfer::mark_asked_entries(host, &req_row.envelope, now).await.map_err(|resp| {
+            DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
+        })?;
+    }
+    Ok(Some(result))
+}
+
+async fn mark_asked_for_request<H: AppHost>(host: &H, req_id: &str, now: u64) {
+    if let Ok(Some(req_row)) =
+        store::get_row::<H, HolderHoldingsRow>(host, HELD, &holder_holdings_key(req_id)).await
+        && transfer::mark_asked_entries(host, &req_row.envelope, now).await.is_err()
+    {}
 }
 
 async fn accept_holdings_delivery<H: AppHost>(
@@ -403,7 +508,7 @@ async fn accept_holdings_delivery<H: AppHost>(
         },
     )
     .await
-    .map_err(|resp| DeliveryDrop::Internal(resp.to_string()))?;
+    .map_err(DeliveryDrop::Internal)?;
     if existing.iter().any(|row| row.version > payload.version) {
         return Err(DeliveryDrop::Invalid);
     }
@@ -413,7 +518,7 @@ async fn accept_holdings_delivery<H: AppHost>(
     deliver_store(host, &verified, &payload, text, now).await
 }
 
-async fn deliver_store<H: AppHost>(
+pub(crate) async fn deliver_store<H: AppHost>(
     host: &H,
     verified: &record::VerifiedRecord,
     payload: &EepPayload,
@@ -463,18 +568,32 @@ async fn deliver_store<H: AppHost>(
     }
     let clash = store::create_rows(host, HELD, rows).await.map_err(DeliveryDrop::Internal)?;
     if clash.is_some() {
-        let row = store::get_row::<H, HeldRow>(host, HELD, &key)
+        if let Some(row) =
+            store::get_row::<H, HeldRow>(host, HELD, &key).await.map_err(DeliveryDrop::Internal)?
+        {
+            return handle_existing_held(host, &row, verified, payload, text, now)
+                .await
+                .map(|_| ())
+                .map_err(|resp| {
+                    DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
+                });
+        }
+        // The held row is missing while another row of the batch exists (a
+        // stale pending acknowledgement). Store the held row alone.
+        let held_bytes = store::row_bytes(&held).map_err(DeliveryDrop::Internal)?;
+        let _ = store::create_rows(host, HELD, vec![(key.clone(), held_bytes)])
             .await
-            .map_err(DeliveryDrop::Internal)?
-            .ok_or_else(|| {
-                DeliveryDrop::Internal("the winning held row disappeared".to_string())
-            })?;
-        return handle_existing_held(host, &row, verified, payload, text, now)
-            .await
-            .map(|_| ())
-            .map_err(|resp| {
-                DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
-            });
+            .map_err(DeliveryDrop::Internal)?;
+        if let Some(row) =
+            store::get_row::<H, HeldRow>(host, HELD, &key).await.map_err(DeliveryDrop::Internal)?
+        {
+            return handle_existing_held(host, &row, verified, payload, text, now)
+                .await
+                .map(|_| ())
+                .map_err(|resp| {
+                    DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
+                });
+        }
     }
     Ok(())
 }
@@ -522,6 +641,7 @@ async fn accept_v1_delivery<H: AppHost>(
 }
 
 pub(crate) mod decline;
+pub(crate) mod transfer;
 
 #[cfg(test)]
 mod tests;

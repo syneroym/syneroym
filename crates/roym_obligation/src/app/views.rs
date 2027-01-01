@@ -44,16 +44,25 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: EepGetInput) -> Reply<EepGe
         .collect();
     issued.sort_by_key(|row| row.version);
 
+    let owner = syneroym_roym_core::signing::owner_did(host)
+        .await
+        .map_err(|e| Response::internal_error(e.to_string()))?;
     let (role, rows, received_acks, fork) = if !issued.is_empty() {
         let fork = issuer_rows.forks.iter().any(|f| f.eep_id == input.eep_id);
         ("issuer", issued, issuer_rows.received_acks, fork)
     } else {
         let holder_rows = ledger::read_holder_rows(host).await?;
-        let mut held: Vec<VersionView> = holder_rows
-            .versions
+        let all_for_eep: Vec<&HeldRow> =
+            holder_rows.versions.iter().filter(|row| row.eep_id == input.eep_id).collect();
+        let latest_mine =
+            all_for_eep.iter().max_by_key(|row| row.version).is_some_and(|row| row.is_mine(&owner));
+        if !latest_mine {
+            return Err(refused("eep-unknown"));
+        }
+        let mut held: Vec<VersionView> = all_for_eep
             .iter()
-            .filter(|row| row.eep_id == input.eep_id)
-            .map(held_view_from_row)
+            .filter(|row| row.is_mine(&owner))
+            .map(|row| held_view_from_row(row))
             .collect();
         held.sort_by_key(|row| row.version);
         if held.is_empty() {
@@ -106,8 +115,20 @@ pub(crate) async fn list<H: AppHost>(host: &H, _: NoParams) -> Reply<EepListOutp
     for row in &issuer_rows.versions {
         issued.entry(row.eep_id.clone()).or_default().push(version_view_from_row(row));
     }
+    let owner = syneroym_roym_core::signing::owner_did(host)
+        .await
+        .map_err(|e| Response::internal_error(e.to_string()))?;
     let mut held: BTreeMap<String, Vec<VersionView>> = BTreeMap::new();
+    let mut held_latest: BTreeMap<String, (u32, bool)> = BTreeMap::new();
     for row in &holder_rows.versions {
+        held_latest
+            .entry(row.eep_id.clone())
+            .and_modify(|cur| {
+                if row.version >= cur.0 {
+                    *cur = (row.version, row.is_mine(&owner));
+                }
+            })
+            .or_insert((row.version, row.is_mine(&owner)));
         held.entry(row.eep_id.clone()).or_default().push(held_view_from_row(row));
     }
 
@@ -127,7 +148,10 @@ pub(crate) async fn list<H: AppHost>(host: &H, _: NoParams) -> Reply<EepListOutp
             );
         }
     }
-    for (_, mut rows) in held {
+    for (eep_id, mut rows) in held {
+        if !held_latest.get(&eep_id).is_some_and(|(_, mine)| *mine) {
+            continue;
+        }
         rows.sort_by_key(|row| row.version);
         if let Some(row) = rows.last() {
             let fork = held_forks.contains(&row.eep_id);

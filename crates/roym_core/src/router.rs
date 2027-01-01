@@ -144,6 +144,7 @@ pub(crate) const ROUTES: &[(&str, Service, MethodAuth)] = &[
     ("limit.", OBLIGATION, MethodAuth::Owner),
     ("eeplog.", OBLIGATION, MethodAuth::Owner),
     ("obligation.outstanding", OBLIGATION, MethodAuth::Owner),
+    ("transfer.ask-again", OBLIGATION, MethodAuth::Owner),
 ];
 
 /// Methods `web` answers itself, by prefix. They are not routed to a
@@ -422,6 +423,12 @@ mod tests {
             "obligation.resolve-return",
             "obligation.drive",
             "obligation.statement-part",
+            "obligation.transfer-check",
+            "obligation.transfer-lock",
+            "obligation.transfer-unlock",
+            "obligation.endorse",
+            "obligation.take",
+            "obligation.transfer-state",
         ] {
             assert_eq!(route(method), None, "{method} must not be routable");
             assert_eq!(method_auth(method), None, "{method} must not be routable");
@@ -438,6 +445,8 @@ mod tests {
             "eep.list",
             "eep.verify",
             "eep.fork-proof",
+            "eep.double-spend-proof",
+            "transfer.ask-again",
             "demand.send",
             "demand.get",
             "demand.list",

@@ -356,6 +356,7 @@ fn check_record_split_and_holdings_rows() {
     let h_payload = EepHoldingsRequestPayload {
         issuer_did: f.issuer.master_did.clone(),
         reply_to: f.holder_addr.to_string(),
+        versions: Vec::new(),
     };
     let (hold_v, hold_raw) = f.holder.sign(
         RECORD_EEP_HOLDINGS_REQUEST,

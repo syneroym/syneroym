@@ -203,7 +203,8 @@ async fn issuer_demand_checks_shape_pure_crypto_and_unknown_eep_before_anchor_re
     assert_eq!(error_code(&resp), "eep-invalid");
     assert!(alice.host.anchor_reads() > before);
 
-    // 5. Carried version bytes differ from stored version -> `eep-invalid`.
+    // 5. Carried version bytes differ from stored version -> a fork is
+    // recorded and the holder gets the signed decline `version-unknown`.
     alice.host.set_anchor(
         &bob.master_did,
         Ok(AnchorRevocations { entries: vec![], signed_at_secs: now }),
@@ -215,7 +216,7 @@ async fn issuer_demand_checks_shape_pure_crypto_and_unknown_eep_before_anchor_re
     );
     let alt_d = sign_demand_from(&bob, &alt_card, &offering, now + 1);
     let resp = invoke_wire(&alice.host, "did:key:zCaller", &alt_d, &alt_card).await;
-    assert_eq!(error_code(&resp), "eep-invalid");
+    assert!(resp.error.is_none());
     assert!(!stored_ids(&alice.host, EEPS).iter().any(|id| id.starts_with("dmd:")));
     let _ = eep_id;
 }

@@ -82,7 +82,7 @@ pub fn double_spend(
     }
 }
 
-fn endorsement<'a>(signed: &'a Signed<'_>) -> Result<EepEndorsementPayload, DoubleSpendError> {
+fn endorsement(signed: &Signed<'_>) -> Result<EepEndorsementPayload, DoubleSpendError> {
     if signed.record.record_type != RECORD_EEP_ENDORSEMENT || signed.record.version != 1 {
         return Err(DoubleSpendError::NotEndorsements);
     }
@@ -128,7 +128,7 @@ fn check_named_refusals(
 }
 
 fn check_used(used: &Signed<'_>, a: &Signed<'_>, b: &Signed<'_>) -> Result<(), DoubleSpendError> {
-    if used.record.record_type != RECORD_EEP || used.record.version != 1 {
+    if used.record.record_type != RECORD_EEP {
         return Err(DoubleSpendError::NotOneVersion);
     }
     let payload =

@@ -10,8 +10,9 @@ use syneroym_roym_core::{
 use super::{
     DeliveryDrop, records,
     store::{
-        self, AckRow, DemandAnswer, HELD, HeldRow, HolderDemandRow, HolderSplitRow, PendingAckRow,
-        ack_key, demand_key, held_key, holder_split_key, pending_ack_key,
+        self, AckRow, DemandAnswer, HELD, HeldRow, HolderDemandRow, HolderHoldingsRow,
+        HolderSplitRow, PendingAckRow, ack_key, demand_key, held_key, holder_holdings_key,
+        holder_split_key, pending_ack_key,
     },
 };
 
@@ -26,25 +27,14 @@ pub(super) async fn accept<H: AppHost>(
     let Some(req_id) = answers else {
         return Err(DeliveryDrop::Invalid);
     };
-    let dmd_id = demand_key(req_id);
-    let split_id = holder_split_key(req_id);
-    let mut target = if let Some(d) = store::get_row::<H, HolderDemandRow>(host, HELD, &dmd_id)
-        .await
-        .map_err(DeliveryDrop::Internal)?
-    {
-        DeclineTargetRow::Demand(dmd_id, d)
-    } else if let Some(s) = store::get_row::<H, HolderSplitRow>(host, HELD, &split_id)
-        .await
-        .map_err(DeliveryDrop::Internal)?
-    {
-        DeclineTargetRow::Split(split_id, s)
-    } else {
-        return Err(DeliveryDrop::Invalid);
-    };
+    let mut target = find_target(host, req_id).await?;
 
-    let (issuer_did, eep_id, version) = match &target {
-        DeclineTargetRow::Demand(_, d) => (d.issuer_did.clone(), d.eep_id.clone(), d.version),
-        DeclineTargetRow::Split(_, s) => (s.issuer_did.clone(), s.eep_id.clone(), s.version),
+    let (issuer_did, eep_id, version, is_holdings) = match &target {
+        DeclineTargetRow::Demand(_, d) => {
+            (d.issuer_did.clone(), d.eep_id.clone(), d.version, false)
+        }
+        DeclineTargetRow::Split(_, s) => (s.issuer_did.clone(), s.eep_id.clone(), s.version, false),
+        DeclineTargetRow::Holdings(h) => (h.issuer_did.clone(), String::new(), 0, true),
     };
     let person =
         signing::owner_did(host).await.map_err(|e| DeliveryDrop::Internal(e.to_string()))?;
@@ -55,19 +45,22 @@ pub(super) async fn accept<H: AppHost>(
         serde_json::from_value(verified.payload.clone()).map_err(|_| DeliveryDrop::Invalid)?;
     check_decline(&payload, &verified).map_err(|_| DeliveryDrop::Invalid)?;
 
-    if payload.answers != req_id
-        || verified.issuer != issuer_did
-        || payload.holder_did != person
-        || payload.eep_id != eep_id
-        || payload.version != version
-    {
+    if payload.answers != req_id || verified.issuer != issuer_did || payload.holder_did != person {
         return Err(DeliveryDrop::Invalid);
     }
-
-    let held = store::get_row::<H, HeldRow>(host, HELD, &held_key(&eep_id, version))
-        .await
-        .map_err(DeliveryDrop::Internal)?
-        .ok_or(DeliveryDrop::Invalid)?;
+    if !is_holdings && (payload.eep_id != eep_id || payload.version != version) {
+        return Err(DeliveryDrop::Invalid);
+    }
+    let held = if is_holdings {
+        None
+    } else {
+        Some(
+            store::get_row::<H, HeldRow>(host, HELD, &held_key(&eep_id, version))
+                .await
+                .map_err(DeliveryDrop::Internal)?
+                .ok_or(DeliveryDrop::Invalid)?,
+        )
+    };
 
     let a_key = ack_key(&verified.record_id);
     let ack_exists = store::get_row::<H, AckRow>(host, HELD, &a_key)
@@ -82,7 +75,7 @@ pub(super) async fn accept<H: AppHost>(
             version: payload.version,
             issuer_did,
             holder_did: payload.holder_did.clone(),
-            issuer_address: held.issuer_address.clone(),
+            issuer_address: held.as_ref().map(|h| h.issuer_address.clone()).unwrap_or_default(),
             version_envelope: None,
         };
         let key = pending_ack_key(&verified.record_id);
@@ -96,6 +89,10 @@ pub(super) async fn accept<H: AppHost>(
         at_secs: now,
         envelope: Some(text.to_string()),
     };
+    let holdings_envelope = match &target {
+        DeclineTargetRow::Holdings(h) => Some(h.envelope.clone()),
+        _ => None,
+    };
     match &mut target {
         DeclineTargetRow::Demand(id, row) if row.answer.is_none() => {
             row.answer = Some(answer);
@@ -107,10 +104,41 @@ pub(super) async fn accept<H: AppHost>(
         }
         _ => {}
     }
+    if let Some(envelope) = holdings_envelope {
+        super::transfer::mark_asked_entries(host, &envelope, now).await.map_err(|resp| {
+            DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
+        })?;
+    }
     Ok(())
+}
+
+async fn find_target<H: AppHost>(host: &H, req_id: &str) -> Result<DeclineTargetRow, DeliveryDrop> {
+    let dmd_id = demand_key(req_id);
+    let split_id = holder_split_key(req_id);
+    let holdings_id = holder_holdings_key(req_id);
+    if let Some(d) = store::get_row::<H, HolderDemandRow>(host, HELD, &dmd_id)
+        .await
+        .map_err(DeliveryDrop::Internal)?
+    {
+        return Ok(DeclineTargetRow::Demand(dmd_id, d));
+    }
+    if let Some(s) = store::get_row::<H, HolderSplitRow>(host, HELD, &split_id)
+        .await
+        .map_err(DeliveryDrop::Internal)?
+    {
+        return Ok(DeclineTargetRow::Split(split_id, s));
+    }
+    if let Some(hh) = store::get_row::<H, HolderHoldingsRow>(host, HELD, &holdings_id)
+        .await
+        .map_err(DeliveryDrop::Internal)?
+    {
+        return Ok(DeclineTargetRow::Holdings(hh));
+    }
+    Err(DeliveryDrop::Invalid)
 }
 
 enum DeclineTargetRow {
     Demand(String, HolderDemandRow),
     Split(String, HolderSplitRow),
+    Holdings(HolderHoldingsRow),
 }
