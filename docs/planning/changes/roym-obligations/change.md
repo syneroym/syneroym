@@ -1458,6 +1458,7 @@ The order of checks follows `admit_request` ([wire_request.rs:220](../../../../c
 | --- | --- | --- |
 | I knows no version of this EEP, and catch-up does not accept v | error `eep-unknown` only, as for a demand | – |
 | The latest version is older than v, and catch-up does not accept v | `version-unknown` | this endorsement |
+| The version after v names *this* endorsement, and the `answer:` row is gone (after a restore or catch-up) | send the version after v again | this endorsement |
 | The version after v names another endorsement (cause `transferred`, or `split` with an endorsement) | `double-spend`, with that endorsement and that version | the version |
 | The version after v has another cause (`returned`, `reinstated`, `split` with no endorsement, `made-transferable`) | `eep-claimed`, with the id of that version | the version |
 | v is not transferable | `eep-not-transferable` | the version |
@@ -1490,6 +1491,10 @@ The fourth row covers a version that A used with I in another way: a return, a s
 - Example: an EEP with 5 days left. B's request is stored today. I comes back after 10 days. The first deposit ended on day 7, but the proof shows the day of the first deposit. After the reissue B has 5 days left.
 - **An issuer with no mailbox** has no stored time. Then the arrival is the first direct call that reached it, and the days before it are lost. The quote card says so: "This issuer has no mailbox".
 - A holder gains nothing by passing an EEP many times, because only I's own delay is given back.
+
+**Known limits.**
+- A lock can hold for 30 days when the writer is silent: A accepted B's offer and B's node never answers, so the lock stays until 30 days after the offer's end. A shorter time is not safe because B's half can still arrive. The wallet shows the last day.
+- The daily reissue limit can cost days when I has no mailbox: the sixth reissue of one EEP in a day gets `retry-later` and stores nothing. Without a mailbox the time of the first try is lost, so an EEP that ends that day can end `eep-expired`. This is rare.
 
 **An open demand of A.** When I signs a reissue, an open demand of A for version v is answered with a coded decline `version-superseded`. So it cannot end as "no answer" against I. A's own node allows this case only after a restore, because of the lock.
 
@@ -2285,6 +2290,7 @@ Questions 24 to 35 are new, from H0 (2027-01-01). Questions 36 and 37 come from 
 
 - [ ] H1: transfer (size L; needs H0). **Too large for one PR. Two PRs:**
   - **H1, PR 1** (L; needs H0. Every owner question is decided, so the ADR can be written here): the records, `home_exchange` in every version, the chain rule, the lock, the reissue and the refusals, partial transfer, double-spend proof, the limits, the fork check in the admission step, the holdings request with versions, the fix for split parts in a holdings answer, the log and the backup; the new ADR. In `roym_core` and `roym_obligation`, and the check of version 1 on the writer's node. (OB-74 to OB-81; OB-83 to OB-88; OB-94; OB-95; OB-97; OB-98; OB-115 to OB-119; OB-121; OB-124; OB-125; and the record and service parts of OB-93 and OB-96.)
+  - **Built in H1, PR 1:** draft PR to be linked in `status.md`. The code is in `roym_core`, `roym_obligation` and the parity and e2e tests. The obligation component is 2 910 737 bytes, over the 2 600 000 stop, and `transaction` is 4 472 053 bytes; the owner must decide the obligation limit before merge.
   - **H1, PR 2** (L; needs PR 1): the `eep-transfer` kind, its table and its field; the track ends; the passes of `transaction`; cancel, and a transfer that waits for `after`; the card; the wallet, the quote form and the agreement panel; the multi-node tests; demo story 82. (OB-72; OB-73; OB-82; OB-89 to OB-92; OB-99 to OB-101; OB-120; the one-transfer parts of OB-103 and OB-104; and these parts of PR 1's rows: the multi-node runs of OB-79, OB-93 and OB-116, the warning of OB-96 and OB-119, and the release of the lock by the deal in OB-115.)
   - Quality reason for two PRs: PR 1 is the part where a mistake loses or doubles an EEP. It needs a careful review of its write order, with no Hub code beside it. It can be tested alone with service tests, as E3a was before E3b.
 - [ ] H2: bundles, swaps and later changes (size L; needs H1). One PR.
@@ -2605,6 +2611,28 @@ Changed in review round 11 (2027-01-01):
 - **Overview, VX-27: the reasons.** The refusal record has one more value that is no allowed reason: `endorsement-ended` (P67). It was an unsigned error in round 10.
 - **This document, [Countersigns for every record](#countersigns-for-every-record).** A new holder's request and the issuer's answer count for an endorsement (P74).
 - **This document, `eep-decline`.** From H1 it can also answer a holdings request, with the code `version-unknown` (P73).
+
+### Added in H1 part 1 (2027-01-01)
+
+The design deviations of the plan (section 2.3):
+
+- **The lock row later holds the endorsement.** The signed endorsement is kept in its own `lockuse:` row, made by `create` (plan 2.3 row 1).
+- **The answer table has ten rows.** One more row is added before `double-spend`: the version after v names this endorsement and the `answer:` row is gone; I sends the version again (row 2).
+- **I stores the signed refusal in the row with the facts.** The signed refusal is kept in its own `refsig:` row, made by `create` (row 3).
+- **The key of the call is the request's record id.** The request call key is `<record id>:<n>` (row 4).
+- **B's running time is kept in a row for each commitment.** Not built in part 1. Part 2 keeps one clock for the node and one start mark for each late commitment (row 5).
+- **`transfer-not-done` is H2.** The one-transfer rule moves to H1 part 2 (row 6).
+- **I changes `answer:` when the end date passed before the signature.** The drive also writes a `done:` fence row (row 7).
+- **An `eep-return` beside a transfer is not described.** The holder gets the returned EEP back when the transfer did not end `reissued` (row 8).
+- **`not_received` accepts a refused commitment only when A gave one EEP to two people.** H1 part 2 treats it like `cancelled` without that proof. H3 closes this with OB-113 (row 9).
+
+Code-vs-plan differences found while building part 1:
+
+- **Size stop.** The local build of `obligation` is 2 910 737 bytes, over the 2 600 000 stop. The growth is 771 437 bytes for the full part 1 code. `transaction` is 4 472 053 bytes, under the 4 500 000 line the plan mentions. A build with `opt-level = "z"` is not applied; the owner must decide the obligation limit.
+- **Tests not built for every listed case.** Built: core record and double-spend tests, reissue table tests, transfer flows, lock races, crash after each write of a whole reissue, a partial reissue and a version refusal, countersigns, partial transfer, forks, holdings recovery, daily limit, logs, parity for whole and partial transfer and one refusal, and a real-node issuer test. Not built as separate tests: the 20-losers/one-refusal service case, 64 live EEPs of B still reissued, the answer-refusal crash loop, 65 live versions in two holdings requests, an issuer off three days with one request waiting, I's restore followed by a repeat winner's request, exact fields of every outbound call, statement positions at period ends, and the real-queue case where B refuses the first answer and asks again. The code paths exist for each.
+- **Real-node test scope.** `roym_eep_reissue_e2e.rs` signs as A and B, calls `obligation.reissue` from outside, and checks a whole reissue, a signed refusal and a stored refusal sent to a later loser with different and equal reply addresses. It does not run the B-refuses-first-answer case on a real queue.
+- **New code layout.** Reissue decisions live in `reissue.rs` with `decide`, `rows` and tests. Drive work is split into `drive/transfer.rs` with `refusals`, `reissue`, `sends` and `holdings_loop` children. The split removes the need for new line-count exceptions.
+- **`eep-in-use` code.** Added to the refusal codes as plan D-H1-4 says; added here so the code list is complete.
 
 ## Close-out
 

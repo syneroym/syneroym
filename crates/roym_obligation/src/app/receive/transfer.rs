@@ -1,4 +1,4 @@
-//! Acceptance of transfer records on A's and B's nodes (D-H1-12): a closing
+//! Acceptance of transfer records on A's and B's nodes: a closing
 //! or transferred version, split parts, and refusals.
 
 use syneroym_app_host::AppHost;
