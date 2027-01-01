@@ -26,6 +26,7 @@ fn first_version_envelope(eep_id: &str, cause: Cause) -> String {
         face_value_minor: 100,
         expires_at_secs: 9_999_999,
         transferable: true,
+        home_exchange: None,
         cause,
     };
     let draft = RecordDraft {

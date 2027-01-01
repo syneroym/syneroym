@@ -265,6 +265,15 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<De
         .map_err(Response::internal_error)?;
     let version_envelope = held.as_ref().map(|h| h.envelope.clone()).unwrap_or_default();
     let (currency, face_value_minor, holder_did) = held_terms(held.as_ref());
+    let version_home = held.as_ref().map(|_| {
+        let home = Envelope::from_json(&version_envelope)
+            .ok()
+            .and_then(|e| {
+                serde_json::from_value::<syneroym_roym_core::eep::EepPayload>(e.payload).ok()
+            })
+            .and_then(|p| p.home_exchange);
+        syneroym_roym_core::method::obligation::VersionHome { home_exchange: home }
+    });
     let demand_payload = parse_demand_payload(&row.envelope)?;
     let evidence = demand_evidence(&row);
     let state = derive_holder_state(&row, now);
@@ -313,6 +322,7 @@ pub(crate) async fn get<H: AppHost>(host: &H, input: DemandGetInput) -> Reply<De
         answer,
         price_check: row.price_check,
         issued_in,
+        version_home,
     })
 }
 

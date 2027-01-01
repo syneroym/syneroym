@@ -126,9 +126,10 @@ async fn demand_home<H: AppHost>(
     warnings: &mut Vec<String>,
 ) -> Result<Option<String>, Response> {
     let issuer = target.eep_issuer_did.as_deref().unwrap_or_default();
-    let found = issuing_home::read(host, target.issued_in.as_ref(), issuer)
-        .await
-        .map_err(Response::internal_error)?;
+    let found =
+        issuing_home::read(host, target.issued_in.as_ref(), target.version_home.as_ref(), issuer)
+            .await
+            .map_err(Response::internal_error)?;
     match found {
         IssuingHome::Held(home) => Ok(home),
         IssuingHome::NotHeld => {

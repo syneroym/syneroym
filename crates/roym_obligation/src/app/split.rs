@@ -220,6 +220,7 @@ async fn sign_split_records<H: AppHost>(
             face_value_minor: part_req.face_value_minor,
             expires_at_secs: ctx.ver_payload.expires_at_secs,
             transferable: ctx.ver_payload.transferable,
+            home_exchange: ctx.ver_payload.home_exchange.clone(),
             cause: Cause::SplitPart {
                 parent: ctx.ver_payload.eep_id.clone(),
                 parent_version: ctx.ver_payload.version,

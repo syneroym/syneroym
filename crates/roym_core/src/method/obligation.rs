@@ -38,6 +38,8 @@ pub struct IssueInput {
     pub face_value_minor: i64,
     pub expires_in_secs: u64,
     pub transferable: bool,
+    #[serde(default)]
+    pub home_exchange: Option<String>,
     /// The issuer's own `eep` card found in the conversation after a
     /// restore. When it verifies against the input, it is stored and
     /// nothing is signed.
@@ -594,6 +596,16 @@ pub struct DemandGetOutput {
     /// Absent when this node does not hold the first version of the EEP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issued_in: Option<IssuedIn>,
+    /// The home exchange of the version this node holds. None only when the
+    /// node holds no such version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_home: Option<VersionHome>,
+}
+
+/// The home exchange carried by one EEP version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionHome {
+    pub home_exchange: Option<String>,
 }
 
 /// `evidence.verify`: check one kept deposit proof against the record it

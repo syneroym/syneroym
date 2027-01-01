@@ -139,6 +139,7 @@ impl DealFixture {
             face_value_minor: FACE_VALUE_MINOR,
             expires_at_secs: super::EXPIRES_AT,
             transferable: true,
+            home_exchange: None,
             cause,
         };
         signer.sign_draft(RecordDraft {

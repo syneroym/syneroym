@@ -573,6 +573,7 @@ fn sample_version_payload(currency: &str, face_value_minor: i64) -> EepPayload {
         face_value_minor,
         expires_at_secs: 1_000_000,
         transferable: true,
+        home_exchange: None,
         cause: Cause::Issued {
             agreement: "rec_agr_1".to_string(),
             commitment_id: "c_1".to_string(),

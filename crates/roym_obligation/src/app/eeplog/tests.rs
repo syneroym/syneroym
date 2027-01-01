@@ -61,6 +61,7 @@ async fn a_second_list_and_a_rebuild_add_no_entry() {
             face_value_minor: 15_000,
             expires_in_secs: MAX_EEP_LIFE_SECS,
             transferable: true,
+            home_exchange: None,
             found_card: None,
         },
     )
@@ -193,6 +194,7 @@ async fn setup_demands_and_fork(alice: &Person, bob: &Person, now: u64) {
             face_value_minor: 15_000,
             expires_in_secs: MAX_EEP_LIFE_SECS,
             transferable: true,
+            home_exchange: None,
             found_card: None,
         },
     )
@@ -232,6 +234,7 @@ async fn setup_demands_and_fork(alice: &Person, bob: &Person, now: u64) {
             face_value_minor: 15_000,
             expires_in_secs: MAX_EEP_LIFE_SECS,
             transferable: true,
+            home_exchange: None,
             found_card: None,
         },
     )
@@ -267,6 +270,7 @@ async fn setup_demands_and_fork(alice: &Person, bob: &Person, now: u64) {
             face_value_minor: 15_000,
             expires_in_secs: MAX_EEP_LIFE_SECS,
             transferable: true,
+            home_exchange: None,
             found_card: None,
         },
     )
@@ -294,6 +298,7 @@ async fn setup_caught_up_and_fork(alice: &Person, bob: &Person, fork_eep_id: &st
             face_value_minor: 5_000,
             expires_in_secs: MAX_EEP_LIFE_SECS,
             transferable: true,
+            home_exchange: None,
             found_card: None,
         },
     )

@@ -28,5 +28,8 @@ pub fn check_chain_step(prior: &VerifiedRecord, next: &VerifiedRecord) -> Result
     if next_payload.transferable != prior_payload.transferable {
         return Err(EepError::TransferableChanged);
     }
+    if next_payload.home_exchange != prior_payload.home_exchange {
+        return Err(EepError::ChainBroken);
+    }
     check_payload(&next_payload, next)
 }

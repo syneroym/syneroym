@@ -123,6 +123,7 @@ fn version(issuer_did: &str, cause: Cause) -> EepPayload {
         face_value_minor: 100,
         expires_at_secs: 100_000_000,
         transferable: false,
+        home_exchange: None,
         cause,
     }
 }

@@ -28,6 +28,7 @@ fn sample_payload(
         face_value_minor: 5000,
         expires_at_secs,
         transferable: false,
+        home_exchange: None,
         cause,
     }
 }

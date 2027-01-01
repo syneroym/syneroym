@@ -76,6 +76,7 @@ impl IssueTarget<'_> {
             face_value_minor: self.terms.face_value_minor,
             expires_in_secs: self.terms.expires_in_secs,
             transferable: self.terms.transferable,
+            home_exchange: self.agreement.terms.home_exchange.clone(),
         }
     }
 }
@@ -298,6 +299,7 @@ async fn issue_version<H: AppHost>(
         face_value_minor: facts.face_value_minor,
         expires_in_secs: facts.expires_in_secs,
         transferable: facts.transferable,
+        home_exchange: facts.home_exchange.clone(),
         found_card,
     };
     let outcome = call_sibling::<_, IssueInput, IssueOutput>(
@@ -497,6 +499,7 @@ pub(crate) fn issue_facts_for(row: &AgreementRow, commitment: &Commitment) -> Op
         face_value_minor: terms.face_value_minor,
         expires_in_secs: terms.expires_in_secs,
         transferable: terms.transferable,
+        home_exchange: row.terms.home_exchange.clone(),
     })
 }
 

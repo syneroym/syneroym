@@ -177,6 +177,7 @@ fn make_eep_payload(
         face_value_minor: 20_000,
         expires_at_secs: now + 86_400 * 30,
         transferable: true,
+        home_exchange: None,
         cause,
     }
 }
@@ -356,6 +357,7 @@ fn issued_v1(issuer: &Person, holder: &str, agreement: &str, now: u64) -> EepPay
         face_value_minor: 15_000,
         expires_at_secs: now + 86_400 * 30,
         transferable: true,
+        home_exchange: None,
         cause: Cause::Issued { agreement: agreement.to_string(), commitment_id: "c1".to_string() },
     }
 }

@@ -239,6 +239,7 @@ pub(crate) async fn issuer_get<H: AppHost>(
     let issued_in = origin::issued_in(host, Side::Issuer, &row.eep_id)
         .await
         .map_err(Response::internal_error)?;
+    let version_home = version_envelope_home(&row.version_envelope);
 
     Ok(DemandGetOutput {
         record_id: record_id.to_string(),
@@ -269,6 +270,7 @@ pub(crate) async fn issuer_get<H: AppHost>(
         answer,
         price_check: None,
         issued_in,
+        version_home,
     })
 }
 
@@ -349,6 +351,17 @@ pub(crate) async fn mark_quoted<H: AppHost>(
             .map_err(Response::internal_error)?;
     }
     Ok(PriceCheck::NotChecked)
+}
+
+fn version_envelope_home(
+    envelope: &str,
+) -> Option<syneroym_roym_core::method::obligation::VersionHome> {
+    let env = Envelope::from_json(envelope).ok()?;
+    let payload =
+        serde_json::from_value::<syneroym_roym_core::eep::EepPayload>(env.payload).ok()?;
+    Some(syneroym_roym_core::method::obligation::VersionHome {
+        home_exchange: payload.home_exchange,
+    })
 }
 
 fn version_terms(envelope: &str) -> (String, i64, String) {

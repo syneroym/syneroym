@@ -70,6 +70,7 @@ pub(crate) async fn issue<H: AppHost>(host: &H, input: IssueInput) -> Reply<Issu
         face_value_minor: input.face_value_minor,
         expires_in_secs: input.expires_in_secs,
         transferable: input.transferable,
+        home_exchange: input.home_exchange.clone(),
     };
     let id = eep::eep_id(
         &issuer,

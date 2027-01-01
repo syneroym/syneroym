@@ -138,6 +138,7 @@ pub struct EepPayload {
     pub face_value_minor: i64,
     pub expires_at_secs: u64,
     pub transferable: bool,
+    pub home_exchange: Option<String>,
     pub cause: Cause,
 }
 
@@ -215,6 +216,8 @@ pub enum EepError {
     LifeOutsideWindow,
     #[error("a later version changed transferable")]
     TransferableChanged,
+    #[error("home_exchange is not the expected value")]
+    HomeExchangeMismatch,
     #[error("a later version did not link to or continue its prior version")]
     ChainBroken,
     #[error("the acknowledgement does not name the acknowledged record's facts")]
@@ -247,6 +250,7 @@ impl EepError {
             | Self::LifeOutsideWindow
             | Self::TransferableChanged
             | Self::ChainBroken => "eep-terms-mismatch",
+            Self::HomeExchangeMismatch => "home-exchange-mismatch",
             Self::AckMismatch => "eep-invalid",
             Self::Malformed(_)
             | Self::PriorLink
@@ -386,6 +390,7 @@ pub struct IssueFacts {
     pub face_value_minor: i64,
     pub expires_in_secs: u64,
     pub transferable: bool,
+    pub home_exchange: Option<String>,
 }
 
 /// The one "matches" rule for version 1 of an issued EEP: derived id,
@@ -429,6 +434,9 @@ pub fn check_issued_version(env: &VerifiedRecord, expect: &IssueFacts) -> Result
     }
     if payload.transferable != expect.transferable {
         return Err(EepError::TransferableMismatch);
+    }
+    if payload.home_exchange != expect.home_exchange {
+        return Err(EepError::HomeExchangeMismatch);
     }
     if !life_is_inside(env.issued_at_secs, payload.expires_at_secs, expect.expires_in_secs) {
         return Err(EepError::LifeOutsideWindow);

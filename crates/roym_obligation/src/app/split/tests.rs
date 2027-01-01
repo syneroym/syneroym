@@ -39,6 +39,7 @@ async fn setup_held_eep(alice: &Person, bob: &Person, agreement: &str, face_valu
             face_value_minor: face_value,
             expires_in_secs: MIN_EEP_LIFE_SECS,
             transferable: true,
+            home_exchange: None,
             found_card: None,
         },
     )
@@ -344,6 +345,7 @@ fn expired_version_env(alice: &Person, bob: &Person, now: u64) -> (String, Strin
         face_value_minor: 20_000,
         expires_at_secs: now - 1,
         transferable: true,
+        home_exchange: None,
         cause: Cause::Issued {
             agreement: "rec_split_late".to_string(),
             commitment_id: "c1".to_string(),
@@ -546,6 +548,7 @@ async fn split_decline_over_limit_names_the_limit() {
                 face_value_minor: 6_000,
                 expires_in_secs: MIN_EEP_LIFE_SECS,
                 transferable: true,
+                home_exchange: None,
                 found_card: None,
             },
         )

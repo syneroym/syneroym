@@ -288,6 +288,7 @@ fn payload_of(envelope: &str) -> EepPayload {
             face_value_minor: 0,
             expires_at_secs: 0,
             transferable: false,
+            home_exchange: None,
             cause: eep::Cause::Issued { agreement: String::new(), commitment_id: String::new() },
         })
 }

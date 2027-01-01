@@ -57,6 +57,7 @@ async fn seed_live_closed_expired(alice: &Person, holder: &str, now: u64) -> Str
                 face_value_minor: 5_000,
                 expires_in_secs: MIN_EEP_LIFE_SECS,
                 transferable: true,
+                home_exchange: None,
                 found_card: None,
             },
         )

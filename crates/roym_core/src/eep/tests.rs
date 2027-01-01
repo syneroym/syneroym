@@ -105,6 +105,7 @@ fn base_payload(issuer: &str, at: u64) -> EepPayload {
         face_value_minor: 20_000,
         expires_at_secs: at + MIN_EEP_LIFE_SECS,
         transferable: true,
+        home_exchange: None,
         cause: Cause::Issued {
             agreement: "rec_agreement_1".to_string(),
             commitment_id: "c1".to_string(),
@@ -122,6 +123,7 @@ fn facts(s: &Signer) -> IssueFacts {
         face_value_minor: 20_000,
         expires_in_secs: MIN_EEP_LIFE_SECS,
         transferable: true,
+        home_exchange: None,
     }
 }
 

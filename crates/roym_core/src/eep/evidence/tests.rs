@@ -123,6 +123,7 @@ impl Fixture {
             face_value_minor: 30_000,
             expires_at_secs: expires_at,
             transferable: true,
+            home_exchange: None,
             cause: Cause::Issued {
                 agreement: "rec_agreement_1".to_string(),
                 commitment_id: "c1".to_string(),
@@ -149,6 +150,7 @@ impl Fixture {
             face_value_minor: 30_000,
             expires_at_secs: expires_at,
             transferable: true,
+            home_exchange: None,
             cause: Cause::Reinstated {
                 agreement: "rec_agreement_1".to_string(),
                 commitment_id: "c1".to_string(),

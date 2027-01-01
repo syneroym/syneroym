@@ -180,6 +180,7 @@ async fn versions_by_unknown_issuers_are_checked_without_anchor_reads() {
                 face_value_minor: 1_000,
                 expires_at_secs: now + MIN_EEP_LIFE_SECS,
                 transferable: true,
+                home_exchange: None,
                 cause: Cause::Issued { agreement, commitment_id: COMMITMENT.to_string() },
             };
             sign(&issuer, &payload, now)

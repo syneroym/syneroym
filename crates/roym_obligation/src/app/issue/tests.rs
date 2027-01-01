@@ -139,6 +139,7 @@ async fn a_fence_loser_returns_the_stored_version_and_keeps_one_row() {
         face_value_minor: FACE,
         expires_in_secs: LIFE,
         transferable: true,
+        home_exchange: None,
     };
     alice.use_service_id();
     let now = clock::now_secs();

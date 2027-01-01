@@ -203,6 +203,7 @@ pub(crate) async fn sign_eep_version<H: AppHost>(
         face_value_minor: facts.face_value_minor,
         expires_at_secs,
         transferable: facts.transferable,
+        home_exchange: facts.home_exchange.clone(),
         cause: Cause::Issued {
             agreement: facts.agreement.clone(),
             commitment_id: facts.commitment_id.clone(),
@@ -234,6 +235,7 @@ pub(crate) async fn sign_next_version<H: AppHost>(
         face_value_minor: prior.face_value_minor,
         expires_at_secs,
         transferable: prior.transferable,
+        home_exchange: prior.home_exchange.clone(),
         cause,
     };
     sign_eep_payload(host, &payload).await
