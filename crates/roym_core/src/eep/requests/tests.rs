@@ -288,10 +288,9 @@ fn check_split_and_holdings_validators() {
         eep_record: "rec_eep_1".to_string(),
         issuer_did: issuer.master_did.clone(),
         parts: vec![
-            SplitPartRequest { face_value_minor: 100, holder_did: None },
-            SplitPartRequest { face_value_minor: 200, holder_did: None },
+            SplitPartRequest { face_value_minor: 100 },
+            SplitPartRequest { face_value_minor: 200 },
         ],
-        endorsement: None,
         reply_to: "did:key:zHolderObl".to_string(),
     };
     let split_env = holder.sign_record(
@@ -305,31 +304,26 @@ fn check_split_and_holdings_validators() {
     assert_eq!(check_split_request(&split, &split_env), Ok(()));
 
     let too_few = EepSplitRequestPayload {
-        parts: vec![SplitPartRequest { face_value_minor: 300, holder_did: None }],
+        parts: vec![SplitPartRequest { face_value_minor: 300 }],
         ..split.clone()
     };
     assert!(matches!(check_split_request(&too_few, &split_env), Err(EepError::SplitShape(_))));
 
     let too_many = EepSplitRequestPayload {
-        parts: vec![SplitPartRequest { face_value_minor: 10, holder_did: None }; 17],
+        parts: vec![SplitPartRequest { face_value_minor: 10 }; 17],
         ..split.clone()
     };
     assert!(matches!(check_split_request(&too_many, &split_env), Err(EepError::SplitShape(_))));
 
-    let part_holder = EepSplitRequestPayload {
-        parts: vec![
-            SplitPartRequest { face_value_minor: 100, holder_did: Some("did:key:zOther".into()) },
-            SplitPartRequest { face_value_minor: 200, holder_did: None },
-        ],
-        ..split.clone()
-    };
-    assert!(matches!(check_split_request(&part_holder, &split_env), Err(EepError::SplitShape(_))));
-
-    let with_endorsement = EepSplitRequestPayload { endorsement: Some(json!({})), ..split.clone() };
-    assert!(matches!(
-        check_split_request(&with_endorsement, &split_env),
-        Err(EepError::SplitShape(_))
-    ));
+    let old_shape = serde_json::json!({
+        "eep_id": "eep_1",
+        "version": 1,
+        "eep_record": "rec_eep_1",
+        "issuer_did": split.issuer_did,
+        "parts": [{"face_value_minor": 100, "holder_did": null}],
+        "reply_to": "did:key:zHolderObl",
+    });
+    assert!(serde_json::from_value::<EepSplitRequestPayload>(old_shape).is_err());
 
     // Holdings request.
     let holdings = EepHoldingsRequestPayload {
@@ -589,9 +583,8 @@ fn sample_split_payload(parts: &[i64]) -> EepSplitRequestPayload {
         issuer_did: "did:key:zIssuer".to_string(),
         parts: parts
             .iter()
-            .map(|&face_value_minor| SplitPartRequest { face_value_minor, holder_did: None })
+            .map(|&face_value_minor| SplitPartRequest { face_value_minor })
             .collect(),
-        endorsement: None,
         reply_to: "did:key:zHolderObl".to_string(),
     }
 }

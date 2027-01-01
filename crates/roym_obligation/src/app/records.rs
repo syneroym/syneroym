@@ -14,12 +14,17 @@ use syneroym_roym_core::{
             EEP_DECLINE_VERSION, EEP_DEMAND_VERSION, EepDeclinePayload, EepDemandPayload,
             EepHoldingsRequestPayload, EepSplitRequestPayload,
         },
+        transfer::{
+            EEP_ENDORSEMENT_VERSION, EEP_REISSUE_REFUSAL_VERSION, EEP_REISSUE_REQUEST_VERSION,
+            EepEndorsementPayload, EepReissueRefusalPayload, EepReissueRequestPayload,
+        },
     },
     envelope::Response,
     paging,
     record::{
         self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, RECORD_EEP_DEMAND,
-        RECORD_EEP_HOLDINGS_REQUEST, RECORD_EEP_SPLIT_REQUEST, VerifiedRecord, VerifyOptions,
+        RECORD_EEP_ENDORSEMENT, RECORD_EEP_HOLDINGS_REQUEST, RECORD_EEP_REISSUE_REFUSAL,
+        RECORD_EEP_REISSUE_REQUEST, RECORD_EEP_SPLIT_REQUEST, VerifiedRecord, VerifyOptions,
     },
     revocations, signing,
 };
@@ -346,6 +351,54 @@ pub(crate) async fn sign_decline<H: AppHost>(
     sign_draft(host, principal, RECORD_EEP_DECLINE, &payload.answers, json!(payload), None).await
 }
 
+/// Signs an `eep-endorsement` record as the old holder. Its envelope expiry
+/// is the later of the EEP expiry and `valid_until_secs`.
+pub(crate) async fn sign_endorsement<H: AppHost>(
+    host: &H,
+    payload: &EepEndorsementPayload,
+    eep_expires_at_secs: u64,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
+        .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    sign_draft(
+        host,
+        principal,
+        RECORD_EEP_ENDORSEMENT,
+        &payload.eep_id,
+        json!(payload),
+        Some(eep_expires_at_secs.max(payload.valid_until_secs)),
+    )
+    .await
+}
+
+/// Signs an `eep-reissue-request` record as the new holder or the old holder.
+pub(crate) async fn sign_reissue_request<H: AppHost>(
+    host: &H,
+    payload: &EepReissueRequestPayload,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
+        .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    sign_draft(host, principal, RECORD_EEP_REISSUE_REQUEST, &payload.eep_id, json!(payload), None)
+        .await
+}
+
+/// Signs an `eep-reissue-refusal` record as the issuer.
+pub(crate) async fn sign_reissue_refusal<H: AppHost>(
+    host: &H,
+    payload: &EepReissueRefusalPayload,
+) -> Result<String, Response> {
+    let now = clock::now_secs();
+    let (principal, _) = signing::person_principal(host, now)
+        .await
+        .map_err(|e| Response::invalid_params(e.to_string()))?;
+    sign_draft(host, principal, RECORD_EEP_REISSUE_REFUSAL, &payload.eep_id, json!(payload), None)
+        .await
+}
+
 pub(crate) async fn sign_draft<H: AppHost>(
     host: &H,
     principal: Principal,
@@ -358,6 +411,9 @@ pub(crate) async fn sign_draft<H: AppHost>(
         RECORD_EEP_ACKNOWLEDGEMENT => eep::EEP_ACKNOWLEDGEMENT_VERSION,
         RECORD_EEP_DEMAND => EEP_DEMAND_VERSION,
         RECORD_EEP_DECLINE => EEP_DECLINE_VERSION,
+        RECORD_EEP_ENDORSEMENT => EEP_ENDORSEMENT_VERSION,
+        RECORD_EEP_REISSUE_REQUEST => EEP_REISSUE_REQUEST_VERSION,
+        RECORD_EEP_REISSUE_REFUSAL => EEP_REISSUE_REFUSAL_VERSION,
         _ => eep::EEP_VERSION,
     };
     let draft = RecordDraft {

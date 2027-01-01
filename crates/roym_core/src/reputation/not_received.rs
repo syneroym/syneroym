@@ -101,7 +101,7 @@ pub(super) fn names(cause: &Cause, agreement: &str, commitment_id: &str) -> bool
         | Cause::Reinstated { agreement: a, commitment_id: c } => {
             a == agreement && c == commitment_id
         }
-        Cause::SplitPart { .. } | Cause::Split { .. } => false,
+        Cause::SplitPart { .. } | Cause::Split { .. } | Cause::Transferred { .. } => false,
     }
 }
 

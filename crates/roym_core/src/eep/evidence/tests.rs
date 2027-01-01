@@ -296,10 +296,9 @@ fn check_record_split_and_holdings_rows() {
         eep_record: f.eep_v.record_id.clone(),
         issuer_did: f.issuer.master_did.clone(),
         parts: vec![
-            SplitPartRequest { face_value_minor: 10_000, holder_did: None },
-            SplitPartRequest { face_value_minor: 20_000, holder_did: None },
+            SplitPartRequest { face_value_minor: 10_000 },
+            SplitPartRequest { face_value_minor: 20_000 },
         ],
-        endorsement: None,
         reply_to: f.holder_addr.to_string(),
     };
     let (split_v, split_raw) = f.holder.sign(
@@ -328,10 +327,9 @@ fn check_record_split_and_holdings_rows() {
             eep_record: f.eep_v.record_id.clone(),
             issuer_did: f.issuer.master_did.clone(),
             parts: vec![
-                SplitPartRequest { face_value_minor: 10_000, holder_did: None },
-                SplitPartRequest { face_value_minor: 20_000, holder_did: None },
+                SplitPartRequest { face_value_minor: 10_000 },
+                SplitPartRequest { face_value_minor: 20_000 },
             ],
-            endorsement: None,
             reply_to: f.holder_addr.to_string(),
         }),
         f.at,

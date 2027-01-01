@@ -546,7 +546,7 @@ pub(crate) fn deal_cause(payload: &EepPayload) -> Option<(DealCause, &str, &str)
         Cause::Reinstated { agreement, commitment_id } => {
             Some((DealCause::Reinstated, agreement, commitment_id))
         }
-        Cause::SplitPart { .. } | Cause::Split { .. } => None,
+        Cause::SplitPart { .. } | Cause::Split { .. } | Cause::Transferred { .. } => None,
     }
 }
 

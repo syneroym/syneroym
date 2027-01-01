@@ -497,6 +497,7 @@ fn a_split_closing_version_checks_its_parts() {
                 holder_did: payload.holder_did.clone(),
             },
         ],
+        endorsement: None,
     };
     let signed = s.sign(&payload, now(&s), Some(payload.expires_at_secs));
     let version = s.verify(&signed, now(&s));

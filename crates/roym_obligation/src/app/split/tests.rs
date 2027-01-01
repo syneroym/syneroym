@@ -67,9 +67,8 @@ fn split_request_json(holder: &Person, version_env: &str, parts: &[i64]) -> Stri
         issuer_did: payload.issuer_did,
         parts: parts
             .iter()
-            .map(|&face_value_minor| SplitPartRequest { face_value_minor, holder_did: None })
+            .map(|&face_value_minor| SplitPartRequest { face_value_minor })
             .collect(),
-        endorsement: None,
         reply_to: holder.address(),
     };
     let draft = RecordDraft {

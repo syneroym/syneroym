@@ -23,6 +23,10 @@ pub enum EepLogEvent {
     EepReinstated,
     EepSplit,
     EepSplitPart,
+    EepPassed,
+    EepTaken,
+    EepReissued,
+    ReissueRefused,
     EepExpired,
     EepCaughtUp,
     EepForked,
@@ -45,6 +49,10 @@ impl EepLogEvent {
             Self::EepReinstated => "eep-reinstated",
             Self::EepSplit => "eep-split",
             Self::EepSplitPart => "eep-split-part",
+            Self::EepPassed => "eep-passed",
+            Self::EepTaken => "eep-taken",
+            Self::EepReissued => "eep-reissued",
+            Self::ReissueRefused => "reissue-refused",
             Self::EepExpired => "eep-expired",
             Self::EepCaughtUp => "eep-caught-up",
             Self::EepForked => "eep-forked",
@@ -67,6 +75,10 @@ impl EepLogEvent {
             Self::EepReinstated
                 | Self::EepSplit
                 | Self::EepSplitPart
+                | Self::EepPassed
+                | Self::EepTaken
+                | Self::EepReissued
+                | Self::ReissueRefused
                 | Self::EepExpired
                 | Self::EepCaughtUp
                 | Self::EepForked
@@ -289,6 +301,7 @@ fn version_entry(role: EepRole, ver: &VersionFact<'_>) -> EepLogEntry {
             }
             Cause::Split { .. } => (EepLogEvent::EepSplit, None),
             Cause::SplitPart { .. } => (EepLogEvent::EepSplitPart, None),
+            Cause::Transferred { .. } => (EepLogEvent::EepReissued, None),
         }
     };
     eep_entry(
@@ -307,7 +320,7 @@ fn cause_agreement(cause: &Cause) -> Option<String> {
         Cause::Issued { agreement, .. }
         | Cause::Returned { agreement, .. }
         | Cause::Reinstated { agreement, .. } => Some(agreement.clone()),
-        Cause::Split { .. } | Cause::SplitPart { .. } => None,
+        Cause::Split { .. } | Cause::SplitPart { .. } | Cause::Transferred { .. } => None,
     }
 }
 

@@ -195,7 +195,14 @@ fn a_version_that_names_another_commitment_does_not_count() {
     let others = [
         issued(AUTHOR, "rec_other", "c1"),
         issued(AUTHOR, AGREEMENT, "c2"),
-        version(AUTHOR, Cause::Split { request: "rec_request".to_string(), parts: Vec::new() }),
+        version(
+            AUTHOR,
+            Cause::Split {
+                request: "rec_request".to_string(),
+                parts: Vec::new(),
+                endorsement: None,
+            },
+        ),
     ];
 
     assert_eq!(check(&view, &others, COUNTERPARTY, OVERDUE, "c1"), Ok(()));

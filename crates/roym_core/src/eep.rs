@@ -12,17 +12,19 @@ use serde_json::{Value, json};
 use thiserror::Error;
 
 pub mod chain;
+pub mod double_spend;
 pub mod evidence;
 pub mod log;
 pub mod requests;
 pub mod resolve;
+pub mod transfer;
 
 pub use chain::check_chain_step;
 
 use crate::{
     deal::{CommitmentKind, transition::EepOutcome},
     envelope::Response,
-    money,
+    money, person,
     record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, VerifiedRecord},
 };
 
@@ -97,7 +99,8 @@ pub enum Cause {
     SplitPart { parent: String, parent_version: u32, part: u32, parts: u32 },
     Returned { agreement: String, commitment_id: String },
     Reinstated { agreement: String, commitment_id: String },
-    Split { request: String, parts: Vec<SplitPartRef> },
+    Split { request: String, parts: Vec<SplitPartRef>, endorsement: Option<String> },
+    Transferred { endorsement: String },
 }
 
 impl Cause {
@@ -110,14 +113,16 @@ impl Cause {
             Self::Returned { .. } => "returned",
             Self::Reinstated { .. } => "reinstated",
             Self::Split { .. } => "split",
+            Self::Transferred { .. } => "transferred",
         }
     }
 
     fn agrees_with(&self, status: EepStatus) -> bool {
         match self {
-            Self::Issued { .. } | Self::SplitPart { .. } | Self::Reinstated { .. } => {
-                status == EepStatus::Live
-            }
+            Self::Issued { .. }
+            | Self::SplitPart { .. }
+            | Self::Reinstated { .. }
+            | Self::Transferred { .. } => status == EepStatus::Live,
             Self::Returned { .. } | Self::Split { .. } => status == EepStatus::Closed,
         }
     }
@@ -230,6 +235,12 @@ pub enum EepError {
     SplitShape(String),
     #[error("holdings request shape: {0}")]
     HoldingsShape(String),
+    #[error("endorsement shape: {0}")]
+    EndorsementShape(String),
+    #[error("reissue request shape: {0}")]
+    ReissueRequestShape(String),
+    #[error("refusal shape: {0}")]
+    RefusalShape(String),
 }
 
 impl EepError {
@@ -266,7 +277,10 @@ impl EepError {
             | Self::DemandShape(_)
             | Self::DeclineShape(_)
             | Self::SplitShape(_)
-            | Self::HoldingsShape(_) => "eep-invalid",
+            | Self::HoldingsShape(_)
+            | Self::EndorsementShape(_)
+            | Self::ReissueRequestShape(_)
+            | Self::RefusalShape(_) => "eep-invalid",
         }
     }
 
@@ -284,7 +298,7 @@ impl EepError {
 pub fn parse_payload(value: &Value) -> Result<EepPayload, EepError> {
     let kind = value.get("cause").and_then(|cause| cause.get("kind")).and_then(Value::as_str);
     match kind {
-        Some("issued" | "split-part" | "returned" | "reinstated" | "split") => {}
+        Some("issued" | "split-part" | "returned" | "reinstated" | "split" | "transferred") => {}
         _ => return Err(EepError::CauseNotSupported),
     }
     serde_json::from_value(value.clone()).map_err(|e| EepError::Malformed(e.to_string()))
@@ -339,7 +353,10 @@ fn check_derived_id(payload: &EepPayload) -> Result<(), EepError> {
         )?,
         // A later version repeats the id of the EEP it continues; its origin
         // was fixed by version 1 and is not re-derived here.
-        Cause::Returned { .. } | Cause::Reinstated { .. } | Cause::Split { .. } => {
+        Cause::Returned { .. }
+        | Cause::Reinstated { .. }
+        | Cause::Split { .. }
+        | Cause::Transferred { .. } => {
             return Ok(());
         }
     };
@@ -350,18 +367,35 @@ fn check_derived_id(payload: &EepPayload) -> Result<(), EepError> {
 }
 
 fn check_split_parts(payload: &EepPayload) -> Result<(), EepError> {
-    let Cause::Split { parts, .. } = &payload.cause else {
+    let Cause::Split { parts, endorsement, .. } = &payload.cause else {
         return Ok(());
     };
     if !(2..=16).contains(&parts.len()) {
         return Err(EepError::SplitParts(format!("{} parts; a split has 2 to 16", parts.len())));
     }
+    if endorsement.is_some() && parts.len() != 2 {
+        return Err(EepError::SplitParts("a partial transfer has exactly two parts".to_string()));
+    }
     let mut sum: i64 = 0;
-    for part in parts {
+    for (idx, part) in parts.iter().enumerate() {
         if part.face_value_minor < 1 {
             return Err(EepError::SplitParts("a part is smaller than 1".to_string()));
         }
-        if part.holder_did != payload.holder_did {
+        if endorsement.is_some() {
+            if !person::is_did_key(&part.holder_did) {
+                return Err(EepError::SplitParts("a part names an invalid holder".to_string()));
+            }
+            if idx == 0 && part.holder_did == payload.holder_did {
+                return Err(EepError::SplitParts(
+                    "the first part must name another holder".to_string(),
+                ));
+            }
+            if idx == 1 && part.holder_did != payload.holder_did {
+                return Err(EepError::SplitParts(
+                    "the second part must name the closing holder".to_string(),
+                ));
+            }
+        } else if part.holder_did != payload.holder_did {
             return Err(EepError::SplitParts(
                 "a part names another holder than the closing version".to_string(),
             ));

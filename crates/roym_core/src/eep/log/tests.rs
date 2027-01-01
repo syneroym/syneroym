@@ -79,6 +79,7 @@ fn cause_payloads() -> Vec<EepPayload> {
                     face_value_minor: 2500,
                     holder_did: "did:key:holder".to_string(),
                 }],
+                endorsement: None,
             },
             9000,
         ),

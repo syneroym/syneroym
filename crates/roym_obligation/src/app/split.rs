@@ -63,9 +63,8 @@ pub(crate) async fn request<H: AppHost>(
         parts: input
             .parts
             .iter()
-            .map(|&face_value_minor| SplitPartRequest { face_value_minor, holder_did: None })
+            .map(|&face_value_minor| SplitPartRequest { face_value_minor })
             .collect(),
-        endorsement: None,
         reply_to,
     };
     check_split_against(&payload, &ver_payload).map_err(EepError::into_response)?;
@@ -242,7 +241,11 @@ async fn sign_split_records<H: AppHost>(
         });
     }
 
-    let closing_cause = Cause::Split { request: ctx.request_record_id.clone(), parts: part_refs };
+    let closing_cause = Cause::Split {
+        request: ctx.request_record_id.clone(),
+        parts: part_refs,
+        endorsement: None,
+    };
     let closing_env = records::sign_next_version(
         host,
         &ctx.ver_payload,

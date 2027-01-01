@@ -101,7 +101,7 @@ fn version(verified: &VerifiedRecord, view: &PresentationView) -> Result<EepPayl
                 && payload.holder_did == giver
                 && payload.issuer_did == receiver
         }
-        Cause::SplitPart { .. } | Cause::Split { .. } => false,
+        Cause::SplitPart { .. } | Cause::Split { .. } | Cause::Transferred { .. } => false,
     };
     if !related {
         return Err(CheckError::EepRecordUnrelated);

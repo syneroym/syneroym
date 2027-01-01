@@ -94,7 +94,6 @@ pub struct EepDeclinePayload {
 #[serde(deny_unknown_fields)]
 pub struct SplitPartRequest {
     pub face_value_minor: i64,
-    pub holder_did: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,7 +104,6 @@ pub struct EepSplitRequestPayload {
     pub eep_record: String,
     pub issuer_did: String,
     pub parts: Vec<SplitPartRequest>,
-    pub endorsement: Option<serde_json::Value>,
     pub reply_to: String,
 }
 
@@ -209,9 +207,6 @@ pub fn check_split_request(
         return Err(EepError::SplitShape("issuer_did must differ from the holder".to_string()));
     }
     check_split_parts_shape(&payload.parts)?;
-    if payload.endorsement.is_some() {
-        return Err(EepError::SplitShape("endorsement must be null".to_string()));
-    }
     check_address(&payload.reply_to, "reply_to").map_err(EepError::SplitShape)?;
     Ok(())
 }
@@ -222,10 +217,8 @@ fn check_split_parts_shape(parts: &[SplitPartRequest]) -> Result<i64, EepError> 
     }
     let mut sum: i64 = 0;
     for part in parts {
-        if part.face_value_minor < 1 || part.holder_did.is_some() {
-            return Err(EepError::SplitShape(
-                "each part must be at least 1 with holder_did null".to_string(),
-            ));
+        if part.face_value_minor < 1 {
+            return Err(EepError::SplitShape("each part must be at least 1".to_string()));
         }
         sum = sum
             .checked_add(part.face_value_minor)
