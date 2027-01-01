@@ -61,7 +61,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 - Write a ledger row when nothing is left to do, as `eep_return` does. Until then, the drive keeps the conversation in its candidates, also when the agreement is terminal.
 - Add to T20: the deal where A is the writer, the tick ends the transfer and closes the agreement in one sync, and the lock is gone after that sync.
 
-*Status:* Fixed (fa145b92)
+*Status:* Fixed (fa145b92). Confirmed in round 4.
 
 **Round 2 note.** The loop, the guards and the candidate list are right. Two points are not.
 
@@ -115,7 +115,7 @@ The receiver writes it when the commitment is final and "no endorsement card is 
 
 **Fix:** In `check_not_received`, allow an `eep-transfer` commitment only when it is `ended-unconfirmed` with `not-endorsed` (the case that the OB doc allows), or `promised` under the rule of today. Refuse `endorsed`, `reissued`, `refused`, `cancelled` and `no-answer-seen`. Refuse every commitment that ended `transfer-not-done`. Hide the "not received" box for these in the Hub. Add unit tests. Change `RP-12` in the RP doc, and change section 9 to say so.
 
-*Status:* Fixed (fa145b92)
+*Status:* Fixed (fa145b92). Confirmed in round 4.
 
 **Round 2 note.** The plan does what I asked in round 1, and what I asked was too wide. The new refusals also apply when the publisher is **not** the writer. Then the writer can block "not received" by what it writes in its own snapshot. Two documents say that it must not be able to:
 
@@ -154,7 +154,7 @@ The receiver writes it when the commitment is final and "no endorsement card is 
 
 **Fix:** Add the three changes to A8. For the third: while a version stored before the backup has no `asked:` row, the drive sends a request for the next 64 of them, at most one an hour for each issuer. Add "A passed its only EEP" and "65 live versions" to T13.
 
-*Status:* Fixed (fa145b92)
+*Status:* Fixed (fa145b92). Confirmed in round 4.
 
 **Round 2 note.** All three changes are in the plan. But the new loop of the third change has no stop. I proposed it in this form in round 1.
 
@@ -264,7 +264,7 @@ One thing for the owner: the fix of P3 changed `RP-12`, a rule of a finished doc
 
 **Fix:** put the address number into the key, for example `<request record id>:<send time>:<address number>:<chunk>`. Make one set of rows when the two addresses are equal. Say this in D-H1-8, for the first send and for each later one.
 
-*Status:* Fixed (fa145b92)
+*Status:* Fixed (fa145b92). Confirmed in round 4.
 
 **Round 3 note.** The `out:` rows are right now. The same write has a second row for each chunk, the *send row*, which keeps the state of that delivery. Its id has only the request and the chunk number, for example `reqsend:<request>:<chunk>` for a split ([split.rs:471](../../../../crates/roym_obligation/src/app/split.rs#L471)). I did not name this row in round 2. With two addresses its id appears twice, and `create` writes nothing. At a later send the id exists already, with the same result.
 
@@ -290,3 +290,24 @@ The RP doc is the same as before round 1. Its `RP-12` change now comes in part 2
 ### Open questions
 
 No question is open. My view of Q1 to Q4 is the same as before: I agree with (a) for all four. The owner has still to see the new `RP-12` rule before step B10. My view: it is right, because the receiver can still answer a writer that records a false end.
+
+## Plan review round 4 — Claude Sonnet 5.6 (Claude Code), 2027-01-01
+
+Checked: the changes of `fa145b92` to the plan, at `a4ae7d44`. This round checked the four open items and the changed text, as [session-strategy.md](../../session-strategy.md) says for a later review. The code was read at the same commit. No build and no test was run.
+
+**Summary:** 0 blocker, 0 major, 0 minor. **0 open.** P1, P3, P4 and P9 are confirmed fixed. There is no new item. The plan is ready to build.
+
+| Item | Result |
+| --- | --- |
+| P1 | Confirmed. Only the candidate list reads the row. To run the writer's step again is safe: an event that changes nothing signs no new snapshot ([progress_ops.rs:170](../../../../crates/roym_transaction/src/app/progress_ops.rs#L170)). For the builder: on a closed agreement such an event answers `Terminal` ([progress.rs:255](../../../../crates/roym_core/src/progress.rs#L255)). The pass ignores this error and goes on with the next commitment. |
+| P3 | Confirmed. The node keeps the exchange's rule and hides only what its own rows show. For the builder: T23 is a Hub test, so test the node's rule in `transaction` too. |
+| P4 | Confirmed. The stop condition and the hour are back. |
+| P9 | Confirmed. The send rows now have different ids. |
+
+### One limit of the design (not a finding)
+
+B is the writer, and its node is off past the track end. Its first drive can run before A's card arrives. Then the deal says that A did not pass the EEP on. This stays, also when B later gets the EEP. The OB doc ends the transfer at the track end, so the plan follows the design. Consider a backlog row when part 2 is built.
+
+### Open questions
+
+No question is open. My view of Q1 to Q4 is the same as before: I agree with (a) for all four. The owner has still to see the new `RP-12` rule before step B10.
