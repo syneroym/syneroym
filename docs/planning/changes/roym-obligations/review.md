@@ -3140,3 +3140,86 @@ Four rows are added to the deferred backlog for what M08H leaves out.
 **Please check first in the next round:** "Which endorsement counts" (the
 `overdue` mark), the order of the table of the issuer's answers, and the 7-day
 wait before `eep-expired`. They are new.
+
+## Doc review round 12 (H0 round 3, fixes check) — Claude Sonnet 5.6, 2027-01-01
+
+Checked [change.md](change.md) at `b391c582` on
+`docs/m08h-h0-eep-transfer-change-doc`. "change.md:N" is a line of that
+version. I read the whole change of the fix session. I checked two code links
+(`sync.rs:638`, `decline.rs:20`) and the size limit of a mailbox message.
+`cargo xtask check-change-docs` passes. I ran no test and no node.
+
+**Summary:** all 12 findings of round 11 are confirmed. The open parts of P54,
+P55, P57 and P64 are fixed with them. There are 3 new findings: 0 blocker, 0
+major, 3 minor. **3 items are open.** Each needs one or two sentences.
+
+### The fixes
+
+| Finding | Result |
+| --- | --- |
+| P67 | Confirmed. A used endorsement has no time rule, and an honest A needs the issuer's signed answer before it endorses again. |
+| P68 | Confirmed. The end date follows a rule that B's node and the writer check. The new late mark has P81. |
+| P69 | Confirmed. The request carries the refusals, and the issuer checks them. |
+| P70 | Confirmed. A refusal of one endorsement answers no other one. P80 is about an old quote. |
+| P71 | Confirmed. A late request no longer answers one that was in time. |
+| P72 | Confirmed. The proof of the first deposit fits in one mailbox message. |
+| P73 | Confirmed, both points. |
+| P74 | Confirmed. |
+| P75, P76, P77 | Confirmed. |
+| P78 | Confirmed closed. Option A is removed. |
+
+The owner decisions on questions 24 to 37 follow the recommendations. I have no
+new view on them.
+
+### P79 — minor — OB-81 does not know `endorsement-ended`
+
+**Where:** change.md:239 (OB-81), 1382.
+
+**Problem:** OB-81 says that the reason type has exactly the four allowed values,
+and `version-unknown`. The record now also has `endorsement-ended`.
+
+**Failure case:** H1 writes the type and its test from OB-81. Then the issuer
+cannot sign `endorsement-ended`, and after an endorsement ends A can never pass
+the EEP again.
+
+**Fix:** Name `endorsement-ended` in OB-81, as a value that is no allowed reason
+and counts against nobody.
+
+**Status:** Open
+
+### P80 — minor — An old quote can stop an honest A's endorsement
+
+**Where:** change.md:1596 (`transfer-check`), 1611 ("its fields match").
+
+**Problem:** A's endorsement must name every earlier refusal. It counts only
+when its refusals are those of the quote. No step checks that the quote holds
+all of them.
+
+**Failure case:** A makes a quote for B2. Before B2 accepts, A's transfer to B1
+is refused, because a claim was open. Then B2 accepts the old quote. If A names
+the refusal, the endorsement does not match the quote, and the commitment ends
+`not-endorsed` against A. If A does not name it, A's node breaks OB-78.
+
+**Fix:** `transfer-check` and the lock step refuse a quote that does not hold all
+the refusals that A has for this version. The person then makes a new quote. Add
+the case to OB-92.
+
+**Status:** Open
+
+### P81 — minor — The late mark can blame A when B's node was off
+
+**Where:** change.md:1613 ("it did not come too late"), OB-91.
+
+**Problem:** "A running node marks the commitment `overdue`." A node that was off
+for weeks is running again. It can write the mark before the card from A
+arrives. The text and OB-91 say that no mark is written in this case.
+
+**Failure case:** A sends the card on day 0. B's node is off until day 26. It
+starts, writes the mark, and then gets the card. 4 days are left, so the card
+does not count. If the issuer does not answer in those days, the commitment ends
+`not-endorsed` against A.
+
+**Fix:** Write the mark only when B's node has run for one full day after the 7
+days ended, and no card came. A's retries can arrive in that day.
+
+**Status:** Open
