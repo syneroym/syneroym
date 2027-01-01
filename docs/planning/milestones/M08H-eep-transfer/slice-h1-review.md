@@ -10,7 +10,7 @@ Plan reviewed: [slice-h1-implementation-plan.md](slice-h1-implementation-plan.md
 
 **Words used here.** *A* gives the EEP, *B* gets it, *I* is the issuer. *Writer:* the party that signs the progress snapshots of a deal (the author of the quote). *Pass:* the code of `transaction` that runs at each sync of a conversation. *Receiver fence:* the memory of a node of the call keys that it has already run. A second call with the same key is answered from that memory. The method does not run again ([ADR-0023](../../../decisions/0023-durable-async-primitives.md), section 4).
 
-**Summary:** 1 blocker (P1), 2 major (P2, P3), 5 minor (P4 to P8). All 8 are open.
+**Summary:** 1 blocker (P1), 2 major (P2, P3), 5 minor (P4 to P8). All 8 fixed in `35dd1479` (0 open).
 
 ### What was checked and found correct
 
@@ -61,7 +61,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 - Write a ledger row when nothing is left to do, as `eep_return` does. Until then, the drive keeps the conversation in its candidates, also when the agreement is terminal.
 - Add to T20: the deal where A is the writer, the tick ends the transfer and closes the agreement in one sync, and the lock is gone after that sync.
 
-*Status:* Open
+*Status:* Fixed (35dd1479)
 
 ### P2 — major — I "sends the answer again" under the same key, so nothing arrives
 
@@ -77,7 +77,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Give each send its own key: `<request record id>:<send number>:<chunk>`. Keep the send number in the `answer:` row, and raise it in the same write that makes the new `out:` rows. Use this for `SendAgain` and for stored refusals. Say that the existing `deliver_chunks` gets the send number as an input. Add one test with the real queue and the real receiver fence: B runs the first answer and refuses it, B calls again, B gets the EEP.
 
-*Status:* Open
+*Status:* Fixed (35dd1479)
 
 ### P3 — major — B can publish "not received" against an A who did nothing wrong
 
@@ -95,7 +95,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** In `check_not_received`, allow an `eep-transfer` commitment only when it is `ended-unconfirmed` with `not-endorsed` (the case that the OB doc allows), or `promised` under the rule of today. Refuse `endorsed`, `reissued`, `refused`, `cancelled` and `no-answer-seen`. Refuse every commitment that ended `transfer-not-done`. Hide the "not received" box for these in the Hub. Add unit tests. Change `RP-12` in the RP doc, and change section 9 to say so.
 
-*Status:* Open
+*Status:* Fixed (35dd1479)
 
 ### P4 — minor — Three parts of the holdings recovery are not in the steps
 
@@ -111,7 +111,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Add the three changes to A8. For the third: while a version stored before the backup has no `asked:` row, the drive sends a request for the next 64 of them, at most one an hour for each issuer. Add "A passed its only EEP" and "65 live versions" to T13.
 
-*Status:* Open
+*Status:* Fixed (35dd1479)
 
 ### P5 — minor — "A call has ended" can use all five calls in a few minutes
 
@@ -123,7 +123,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Say which ends count. Make the next call when the last one ended **without** reaching I (`call-failed`, `given-up`, `undeliverable`). After `delivered`, wait (for example 7 days, as A's own request does). Add one test.
 
-*Status:* Open
+*Status:* Fixed (35dd1479)
 
 ### P6 — minor — A pending reissue looks like a redemption on I's node
 
@@ -135,7 +135,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** These two readers look at `purpose`. For `Transfer`, the wallet says that the EEP is being passed, and the demand or split request gets `retry-later`.
 
-*Status:* Open
+*Status:* Fixed (35dd1479)
 
 ### P7 — minor — Two state lists that the compiler does not check
 
@@ -147,7 +147,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Add both functions to the B2 table. State the log event for `reissued` and for `refused`. Add the two states to T17 and one log test.
 
-*Status:* Open
+*Status:* Fixed (35dd1479)
 
 ### P8 — minor — After a restore, the two new cards read "not verified"
 
@@ -159,4 +159,4 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Name the rule for the two types in B6: treat them like contact cards and shown cards (a reason of their own), or keep a history store for them. Add one backup test.
 
-*Status:* Open
+*Status:* Fixed (35dd1479)

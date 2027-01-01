@@ -11,7 +11,7 @@ H0 has no separate implementation plan. The section "Transfer to another person 
 | Slice | Step | Plan by | Plan review by | Implemented by | Code review by | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 | H0 | Merged | Claude Opus 5.6 (Claude Code) | Claude Sonnet 5.6 (Claude Code), rounds 10 to 13 | — | — | The owner decided open questions 24 to 37. [Review](../../changes/roym-obligations/review.md): P49 to P81, 0 open. Merged in [PR #479](https://github.com/syneroym/syneroym/pull/479) (`532e30b0`), 2027-01-01 |
-| H1 | Plan reviewed | Claude Opus 5.6 (Claude Code) | Claude Sonnet 5.6 (Claude Code), round 1 | — | — | [Plan](slice-h1-implementation-plan.md), for both pull requests. The owner decided its four questions on 2027-01-01 (section 2.1). [Review](slice-h1-review.md): P1 to P8, 8 open (1 blocker, 2 major, 5 minor). |
+| H1 | Plan reviewed | Claude Opus 5.6 (Claude Code) | Claude Sonnet 5.6 (Claude Code), round 1 | — | — | [Plan](slice-h1-implementation-plan.md), for both pull requests. Owner decided Q1 to Q4 on 2027-01-01 (section 2.1; no new answers). [Review](slice-h1-review.md) round 1: P1 to P8, 0 open (all fixed in `35dd1479`, `RP-12` updated). |
 | H2 | Not started | — | — | — | — | — |
 | H3 | Not started | — | — | — | — | — |
 
