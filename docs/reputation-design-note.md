@@ -19,7 +19,8 @@ In a deal, the **quote author** is the party that wrote the quote, and the
 
 1. **Evidence, not a score.** Roym gives a reader signed records and says where
    each one came from. It computes no score over them, and it does not use them
-   to rank search results.
+   to rank search results. We can evaluate
+   [reputation in search ranking](#reputation-in-search-ranking) later.
 2. **Every claim has a signature that the reader can check.** A signature shows
    who said something. It does not show that it is true.
 3. **A person chooses what they show.** Showing less is allowed. It is then less
@@ -158,8 +159,27 @@ is not built.
 already shows one top-level category. A reader could group and filter evidence by
 it.
 
+### Reputation in search ranking
+
+**Idea.** Search results could be ordered partly by reputation. Today no result
+is. We can evaluate it, but it has downsides:
+
+- **Starvation.** A new person has no deals, so search shows them low. Then they
+  get few or no deals, and they cannot build a reputation.
+- **Concentration.** People at the top get more deals, so more reputation, so
+  they stay at the top.
+- **A central judge.** An exchange that ranks by reputation decides whom a
+  searcher trusts. This is against principle 8.
+- **Fake deals.** A higher position is a reason to make deals between identities
+  of one person.
+
+A rank also needs a number from the records. An evaluation must show how it
+handles each downside, and how it fits principle 1.
+
 ## What Roym does not do
 
-- One merged score, or a rank of people by reputation.
+- One merged score, or a rank of people by reputation. A rank in search results
+  can be evaluated later: see
+  [Reputation in search ranking](#reputation-in-search-ranking).
 - A claim that a person showed all their deals.
 - Passing on another person's records as your own answer to a contact.
