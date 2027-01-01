@@ -20,7 +20,7 @@ A holder can pass an EEP to someone else, and the issuer reissues it to the new 
 | Slice | Content | Needs |
 | --- | --- | --- |
 | H0 | Extend the obligations module change doc. | M08E |
-| H1 | Transfer: endorsement, reissue request through the mailbox, refusals, idempotency, double-spend proof. | H0 |
+| H1 | Transfer: endorsement, reissue request through the mailbox, refusals, idempotency, double-spend proof. Also the fix for a gap in the built code: a holdings request does not bring back a split part. | H0 |
 | H2 | Bundles and two-party swaps. | H1 |
 | H3 | EEPs listed for trade (an EEP as a resource in an offering or a want). Close-out. | H2, M08F |
 
