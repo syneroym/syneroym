@@ -1012,7 +1012,7 @@ With 2 calls in all, "at most 2 calls waited at once" can never fail. So exit cr
 
 Run the burst at least five times, also away from a change of the minute.
 
-*Status:* Open.
+*Status:* Fixed (39168a52). The callers of the burst have new names in each step of the permit, and all make one kind of call for two steps. A unit test proves that a search and an evidence read share one start (`a_search_and_an_evidence_read_share_the_one_start_of_a_step`). Proof: with a permit that always succeeds, the burst fails (4 calls waited) and the unit test fails. The burst passed 8 times in a row on a Mac.
 
 ### R15 — major — a failed **Read there** hides the records that the friend's part already gave
 
