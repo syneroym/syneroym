@@ -10,6 +10,9 @@
 #[path = "dual_build_parity/browse_canned.rs"]
 pub(crate) mod browse_canned;
 #[allow(dead_code)]
+#[path = "dual_build_parity/canned_friend.rs"]
+mod canned_friend;
+#[allow(dead_code)]
 #[path = "dual_build_parity/contact_fixtures.rs"]
 pub(crate) mod contact_fixtures;
 #[allow(dead_code)]
@@ -90,6 +93,8 @@ mod shapes_obligation;
 mod shapes_opinions;
 #[path = "method_contract/shapes_scheduling.rs"]
 mod shapes_scheduling;
+#[path = "method_contract/shapes_shown.rs"]
+mod shapes_shown;
 #[path = "method_contract/shapes_transaction.rs"]
 mod shapes_transaction;
 

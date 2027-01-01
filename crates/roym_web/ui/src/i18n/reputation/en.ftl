@@ -31,9 +31,20 @@ record-heading =
     }
 record-kind-eep-issue = A new promise (EEP)
 record-no-report = The writer sent no progress report
+record-formed =
+    { $how ->
+        [quote] The deal was made from a quote.
+        [as-listed-confirmed] The deal was made from a listed offer, and the seller confirmed it.
+        [as-listed-instant] The deal was made at once from a listed offer. This is a weak sign.
+       *[unknown] This record does not say how the deal was made.
+    }
+record-final-soon = Every part ended less than 10 minutes after the deal was made.
+record-demand-open = A demand was signed. This record shows no answer. No proof of delivery.
+record-demand-answer-unchecked = A demand was signed. There is an answer beside this record, but it was not confirmed here.
 record-list-changed = The list of things not received changed on { $date }
 record-withdrawn = Taken back: { $label }, { $date }
 record-answer-earlier = Written for an earlier version of this record
+record-answer-unread = There is an answer. Read it at { $name }.
 record-no-answer = This record shows no answer
 record-answer-heading = Answer
 record-removed =
@@ -314,3 +325,50 @@ contact-standing-off = Your Safety settings say not to answer such questions. No
 contact-standing-expired = The time to answer this question has ended.
 contact-standing-not-a-contact = The sender was not in your contacts. Nothing is sent.
 contact-standing-too-many = This contact asked too many questions. Nothing is sent.
+view-about = What is known about { $name }
+view-shown-heading = What they show
+view-shown-stated = Stated by the participant
+view-shown-on = Shown on { $date }
+view-total-note = The total of promises is stated by the issuer and not checked.
+view-shown-chosen = Chosen by the participant
+view-shown-deal-made = Deal made on { $date }
+view-shown-commitment =
+    { $n }. { $kind }, from { $who ->
+        [subject] this person
+       *[other] the other person
+    }
+view-shown-others = Different people in these deals: { $count }
+view-shown-nothing = They showed nothing that is still here.
+view-contacts-heading = Your contacts
+view-published-heading = Published at exchanges
+view-published-at = Published at { $name }
+view-lookup-note = Each exchange read here can see that you looked up this person. Their friend exchanges can see that somebody looked up this person.
+view-no-exchange = You have no exchange to read from.
+view-publishers = Different people with a checked record or opinion here: { $count }
+view-closed-group = The exchange's list says that { $inside } of { $counted } reviewers mostly trade with each other.
+view-closed-group-failed = It could not be checked whether the reviewers mostly trade with each other.
+view-warn-nobody = Nobody whom you trust stands behind the records read here. Be careful.
+view-warn-incomplete = What was read here could not be checked completely.
+view-warn-many-in-day = More than 5 of the deals here were made with the same person on one day.
+view-opinions-heading = Opinions
+view-already-shown = This is already shown above.
+view-friend-heading = Through its friend { $name }
+view-friend-asked-by = Asked by { $names }.
+view-friend-no-group-check = These records were not checked for a closed group.
+view-friend-no-answer = It did not answer: { $reason }.
+view-friend-not-all = Not everything that this friend holds was read here.
+view-friend-read-there = Read there
+contact-answer-opinions-heading = Opinions
+show-heading = Show my record
+show-warning = They will see who you made this deal with, the day, the category and how each part ended. Their Hub shows this for up to 90 days, and they can keep a copy. Deleting the message does not take it back.
+show-standing-choice = Numbers about all my deals
+show-deal-choice = Deal with { $other }, made on { $date }
+show-more = Older deals
+show-send = Send
+show-not-sent = It was not sent. Try again.
+show-refused-not-a-direct-chat = You can show this only in a chat with one person.
+show-refused-deal-not-formed = Both parties have not signed this deal yet.
+show-refused-answer-too-large = This deal is too large to show in one card.
+show-refused-outstanding-unknown = Your node could not count the promises outstanding. Try again later.
+show-refused-too-many-currencies = You have promises in too many currencies to show in one card.
+show-refused-nothing-to-show = You have no deal that both parties signed.

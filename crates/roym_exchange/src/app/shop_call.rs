@@ -10,6 +10,7 @@ use serde_json::json;
 use syneroym_app_host::{AppHost, types::proxy::ProxyError};
 use syneroym_roym_core::{
     envelope::Response,
+    exchange::DEFAULT_SOURCE_TIMEOUT_MS,
     intent::MAX_SHOP_ADDRESS_LEN,
     method::{
         Reply,
@@ -35,8 +36,15 @@ pub(crate) async fn shop_call<H: AppHost>(host: &H, input: ShopCallInput) -> Rep
         return Err(Response::invalid_params("shop_address is empty or too long"));
     }
     let frame = json!({ "method": method, "params": params }).to_string();
-    let raw = match remote_call::call_remote(host, &shop_address, services::CATALOG, &frame, true)
-        .await
+    let raw = match remote_call::call_remote(
+        host,
+        &shop_address,
+        services::CATALOG,
+        &frame,
+        true,
+        DEFAULT_SOURCE_TIMEOUT_MS,
+    )
+    .await
     {
         Ok(raw) => raw,
         Err(e) => return Err(unreachable(&e)),

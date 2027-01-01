@@ -11,6 +11,7 @@ use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::QueryOptions};
 use syneroym_roym_core::{
     clock,
     envelope::Response,
+    exchange::DEFAULT_SOURCE_TIMEOUT_MS,
     method::{
         Reply, WireNoParams,
         exchange::reputation::{ReceiptOutput, SendState, WriteRecordInput},
@@ -302,9 +303,16 @@ async fn call<H: AppHost, O: DeserializeOwned>(
     let frame = json!({ "method": method, "params": params }).to_string();
     // One attempt. Attempts that the router repeats can last longer than a
     // drive may, and then nothing records the try. The send has its own pauses.
-    let raw = remote_call::call_remote(host, exchange, services::EXCHANGE, &frame, false)
-        .await
-        .map_err(|e| Response::internal_error(remote_call::unreachable_reason(&e)))?;
+    let raw = remote_call::call_remote(
+        host,
+        exchange,
+        services::EXCHANGE,
+        &frame,
+        false,
+        DEFAULT_SOURCE_TIMEOUT_MS,
+    )
+    .await
+    .map_err(|e| Response::internal_error(remote_call::unreachable_reason(&e)))?;
     if raw.len() > MAX_ANSWER_BYTES {
         return Err(Response::internal_error("the answer is too large"));
     }

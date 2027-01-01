@@ -23,7 +23,10 @@ use syneroym_roym_core::{
     },
     record::Envelope,
     reputation::windows::OpinionState,
-    testing::deal::{CONVERSATION, DealFixture, OpinionOptions, Party},
+    testing::{
+        TestHost,
+        deal::{CONVERSATION, DealFixture, OpinionOptions, Party},
+    },
     transaction::{DealRole, ReceiptHalf},
 };
 
@@ -50,6 +53,78 @@ pub(crate) enum Chat {
     /// The send fails and it is not clear whether the card went.
     Breaks,
     Refuses,
+}
+
+/// Fakes the send of `conversation`: it takes the card, breaks or refuses, as
+/// `chat` says.
+pub(crate) fn fake_chat(host: &TestHost, chat: Arc<Mutex<Chat>>, cards: Arc<Mutex<Vec<String>>>) {
+    host.on_call("conversation", "conversation.send", move |params| match *chat.lock().unwrap() {
+        Chat::Breaks => Err(ProxyError::Transport("the chat is down".to_string())),
+        Chat::Refuses => Ok(json!({
+            "error": { "code": -32602, "message": "the peer is blocked" }
+        })
+        .to_string()),
+        Chat::Delivers => {
+            let input: Value = serde_json::from_str(&params).unwrap();
+            let mut cards = cards.lock().unwrap();
+            cards.push(input["body"].as_str().unwrap().to_string());
+            let result = json!({
+                "message_id": format!("out_{}", cards.len()),
+                "state": "delivered",
+                "sender_timestamp_ms": 1,
+            });
+            Ok(json!({ "result": result }).to_string())
+        }
+    });
+}
+
+/// Holds `deal`, with both halves, under the id `agreement`.
+pub(crate) async fn hold_deal(host: &TestHost, deal: &DealFixture, agreement: &str) {
+    let half = |role| {
+        let envelope = deal.half(role);
+        let parsed = Envelope::from_json(&envelope).unwrap();
+        ReceiptHalf {
+            record_id: parsed.record_id().unwrap(),
+            issuer: parsed.issuer,
+            issued_at_secs: parsed.issued_at_secs,
+            envelope,
+        }
+    };
+    let row = AgreementRow {
+        quote_record_id: agreement.to_string(),
+        quote_id: "quote_1".to_string(),
+        conversation: CONVERSATION.to_string(),
+        counterparty_did: deal.counterparty.did.clone(),
+        quote_author_did: deal.author.did.clone(),
+        terms: row_terms(deal),
+        state: None,
+        state_reason: None,
+        cancel_reason: None,
+        seq: None,
+        commitments: Vec::new(),
+        agreed_at_secs: None,
+        counterparty: Some(half(DealRole::Counterparty)),
+        quote_author: Some(half(DealRole::QuoteAuthor)),
+        formed_as: None,
+        updated_at_secs: host.now(),
+    };
+    put_row(host, AGREEMENTS, agreement, &row).await.unwrap();
+}
+
+fn row_terms(deal: &DealFixture) -> DealTerms {
+    let text = text();
+    DealTerms {
+        currency: "EUR".to_string(),
+        quote_expires_at_secs: 9_999_999_999,
+        home_exchange: (!deal.home_exchange.is_empty()).then(|| deal.home_exchange.clone()),
+        category: None,
+        commitments: Vec::new(),
+        intent_id: None,
+        scope: text.clone(),
+        cancellation_terms: text.clone(),
+        refund_terms: text.clone(),
+        dispute_path: text,
+    }
 }
 
 pub(crate) struct Sender {
@@ -96,28 +171,7 @@ impl Sender {
     }
 
     fn fake_chat(&self) {
-        let (mode, cards) = (Arc::clone(&self.chat), Arc::clone(&self.cards));
-        self.node.fix.host.on_call("conversation", "conversation.send", move |params| match *mode
-            .lock()
-            .unwrap()
-        {
-            Chat::Breaks => Err(ProxyError::Transport("the chat is down".to_string())),
-            Chat::Refuses => Ok(json!({
-                "error": { "code": -32602, "message": "the peer is blocked" }
-            })
-            .to_string()),
-            Chat::Delivers => {
-                let input: Value = serde_json::from_str(&params).unwrap();
-                let mut cards = cards.lock().unwrap();
-                cards.push(input["body"].as_str().unwrap().to_string());
-                let result = json!({
-                    "message_id": format!("out_{}", cards.len()),
-                    "state": "delivered",
-                    "sender_timestamp_ms": 1,
-                });
-                Ok(json!({ "result": result }).to_string())
-            }
-        });
+        fake_chat(&self.node.fix.host, Arc::clone(&self.chat), Arc::clone(&self.cards));
     }
 
     fn fake_exchange(&self) {
@@ -149,52 +203,7 @@ impl Sender {
 
     /// A deal of the owner with the person, under the id `agreement`.
     pub(crate) async fn hold_agreement(&self, agreement: &str) {
-        let half = |role| {
-            let envelope = self.deal.half(role);
-            let parsed = Envelope::from_json(&envelope).unwrap();
-            ReceiptHalf {
-                record_id: parsed.record_id().unwrap(),
-                issuer: parsed.issuer,
-                issued_at_secs: parsed.issued_at_secs,
-                envelope,
-            }
-        };
-        let row = AgreementRow {
-            quote_record_id: agreement.to_string(),
-            quote_id: "quote_1".to_string(),
-            conversation: CONVERSATION.to_string(),
-            counterparty_did: self.deal.counterparty.did.clone(),
-            quote_author_did: self.deal.author.did.clone(),
-            terms: self.terms(),
-            state: None,
-            state_reason: None,
-            cancel_reason: None,
-            seq: None,
-            commitments: Vec::new(),
-            agreed_at_secs: None,
-            counterparty: Some(half(DealRole::Counterparty)),
-            quote_author: Some(half(DealRole::QuoteAuthor)),
-            formed_as: None,
-            updated_at_secs: self.node.fix.host.now(),
-        };
-        put_row(&self.node.fix.host, AGREEMENTS, agreement, &row).await.unwrap();
-    }
-
-    fn terms(&self) -> DealTerms {
-        let text = text();
-        DealTerms {
-            currency: "EUR".to_string(),
-            quote_expires_at_secs: 9_999_999_999,
-            home_exchange: (!self.deal.home_exchange.is_empty())
-                .then(|| self.deal.home_exchange.clone()),
-            category: None,
-            commitments: Vec::new(),
-            intent_id: None,
-            scope: text.clone(),
-            cancellation_terms: text.clone(),
-            refund_terms: text.clone(),
-            dispute_path: text,
-        }
+        hold_deal(&self.node.fix.host, &self.deal, agreement).await;
     }
 
     /// The row of an opinion that went to the home exchange, in `state`.

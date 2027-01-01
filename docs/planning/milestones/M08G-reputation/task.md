@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: in progress. Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c, G2 and G3 are done. G4 has not started.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: done (2027-01-01). Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c, G2, G3 and both parts of G4 are built.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -157,12 +157,14 @@ Change docs: roym-reputation, roym-value-exchange.
 
 **G3 result (2026-12-30):** a person asks their contacts about the other party of an offer, and each contact chooses what to show: deals of their own, and their own opinions that are public or belong to a deal with no home exchange. The asker's node checks every record. `RP-23`, `RP-24`, `RP-25` and `RP-36` are met. So are `RP-21`, `VX-42` and `VX-53`, because a kept opinion can now be shown. Done in [PR #471](https://github.com/syneroym/syneroym/pull/471). The limit of `transaction` went to 4 400 000 bytes (owner). Nobody can ask before they send an offer; that is for G4. Demo: story 97.
 
-### G4: Three-source view, forwarded reads and close-out (L, two PRs)
+### G4: Three-source view, forwarded reads and close-out (L, one PR)
+
+The owner chose one PR on 2026-12-31. Part 1 gets a code review and its fixes on the branch before part 2 starts, and part 2 is built in a new session.
 
 Part 1:
 
 - The standing card.
-- A person sends their own records and standing card in chat, from the deal list. A reader can check what they receive.
+- A person sends their own records and standing card in the direct chat. A reader can check what they receive.
 - The three-source view and the reader's labels (closed group, fake identities, weak signals).
 
 Part 2:
@@ -173,6 +175,8 @@ Part 2:
 Criteria: `RP-26` to `RP-31`, `RP-33`, `RP-34`. Needs: G1a to G3.
 
 Change docs: roym-reputation, roym-value-exchange, roym-obligations, roym-agreements, roym-exchange-membership.
+
+**G4 result (2027-01-01):** a person shows a deal of their own or a card of numbers in a direct chat, and opens one view of another person: what that person showed, what contacts showed and what exchanges list, with labels and no score. Each exchange that the view reads also asks its friend exchanges, one hop, and the reader's node checks each friend's records against that friend. Both parts are in [PR #476](https://github.com/syneroym/syneroym/pull/476). `RP-26` to `RP-31`, `RP-33` and `RP-34` are met. So are `RP-2`, `VX-41` and `VX-51`. The limits went to 4 500 000 bytes for `transaction` and 4 400 000 for `exchange` (owner). The reputation change doc is done. What moved later is in the [deferred backlog](../../deferred-backlog.md). Demo: stories 96 and 97.
 
 ## 4. Order and parallel work
 
@@ -200,7 +204,7 @@ None of them blocks the G1a plan.
 | Translation hook point for opinions | G2. |
 | No Hub screen shows a deal to a third party | G4 part 1. |
 | `docs/reputation-design-note.md` still says provider and consumer | G4 close-out rewrites the note. |
-| Times of failure and cancel events can differ between the two nodes | Not planned. See question 2 in section 5. |
+| Times of failure and cancel events can differ between the two nodes | Not planned. The row moved to TBD at the G4 close-out. |
 | More demo stories | Story 96, built in G1c. |
 
 ## 7. Not in this plan

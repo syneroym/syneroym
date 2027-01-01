@@ -128,9 +128,7 @@
 
 Syneroym is a truly peer-to-peer, locality-first ecosystem for autonomous mini-applications (**SynApps**). These mini-apps run on ordinary hardware that participants control. Clusters work together through federation. Federation here means that independently owned peer clusters cooperate over shared protocols. It is not server federation. A direct connection between two participants needs no server in the data path. An Iroh relay helps two peers connect. The relay carries their traffic until a direct path is found, or for as long as no direct path exists. A coordinator forwards traffic only in two cases. One case is when a caller names it as the entry point. The other case is when a browser falls back to the tunnel. Registries store signed endpoint records and answer lookups. The [thesis](../THESIS.md) states the core bet. The system aims to give the benefits of large participant platforms. These benefits are discovery, reputation, standard transaction flows and institutional trust. The system also aims to avoid their drawbacks. These drawbacks are vendor lock-in, loss of data ownership, unequal governance and opaque algorithms.
 
-**Reputation.** A party to a deal can publish signed evidence about it, and an opinion about the other party, at one exchange. Roym computes no score. See [Trust & Reputation](#trust--reputation).
-
-> **Envisioned.** Not built yet. A reputation view in the Hub, and reputation from more than one source. Today trust comes from the signed membership credentials of a SynOrg.
+**Reputation.** A party to a deal can publish signed evidence about it, and an opinion about the other party, at one exchange. The Hub shows one view of a person with three sources: what that person shows, what the reader's contacts show, and what exchanges list. Roym computes no score. See [Trust & Reputation](#trust--reputation).
 
 This document defines the architecture, technology stack, and component design for:
 
@@ -180,7 +178,7 @@ block-beta
   block:L4["Layer 4 — SynApp Layer"]
     block:ROYM["SynApp 1: Roym"]
       R1["Discovery (exchange)"]
-      R2["Trust (SynOrg membership credentials)"]
+      R2["Trust (credentials, evidence, opinions)"]
       R3["Transactions and payment records"]
     end
     C["Future SynApps..."]
@@ -207,7 +205,7 @@ block-beta
 
 Layer 3 holds two substrate utilities: identity and messaging. Discovery and matching, trust and reputation, and payments are Roym features. They are not substrate components, so the diagram shows them in Roym. The [Layer 3](#layer-3--shared-substrate-utilities) section describes them too.
 
-> **Envisioned.** Not built yet. Replication of service databases, a bootstrap server, a substrate on an Android phone, and reputation views. Today the built data backup is the Roym archive. Keys have their own backups: `roymctl identity export` and `roymctl supervisor export-master`. A relay is a URL in the substrate config, or an entry in the coordinator list of its registry. Trust is the signed membership credentials of a SynOrg. The replication design is open: see [PLT-RED](#plt-red-service-redundancy).
+> **Envisioned.** Not built yet. Replication of service databases, a bootstrap server, and a substrate on an Android phone. Today the built data backup is the Roym archive. Keys have their own backups: `roymctl identity export` and `roymctl supervisor export-master`. A relay is a URL in the substrate config, or an entry in the coordinator list of its registry. Trust comes from the signed membership credentials of a SynOrg, and from signed evidence and opinions that a reader checks. The replication design is open: see [PLT-RED](#plt-red-service-redundancy).
 
 ### Conceptual Entity Model
 
@@ -843,7 +841,7 @@ A person may later attach an optional assurance credential to a master key, for 
 #### Signed Records
 A signed record is a statement that one identity makes and that any node can check without asking the issuer. The substrate defines one envelope. It holds `envelope_version`, `version`, `record_type`, `issuer`, `subject`, `issued_at_secs`, an optional `expires_at_secs`, an optional `supersedes`, the `payload` (a JSON object), an optional `delegation` (a certificate, as JSON) and the `signature`. The record id is `rec_` followed by the z-base-32 SHA-256 digest of the canonical signed envelope. A correction is a new record that names the id of the record it corrects in `supersedes`. Nothing is edited.
 
-Limits on a record: the `payload` is at most 64 KiB when canonicalized, nests at most 32 deep, and holds integers only (a price is in minor units). The `record_type` is 1 to 64 bytes of lowercase ASCII letters, digits, and `-`. The `subject` is at most 256 bytes. The substrate checks the shape of the record type and not its vocabulary. Roym fixes the table of the twenty-three record types that it produces.
+Limits on a record: the `payload` is at most 64 KiB when canonicalized, nests at most 32 deep, and holds integers only (a price is in minor units). The `record_type` is 1 to 64 bytes of lowercase ASCII letters, digits, and `-`. The `subject` is at most 256 bytes. The substrate checks the shape of the record type and not its vocabulary. Roym fixes a table of the record types that it produces.
 
 **Signing.** A guest component calls `sign-record` of the `syneroym:signing` interface with a draft. The host builds the envelope and signs it. The component cannot state its own issuer or its own times. No function of the interface returns key material, and no function signs bytes that the caller supplies. The key is the signing key that the node derives for the service. The component picks one of two principals:
 
@@ -959,7 +957,7 @@ flowchart TD
     subgraph MATCH["Query"]
         Q[Searcher match expression] --> RESOLVE[Resolve routing descriptor]
         RESOLVE --> L1
-        L1 --> RANK[Rank: keyword + geo + reputation + ad-boost + recency]
+        L1 --> RANK[Rank: keyword + geo + ad-boost + recency]
         RANK --> VERIFY[Client verifies signature/expiry]
         VERIFY --> RESP[Response]
     end
@@ -969,7 +967,16 @@ flowchart TD
 
 **Placement:** a protocol-defined Routing Schema (spatial cell, category, ...) plus rendezvous hashing maps each Publication deterministically onto leaf index shards. Listing owners compute their own placement, so no coordinator is needed.
 
-**Ranking:** transparent weighted formula (keyword relevance, geo proximity, reputation, ad-boost, recency). The weights are published open source. The ad-boost has a cap, and row 15 of the [Resolved Architecture TBD Items](#resolved-architecture-tbd-items) gives its value. There is no auction at first (row 17). The reputation signal depends on the reputation design, which is not frozen: see [Trust & Reputation](#trust--reputation). This formula orders the answer to one query. Suggesting items with no query is a separate design: see [Recommendation Algorithm](#recommendation-algorithm).
+**Ranking:** transparent weighted formula (keyword relevance, geo proximity, ad-boost, recency). The weights are published open source. The ad-boost has a cap, and row 15 of the [Resolved Architecture TBD Items](#resolved-architecture-tbd-items) gives its value. There is no auction at first (row 17). This formula orders the answer to one query. Suggesting items with no query is a separate design: see [Recommendation Algorithm](#recommendation-algorithm).
+
+**Reputation in ranking:** reputation is not a signal in this formula. We can evaluate it later, but ranking by reputation has downsides:
+
+- **Starvation.** A new listing owner has no deals, so search shows them low. Then they get few or no deals, and they cannot build a reputation.
+- **Concentration.** Listing owners at the top get more deals, so more reputation, so they stay at the top.
+- **A central judge.** An exchange that ranks by reputation decides whom a searcher trusts. Today each reader decides that (see [Trust & Reputation](#trust--reputation)).
+- **Fake deals.** A higher position is a reason to make deals between identities of one person.
+
+An evaluation must show how it handles each of these.
 
 **Smallest version of this option:** Publications, one or two routing dimensions (spatial + category), flat leaf-shard lookup, and client-side verification. This is enough for cross-cluster federation.
 
@@ -1057,11 +1064,15 @@ The time to write ends 365 days after the deal formed or reached the exchange. A
 
 **Reading.** A node reads another exchange through its own `exchange` service (`exchange.read-evidence`). It checks every signed part itself and shows each one as checked, failed or not checked. What the exchange only states, such as totals and counterparty sets, is shown as its statement.
 
+A first page can also ask the friend exchanges of that exchange, one hop. The read takes `hops: 1`; the exchange then asks its friends in one batch and adds one part for each friend, with the friend's address, the outcome, and what the friend itself holds. A friend keeps its part small (96 KiB) and marks it when it left something out. The reader's node checks each part against that friend, and all parts share the checks and the size of one read. A part has no next page: the person reads the friend directly. A forwarded search and a forwarded read share one permit, so at most 2 forwarded calls wait at once on a node. A read that asks another exchange makes one try, so a slow exchange gives `source-unreachable` and not an internal error.
+
 Anyone can read the records about one person (`exchange.evidence`). The exchange gives no score and does not say that a record is true: a reader checks every signed part.
 
 **In the Hub.** Before a person accepts a deal, the Hub says where opinions about it will be published and who runs that exchange. After the deal formed, the deal panel publishes how it ended, answers the other party's record and withdraws the person's own record. It shows where each send stands, the record of each party for that deal, and, page by page, every record that the home exchange holds about the other party. The exchange has no read by deal, so the Hub reads pages and checks them until it finds the record. Nothing is read before the person opens that part of the panel. Each line about a commitment names who signed it; the writer's progress report is shown as a report, and only where no signed record says the same. The same part writes, changes, takes back and answers opinions, shows where they stand (closed, open to the two parties, or published) and, on request, lists the published opinions about the other party. Before anything is signed it says who will read it. A closed deal says when the other party wrote, from the watch of that deal, so no exchange is asked.
 
 **Asking contacts.** A person can ask their own contacts about another person, one level. The question is a signed card in the direct chat with each contact, and each contact gets its own question. It names the person only by a salted hash. The contact's node compares the hash with the other parties of its own formed deals, and nothing goes back unless the owner of that node chooses it. A contact can show a deal of their own with that person, and their own opinion about them. An opinion goes only when the home exchange published it, or when the deal has no home exchange. The asker's node checks every record before it shows it. It never passes on records of other people, and it computes no score.
+
+**Showing your own record, and the view of a person.** A person can send a signed **shown deal** or **standing card** as a card in a direct chat. A shown deal holds both receipt halves and the newest progress record, and no quote and no disclosure. A standing card holds counts of the person's own formed deals and what they owe in earnest effort promises. The sender alone states these numbers. Both records name the chat, so a card from another chat is refused. That does not show that the sender is the signer. The receiver's `transaction` service checks each one, refuses a signer whom its contacts or an enquiry or quote of that chat show to be another person, and keeps a private copy for 90 days. The node compares when the card arrives, so the Hub compares again when it draws the chat, and says that another person signed the card when a later enquiry or quote has another signer. For every other sender the Hub names the signer and says that it cannot check the sender. The Hub's view of a person puts these, the answers of the reader's contacts and the records that exchanges hold in three columns, and computes its warnings and labels on the reader's node. No number covers more than one source. An exchange that the view reads can see that the reader looked up that person, so the view reads first only an exchange that the reader chose. That exchange also asks its friend exchanges, which can see that somebody looked up that person.
 
 Who learns what: each contact learns that the person asked, and the contact who has a deal learns who it is about. A contact who sends an answer cannot take it back, and the asker can show it to others. The hash is weak protection, because a contact with changed software can test it against every DID that they know. Methods, limits and codes are in the [developer guide](developer-guide.md#contact-questions).
 
@@ -1179,7 +1190,7 @@ The manifest of Roym declares ten services: `web`, `profile`, `conversation`, `c
 | `profile` | The person's own profile, contacts, block list, and reports. | none |
 | `conversation` | One-to-one messages and private groups. It uses the conversation interface of the substrate for encryption, the outbox and delivery. | `profile` |
 | `catalog` | The listing owner's listings. | `profile` |
-| `transaction` | Enquiries, quotes, agreements (including `eep-issue` and `eep-return` commitments), progress, payments, fulfilments, event log derivation and statement exports. Agreement logic, settlement records, saved deal terms, and closing routines are code inside this service. A quote that names a slot, and each reservation of a slot, goes through the reserve hooks of the extension that the commitment names. For the scheduling extension that is the `scheduling` service; for an `eep-return` it is the `obligation` claim. An issue pass signs version 1 of an `eep-issue`; a resolve pass signs the close or reinstatement of an `eep-return`. `statement.export` calls `obligation.statement-part` to fill the statement's EEP positions and events. Local `transaction.counterparties` lists distinct past counterparty DIDs for personal ranking and for contact questions. It also asks contacts about a person and answers their questions. | `conversation`, `scheduling`, `obligation`, `catalog`, `exchange`, `profile` |
+| `transaction` | Enquiries, quotes, agreements (including `eep-issue` and `eep-return` commitments), progress, payments, fulfilments, event log derivation and statement exports. Agreement logic, settlement records, saved deal terms, and closing routines are code inside this service. A quote that names a slot, and each reservation of a slot, goes through the reserve hooks of the extension that the commitment names. For the scheduling extension that is the `scheduling` service; for an `eep-return` it is the `obligation` claim. An issue pass signs version 1 of an `eep-issue`; a resolve pass signs the close or reinstatement of an `eep-return`. `statement.export` calls `obligation.statement-part` to fill the statement's EEP positions and events. Local `transaction.counterparties` lists distinct past counterparty DIDs for personal ranking and for contact questions. It also asks contacts about a person and answers their questions, and it sends, checks and keeps shown deals and standing cards; for the totals of a standing card it asks `obligation`. | `conversation`, `scheduling`, `obligation`, `catalog`, `exchange`, `profile` |
 | `scheduling` | The scheduling extension's service. It holds the availability slots and the seat reservations. A reservation is a unique insert on the resource owner's own node, and no row of a seat is ever deleted. An unconfirmed reservation lapses after 15 minutes, when another booking needs its seat. It holds a signed backup bundle of its own. | none |
 | `exchange` | The exchange side of a SynOrg: publishing policy and settings, published offerings and wants, search index, hard filters and relevance, hides, withdrawal marks, the membership status cache and drive, match jobs and the notification queue, the per-caller `wire_slots` counters, and on every installation that node's own list of exchanges, trusted authorities, `published_to` rows, search runs and held memberships. It sends withdrawn want versions from `published_to` before its feed reads, pushes the inbox allow-list, matches new offerings and wants from its job queue, sends queued `inbox.notify` calls, and supports `transaction`'s sibling read of `exchange.published-to` for `home_exchange`. It reads its own membership authority through sibling calls to `membership.status` and `membership.changes`, and an authority on another node through calls to that node. Local `exchange.find-for-want` reads one of the person's wants and runs the shared find. | `catalog`, `membership`, `inbox` |
 | `inbox` | The notification inbox. It receives `inbox.notify` from an exchange on the node's allow-list or an internal sibling, verifies the owner issuer and matched intent, applies expiry, mutes and the daily limit, stores at most 500 notifications for 30 days, records one `inbox.match` event, and answers `inbox.list`, `.mark-seen`, `.mute`, `.unmute` and `.mutes` to the owner. `inbox.address` and `.set-allowed` are sibling only. It holds no keys and calls no service. | none |
@@ -1228,7 +1239,7 @@ flowchart TD
     CATALOG -->|"depends on"| PROFILE & INBOX
     TXN -->|"depends on"| CONV
     TXN -->|"reserve hooks"| SCHED
-    TXN -->|"depends on"| OBLIGATION & CATALOG & DIR
+    TXN -->|"depends on"| OBLIGATION & CATALOG & DIR & PROFILE
     OBLIGATION -->|"depends on"| CATALOG
     DIR -->|"depends on"| CATALOG & INBOX
     DIR -->|"sibling status/changes"| MEMBERSHIP
@@ -1236,7 +1247,7 @@ flowchart TD
     MSG -->|"end-to-end encrypted messages that carry cards"| PEER
     OBLIGATION <-->|"verified wire methods (mailbox optional)"| PEER
     DIR -->|"exchange.search, .info, .publish; membership.info, .status, .changes"| SYNORG
-    DIR <-->|"friend exchanges: .search, .forward-want, .forwarded-match"| SYNORG
+    DIR <-->|"friend exchanges: .search, .evidence, .forward-want, .forwarded-match"| SYNORG
     DIR -->|"inbox.notify (mailbox optional)"| PEER
 
     style BROWSER fill:#D6E4F0,stroke:#2E75B6
@@ -1245,7 +1256,7 @@ flowchart TD
 
 The Hub calls its own node only. It never calls the quote author's node.
 
-> **Envisioned.** Not built yet. A DRM content server (an OCI service for protected media), push notifications, payment adapters for external gateways, and a review service. Roym declares no OCI service. Today a card reaches the other person as a message in the conversation, and Roym has no push code, no payment gateway code, and no review record. Also Envisioned: wRPC and WebSocket links from the Hub, which uses HTTP today. See [Payments](#payments) and [Trust & Reputation](#trust--reputation).
+> **Envisioned.** Not built yet. A DRM content server (an OCI service for protected media), push notifications, and payment adapters for external gateways. Roym declares no OCI service. Today a card reaches the other person as a message in the conversation, and Roym has no push code and no payment gateway code. Also Envisioned: wRPC and WebSocket links from the Hub, which uses HTTP today. See [Payments](#payments) and [Trust & Reputation](#trust--reputation).
 
 #### Cards
 
@@ -1318,7 +1329,7 @@ The rules of the agreement:
 
 **Listing and message rules.** The catalog saves the whole listing with `put`, so the last write wins for the listing. Each version is also kept in a history collection. The listing owner owns the catalog. A message log is append-only. An entry that is already stored is ignored. Messages are immutable once sent.
 
-> **Envisioned.** Not built yet. A dispute workflow, a refund, a review of a completed booking and a cancel by the counterparty. Today the cancellation terms, the refund terms, and the dispute path are text in the agreed terms, and the Roym `exchange` settings carry a dispute path as text. A rule that the quote author wins a cancel from the counterparty at the same instant needs a counterparty cancel first. That rule would say: a quote author action beats a same-instant counterparty action, and otherwise the first request wins, because the quote author has operational authority over their service. Today the nearest rule is the agreement decision.
+> **Envisioned.** Not built yet. A dispute workflow, a refund and a cancel by the counterparty. Today the cancellation terms, the refund terms, and the dispute path are text in the agreed terms, and the Roym `exchange` settings carry a dispute path as text. A rule that the quote author wins a cancel from the counterparty at the same instant needs a counterparty cancel first. That rule would say: a quote author action beats a same-instant counterparty action, and otherwise the first request wins, because the quote author has operational authority over their service. Today the nearest rule is the agreement decision.
 
 #### Counterparty Transaction Flow
 
@@ -1374,7 +1385,7 @@ Notes on the flow:
 - **Fulfilment.** The commitment is complete when the claim and confirmation halves are both filed. The counterparty's confirmation closes the fulfilment commitment at once, even if the quote author has not claimed the work. It takes effect on the quote author's node when the card is filed there.
 - **Closing and Statements.** Either party can close open commitments with `agreement.close`. Final commitments derive entries in the local event log (`eventlog.list`), which powers exportable statements (`statement.export`).
 
-> **Envisioned.** Not built yet. A payment through an external gateway: a Stripe `PaymentIntent`, a client secret, a card confirmed with the Stripe SDK and a webhook that marks the booking as paid. Also a review that the counterparty submits after the booking. Roym has no gateway code and no review record. See [Payments](#payments) and [Flexible Payment Integration](#3-flexible-payment-integration).
+> **Envisioned.** Not built yet. A payment through an external gateway: a Stripe `PaymentIntent`, a client secret, a card confirmed with the Stripe SDK and a webhook that marks the booking as paid. Roym has no gateway code. See [Payments](#payments) and [Flexible Payment Integration](#3-flexible-payment-integration).
 
 #### Recommendation Algorithm
 
@@ -1392,7 +1403,7 @@ Notes on the flow:
 >   + 0.1 × recency                  // freshness of catalog entry
 > ```
 >
-> Searcher session context (query history, viewed items) is kept **only in local app storage**, never transmitted. Collaborative signals are computed from **aggregate anonymized counts** published by the listing owner substrate. No individual searcher data leaves their device. The reputation design is not frozen, see [Trust & Reputation](#trust--reputation).
+> Searcher session context (query history, viewed items) is kept **only in local app storage**, never transmitted. Collaborative signals are computed from **aggregate anonymized counts** published by the listing owner substrate. No individual searcher data leaves their device. The `listing_owner_reputation` term is not decided. We can evaluate it, but it has downsides such as starvation of new listing owners: see **Reputation in ranking** under [Discovery & Matching](#discovery--matching). The reputation design is not frozen, see [Trust & Reputation](#trust--reputation).
 
 ### Local Producer-Distributor Mesh
 
@@ -1456,7 +1467,7 @@ A third-party SynApp is federation-compatible if it implements:
 
 > **Envisioned.** Not built yet. Today Roym has no `ReputationRecord` (the [evidence record](#trust--reputation) of one party is not one), and the reputation design is not frozen: see [P2P-REP](#p2p-rep-satisfaction-signal-mechanics). Also Envisioned: an identity document in the DHT, a generic archive format for third-party SynApps, and one check of every record against `RECORD_TYPES` before the verifiers run. Also Envisioned: a shared Routing Schema that places each signed record (see the Envisioned note above).
 
-No central coordinator is required. These contracts are based on convention, and schema validation enforces them. Each Roym verifier that accepts a record from another party checks that the record has the type and version it expects, and refuses any other. Code that re-reads a record this node signed itself does not check the type again. The table `RECORD_TYPES` lists the twenty-seven record types and their versions. The code does not read this table when it verifies. The `agreement-progress` record is signed by the quote author's service and is not in the table.
+No central coordinator is required. These contracts are based on convention, and schema validation enforces them. Each Roym verifier that accepts a record from another party checks that the record has the type and version it expects, and refuses any other. Code that re-reads a record this node signed itself does not check the type again. The table `RECORD_TYPES` lists the thirty-four record types and their versions. The code does not read this table when it verifies. The `agreement-progress` record is signed by the quote author's service and is not in the table.
 
 
 ---
@@ -1824,7 +1835,7 @@ This section lists the design decisions for the open items of the architecture, 
 | 12 | Bilateral obligations and credit replacement | Earnest effort promises (`eep` records via the `obligation` service) replace bilateral IOU mutual credit and any internal Syneroym coin; no native ledger token and no coin legal review gate | [Payments](#payments) | Built |
 | 13 | Recommendation algorithm | Client-side scoring formula; no participant data transmitted; collaborative signals from anonymized aggregates. It suggests items without a query, and is separate from search ranking (row 15). | [Recommendation Algorithm](#recommendation-algorithm) | Envisioned |
 | 14 | Discovery partitioning and consistency model | Built: the searcher's node asks the exchanges that the person chose, merges the answers, and verifies every listing itself. Envisioned, as one option and not the plan: publications placed via protocol routing schema + rendezvous hashing onto leaf index shards; cache-only indexes. | [Discovery & Matching](#discovery--matching) | Built in part. Leaf index shards are Envisioned. |
-| 15 | Discovery ranking algorithm | Transparent weighted formula (5 signals); ad boost capped at 0.3; formula published open-source. Today there is no formula: an exchange orders hits by the time of issue, newest first. | [Discovery & Matching](#discovery--matching) | Envisioned |
+| 15 | Discovery ranking algorithm | Transparent weighted formula (4 signals); ad boost capped at 0.3; formula published open-source. Reputation is not a signal. It can be evaluated later, with its downsides such as starvation. Today there is no formula: an exchange orders hits by the time of issue, newest first. | [Discovery & Matching](#discovery--matching) | Envisioned |
 | 16 | Decentralized bootstrap fallback | Built: `pkarr` signed packets carry the signed endpoint record of each node to the BitTorrent DHT (BEP 0044), and the community registry is asked first. Envisioned: the bootstrap server mirrors its relay list as `pkarr` signed packets on the BitTorrent DHT; 24h local cache; community governance key. | [Bootstrap Server & DHT Fallback](#bootstrap-server--dht-fallback) | Built in part. The relay list mirror is Envisioned. |
 | 17 | Ad auction mechanics and placement limits | Ad boost is a float on the Publication, from 0.0 up to the cap in row 15; no auction at first; elevated placement within local cluster only | [Discovery & Matching](#discovery--matching) | Envisioned |
 
@@ -3179,7 +3190,7 @@ Syneroym has no central coordinator. To execute distributed sagas across indepen
 **Design Approach:** 
 Action Cards are typed JSON documents, rather than arbitrary portable WASM components. This prevents malicious UI execution on the client device. A card carries a signed record and nothing derived from it. The client template for the card type and version decides the layout and the buttons. When a user taps a button, the Hub calls a Roym JSON-RPC method, for example `agreement.accept` on a quote.
 
-Roym has thirteen card types: `enquiry`, `quote`, `agreement-receipt`, `agreement-progress`, `payment-request`, `payment-acknowledgement`, `fulfilment-receipt`, `deal-decline`, `step`, `commitment-failure`, `eep`, `reputation-question`, and `reputation-answer`. The list is fixed. A card of an unlisted type or version shows as a neutral "unknown" block. See [Cards](roym-integrated-experience-spec.md#cards). (Chat widgets and widget answers are chat messages of content types `application/vnd.roym.widget+json` and `application/vnd.roym.widget-answer+json`, not deal cards, and do not change the card types.)
+Roym has fifteen card types: `enquiry`, `quote`, `agreement-receipt`, `agreement-progress`, `payment-request`, `payment-acknowledgement`, `fulfilment-receipt`, `deal-decline`, `step`, `commitment-failure`, `eep`, `reputation-question`, `reputation-answer`, `shown-deal`, and `standing-card`. The list is fixed. A card of an unlisted type or version shows as a neutral "unknown" block. See [Cards](roym-integrated-experience-spec.md#cards). (Chat widgets and widget answers are chat messages of content types `application/vnd.roym.widget+json` and `application/vnd.roym.widget-answer+json`, not deal cards, and do not change the card types.)
 
 ### 3. Flexible Payment Integration
 *Addresses integrating external gateways (Stripe/UPI) alongside out-of-band settlement and earnest effort promises.*

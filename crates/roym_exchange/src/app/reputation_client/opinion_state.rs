@@ -6,6 +6,7 @@ use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     admit, clock,
     envelope::Response,
+    exchange::DEFAULT_SOURCE_TIMEOUT_MS,
     method::{
         Reply,
         exchange::{
@@ -66,7 +67,8 @@ pub(in crate::app) async fn ask_state<H: AppHost>(
     } else {
         let params = serde_json::to_value(&asked).map_err(internal)?;
         let method = "exchange.opinion-state";
-        ask(host, home_exchange, method, params, MAX_STATE_ANSWER_BYTES).await?
+        let cap = MAX_STATE_ANSWER_BYTES;
+        ask(host, home_exchange, method, params, cap, DEFAULT_SOURCE_TIMEOUT_MS).await?
     };
     Ok((answer, owner))
 }

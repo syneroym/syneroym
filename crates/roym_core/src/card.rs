@@ -22,6 +22,8 @@ pub const CARD_TYPES: &[(&str, u32)] = &[
     ("eep", 1),
     ("reputation-question", 1),
     ("reputation-answer", 1),
+    ("shown-deal", 1),
+    ("standing-card", 1),
 ];
 
 pub fn is_known_card(card_type: &str, version: u32) -> bool {

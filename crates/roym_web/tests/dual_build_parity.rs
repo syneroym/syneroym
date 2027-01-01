@@ -48,6 +48,8 @@ mod booking;
 mod browse;
 #[path = "dual_build_parity/bundles.rs"]
 mod bundles;
+#[path = "dual_build_parity/canned_friend.rs"]
+mod canned_friend;
 #[path = "dual_build_parity/card_sync.rs"]
 mod card_sync;
 #[path = "dual_build_parity/catalog.rs"]
@@ -128,12 +130,16 @@ mod payment;
 mod profile;
 #[path = "dual_build_parity/read_evidence_ceiling.rs"]
 mod read_evidence_ceiling;
+#[path = "dual_build_parity/read_evidence_friends.rs"]
+mod read_evidence_friends;
 #[path = "dual_build_parity/scheduling.rs"]
 mod scheduling;
 #[path = "dual_build_parity/search_scripts.rs"]
 mod search_scripts;
 #[path = "dual_build_parity/shop.rs"]
 mod shop;
+#[path = "dual_build_parity/shown_records.rs"]
+mod shown_records;
 #[path = "dual_build_parity/slow_friend.rs"]
 mod slow_friend;
 #[path = "dual_build_parity/split.rs"]

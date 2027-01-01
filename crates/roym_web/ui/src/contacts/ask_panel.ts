@@ -5,12 +5,24 @@ import { text } from "../dom";
 import { onFeed } from "../events";
 import { shortAddress } from "../groups/words";
 import { formatLocale, t } from "../i18n/i18n";
+import type { ReadState } from "../reputation/reader_labels";
+import type { PresentationView } from "../reputation/types";
 import { sortByName } from "../names";
 import { call } from "../rpc";
 import { answerCard } from "./answer_card";
 import { bringsCard, markOpenWork } from "./open_work";
 import { contactErrText } from "./refusals";
 import type { AskedQuestion, ContactAnswers, ContactRow } from "./types";
+
+/// What the panel has read of the answers, for a view that says more about them.
+export interface ContactsShown {
+  state: ReadState;
+  /// The answers that arrived and can be shown.
+  answers: number;
+  /// Whether an answer arrived that cannot be shown.
+  unreadable: boolean;
+  views: PresentationView[];
+}
 
 /// The most contacts that the node lets a person ask about one person.
 const MAX_ASKED = 20;
@@ -40,7 +52,13 @@ interface Panel {
   limit: HTMLElement;
   results: HTMLElement;
   failure: HTMLElement;
+  /// Reads the contacts and the answers again after a failed read.
+  retry: HTMLButtonElement;
+  list: HTMLElement;
+  /// Whether the contacts were read.
+  listed: boolean;
   reads: number;
+  onRead?: (shown: ContactsShown) => void;
 }
 
 const nameOf = (panel: Panel, did: string) => panel.names.get(did) ?? shortAddress(did);
@@ -103,10 +121,18 @@ function contactGroup(panel: Panel, question: AskedQuestion): HTMLElement {
     group.appendChild(text("p", contactErrText(read), "error-text"));
     return group;
   }
-  for (const answer of read.answers) {
-    const key = `contact:${question.question_id}:${answer.part}`;
-    const card = { content: answer.content, contactDid: question.contact_did, name, key };
-    group.appendChild(answerCard(card));
+  const cardsOf = (kind: "deal" | "opinion") =>
+    read.answers
+      .filter((answer) => answer.content.kind === kind)
+      .map((answer) => {
+        const key = `contact:${question.question_id}:${answer.part}`;
+        return answerCard({ content: answer.content, contactDid: question.contact_did, name, key });
+      });
+  group.append(...cardsOf("deal"));
+  const opinions = cardsOf("opinion");
+  if (opinions.length > 0) {
+    const heading = text("h5", t("contact-answer-opinions-heading"), "contact-answer-subheading");
+    group.append(heading, ...opinions);
   }
   if (isLost(panel, question)) {
     group.appendChild(text("p", t("contact-answer-lost", { name }), "contact-answer-lost"));
@@ -136,6 +162,15 @@ function drawResults(panel: Panel): void {
   );
 }
 
+function report(panel: Panel, state: ReadState): void {
+  const reads = [...panel.answers.values()];
+  const answers = reads.flatMap((read) => (read instanceof Error ? [] : read.answers));
+  const unreadable =
+    reads.some((read) => read instanceof Error) || panel.asked.some((q) => isLost(panel, q));
+  const views = answers.map((answer) => answer.content.view);
+  panel.onRead?.({ state, answers: answers.length, unreadable, views });
+}
+
 async function readAnswers(question: AskedQuestion): Promise<[string, ContactAnswers | Error]> {
   const { question_id } = question;
   try {
@@ -143,6 +178,12 @@ async function readAnswers(question: AskedQuestion): Promise<[string, ContactAns
   } catch (err) {
     return [question_id, err as Error];
   }
+}
+
+function failed(panel: Panel, err: unknown): void {
+  panel.failure.textContent = contactErrText(err);
+  panel.retry.hidden = false;
+  report(panel, "failed");
 }
 
 /// Reads the questions and their answers again. A read that a newer one has
@@ -159,10 +200,14 @@ async function refresh(panel: Panel): Promise<void> {
     if (mine !== panel.reads) return;
     panel.asked = out.questions;
     panel.answers = new Map(read);
-    panel.failure.textContent = "";
+    if (panel.listed) {
+      panel.failure.textContent = "";
+      panel.retry.hidden = true;
+    }
+    report(panel, "read");
   } catch (err) {
     if (mine !== panel.reads) return;
-    panel.failure.textContent = contactErrText(err);
+    failed(panel, err);
   }
   drawRows(panel);
   drawResults(panel);
@@ -209,7 +254,8 @@ function contactRow(panel: Panel, contact: ContactRow): HTMLElement {
 }
 
 /// The contacts that can get a question, favourites first and then by name.
-async function readContacts(panel: Panel, list: HTMLElement): Promise<void> {
+async function readContacts(panel: Panel): Promise<void> {
+  const { list } = panel;
   const all = await call<ContactRow[]>("contacts.list", {});
   for (const c of all) {
     if (c.display_name) panel.names.set(c.person_did, c.display_name);
@@ -218,8 +264,26 @@ async function readContacts(panel: Panel, list: HTMLElement): Promise<void> {
   const sorted = sortByName(askable, (c) => c.display_name ?? "", formatLocale()).sort(
     (a, b) => Number(b.favourite) - Number(a.favourite),
   );
+  panel.rows = [];
   list.replaceChildren(...sorted.map((c) => contactRow(panel, c)));
   if (sorted.length === 0) list.appendChild(text("p", t("contact-ask-no-contacts")));
+  panel.listed = true;
+}
+
+/// The first read of the panel, and the read that the person asks for after a
+/// failed one.
+async function load(panel: Panel): Promise<void> {
+  panel.retry.hidden = true;
+  panel.failure.textContent = "";
+  if (!panel.listed) panel.list.replaceChildren(text("p", t("contact-ask-reading")));
+  try {
+    await readContacts(panel);
+  } catch (err) {
+    panel.list.replaceChildren();
+    failed(panel, err);
+    return;
+  }
+  await refresh(panel);
 }
 
 function newPanel(subject: string): Panel {
@@ -234,6 +298,11 @@ function newPanel(subject: string): Panel {
   limit.hidden = true;
   let picked = picks.get(subject);
   if (!picked) picks.set(subject, (picked = new Set()));
+  const retry = document.createElement("button");
+  retry.type = "button";
+  retry.className = "button ask-retry";
+  retry.textContent = t("messages-retry-button");
+  retry.hidden = true;
   return {
     subject,
     names: new Map(),
@@ -248,6 +317,9 @@ function newPanel(subject: string): Panel {
     limit,
     results: document.createElement("div"),
     failure: text("p", "", "error-text"),
+    retry,
+    list: document.createElement("div"),
+    listed: false,
     reads: 0,
   };
 }
@@ -260,25 +332,25 @@ function follow(panel: Panel): void {
   });
 }
 
-export function renderAskPanel(host: HTMLElement, subject: string): void {
+export function renderAskPanel(
+  host: HTMLElement,
+  subject: string,
+  onRead?: (shown: ContactsShown) => void,
+): void {
   const panel = newPanel(subject);
-  const list = document.createElement("div");
-  list.appendChild(text("p", t("contact-ask-reading")));
+  panel.onRead = onRead;
   panel.send.onclick = () => void ask(panel);
+  panel.retry.onclick = () => void load(panel);
   panel.root.append(
     text("p", t("contact-ask-warning"), "ask-warning"),
-    list,
+    panel.list,
     panel.limit,
     panel.send,
     panel.failure,
+    panel.retry,
     panel.results,
   );
   host.replaceChildren(panel.root);
   follow(panel);
-  readContacts(panel, list)
-    .then(() => refresh(panel))
-    .catch((err: unknown) => {
-      list.replaceChildren();
-      panel.failure.textContent = contactErrText(err);
-    });
+  void load(panel);
 }

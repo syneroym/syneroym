@@ -5,21 +5,21 @@ use syneroym_app_host::{
     AppHost,
     types::proxy::{CallOptions, CallTarget, ProxyError},
 };
-use syneroym_roym_core::{
-    envelope::Response, exchange::DEFAULT_SOURCE_TIMEOUT_MS, services::Service,
-};
+use syneroym_roym_core::{envelope::Response, services::Service};
 use syneroym_roym_federated_query as federated_query;
 
 #[cfg(test)]
 mod tests;
 
-/// One bounded `invoke` call to another node's service.
+/// One bounded `invoke` call to another node's service, which waits at most
+/// `timeout_ms`.
 pub(in crate::app) async fn call_remote<H: AppHost>(
     host: &H,
     target: &str,
     service: Service,
     frame: &str,
     idempotent: bool,
+    timeout_ms: u32,
 ) -> Result<String, ProxyError> {
     host.call(
         CallTarget::Service(target.to_string()),
@@ -29,7 +29,7 @@ pub(in crate::app) async fn call_remote<H: AppHost>(
         Some(CallOptions {
             protocol: None,
             idempotent,
-            timeout_ms: Some(DEFAULT_SOURCE_TIMEOUT_MS),
+            timeout_ms: Some(timeout_ms),
             routing_key: None,
             idempotency_key: None,
         }),

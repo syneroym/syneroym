@@ -349,6 +349,32 @@ async function markSeen(ids: string[]): Promise<void> {
   window.dispatchEvent(new Event("roym-matches-changed"));
 }
 
+interface Listed {
+  item: Notification;
+  own: OwnIntent | null;
+}
+
+/// Reads the reader's own intent of each notification. Answers the ones to
+/// show, and the unseen ones that are hidden.
+async function sortByOwn(
+  items: Notification[],
+  ownCache: Map<string, Promise<OwnResolution>>,
+): Promise<{ listed: Listed[]; hidden: string[] }> {
+  const listed: Listed[] = [];
+  const hidden: string[] = [];
+  for (const item of items) {
+    let own = ownCache.get(item.own_intent_id);
+    if (own === undefined) {
+      own = resolveOwn(item);
+      ownCache.set(item.own_intent_id, own);
+    }
+    const resolved = await own;
+    if (resolved.kind === "shown") listed.push({ item, own: resolved.own });
+    else if (!item.seen) hidden.push(item.id);
+  }
+  return { listed, hidden };
+}
+
 async function appendPage(
   after: string | undefined,
   into: HTMLElement,
@@ -363,29 +389,17 @@ async function appendPage(
     const params: Record<string, unknown> = {};
     if (cursor) params.after = cursor;
     const answer = await call<ListAnswer>("inbox.list", params);
-    const items = answer.items ?? [];
-    const hidden: string[] = [];
-    let pageShown = 0;
-    for (const item of items) {
-      let own = ownCache.get(item.own_intent_id);
-      if (own === undefined) {
-        own = resolveOwn(item);
-        ownCache.set(item.own_intent_id, own);
-      }
-      const resolved = await own;
-      if (resolved.kind === "hidden") {
-        if (!item.seen) hidden.push(item.id);
-        continue;
-      }
+    const { listed, hidden } = await sortByOwn(answer.items ?? [], ownCache);
+    // Every question to the node comes before the first card. A card can hold
+    // an open view, which is drawn only when its card is on the page.
+    await markSeen(hidden);
+    for (const { item, own } of listed) {
       const matched = parseEnvelope(item.matched);
-      const card = await matchCard(item, resolved.own, matched, labels);
-      into.appendChild(card);
-      pageShown += 1;
+      into.appendChild(await matchCard(item, own, matched, labels));
       state.shown += 1;
     }
-    await markSeen(hidden);
     cursor = answer.next_after;
-    if (pageShown > 0 || !cursor) return cursor;
+    if (listed.length > 0 || !cursor) return cursor;
     repeat = true;
   }
   return cursor;

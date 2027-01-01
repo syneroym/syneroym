@@ -183,7 +183,7 @@ async fn a_revision_that_lowered_the_rating_fails() {
         let mut item = listed(&revised, &deal.author.did);
         item.first = Some(EarlierOpinion {
             record_id: record_id_of(&first),
-            envelope: first.clone(),
+            envelope: Some(first.clone()),
             received_at_secs: clock::now_secs(),
         });
 
@@ -213,7 +213,7 @@ async fn a_first_version_about_another_deal_fails_and_decides_nothing() {
         let mut item = listed(&current, &writer.did);
         item.first = Some(EarlierOpinion {
             record_id: record_id_of(&other),
-            envelope: other,
+            envelope: Some(other),
             received_at_secs: clock::now_secs(),
         });
 
@@ -309,6 +309,7 @@ async fn the_opinions_cursor_is_passed_on_and_a_named_opinion_is_read() {
         cursor: None,
         opinions_cursor: Some("earlier".to_string()),
         record_ids: Some(vec![record_id_of(&first)]),
+        hops: None,
     };
 
     let read = read_evidence(&reader.host, input).await.unwrap();
@@ -331,6 +332,7 @@ async fn more_opinions_than_a_page_holds_are_refused() {
         cursor: None,
         opinions_cursor: None,
         record_ids: None,
+        hops: None,
     };
 
     let refused = read_evidence(&reader.host, input).await.unwrap_err();

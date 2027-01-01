@@ -96,6 +96,7 @@ card-refused-title = असत्यापित { $type } कार्ड (v{ $
 card-refused-notice = इस नोड को इस प्रकार का एक कार्ड मिला, पर वह उसे सत्यापित नहीं कर सका। यह इसलिए दिखाया गया है कि आपको पता चले कि वह भेजा गया था, पर उस पर सहमति नहीं दी जा सकती और उस पर कोई कार्रवाई नहीं की जा सकती।
 card-refused-reason = कारण: { $reason }
 card-from-backup = यह कार्ड बैकअप से आया है, और इसे फिर से जाँचा नहीं जा सकता।
+card-signer-not-sender = यह कार्ड नहीं लिया गया। आपके नोड की जानकारी के अनुसार, इस पर हस्ताक्षर भेजने वाले के नहीं, किसी और व्यक्ति के हैं। जो संपर्क नए पते पर चला गया है, उसका कार्ड भी नहीं लिया जाता: उन्हें फिर से सहेजें, और कार्ड दोबारा भेजने को कहें।
 
 terms-scope-label = काम का ब्योरा:
 terms-total = कुल: { $amount }
@@ -237,6 +238,19 @@ reputation-question-until = { $time } तक खुला
 reputation-answer-title = किसी व्यक्ति के बारे में एक जवाब
 reputation-answer-part-deal = भाग { $part }, कुल { $of }: एक सौदा
 reputation-answer-part-opinion = भाग { $part }, कुल { $of }: एक राय
+
+view-open = इस व्यक्ति के बारे में क्या पता है
+shown-signed-by = { $name } के हस्ताक्षर
+shown-sender-unchecked = आपका Hub यह नहीं जाँच सकता कि इस कार्ड को भेजने वाला यही व्यक्ति है।
+shown-sender-another = सावधान रहें: इस चैट की पूछताछ या कोटेशन पर किसी और के हस्ताक्षर हैं। इस कार्ड पर किसी दूसरे व्यक्ति ने हस्ताक्षर किए हैं।
+show-record-open = मेरा रिकॉर्ड दिखाएँ
+shown-deal-title = दिखाया गया एक सौदा
+shown-deal-you = आपने { $other } के साथ अपना सौदा दिखाया, जो { $date } को बना।
+standing-card-title = किसी व्यक्ति के बारे में संख्याएँ
+standing-card-deals = सौदे: { $count }। अलग-अलग लोग: { $others }।
+standing-card-first = पहला सौदा: { $date }
+standing-card-owes = बाकी वादे: { $totals }
+standing-card-owes-nothing = बाकी वादे: कोई नहीं
 
 place-editor-at-giver = मेरी जगह पर
 place-editor-at-receiver = उनकी जगह पर
@@ -1578,7 +1592,6 @@ want-bid-notice-kind = चाहत बदले में वह प्रक�
 want-bid-notice-earlier = यह बोली चाहत के पुराने संस्करण का जवाब देती है।
 home-notice-none = इस सौदे के बारे में राय प्रकाशित नहीं हो सकती, क्योंकि इसमें किसी एक्सचेंज का नाम नहीं है।
 home-notice-checking = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। जाँच हो रही है कि इसे कौन चलाता है…
-contact-ask-open = इस व्यक्ति के बारे में अपने संपर्कों से पूछें
 home-notice-unchecked = इस सौदे के बारे में राय { $name } पर प्रकाशित होगी। हम जाँच नहीं सके कि इसे कौन चलाता है। जो इसे चलाता है, वह राय को प्रकाशित होने से पहले पढ़ सकता है।
 outcome-open = नतीजा प्रकाशित करें
 outcome-no-exchange = इस सौदे की राय और नतीजे प्रकाशित नहीं हो सकते, क्योंकि इसमें कोई एक्सचेंज नहीं लिखा है।

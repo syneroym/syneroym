@@ -21,8 +21,8 @@ use syneroym_roym_core::{
 use crate::app::{
     AgreementRef, HalfRecordedOutput, ListInput, agreement_ops, as_listed_ops, backup, close_ops,
     contact_ops, counterparties, decline_ops, defaults_ops, drive, enquiry_ops, eventlog_ops,
-    fulfilment_ops, outcome_ops, payment_ops, present_ops, progress_ops, quote_ops, statement_ops,
-    step_ops, sync, thread, want_bids,
+    fulfilment_ops, outcome_ops, payment_ops, present_ops, progress_ops, quote_ops, show_ops,
+    statement_ops, step_ops, sync, thread, want_bids,
 };
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
@@ -99,6 +99,10 @@ syneroym_roym_core::service_methods! {
     "transaction.contact-settings": contact_ops::settings::contact_settings [contact_ops::settings::ContactSettingsInput => contact_ops::settings::ContactSettingsOutput],
     "transaction.counterparties": counterparties::counterparties [counterparties::CounterpartiesInput => counterparties::CounterpartiesOutput],
     "transaction.close-want": want_bids::close::entry [want_bids::close::CloseWantInput => want_bids::close::CloseWantOutput],
+    "transaction.show": show_ops::send::show [show_ops::send::ShowInput => show_ops::send::ShowOutput],
+    "transaction.showable-deals": show_ops::read::showable_deals [show_ops::read::ShowableDealsInput => show_ops::read::ShowableDealsOutput],
+    "transaction.shown-records": show_ops::read::shown_records [show_ops::read::ShownRecordsInput => show_ops::read::ShownRecordsOutput],
+    "transaction.standing-card": show_ops::read::standing_card [NoParams => show_ops::read::StandingNumbers],
     "transaction.sync": sync::sync [sync::SyncInput => sync::SyncOutput],
     "transaction.drive": drive::drive [drive::DriveInput => drive::DriveOutput],
     "transaction.thread": thread::thread [thread::ThreadInput => thread::ThreadOutput],

@@ -10,6 +10,7 @@ pub mod error;
 pub mod not_received;
 pub mod proof;
 pub mod records;
+pub mod show;
 pub mod windows;
 
 #[cfg(test)]

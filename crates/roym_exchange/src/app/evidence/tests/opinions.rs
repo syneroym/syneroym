@@ -32,13 +32,18 @@ fn opinion(deal: &DealFixture, author: DealRole, rating: Option<u8>) -> String {
 }
 
 /// An opinion that also shows the report that the work ended.
-fn with_end(deal: &DealFixture, author: DealRole, rating: Option<u8>) -> String {
+pub(super) fn with_end(deal: &DealFixture, author: DealRole, rating: Option<u8>) -> String {
     let records = vec![deal.snapshot(2, &deal.all(CommitmentState::Fulfilled))];
     deal.opinion(author, OpinionOptions { rating, records, ..OpinionOptions::default() })
 }
 
 /// A new version of `old`.
-fn replacing(deal: &DealFixture, author: DealRole, rating: Option<u8>, old: &str) -> String {
+pub(super) fn replacing(
+    deal: &DealFixture,
+    author: DealRole,
+    rating: Option<u8>,
+    old: &str,
+) -> String {
     let options = OpinionOptions {
         rating,
         text: "on second thought".to_string(),

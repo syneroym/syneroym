@@ -49,6 +49,8 @@ pub const RECORD_TYPES: &[(&str, u32)] = &[
     ("opinion-state-request", 1),
     ("reputation-question", 1),
     ("reputation-answer", 1),
+    ("shown-deal", 1),
+    ("standing-card", 1),
 ];
 
 pub const RECORD_PROFILE: &str = "profile";
@@ -82,6 +84,8 @@ pub const RECORD_FINAL_PROOF: &str = "final-proof";
 pub const RECORD_OPINION_STATE_REQUEST: &str = "opinion-state-request";
 pub const RECORD_REPUTATION_QUESTION: &str = "reputation-question";
 pub const RECORD_REPUTATION_ANSWER: &str = "reputation-answer";
+pub const RECORD_SHOWN_DEAL: &str = "shown-deal";
+pub const RECORD_STANDING_CARD: &str = "standing-card";
 /// Signed by the home exchange's owner when it accepts a write.
 pub const RECORD_EXCHANGE_RECEIPT: &str = "exchange-receipt";
 /// Signed by the quote author's transaction service, not by a person, and

@@ -20,7 +20,6 @@ import {
   recordForwardBlock,
   RECORD_FORWARD_CONTENT_TYPE,
 } from "../chat/record_forward";
-import { askSlot } from "../contacts/ask_slot";
 import { questionCardSlot, questionNotice } from "../contacts/question_slot";
 import { errText, field, refiller, text } from "../dom";
 import { eepLimitNotice } from "../deals/eep_limit";
@@ -29,6 +28,9 @@ import { languageList } from "../i18n/language_list";
 import { languageName, textLangSelect } from "../i18n/text_lang";
 import { onFeed } from "../events";
 import { readDealWatches } from "../reputation/deal_watches";
+import { showSlot } from "../reputation/show_slot";
+import { senderOf, signerLine } from "../reputation/signer_line";
+import { viewSlot } from "../reputation/view_slot";
 import { homeNoticeSlot } from "../reputation/home_notice_slot";
 import { call, refusalCode, RpcError } from "../rpc";
 import { whoami } from "../session/login";
@@ -63,7 +65,7 @@ import { renderAgreementPanel } from "../deals/agreement_panel";
 /// Things the person has started inside a thread. A redraw from the event
 /// feed waits until they are gone, so it never throws away typed text. An
 /// element inside the thread that holds the person's input belongs here.
-export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor, .outcome-form, .contact-begun";
+export const OPEN_WORK = ".quote-form, .decline-dialog, .delete-dialog, .accept-mt-box, .settle-dialog, .close-list, .forward-mode-dialog, .forward-picker, .quote-limit-editor, .outcome-form, .contact-begun, .show-form";
 
 interface ConversationRow {
   id: string;
@@ -442,6 +444,12 @@ async function renderThread(
 
   composeRow.append(composeInput, sendBtn, mode.root, pollComp.button, composeErr, langField);
   pane.append(composeRow, pollComp.form);
+  // Only a direct chat can carry a shown record.
+  if (conv.kind !== "group") {
+    const show = showSlot(conv.id, () => redraw.now());
+    composeRow.appendChild(show.button);
+    pane.appendChild(show.host);
+  }
 
   const readCards = threadCards(conv.id, () => void redraw.later());
 
@@ -745,7 +753,17 @@ function renderCardMessage(
 
   // Render contextual card action buttons
   const foundAt = foundAtOf(cardRow, allCards);
-  renderCardActions(wrap, cardRow, convId, myDid, refresh, newestQuoteMap, peerDid, foundAt);
+  renderCardActions(
+    wrap,
+    cardRow,
+    convId,
+    myDid,
+    refresh,
+    newestQuoteMap,
+    peerDid,
+    foundAt,
+    allCards,
+  );
 
   // Render agreement panel below newest card of agreement
   const agrId = cardAgreementId(cardRow);
@@ -1002,6 +1020,14 @@ function renderEnquiryActions(
   const notIssuedByMe = card.direction === "incoming" || (myDid && card.issuer !== myDid);
   if (!notIssuedByMe) return;
 
+  // Where the enquiry says it was found is the sender's word, so the view does
+  // not read that exchange.
+  if (card.direction === "incoming") {
+    wrap.appendChild(
+      viewSlot({ subject: card.issuer ?? "", place: `card:${card.message_id}` }),
+    );
+  }
+
   const quoteBtn = text("button", t("quote-request-button"), "button quote-request-button") as HTMLButtonElement;
   quoteBtn.onclick = () => openQuoteForm(wrap, card, convId, refresh, undefined, myDid, peerDid);
   wrap.appendChild(quoteBtn);
@@ -1039,7 +1065,11 @@ function renderCounterpartyQuoteActions(
       foundAt,
       otherDid: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
     }),
-    askSlot((card.data?.quote_author_did as string | undefined) ?? card.issuer ?? ""),
+    viewSlot({
+      subject: (card.data?.quote_author_did as string | undefined) ?? card.issuer ?? "",
+      place: `card:${card.message_id}`,
+      foundAt,
+    }),
   );
   const actionsDiv = document.createElement("div");
   actionsDiv.className = "quote-actions";
@@ -1164,6 +1194,7 @@ export function renderCardActions(
   newestQuoteMap?: Map<string, string>,
   peerDid?: string,
   foundAt?: string,
+  chat: CardRow[] = [],
 ) {
   if (card.card_type === "enquiry" && card.verified) {
     renderEnquiryActions(wrap, card, convId, myDid, refresh, peerDid);
@@ -1173,6 +1204,15 @@ export function renderCardActions(
   }
   if (card.card_type === "reputation-question" && card.verified) {
     wrap.appendChild(questionCardSlot(card));
+  }
+  const shown = card.card_type === "shown-deal" || card.card_type === "standing-card";
+  if (shown && card.verified && card.direction === "incoming") {
+    const subject = card.issuer ?? "";
+    const sender = senderOf(card.issuer, chat);
+    wrap.append(
+      signerLine(subject, sender),
+      viewSlot({ subject, place: `card:${card.message_id}`, sender }),
+    );
   }
 }
 

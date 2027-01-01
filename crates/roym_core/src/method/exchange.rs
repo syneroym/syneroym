@@ -348,16 +348,22 @@ impl SearchInput {
     /// Refuses a `visited` list that is too long, or that holds something that
     /// is not a node address.
     pub fn check_visited(&self) -> Result<(), Response> {
-        if self.visited.len() <= MAX_VISITED
-            && self.visited.iter().all(|address| person::is_did_key_address(address))
-        {
-            return Ok(());
-        }
-        Err(Response::invalid_params(format!(
-            "visited must hold at most {MAX_VISITED} did:key addresses"
-        ))
-        .with_data(json!({ "code": "visited" })))
+        check_visited(&self.visited)
     }
+}
+
+/// Refuses a list of passed exchanges that is too long, or that holds something
+/// that is not a node address.
+pub fn check_visited(visited: &[String]) -> Result<(), Response> {
+    if visited.len() <= MAX_VISITED
+        && visited.iter().all(|address| person::is_did_key_address(address))
+    {
+        return Ok(());
+    }
+    Err(Response::invalid_params(format!(
+        "visited must hold at most {MAX_VISITED} did:key addresses"
+    ))
+    .with_data(json!({ "code": "visited" })))
 }
 
 /// One browse call from the buyer's node to one exchange, with each result

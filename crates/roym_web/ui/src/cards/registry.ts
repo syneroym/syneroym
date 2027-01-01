@@ -12,4 +12,6 @@ export const CARD_TYPES: [string, number][] = [
   ["eep", 1],
   ["reputation-question", 1],
   ["reputation-answer", 1],
+  ["shown-deal", 1],
+  ["standing-card", 1],
 ];

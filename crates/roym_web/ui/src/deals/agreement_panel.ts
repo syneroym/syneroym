@@ -4,6 +4,7 @@ import { readerLanguages } from "../i18n/text_lang";
 import { bestVersion } from "../records/record_text";
 import { formatMinor } from "../money";
 import { outcomeSlot } from "../reputation/outcome_slot";
+import { viewSlot } from "../reputation/view_slot";
 import { call } from "../rpc";
 import {
   COMMITMENT_REASON_WORDS,
@@ -442,6 +443,14 @@ function outcomePart(view: AgreementView, myDid: string, currency: string): HTML
   return [outcomeSlot({ agreement: view.quote_record_id, myDid, homeExchange, commitments })];
 }
 
+/// What is known about the other person, in a deal that both parties signed.
+/// The part above already reads the deal's exchange.
+function partyView(view: AgreementView, myDid: string): HTMLElement[] {
+  if (view.pair?.state !== "complete" || !myDid) return [];
+  const other = view.quote_author_did === myDid ? view.counterparty_did : view.quote_author_did;
+  return [viewSlot({ subject: other ?? "", place: `deal:${view.quote_record_id}` })];
+}
+
 export function populateAgreementPanelView(
   container: HTMLElement,
   view: AgreementView,
@@ -485,7 +494,7 @@ export function populateAgreementPanelView(
       container.appendChild(closingActions);
     }
   }
-  container.append(...outcomePart(view, myDid, currency));
+  container.append(...outcomePart(view, myDid, currency), ...partyView(view, myDid));
 }
 
 export function renderAgreementPanelView(

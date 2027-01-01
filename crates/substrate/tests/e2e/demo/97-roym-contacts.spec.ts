@@ -54,6 +54,15 @@ async function quoteLesson(page: Page, address: string, request: string, scope: 
   });
 }
 
+/** Send one thing from the Show my record form of the open chat. */
+async function showRecord(page: Page, choice: 'deal' | 'standing-card') {
+  await page.locator('.show-record-button').click();
+  const form = page.locator('.show-form');
+  await form.locator(`.show-choice-${choice} input`).first().check({ timeout: DELIVERY_WAIT_MS });
+  await form.locator('.show-send').click();
+  await expect(form).toHaveCount(0, { timeout: 30_000 });
+}
+
 test('Roym contact story: a third person, on a third node', async () => {
   test.setTimeout(300_000);
   await bootThirdNode();
@@ -148,14 +157,36 @@ test('Roym contact story: Alice asks Bob what Bob knows about Carol', async ({ b
       await quoteLesson(carolPage, alice.addr, aliceRequest, aliceScope, carol.did);
     });
 
-    const quote = threadMessage(page, aliceScope);
-    await step(page, "Alice's screen: before she accepts, she asks Bob about Carol", async () => {
+    await step(carolPage, "Carol's screen: show Alice her deal with Bob, and her numbers", async () => {
+      await carolPage.bringToFront();
+      await openMessages(carolPage);
+      // Reading the chat with Bob brings his half of the receipt, which makes the deal.
+      await openConversation(carolPage, bob.addr);
+      await expect
+        .poll(
+          async () => (await rpcCall(carolPage, 'transaction.showable-deals', {})).result?.deals?.length,
+          { timeout: DELIVERY_WAIT_MS },
+        )
+        .toBe(1);
+      await openConversation(carolPage, alice.addr);
+      await showRecord(carolPage, 'deal');
+      await showRecord(carolPage, 'standing-card');
+      await expect(carolPage.locator('.thread-messages .card-standing')).toBeVisible();
+    });
+
+    const card = page.locator('.thread-messages .message', { has: page.locator('.card-standing') });
+    await step(page, "Alice's screen: before she accepts, she looks Carol up and asks Bob", async () => {
       await page.bringToFront();
-      await expect(quote).toBeVisible({ timeout: DELIVERY_WAIT_MS });
-      await quote.locator('.ask-open').click();
-      await quote.locator('.ask-contact', { hasText: 'Bob' }).locator('input').check();
-      await quote.locator('.ask-send').click();
-      await expect(quote.locator('.ask-contact', { hasText: 'Bob' })).toContainText(
+      await openMessages(page);
+      await openConversation(page, carol.addr);
+      await expect(card).toBeVisible({ timeout: DELIVERY_WAIT_MS });
+      await card.locator('.view-open').click();
+      await expect(card.locator('.view-column-shown .view-shown-deal')).toHaveCount(1, {
+        timeout: DELIVERY_WAIT_MS,
+      });
+      await card.locator('.ask-contact', { hasText: 'Bob' }).locator('input').check();
+      await card.locator('.ask-send').click();
+      await expect(card.locator('.ask-contact', { hasText: 'Bob' })).toContainText(
         hubMessage('en', 'contact-ask-waiting'),
         { timeout: DELIVERY_WAIT_MS },
       );
@@ -175,9 +206,9 @@ test('Roym contact story: Alice asks Bob what Bob knows about Carol', async ({ b
       await expect(entry).toHaveCount(0, { timeout: DELIVERY_WAIT_MS });
     });
 
-    await step(page, "Alice's screen: what Bob showed is under Carol's quote", async () => {
+    await step(page, "Alice's screen: what Bob showed stands beside what Carol showed", async () => {
       await page.bringToFront();
-      const answers = quote.locator('.contact-answer-group', { hasText: 'Bob' });
+      const answers = card.locator('.contact-answer-group', { hasText: 'Bob' });
       await expect(answers.locator('.contact-answer-card')).toHaveCount(2, {
         timeout: DELIVERY_WAIT_MS,
       });

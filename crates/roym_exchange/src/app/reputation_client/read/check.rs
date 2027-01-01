@@ -45,6 +45,8 @@ pub(super) fn checked(
     // Evidence first: what does not fit is checked by asking for its id.
     let records = page.records.iter().map(|item| reader.read(item)).collect();
     let opinions = page.opinions.iter().map(|item| reader.opinion(item)).collect();
+    // The friends' parts come after the own page, in the budgets that it left.
+    let parts = page.parts.iter().map(|part| reader.part(part, &input.subject_did)).collect();
     ReadEvidenceOutput {
         records,
         totals: page.totals,
@@ -52,6 +54,7 @@ pub(super) fn checked(
         opinions,
         opinion_totals: page.opinion_totals,
         next_opinions_cursor: page.next_opinions_cursor,
+        parts,
     }
 }
 
@@ -268,6 +271,7 @@ impl<'a> Reader<'a> {
 
 mod opinions;
 pub(in crate::app::reputation_client) use opinions::only_if;
+mod parts;
 
 /// How many entries the list at `pointer` of the payload holds. A record that
 /// cannot be read has none, and fails at its own signature.

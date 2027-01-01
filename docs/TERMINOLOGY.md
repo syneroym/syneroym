@@ -197,7 +197,8 @@ neighbourhood.
   page carries only an untrusted issuer, or `no-credential` when it carries
   none. Neither of the last two is ever positive.
 - **Exchange:** the SynOrg role that holds published offerings and wants and answers searches. Its server half is the index; its client half is a person's own list of exchanges, trusted authorities and `published_to` rows. Its owner may name friend exchanges. It runs as the `exchange` service on the node. It sends want withdrawals from `published_to` on its drive and reads its own membership authority through sibling calls, and an authority on another node through calls to that node. A SynOrg can run an authority, an exchange, or both. One owner runs each.
-- **Friend exchange:** another exchange that an exchange owner named (at most 4). A search can be passed on to it, one hop, and a published want is passed on to it, so it can send matches back. A friendship gives no membership and no right to publish.
+- **Friend exchange:** another exchange that an exchange owner named (at most 4). A search and a read of evidence can be passed on to it, one hop, and a published want is passed on to it, so it can send matches back. A friendship gives no membership and no right to publish.
+- **Friend part:** what one friend exchange holds about a person, inside the answer of the exchange that passed the read on. It names the friend, has the friend's own totals, and the reader checks its records against that friend.
 - **Membership authority:** the SynOrg role that signs credentials, revocations and membership-wide moderation decisions for its members. It runs as the `membership` service on the node and depends on no other service. A SynOrg can run an authority, an exchange, or both. One owner runs each.
 - **Membership status:** the signed evidence a membership authority holds about one member (credentials, revocations and moderation decisions), and the verdict a node computes from it for one intent or for the member alone. The verdict is `valid`, `expired`, `out-of-scope`, `revoked`, `suspended`, `refused`, `unknown` or `none`; it is not reputation. The `membership.status` method answers it, and a search hit carries its label against the reader's trusted authorities.
 - **Status cache:** the exchange's copy of each member's membership status from each authority in its publishing policy, stored with the time it was read (`status_cache`, keyed `<issuer_did>|<member_did>`). The exchange refreshes it on its drive through each authority's `membership.changes` feed and with a full read; it never calls an authority during a search. A publish may read one missing row with a plain call.
@@ -276,6 +277,11 @@ neighbourhood.
   then **revealed** to the two parties, then **published** for anyone.
 - **Final proof:** a signed record by which a party shows its home exchange that
   the work of a deal ended. It starts the last 14 days to write an opinion.
+- **Writing window:** the time in which a party of a deal may send its opinion to
+  the home exchange.
+- **Resolution window:** the time, 7 days or more, after both opinions are shown
+  to the two parties and before the exchange publishes them. The writer can
+  still change or take back an opinion in this time.
 - **Deal watch:** what a node keeps about one of its deals to ask the home
   exchange where the two opinions stand.
 - **Response:** the signed answer of the person an evidence record or an opinion
@@ -295,6 +301,14 @@ neighbourhood.
 - **Subject hash:** the SHA-256 of 16 random bytes and the DID of the person a
   contact question is about. It hides the name from normal programs, and not
   from a contact who tests it against known DIDs.
+- **Shown deal:** a signed card by which a person shows one formed deal of their
+  own to the other person of a direct chat. It has both receipt halves, and no
+  amount and no quote.
+- **Standing card:** a signed card with numbers that a person states about their
+  own deals. Nobody else signed them.
+- **Three sources:** what a person shows themself, what the reader's contacts
+  show, and what exchanges list. The Roym Hub puts them side by side and does not
+  add them up.
 - **`published_to`:** the client-half record of each exchange an intent was
   published to: one row per exchange with the published record id, publish
   time, whether it was withdrawn, and any pending or stopped withdrawal

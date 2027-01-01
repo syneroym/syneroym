@@ -22,7 +22,7 @@ use syneroym_roym_core::{
     },
     clock,
     envelope::Response,
-    exchange::{FRIEND_PART_BYTES, OWN_PAGE_FORWARD_BYTES},
+    exchange::{DEFAULT_SOURCE_TIMEOUT_MS, FRIEND_PART_BYTES, OWN_PAGE_FORWARD_BYTES},
     intent::{self, MAX_SHOP_ADDRESS_LEN},
     membership::{IntentRef, MembershipPair},
     method::{
@@ -498,7 +498,16 @@ pub(crate) async fn browse_source<H: AppHost>(
     let source = input.source.as_str();
     let frame =
         json!({ "method": "exchange.search", "params": { "query": input.query } }).to_string();
-    let raw = match remote_call::call_remote(host, source, services::EXCHANGE, &frame, true).await {
+    let raw = match remote_call::call_remote(
+        host,
+        source,
+        services::EXCHANGE,
+        &frame,
+        true,
+        DEFAULT_SOURCE_TIMEOUT_MS,
+    )
+    .await
+    {
         Ok(raw) => raw,
         Err(e) => {
             let reason = remote_call::unreachable_reason(&e);

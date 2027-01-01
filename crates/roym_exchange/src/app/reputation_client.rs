@@ -47,16 +47,23 @@ fn too_large() -> Response {
         .with_data(json!({ "code": "evidence-answer-too-large" }))
 }
 
-/// One question to another node's exchange, with a limit on its answer.
+/// One question to another node's exchange, with a limit on its answer and on
+/// the time it may take.
+///
+/// It is tried once. A question that timed out and is asked again would hold
+/// the person's call past the time that the host gives a guest, and they would
+/// see an error of this node and not that the exchange is unreachable.
 async fn ask<H: AppHost, O: DeserializeOwned>(
     host: &H,
     exchange: &str,
     method: &str,
     params: Value,
     cap: usize,
+    timeout_ms: u32,
 ) -> Result<O, Response> {
     let frame = json!({ "method": method, "params": params }).to_string();
-    let raw = remote_call::call_remote(host, exchange, services::EXCHANGE, &frame, true)
+    let service = services::EXCHANGE;
+    let raw = remote_call::call_remote(host, exchange, service, &frame, false, timeout_ms)
         .await
         .map_err(|e| unreachable(&e))?;
     if raw.len() > cap {

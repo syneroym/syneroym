@@ -139,6 +139,35 @@ export async function ensureOwnSynOrg(
 }
 
 /**
+ * Name one friend exchange in the SynOrg settings and save them. A friend that
+ * is there already stays as it is.
+ */
+export async function addFriend(page: Page, address: string, label: string) {
+  await page.getByRole('button', { name: hubMessage('en', 'tab-synorg'), exact: true }).click();
+  const friends = page.locator('.exchange-friends');
+  await expect(friends).toBeVisible({ timeout: 15_000 });
+  const row = friends.locator(`.friend-row[data-address="${address}"]`);
+  if ((await row.count()) > 0) return;
+  await friends.getByPlaceholder(hubMessage('en', 'synorg-friends-add-address')).fill(address);
+  await friends.getByPlaceholder(hubMessage('en', 'synorg-friends-add-label')).fill(label);
+  await friends.locator('.add-friend').click();
+  await expect(row).toHaveCount(1);
+  await page.locator('.save-exchange-settings').click();
+  await expect(page.locator('.exchange-save-status')).toHaveText(hubMessage('en', 'common-saved'), {
+    timeout: 15_000,
+  });
+}
+
+/** Leave `exchangeDid` as the only exchange this person searches. */
+export async function searchOnly(page: Page, exchangeDid: string) {
+  const listed = await rpcCall(page, 'exchange.sources', {});
+  for (const source of (listed.result?.sources ?? []) as Array<{ did: string }>) {
+    await rpcCall(page, 'exchange.remove-source', { did: source.did });
+  }
+  await rpcCall(page, 'exchange.add-source', { did: exchangeDid, label: 'My exchange' });
+}
+
+/**
  * Publish a listing to the exchange under a SynOrg, and return its id. The listing's
  * conversation address is `conversationAddress`; it defaults to the exchange DID, which is
  * enough when no test opens a chat from the listing.

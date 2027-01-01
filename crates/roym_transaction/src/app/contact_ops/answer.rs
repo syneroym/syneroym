@@ -1,19 +1,15 @@
 //! Sending one card of an answer: one deal, or one opinion.
 
 use serde::{Deserialize, Serialize, de::IgnoredAny};
-use syneroym_app_host::{
-    AppHost, AppSigning,
-    types::signing::{Principal, RecordDraft},
-};
+use syneroym_app_host::{AppHost, types::signing::Principal};
 use syneroym_roym_core::{
-    card, clock,
+    clock,
     envelope::Response,
     method::{
         Reply, call_sibling,
         exchange::{opinions::ReadOpinionStateInput, reputation::CheckState},
     },
-    presentation::{PRESENTATION_VERSION, Presentation},
-    record::{MAX_PAYLOAD_BYTES, RECORD_REPUTATION_ANSWER},
+    record::RECORD_REPUTATION_ANSWER,
     reputation::{
         contact::{ANSWER_VERSION, AnswerKind, MAX_ANSWER_PARTS, ReputationAnswerPayload},
         windows::OpinionState,
@@ -28,13 +24,14 @@ use super::{
 use crate::app::{
     AgreementRow, OUTCOMES, OutgoingCard, SendCardError, get_row,
     outcome_ops::{
-        WriteOpinionInput, collect,
+        WriteOpinionInput,
         state::{self, OutcomeKind, OutcomeRow},
         write_opinion,
     },
     put_row,
     refusal::refusal,
     resolve_principal_and_owner, send_card_and_file,
+    show_ops::{CardDraft, shown_deal, sign_card},
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,7 +83,7 @@ pub(crate) async fn answer_at<H: AppHost>(
     }
     let slot = take_slot(&row, &input, now)?;
     let (principal, owner) = resolve_principal_and_owner(host, now).await?;
-    let envelope = sign_card(host, principal, &owner, &row, &input, slot, now).await?;
+    let envelope = sign_answer(host, principal, &owner, &row, &input, slot, now).await?;
     note_and_send(host, row, input, slot, &envelope, now).await
 }
 
@@ -123,7 +120,7 @@ fn take_slot(row: &ReceivedRow, input: &AnswerContactInput, now: u64) -> Result<
 }
 
 /// Builds and signs the card. A failure here notes nothing.
-async fn sign_card<H: AppHost>(
+async fn sign_answer<H: AppHost>(
     host: &H,
     principal: Principal,
     owner: &str,
@@ -133,26 +130,12 @@ async fn sign_card<H: AppHost>(
     now: u64,
 ) -> Result<String, Response> {
     let payload = payload_of(host, owner, row, input, slot, now).await?;
-    let payload =
-        serde_json::to_string(&payload).map_err(|e| Response::internal_error(e.to_string()))?;
-    if payload.len() > MAX_PAYLOAD_BYTES {
-        return Err(refusal("answer-too-large"));
-    }
-    let draft = RecordDraft {
+    let draft = CardDraft {
+        card_type: RECORD_REPUTATION_ANSWER,
         version: ANSWER_VERSION,
-        record_type: RECORD_REPUTATION_ANSWER.to_string(),
-        subject: row.asker_did.clone(),
-        payload,
-        expires_at_secs: None,
-        supersedes: None,
+        subject: &row.asker_did,
     };
-    let envelope = AppSigning::sign_record(host, draft, principal)
-        .await
-        .map_err(|e| Response::internal_error(e.to_string()))?;
-    if card::card_body(RECORD_REPUTATION_ANSWER, ANSWER_VERSION, &envelope, &[]).is_err() {
-        return Err(refusal("answer-too-large"));
-    }
-    Ok(envelope)
+    sign_card(host, principal, draft, &payload).await
 }
 
 async fn payload_of<H: AppHost>(
@@ -180,24 +163,6 @@ async fn payload_of<H: AppHost>(
         of: slot.of,
         presentation,
         opinion,
-    })
-}
-
-/// Both receipt halves and the newest progress record, with no quote and no
-/// disclosure.
-async fn shown_deal<H: AppHost>(
-    host: &H,
-    owner: &str,
-    agreement: &str,
-    now: u64,
-) -> Result<Presentation, Response> {
-    let deal = collect::load_deal(host, agreement, owner, now).await?;
-    let mut records = deal.halves.to_vec();
-    records.extend(collect::snapshot(host, &deal).await?.map(|record| record.envelope));
-    Ok(Presentation {
-        presentation_version: PRESENTATION_VERSION,
-        records,
-        disclosures: Vec::new(),
     })
 }
 

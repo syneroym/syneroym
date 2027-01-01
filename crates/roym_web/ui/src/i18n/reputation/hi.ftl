@@ -29,9 +29,20 @@ record-heading =
     }
 record-kind-eep-issue = नया वादा (EEP)
 record-no-report = लिखने वाले ने कोई प्रगति रिपोर्ट नहीं भेजी
+record-formed =
+    { $how ->
+        [quote] यह सौदा एक भाव (कोटेशन) से बना।
+        [as-listed-confirmed] यह सौदा सूचीबद्ध प्रस्ताव से बना, और बेचने वाले ने इसकी पुष्टि की।
+        [as-listed-instant] यह सौदा सूचीबद्ध प्रस्ताव से तुरंत बना। यह कमज़ोर संकेत है।
+       *[unknown] यह रिकॉर्ड नहीं बताता कि सौदा कैसे बना।
+    }
+record-final-soon = सौदा बनने के 10 मिनट के अंदर हर हिस्सा पूरा हो गया।
+record-demand-open = एक माँग पर हस्ताक्षर हुए। इस रिकॉर्ड में कोई जवाब नहीं है। डिलीवरी का कोई सबूत नहीं।
+record-demand-answer-unchecked = एक माँग पर हस्ताक्षर हुए। इस रिकॉर्ड के साथ एक जवाब है, पर उसकी यहाँ पुष्टि नहीं हुई।
 record-list-changed = न मिली चीज़ों की सूची { $date } को बदली
 record-withdrawn = वापस लिया गया: { $label }, { $date }
 record-answer-earlier = इस रिकॉर्ड के पुराने संस्करण के लिए लिखा गया
+record-answer-unread = एक जवाब है। उसे { $name } पर पढ़ें।
 record-no-answer = इस रिकॉर्ड में कोई जवाब नहीं है
 record-answer-heading = जवाब
 record-removed =
@@ -312,3 +323,50 @@ contact-standing-off = आपकी सुरक्षा सेटिंग क
 contact-standing-expired = इस सवाल का जवाब देने का समय खत्म हो गया है।
 contact-standing-not-a-contact = भेजने वाला आपके संपर्कों में नहीं था। कुछ नहीं भेजा जाता।
 contact-standing-too-many = इस संपर्क ने बहुत सारे सवाल पूछे। कुछ नहीं भेजा जाता।
+view-about = { $name } के बारे में क्या पता है
+view-shown-heading = वे क्या दिखाते हैं
+view-shown-stated = भाग लेने वाले का अपना कथन
+view-shown-on = { $date } को दिखाया गया
+view-total-note = वादों का कुल जोड़ जारी करने वाले का कथन है और जाँचा नहीं गया है।
+view-shown-chosen = भाग लेने वाले ने चुने
+view-shown-deal-made = सौदा { $date } को बना
+view-shown-commitment =
+    { $n }. { $kind }, देने वाला: { $who ->
+        [subject] यह व्यक्ति
+       *[other] दूसरा व्यक्ति
+    }
+view-shown-others = इन सौदों में अलग-अलग लोग: { $count }
+view-shown-nothing = उनका दिखाया हुआ यहाँ अब कुछ नहीं है।
+view-contacts-heading = आपके संपर्क
+view-published-heading = एक्सचेंजों पर प्रकाशित
+view-published-at = { $name } पर प्रकाशित
+view-lookup-note = यहाँ पढ़ा गया हर एक्सचेंज देख सकता है कि आपने इस व्यक्ति के बारे में खोजा। उनके मित्र एक्सचेंज देख सकते हैं कि किसी ने इस व्यक्ति के बारे में खोजा।
+view-no-exchange = पढ़ने के लिए आपके पास कोई एक्सचेंज नहीं है।
+view-publishers = यहाँ जाँचे हुए रिकॉर्ड या राय वाले अलग-अलग लोग: { $count }
+view-closed-group = एक्सचेंज की सूची कहती है कि { $counted } में से { $inside } राय देने वाले ज़्यादातर आपस में ही लेन-देन करते हैं।
+view-closed-group-failed = यह जाँचा नहीं जा सका कि राय देने वाले ज़्यादातर आपस में ही लेन-देन करते हैं या नहीं।
+view-warn-nobody = यहाँ पढ़े गए रिकॉर्ड के पीछे कोई ऐसा नहीं है जिस पर आप भरोसा करते हैं। सावधान रहें।
+view-warn-incomplete = यहाँ पढ़ी गई चीज़ों की पूरी जाँच नहीं हो सकी।
+view-warn-many-in-day = यहाँ के 5 से ज़्यादा सौदे एक ही दिन में एक ही व्यक्ति के साथ बने।
+view-opinions-heading = राय
+view-already-shown = यह ऊपर पहले से दिखाया गया है।
+view-friend-heading = इसके मित्र { $name } के ज़रिए
+view-friend-asked-by = पूछने वाले: { $names }।
+view-friend-no-group-check = इन रिकॉर्ड की बंद समूह के लिए जाँच नहीं हुई।
+view-friend-no-answer = इसने जवाब नहीं दिया: { $reason }।
+view-friend-not-all = इस मित्र के पास जो कुछ है, वह सब यहाँ नहीं पढ़ा गया।
+view-friend-read-there = वहाँ पढ़ें
+contact-answer-opinions-heading = राय
+show-heading = मेरा रिकॉर्ड दिखाएँ
+show-warning = वे देखेंगे कि आपने यह सौदा किसके साथ, किस दिन और किस श्रेणी में किया, और हर हिस्सा कैसे खत्म हुआ। उनका हब इसे 90 दिन तक दिखाता है, और वे इसकी प्रति रख सकते हैं। संदेश हटाने से यह वापस नहीं आता।
+show-standing-choice = मेरे सभी सौदों की संख्याएँ
+show-deal-choice = { $other } के साथ सौदा, { $date } को बना
+show-more = पुराने सौदे
+show-send = भेजें
+show-not-sent = यह नहीं भेजा गया। फिर कोशिश करें।
+show-refused-not-a-direct-chat = यह आप सिर्फ़ एक व्यक्ति के साथ वाली चैट में दिखा सकते हैं।
+show-refused-deal-not-formed = इस सौदे पर अभी दोनों पक्षों ने हस्ताक्षर नहीं किए हैं।
+show-refused-answer-too-large = यह सौदा एक कार्ड में दिखाने के लिए बहुत बड़ा है।
+show-refused-outstanding-unknown = आपका नोड बकाया वादे नहीं गिन सका। बाद में फिर कोशिश करें।
+show-refused-too-many-currencies = आपके वादे इतनी मुद्राओं में हैं कि एक कार्ड में नहीं आ सकते।
+show-refused-nothing-to-show = आपका ऐसा कोई सौदा नहीं है जिस पर दोनों पक्षों ने हस्ताक्षर किए हों।

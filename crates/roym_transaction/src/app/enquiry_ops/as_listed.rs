@@ -196,7 +196,7 @@ fn refusal(code: &'static str, message: &str) -> Response {
 /// The other party of a direct conversation, from the conversation service.
 const CONVERSATION_PAGE: u64 = 500;
 
-async fn conversation_peer<H: AppHost>(
+pub(in crate::app) async fn conversation_peer<H: AppHost>(
     host: &H,
     conversation: &str,
 ) -> Result<Option<String>, Response> {

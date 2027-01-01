@@ -101,7 +101,7 @@ async fn earlier<H: AppHost>(
     Ok(text.filter(|text| !text.envelope.is_empty()).map(|text| EarlierOpinion {
         record_id: record_id.to_string(),
         received_at_secs: text.about.received_at_secs,
-        envelope: text.envelope,
+        envelope: Some(text.envelope),
     }))
 }
 

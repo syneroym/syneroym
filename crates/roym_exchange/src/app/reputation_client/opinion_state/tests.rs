@@ -198,7 +198,7 @@ async fn a_current_version_with_a_lower_rating_than_the_first_fails() {
     let theirs = output.theirs.as_mut().unwrap();
     theirs.first = Some(EarlierOpinion {
         record_id: first.record_id,
-        envelope: first.envelope.unwrap(),
+        envelope: first.envelope,
         received_at_secs: clock::now_secs(),
     });
     asker.answers(&output);

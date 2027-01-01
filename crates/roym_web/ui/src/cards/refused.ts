@@ -1,5 +1,13 @@
 import { t } from "../i18n/i18n";
 
+/// The reasons that have words of their own in place of the code.
+function ownWords(reason?: string): string | undefined {
+  // A card of a contact question cannot be checked again after an import.
+  if (reason === "contact-card-from-backup") return t("card-from-backup");
+  if (reason === "signer-not-sender") return t("card-signer-not-sender");
+  return undefined;
+}
+
 /// A card whose signature or envelope could not be verified by this node.
 /// Shown so the person knows a card was received, but never rendered as
 /// a valid card or treated as an offer.
@@ -12,14 +20,13 @@ export function renderRefusedCard(type: string, version: number, reason?: string
   title.textContent = t("card-refused-title", { type, version: String(version) });
   card.appendChild(title);
 
-  // A card of a contact question cannot be checked again after an import.
-  const fromBackup = reason === "contact-card-from-backup";
+  const words = ownWords(reason);
   const desc = document.createElement("p");
   desc.className = "refused-notice";
-  desc.textContent = fromBackup ? t("card-from-backup") : t("card-refused-notice");
+  desc.textContent = words ?? t("card-refused-notice");
   card.appendChild(desc);
 
-  if (reason && !fromBackup) {
+  if (reason && !words) {
     const reasonEl = document.createElement("p");
     reasonEl.className = "refused-reason";
     reasonEl.textContent = t("card-refused-reason", { reason });

@@ -12,6 +12,7 @@ import { call } from "../rpc";
 import { askOwner } from "../screens/ask";
 import { renderAsListedTap } from "../screens/as_listed_tap";
 import { shownLine } from "../screens/tap_terms";
+import { viewSlot } from "../reputation/view_slot";
 import {
   attributeLabel,
   attributeByCode,
@@ -292,6 +293,12 @@ export async function renderOfferingPage(
       askVariant = label;
     }));
   }
+
+  host.appendChild(viewSlot({
+      subject: state.ownerDid,
+      place: `offering:${state.intentId}`,
+      foundAt: state.foundAt,
+    }));
 
   const actions = document.createElement("div");
   actions.className = "shop-offering-actions";

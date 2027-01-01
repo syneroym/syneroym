@@ -225,6 +225,63 @@ export function formedOn(view: PresentationView): number | undefined {
   return times.length > 0 ? Math.max(...times) : undefined;
 }
 
+/// The states from which a commitment does not move on.
+const FINAL_STATES = new Set([
+  "fulfilled",
+  "acknowledged",
+  "issued",
+  "closed",
+  "reinstated",
+  "ended-unconfirmed",
+  "failed",
+  "cancelled",
+]);
+
+/// A deal that ended this soon after it was made is a weak sign of real work.
+const FINAL_SOON_SECS = 10 * 60;
+
+/// Whether the writer's own report says that every part had ended soon after
+/// the deal was made. A report can be signed long after the parts ended, so a
+/// deal with no such line may still have ended soon.
+function finalSoon(view: PresentationView): boolean {
+  const formed = formedOn(view);
+  const snapshot = view.snapshot;
+  if (view.writer !== "checked" || formed === undefined || !snapshot) return false;
+  const ended = view.commitments.every((c) => c.state !== undefined && FINAL_STATES.has(c.state));
+  return ended && snapshot.issued_at_secs - formed < FINAL_SOON_SECS;
+}
+
+/// What every card of a deal says about the deal as a whole. `later` is a
+/// second view of the same deal, such as the one of an answer.
+export function dealLines(view: PresentationView, later?: PresentationView): Line[] {
+  const how = view.deal.formed_as ?? later?.deal.formed_as ?? "unknown";
+  const lines: Line[] = [{ kind: "formed", text: t("record-formed", { how }) }];
+  if (finalSoon(view) || (later !== undefined && finalSoon(later))) {
+    lines.push({ kind: "final-soon", text: t("record-final-soon") });
+  }
+  return lines;
+}
+
+/// A demand whose time had passed when the exchange got the record, with no
+/// decline to be seen. It says nothing about what the issuer did.
+function demandLines(item: ReadEvidenceItem, record: ReadRecord): Line[] {
+  const response = item.response;
+  const confirmed = response?.state === "checked" && response.removed_at_secs === undefined;
+  const declines = [
+    ...(record.eep.declines ?? []),
+    ...((confirmed ? response.content?.eep.declines : undefined) ?? []),
+  ];
+  const open = (record.eep.demands ?? []).some(
+    (demand) =>
+      demand.payload.answer_by_secs < item.received_at_secs &&
+      !declines.some((decline) => decline.payload.answers === demand.record_id),
+  );
+  if (!open) return [];
+  const words =
+    response && !confirmed ? t("record-demand-answer-unchecked") : t("record-demand-open");
+  return [{ kind: "demand", text: words }];
+}
+
 /// The lines of a commitment that the publisher says it did not receive: both
 /// sides stand beside each other, and nothing is decided.
 function disputedLines(
@@ -323,13 +380,20 @@ function attachedLine(
   return part.state === "failed" ? failedLine(what, part.code) : undefined;
 }
 
-function answerLines(item: ReadEvidenceItem): Line[] {
+function answerLines(item: ReadEvidenceItem, source: string): Line[] {
   const response = item.response;
   if (!response) return [{ kind: "no-answer", text: t("record-no-answer") }];
   const bad = attachedLine("answer", response);
   if (bad) return [bad];
-  if (response.for_record_id === item.record_id) return [];
-  return [{ kind: "earlier-version", text: t("record-answer-earlier") }];
+  const out: Line[] = [];
+  // A friend's part can name an answer and leave its text out.
+  if (response.state === "not-checked") {
+    out.push({ kind: "answer-unread", text: t("record-answer-unread", { name: source }) });
+  }
+  if (response.for_record_id !== item.record_id) {
+    out.push({ kind: "earlier-version", text: t("record-answer-earlier") });
+  }
+  return out;
 }
 
 function withdrawalLines(item: ReadEvidenceItem): Line[] {
@@ -348,6 +412,7 @@ function withdrawalLines(item: ReadEvidenceItem): Line[] {
 function aboutLines(item: ReadEvidenceItem, record: ReadRecord, source: string, now?: number) {
   const lines: Line[] = [{ kind: "membership", text: labelWords(item.membership, source, now) }];
   const answer = item.response?.state === "checked" ? item.response.content?.view : undefined;
+  lines.push(...dealLines(record.view, answer), ...demandLines(item, record));
   if (record.view.writer === "no-snapshot" && !newerAnswerView(record, answer)) {
     lines.push({ kind: "no-report", text: t("record-no-report") });
   }
@@ -386,6 +451,6 @@ export function recordWords(item: ReadEvidenceItem, source: string, now?: number
   return {
     about: aboutLines(item, record, source, now),
     commitments: commitmentWords(item, record),
-    answer: answerLines(item),
+    answer: answerLines(item, source),
   };
 }

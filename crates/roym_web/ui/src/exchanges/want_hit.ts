@@ -6,6 +6,7 @@ import { formatDateTime } from "../i18n/format";
 import { t } from "../i18n/i18n";
 import { openQuoteForm } from "../quote_form/form";
 import { drawWantText } from "../wants/want_text";
+import { viewSlot } from "../reputation/view_slot";
 import { runEnvelope, type MergedHit } from "./search";
 
 function areaWords(area: Record<string, unknown> | undefined): string {
@@ -106,6 +107,8 @@ export function appendWantBid(
   loadEnvelope: () => Promise<string | null>,
 ): void {
   const source = hit.sources[0]?.source ?? "";
+  const place = `want:${hit.intent_id}`;
+  card.appendChild(viewSlot({ subject: hit.issuer, place, foundAt: source || undefined }));
   const bidHost = document.createElement("div");
   bidHost.className = "want-hit-bid-form";
   const bidBtn = text("button", t("want-hit-bid"), "button want-hit-bid") as HTMLButtonElement;

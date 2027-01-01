@@ -4,7 +4,7 @@ use serde_json::json;
 use syneroym_app_host::{AppDataLayer, AppHost};
 use syneroym_roym_core::{
     envelope::Response,
-    exchange::MAX_TRUSTED_AUTHORITIES,
+    exchange::{DEFAULT_SOURCE_TIMEOUT_MS, MAX_TRUSTED_AUTHORITIES},
     intent::MAX_SHOP_ADDRESS_LEN,
     method::{
         NoParams, Reply,
@@ -40,10 +40,16 @@ async fn probe_authority<H: AppHost>(
     address: &str,
 ) -> Result<TrustedAuthority, Response> {
     let frame = json!({ "method": "membership.info", "params": {} }).to_string();
-    let raw =
-        remote_call::call_remote(host, address, services::MEMBERSHIP, &frame, true).await.map_err(
-            |e| Response::invalid_params(format!("the authority could not be reached: {e:?}")),
-        )?;
+    let raw = remote_call::call_remote(
+        host,
+        address,
+        services::MEMBERSHIP,
+        &frame,
+        true,
+        DEFAULT_SOURCE_TIMEOUT_MS,
+    )
+    .await
+    .map_err(|e| Response::invalid_params(format!("the authority could not be reached: {e:?}")))?;
     let info = remote_reply::<Option<MembershipInfoOutput>>(&raw)?;
     let Some(info) = info else {
         return Err(Response::invalid_params("this address runs no membership authority"));

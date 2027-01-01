@@ -3,6 +3,7 @@
 //! at the exchange that its deal names, and gets a signed receipt.
 
 pub mod backup;
+mod forward;
 pub mod limits;
 mod opinion_item;
 mod opinion_page;

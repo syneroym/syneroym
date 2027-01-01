@@ -50,6 +50,8 @@ export interface RecordCheck {
   issued_at_secs: number;
 }
 
+export type FormedAs = "quote" | "as-listed-instant" | "as-listed-confirmed";
+
 export interface SnapshotView {
   seq: number;
   issued_at_secs: number;
@@ -60,6 +62,8 @@ export interface PresentationView {
     agreement: string;
     quote_author_did: string;
     counterparty_did: string;
+    /// From the writer's progress report, so absent with no report.
+    formed_as?: FormedAs;
   };
   records: RecordCheck[];
   commitments: CommitmentOutcome[];
@@ -80,8 +84,23 @@ export interface EepVersion {
   cause: Cause;
 }
 
+/// The holder's demand to an issuer to keep a promise.
+export interface CheckedDemand {
+  record_id: string;
+  payload: { answer_by_secs: number };
+}
+
+export interface CheckedDecline {
+  payload: {
+    /// The `record_id` of the demand.
+    answers: string;
+  };
+}
+
 export interface CheckedEeps {
   versions: EepVersion[];
+  demands?: CheckedDemand[];
+  declines?: CheckedDecline[];
 }
 
 export interface ReadRecord {
@@ -172,6 +191,22 @@ export interface ReadEvidenceOutput {
   opinions?: ReadOpinionItem[];
   opinion_totals?: OpinionTotals;
   next_opinions_cursor?: string;
+  /// What the friends of the exchange gave, when they were asked.
+  parts?: ReadEvidencePart[];
+}
+
+/// What one friend of an exchange gave, checked against that friend. The
+/// totals are its own count, and are absent when it did not answer.
+export interface ReadEvidencePart {
+  source: string;
+  /// How the question to the friend ended.
+  outcome: string;
+  records?: ReadEvidenceItem[];
+  totals?: EvidenceTotals;
+  opinions?: ReadOpinionItem[];
+  opinion_totals?: OpinionTotals;
+  /// Something was left out to keep the part small.
+  truncated?: boolean;
 }
 
 export type OpinionState = "unknown" | "sealed" | "revealed" | "published";

@@ -77,7 +77,7 @@ pub(super) async fn file_question_card<H: AppHost>(
 
 /// Stores a verified question or answer card. A card that the caller marked
 /// as a repeat stays one.
-pub(super) async fn store_card<H: AppHost>(
+pub(in crate::app) async fn store_card<H: AppHost>(
     host: &H,
     mut row: CardRow,
 ) -> Result<FileCardResult, String> {

@@ -146,7 +146,7 @@ pub fn check_answer_content(
     match check_answer_parts(payload)? {
         AnswerKind::Deal => {
             let presentation = payload.presentation.as_ref().ok_or(CheckError::BadCount)?;
-            check_shown_deal(presentation, contact, subject, now)
+            check_contacts_deal(presentation, contact, subject, now)
         }
         AnswerKind::Opinion => {
             let envelope = payload.opinion.as_deref().ok_or(CheckError::BadCount)?;
@@ -155,7 +155,7 @@ pub fn check_answer_content(
     }
 }
 
-fn check_shown_deal(
+fn check_contacts_deal(
     presentation: &Presentation,
     contact: &str,
     subject: &str,
@@ -165,9 +165,7 @@ fn check_shown_deal(
     if !are_the_parties(&view, contact, subject) {
         return Err(CheckError::NotAParty);
     }
-    if !(view.settlement.is_empty() && view.failures.is_empty() && view.steps.is_empty()) {
-        return Err(CheckError::RecordNotAllowed);
-    }
+    super::check_nothing_beyond_proof(&view)?;
     Ok(AnswerContent::Deal { view: Box::new(view) })
 }
 

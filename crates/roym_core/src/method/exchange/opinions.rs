@@ -58,7 +58,10 @@ pub struct OpinionItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EarlierOpinion {
     pub record_id: String,
-    pub envelope: String,
+    /// Absent in a friend part that had no room for it. The entry stays, so the
+    /// opinion keeps its label "revised during resolution".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope: Option<String>,
     pub received_at_secs: u64,
 }
 

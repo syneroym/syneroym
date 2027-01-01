@@ -12,7 +12,7 @@ use syneroym_roym_core::{
 use super::{
     WIRE_SLOT_STORE,
     evidence::{receipts, retention},
-    forward_search,
+    forwarding,
     friends::wants,
     status_cache::DRIVE_WORK_MS,
     synorg,
@@ -64,7 +64,7 @@ async fn prune_wire_slot_counters<H: AppHost>(
     if let Err(e) = notify_queue::prune_old(host, clock::now_secs()).await {
         warnings.push(format!("notify_queue_prune: {e}"));
     }
-    if let Err(e) = forward_search::delete_old_permits(host, clock::now_secs()).await {
+    if let Err(e) = forwarding::delete_old_permits(host, clock::now_secs()).await {
         warnings.push(format!("forward_permits_prune: {e}"));
     }
     if let Err(e) = wants::prune_closed(host, clock::now_secs()).await {

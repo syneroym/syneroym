@@ -10,6 +10,7 @@ living-docs-touched:
   - docs/planning/deferred-backlog.md
   - docs/demo/demo.md
   - AGENTS.md
+  - docs/reputation-design-note.md
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
@@ -170,7 +171,7 @@ These are overview criteria. Each module change document refines them into tests
 | VX-9 | The quote author is the single writer of the agreement. A second, conflicting change gets a named conflict, never a merge. | Through AG-11, AG-12. |
 | VX-10 | A booking reserves its slot under the slot owner's single-writer fence, through the scheduling extension's reserve hook, also when the slot owner is not the quote author. If the reserve fails, the agreement is not formed. | Through AG-14, AG-15. |
 | VX-11 | A party can show a quote or an agreement with chosen fields hidden (for example the price), and the signatures still verify. Neither record carries the hidden terms in plain form. | Through AG-17, AG-18, AG-34. |
-| VX-12 | Reputation shows which party failed which commitment, not only that a deal failed. | Through AG-7, AG-8. |
+| VX-12 | Reputation shows which party failed which commitment, not only that a deal failed. | Through AG-7, AG-8. A signed failure is shown for published evidence only (through RP-32). A deal that a person or a contact shows carries the writer's progress report, which names nobody. |
 | VX-55 | Each party can settle, in one action, every commitment of an agreement that it gives (a claim) or receives (a confirmation). Closing is optional. A commitment that nobody confirms ends `ended-unconfirmed` at the end of its track, and the agreement still counts as a recorded deal. Evidence shows that commitment as unconfirmed, not as failed. | Through AG-46. Service: `crates/roym_transaction/src/app/tests/close.rs`; Parity: `crates/roym_web/tests/dual_build_parity/statement.rs` (scenarios 271-273); Substrate: `crates/substrate/tests/roym_statement_e2e.rs`. What evidence shows: through RP-13. |
 | **EEPs between two parties** | | |
 | VX-13 | A participant with no published offering cannot issue an EEP. | Service, on the issuer's node: `crates/roym_obligation/src/app/issue/tests.rs` (`can_issue_refuses_no_offering_then_another_currency_then_allows`); the signing refusal: `crates/roym_transaction/src/app/tests/eep/filing.rs` (`quote_set_refuses_with_the_issue_code_and_signs_nothing`). |
@@ -201,13 +202,13 @@ These are overview criteria. Each module change document refines them into tests
 | VX-34 | A search carries a hop count that the client chooses and each exchange caps (default 1, at most 1 in M08F: `MAX_HOPS` is 1, so a later change raises one constant). An exchange that receives a count of 0 answers from its own index only, and no exchange forwards to one that the request has passed. | Through EM-34. Unit: `crates/roym_core/src/method/tests/exchange.rs` (`max_hops_is_zero_or_one_and_is_one_when_absent`, `a_search_takes_at_most_eight_visited_addresses`), `crates/roym_exchange/src/app/forward_search/tests/asking.rs` (`some_searches_ask_no_friend_and_still_name_them`). |
 | VX-35 | A friend that does not answer in time is left out, and the answer names it. | Through EM-35. Unit: `crates/roym_exchange/src/app/forward_search/tests/asking.rs` (`a_slow_a_refusing_and_an_absent_friend_are_named_beside_the_others`); Parity: `crates/roym_web/tests/dual_build_parity/exchange_forward.rs` (`a_burst_of_searches_waits_for_a_slow_friend_in_at_most_two_batches`); Substrate: `crates/substrate/tests/roym_friend_exchanges_e2e.rs` (`a_search_reaches_a_friend_and_still_answers_when_it_is_off`). |
 | VX-36 | The client can also search a friend exchange directly. | Through EM-36. Hub: `crates/roym_web/ui/src/exchanges/friend_parts.test.ts`, `search.test.ts`; `roymctl`: `apps/roymctl/src/commands/roym/tests/friends.rs`. |
-| VX-51 | A read of evidence and opinions about a party is forwarded one hop to friend exchanges, and each answer keeps its source exchange and original signatures. | |
+| VX-51 | A read of evidence and opinions about a party is forwarded one hop to friend exchanges, and each answer keeps its source exchange and original signatures. |Through RP-34. Parity: `crates/roym_web/tests/dual_build_parity/exchange_forward.rs`, `read_evidence_friends.rs`; Substrate: `crates/substrate/tests/roym_friend_exchanges_e2e.rs`. |
 | **Reputation, evidence and opinions** | | |
 | VX-37 | A counterparty can publish evidence or an opinion about a participant to an exchange only with an agreement that names both of them. | Evidence part: through RP-4, RP-5, RP-40 and RP-42. Opinion part: through RP-43 and RP-40. |
-| VX-38 | Published evidence shows the outcome of each commitment. It shows amounts and payment details only with the subject's grant. | Evidence part: through RP-1, RP-6 and RP-13. The first version has no grant, so no deal evidence shows an amount; an EEP record shows its face value (ADR-0032). A contact's answer to a question shows a deal to a third person, with no amount and no quote (through RP-36). A screen for `deal.present` is not built yet (RP-2). |
+| VX-38 | Published evidence shows the outcome of each commitment. It shows amounts and payment details only with the subject's grant. | Evidence part: through RP-1, RP-6 and RP-13. The first version has no grant, so no deal evidence shows an amount; an EEP record shows its face value (ADR-0032). A contact's answer to a question shows a deal to a third person, with no amount and no quote (through RP-36). A person also shows a deal of their own in a direct chat, with no amount and no quote (through RP-2). `deal.present` has no screen; it is a tool for developers. |
 | VX-39 | Every published evidence record and opinion shows whether its publisher holds a credential from an authority the reader trusts. | Evidence part: through RP-7. Opinion part: through RP-7. |
 | VX-40 | The subject can attach a signed response. A withdrawal by the publisher stays visible as a withdrawal. | Evidence part: through RP-5, RP-8 and RP-9; E2E demo: `crates/substrate/tests/e2e/demo/96-roym-evidence.spec.ts`. Opinion part: through RP-9 and RP-37. |
-| VX-41 | The reader sees evidence from the three sources side by side, with each source labelled, and opinions apart from evidence. They are never merged into one number. | Not met yet: there are no three sources side by side. |
+| VX-41 | The reader sees evidence from the three sources side by side, with each source labelled, and opinions apart from evidence. They are never merged into one number. | Through RP-27 to RP-29. Hub: `crates/roym_web/ui/src/reputation/view_panel.test.ts`. A read through a friend exchange is VX-51. |
 | VX-42 | Both parties to an agreement can sign an opinion of the other. A held opinion is shown to a third party only when its author agrees. The subject cannot block it. | Through RP-15, RP-21 and RP-22. Showing a held opinion with its author's consent: through RP-21 and RP-24. |
 | VX-43 | An opinion sent to the home exchange stays hidden from everyone until the other party has also written one, or the writing window ends. Then each party sees the other's opinion, and the public does not. | Through RP-18 and RP-20. |
 | VX-44 | During the resolution window an author can withdraw or revise its opinion, and a revision cannot lower the rating. When the window ends, the exchange publishes the current versions, and a revised one carries its label. | Through RP-19 and RP-20. |
@@ -616,7 +617,7 @@ Three steps, in order:
 - **Credential labels.** Evidence from publishers with no credential from an authority the reader trusts is labelled as such (principle 8). A farm must get its identities admitted by a real authority to look equal.
 - **Contacts.** Source 2 is the strongest defence: a farm has no real links into the reader's network.
 - **Distinct counterparties** and inverse frequency in the reader's own view.
-- The UI shows when a party is supported only by sources 1 and 3 with no trusted credential.
+- The UI shows when a party is supported only by sources 1 and 3 with no trusted credential. A record or opinion that the reader published about that party also stops this warning, because the reader knows that deal.
 
 Agree as listed and closing in one action make a fake deal cheaper: a script can agree and close in three calls. The defences above are on the reader's side, and they do not depend on how many steps a deal took. One more rule protects an owner from strangers who agree and never close: an unconfirmed commitment with no claim by its giver is not, on its own, negative evidence about that giver. A complaint about such a deal belongs in an opinion. Each agreement's progress record also states how it formed: from a quote, as listed with no action by the owner, or as listed after the owner confirmed. A reader may give the second kind less weight. This is a weak signal, because a script can also confirm.
 
@@ -743,7 +744,7 @@ Milestone 8 is split into sub-milestones, in dependency order. Each has a folder
 - [x] **M08D, intents and shop.** Offerings and wants as one intent record in `catalog`, with in-return terms. The accept-at-once or confirm-first mode stays on the offering record, as M08C put it there; D1 records that nothing moved. [Roym intents](../roym-intents/change.md), [Roym shop](../roym-shop/change.md).
 - [x] **M08E, EEPs between two parties.** First: revocations gain `effective_from` and a reason, with the countersign rule after a key compromise, and the mailbox signs its `stored` receipt. Then the `obligation` service, deployed `public`, with its wire-reachable methods and mailbox paths: issue, redemption with the claim rule, decline, set-off, split signed by the issuer, expiry, holder acknowledgements, the restore rule, the per-issuer limit, the stated outstanding total. Work items: a wallet screen in the Hub and card types for EEP records.
 - [x] **M08F, discovery and matching.** Wants and bids (Want-Bid) next to offerings and enquiries (List-Search), with one negotiation flow. [Roym intent matching](../roym-intent-matching/change.md). Split the directory into `membership` and `exchange`. Friend exchanges with one-hop forwarding and the v1 merge rule.
-- [ ] **M08G, reputation, evidence and opinions.** An ADR for the disclosure rule first. Evidence records, responses and withdrawals on the exchange, with credential labels. Opinions from both parties: sealed writing, reveal to each other, resolution window, then publish. Feedback that points at an extension step. Contact queries over Conversation, one level. The three-source view.
+- [x] **M08G, reputation, evidence and opinions.** An ADR for the disclosure rule first. Evidence records, responses and withdrawals on the exchange, with credential labels. Opinions from both parties: sealed writing, reveal to each other, resolution window, then publish. Feedback that points at an extension step. Contact queries over Conversation, one level. The three-source view.
 - [ ] **M08H, EEP transfer.** Endorsement, reissue, refusals, idempotency, bundles, two-party swaps, listing EEPs for trade. After M08G, so that a receiver can find an issuer's published evidence first.
 - [ ] **Later: analytics and insight extensions.** Exchange aggregates with the minimum group size. Suggestions on the participant's node. Insight extensions (see [Roym extensions](../roym-extensions/change.md)).
 
@@ -823,6 +824,25 @@ change doc refines each row below through its `AG-*` rows.
 - **M08G:** VX-37 to VX-44, VX-51, the opinions part of VX-52, and VX-53.
 - **M08H:** VX-25 to VX-29.
 - **Later (analytics):** VX-47 and VX-48.
+
+**Written when M08G closed out (2027-01-01).** Every criterion that M08G owns
+is met through the `RP-*` rows named in its Test cell: VX-37 to VX-44, VX-51,
+the opinions part of VX-52, VX-53, and what a reader sees for VX-12 and VX-55.
+This change stays `draft`: VX-25 to VX-29 (M08H), VX-47 and VX-48 (later) are
+left. The differences from this overview are listed in the
+[reputation change](../roym-reputation/change.md), "Deviations". The ones that
+narrow what this document says:
+
+- **VX-12:** a signed failure is shown for published evidence only. A deal that
+  a person or a contact shows carries the writer's progress report, which names
+  nobody.
+- **VX-38:** there is no grant, so deal evidence never shows amounts or payment
+  details.
+- **VX-52:** no exchange relays an opinion. Each party sends its own opinion to
+  the home exchange directly, so the case "through a friend exchange" does not
+  exist.
+- **Inverse-frequency weighting of counterparties** ("Reputation, evidence and
+  opinions" and "Known limit: fake identities") is not built.
 
 ## Close-out
 

@@ -57,9 +57,9 @@ use crate::app::{
     search_ops, shop_browse, shop_call, synorg, trust,
 };
 
-/// The wire method whose passed-on calls have their own limit: a search that
-/// a friend exchange sends on is counted by the minute, not by the hour.
-pub const COUNTED_APART: &str = "exchange.search";
+/// The wire methods whose passed-on calls have their own limit: a read that a
+/// friend exchange sends on is counted by the minute, not by the hour.
+pub const COUNTED_APART: &[&str] = &["exchange.search", "exchange.evidence"];
 
 /// The wire-reachable exchange methods. `exchange.search` and
 /// `exchange.info` admit a stranger with no identity at all -- reading

@@ -6,7 +6,7 @@ import { OPEN_WORK } from "../screens/messages";
 import { AUTHOR, BUYER, dealView } from "../testing/evidence";
 import { FakeFeedSource } from "../testing/fake-event-source";
 import { type Handler, stubRpc } from "../testing/stub-rpc";
-import type * as slots from "./ask_slot";
+import type * as panels from "./ask_panel";
 import type { AskedQuestion, ContactAnswer, ContactRow } from "./types";
 
 await loadReputationTexts();
@@ -68,13 +68,13 @@ function node(contacts: ContactRow[], extra: Record<string, Handler> = {}) {
   return { held, calls };
 }
 
-/// The module keeps what is open while the page is open, so each test starts
+/// The module keeps what was ticked while the page is open, so each test starts
 /// with a fresh copy.
-let askSlot: typeof slots.askSlot;
+let renderAskPanel: typeof panels.renderAskPanel;
 
 beforeEach(async () => {
   vi.resetModules();
-  ({ askSlot } = await import("./ask_slot"));
+  ({ renderAskPanel } = await import("./ask_panel"));
   // The fresh copy of the modules has its own copy of the texts.
   await (await import("../i18n/i18n")).loadReputationTexts();
 });
@@ -84,10 +84,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function drawn(subject = SUBJECT): HTMLElement {
+  const host = document.body.appendChild(document.createElement("div"));
+  renderAskPanel(host, subject);
+  return host;
+}
+
 async function open(subject = SUBJECT): Promise<HTMLElement> {
-  const slot = askSlot(subject);
-  document.body.appendChild(slot);
-  slot.querySelector<HTMLButtonElement>(".ask-open")?.click();
+  const slot = drawn(subject);
   await vi.waitFor(() => expect(slot.querySelector(".ask-contact")).not.toBeNull());
   return slot;
 }
@@ -151,14 +155,13 @@ describe("the list of contacts to ask", () => {
     await vi.waitFor(() => expect(document.querySelector(OPEN_WORK)).toBeNull());
   });
 
-  it("stays open with its ticks after the screen is drawn again", async () => {
+  it("keeps its ticks after the screen is drawn again", async () => {
     node([contact(BOB, "Bob")]);
     const slot = await open();
     boxes(slot)[0].click();
     slot.remove();
 
-    const again = askSlot(SUBJECT);
-    document.body.appendChild(again);
+    const again = drawn();
 
     await vi.waitFor(() => expect(boxes(again)).toHaveLength(1));
     await vi.waitFor(() => expect(boxes(again)[0].checked).toBe(true));
@@ -265,4 +268,37 @@ describe("a new card", () => {
     await vi.waitFor(() => expect(slot.textContent).toContain("Good work"), { timeout: 3000 });
     events._resetForTest();
   });
+});
+
+describe("a read of the panel that failed", () => {
+  const failure = () => new RpcError(-32602, "source-unreachable", "Other");
+
+  function drawn(extra: Record<string, Handler>) {
+    node([contact(BOB, "Bob")], extra);
+    const host = document.body.appendChild(document.createElement("div"));
+    renderAskPanel(host, SUBJECT);
+    return host;
+  }
+
+  const retryOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>(".ask-retry")!;
+
+  it.each(["contacts.list", "transaction.asked-contacts"])(
+    "reads again on request after %s failed",
+    async (method) => {
+      let failing = true;
+      const answer = { "contacts.list": [contact(BOB, "Bob")], "transaction.asked-contacts": { questions: [] } };
+      const host = drawn({
+        [method]: () => (failing ? failure() : answer[method as keyof typeof answer]),
+      });
+      await vi.waitFor(() => expect(retryOf(host).hidden).toBe(false));
+
+      failing = false;
+      retryOf(host).click();
+
+      await vi.waitFor(() => expect(host.querySelector(".ask-contact-name")).not.toBeNull());
+      await vi.waitFor(() => expect(retryOf(host).hidden).toBe(true));
+      expect(host.querySelector(".error-text")!.textContent).toBe("");
+      expect(host.querySelectorAll(".ask-contact")).toHaveLength(1);
+    },
+  );
 });
