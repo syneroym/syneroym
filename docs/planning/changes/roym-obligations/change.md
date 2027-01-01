@@ -1,5 +1,5 @@
 ---
-status: done
+status: in-progress
 living-docs-touched:
   - docs/system-architecture.md
   - docs/system-requirements-spec.md
@@ -16,7 +16,7 @@ demo:
 ---
 # Roym obligations
 
-*Reader: developers who plan and build M08E (EEPs between two parties), and the project owner, who makes the product decisions listed under [Open questions](#open-questions).*
+*Reader: developers who plan and build M08E (EEPs between two parties, built) and M08H (EEP transfer, not built yet), and the project owner, who makes the product decisions listed under [Open questions](#open-questions).*
 
 This is the **obligations module** change document of the [Roym Value Exchange](../roym-value-exchange/change.md) (the overview). The overview gives the rules. This document gives the exact formats for earnest effort promises (EEPs) between two parties: the records, their fields and limits, the states, the write order, the methods and the checks. It follows the overview's rules. Where it refines or differs from the overview, the difference is listed in [Deviations](#deviations).
 
@@ -28,7 +28,7 @@ Related documents:
 - [Service mailbox](../service-mailbox/change.md): store-and-forward delivery to an offline service, the `stored` and `delivered` receipts, and the time-to-live of a message.
 - [TERMINOLOGY.md](../../../TERMINOLOGY.md): mailbox, mailbox key, master DID, instance DID, on-behalf proof.
 
-Transfer of an EEP to a third person comes later, in M08H. This document designs the EEP record so that transfer fits later without a change of format. See [Left for M08H](#left-for-m08h).
+**Two parts.** M08E built EEPs between two parties. Transfer of an EEP to another person is M08H. Its design is in [Transfer to another person (M08H)](#transfer-to-another-person-m08h), added in H0 (2027-01-01). None of it is built yet. Where M08H changes a rule of M08E, the rule has a note "(Changed by M08H)".
 
 ## Terms
 
@@ -53,6 +53,19 @@ Terms from the overview (participant, resource, commitment, declared value, unit
 - **Known restore:** a restore from a backup that the node itself recorded, with the backup's time.
 - **Fork:** two different versions of one EEP with the same id and the same version number, both signed by the issuer.
 
+Terms for M08H:
+
+- **Transfer:** passing an EEP from the **old holder** to a **new holder**. The issuer confirms it with a new version.
+- **Endorsement:** the old holder's signed record "this version is now held by this person".
+- **Reissue request:** the new holder's signed request to the issuer to sign the next version in its name.
+- **Refusal:** the issuer's signed answer that it does not reissue, with one reason.
+- **Double spend:** one holder signed two records that each give away the same version.
+- **Transfer lock:** a row on the old holder's own node. It stops that node from using one version twice.
+- **Partial transfer:** passing a part of the face value. The rest stays with the old holder as a new EEP.
+- **Bundle:** one agreement that gives two or more EEPs, of one issuer or of many.
+- **Swap:** one agreement in which each party gives the other an EEP of a third person.
+- **Basis (of evidence):** what ties an evidence record to its subject: a deal, or a held version.
+
 ## Problem
 
 Today Roym has no EEPs. A participant with skills or goods but little money cannot pay with a promise of future goods or work. The overview designs EEPs at the level of rules. Before M08E can be built, it needs exact formats.
@@ -75,6 +88,15 @@ Three facts in today's code also make the overview's plan harder than it reads:
 - As an issuer, see the total face value of its outstanding EEPs.
 - Keep proof of what happened: signed EEP versions, the holder's acknowledgements, declines, and, when the issuer has a mailbox, the mailbox's signed receipt when the issuer did not answer.
 
+After M08H, a participant can also:
+
+- Give an EEP it holds to another person, as payment or as a gift, whole or in part. The issuer's node confirms it, also when the issuer comes online later.
+- See what is known about the issuer before it accepts such an EEP.
+- Give several EEPs in one deal, or swap EEPs.
+- Get signed proof when somebody gave the same EEP to two people.
+- Ask an issuer to make an EEP transferable.
+- Offer an EEP it holds, or look for EEPs of a person it trusts.
+
 ## Scope and non-goals
 
 - In scope:
@@ -88,13 +110,14 @@ Three facts in today's code also make the overview's plan harder than it reads:
   - The new `obligation` service: its data, its methods, which of them are wire-reachable, and how the `transaction` service calls it.
   - The EEP part of the event log and the statement's EEP section.
   - The `eep` card, and the wallet screen.
+  - **For M08H:** endorsement, reissue, refusal and double-spend proof; partial transfer; bundles; two-party swaps; making an EEP transferable; settling a fork; EEPs listed for trade; and evidence by a holder that has no deal with the issuer. See [Transfer to another person (M08H)](#transfer-to-another-person-m08h). (Changed by M08H: this was out of scope for M08E.)
 - Not in scope:
-  - **Transfer to a third person and everything around it:** endorsement, reissue request, refusal, double-spend proof, bundles, two-party swaps, EEPs listed for trade, and partial transfer to another holder. These are M08H's slice H0. See [Left for M08H](#left-for-m08h).
+  - Passing an EEP on before the issuer confirmed the last transfer (open question 24), swaps of more than two parties, and bundles where all reissues succeed or none does.
   - **Features that present EEPs as investments:** an expected return or yield, a price history or chart for an EEP, ranking issuers by how much an EEP may gain. They are a product choice of the overview, not a legal gate.
   - A legal gate. There is none (owner decision, 2026-10-26).
   - Reputation views of EEP evidence (M08G). This document fixes the evidence records. M08G decides how a reader shows them.
   - A standing card that shows the outstanding total to strangers (M08G). This document gives the total to the issuer's own Hub.
-  - Settling a fork. A fork is detected and proved here. A fork needs a stale reissue to another holder, which only transfer makes possible, so settling one is M08H's.
+  - Settling a fork. A fork is detected and proved here. A fork needs a stale reissue to another holder, which only transfer makes possible, so settling one is M08H's: see [Settling a fork](#settling-a-fork).
   - Key revocation checks for records of other Roym services. Only `obligation` reads revocations in M08E (see [Open questions](#open-questions)).
   - Recovery after the compromise of a person's master key. This document handles the compromise of a delegated signing key only.
   - Data migration. The product is not released. Formats change in place.
@@ -102,6 +125,8 @@ Three facts in today's code also make the overview's plan harder than it reads:
 ## Acceptance criteria
 
 Each row refines an overview criterion (`VX-*`) or an agreements criterion (`AG-*`), or adds a rule this document needs. "Test" names the kind of test that proves it. File names are filled in when the tests are written.
+
+In the rows for M08H (OB-72 to OB-114), **A** is the old holder, **B** is the new holder, **C** is another person who got the same EEP, and **I** is the issuer. "v" is the version that A holds.
 
 Kinds of test, as in the agreements document:
 
@@ -201,6 +226,52 @@ Kinds of test, as in the agreements document:
 | OB-69 | When the last call to an issuer that read a record got `receiver_mailbox` = `none`, the holder's Hub shows the no-mailbox warning on that issuer's EEPs and on the demand screen. A later call with `unknown` leaves the shown state as it was; with only `unknown` values, no warning shows. The state is the row `mailbox_of:<issuer>`, so the warning stays when the holder has made no call to the issuer for longer than the router keeps its status rows. (Changed in review round 6, P47, and round 7, P48; slice names in E0.) | Service with a fake deposit status read, one case per value, one for `none` then `unknown`, and one where the status rows are gone and the warning stays; Hub. E2b: `crates/router/src/proxy/tests/tracked.rs` (`the_resolved_record_decides_the_receiver_mailbox_value`, `a_failed_lookup_and_a_same_node_receiver_read_unknown`) and `crates/router/src/net_iroh/tests.rs` (`a_peer_without_a_mailbox_and_no_substrate_record_learns_no_mailbox`). Files: `crates/roym_obligation/src/app/drive/tests.rs` (`a_delivered_status_copies_its_proofs_and_the_no_mailbox_fact`, `an_unknown_mailbox_writes_nothing_and_keeps_the_older_fact`, `a_missing_status_after_a_non_final_state_re_enqueues_the_same_call`); the Hub warning: `crates/roym_web/ui/src/screens/wallet.test.ts` (`renderWallet`). E4b: `crates/router/src/proxy/tests/tracked.rs` (the probe records the mailbox it resolved), `crates/roym_web/ui/src/screens/wallet.test.ts` (the demand warning), `crates/substrate/tests/roym_eep_demand_mailbox_e2e.rs`. |
 | OB-70 | After the issuer redeploys without its mailbox, a deposit proof made while its record named the mailbox still verifies, and the next call to the issuer goes direct. A demand that was waiting in the dropped mailbox gets an `expired` receipt, is retried directly until `answer_by_secs`, and when it gets through reads "received by the issuer's node, no proof". When it does not, it reads "stored, never collected". (Changed in review round 6, P46.) | Unit for the proof and for the order of levels; three-node: deposit, drop the mailbox, bring both nodes online, check the level; and once with the issuer kept offline. E4b: `crates/roym_obligation/src/app/evidence/tests.rs`, `crates/roym_obligation/src/app/demand/tests/send.rs` (the levels), `crates/substrate/tests/roym_eep_demand_mailbox_e2e.rs`. |
 | OB-71 | An EEP's version 1 carries `transferable` from its `eep-issue` commitment. The Hub's quote form sets it to `true` unless the issuer clears it. A split part copies its parent's value, and every other version keeps it: in M08E a version with another value than its prior is refused. The quote card and the wallet show "not transferable" when it is `false`. (New, open question 23.) | Unit (`quote.set` and `verify_quote` with and without the field; the version rule); service test of issue and split; Hub. Files: `crates/roym_core/src/eep/tests.rs` (`a_chain_step_holds_the_link_and_the_unchanged_facts`); `crates/roym_obligation/src/app/issue/tests.rs` (`the_issue_carries_the_derived_id_and_the_cause`); the commitment part is `crates/roym_core/src/deal/tests/eep.rs`; the Hub parts are `crates/roym_web/ui/src/cards/templates/templates.test.ts` (`a quote with an eep-issue commitment`) and `crates/roym_web/ui/src/screens/quote_terms.test.ts` (`buildDealTerms with an EEP line`). |
+| **Added in H0 for M08H: transfer (H1)** | | |
+| OB-72 | A passes an EEP to B in an agreement, with all three nodes online. I's node reissues it. B holds version v+1. The commitment reads `reissued` on A's and B's nodes. Nobody acts after the agreement forms. (VX-25) | Three-node. |
+| OB-73 | The same with I offline: the request waits in I's mailbox, and B holds v+1 after I comes back. When I has no mailbox, the request waits in B's outbox. (VX-25) | Three-node with a mailbox; three-node without one. |
+| OB-74 | I's node accepts a reissue request only when: I signed the version; the version's holder signed the endorsement; the endorsement's `to_did` signed the request; all name one version; and both keys are good at the signing time. Any other request gets an error only: no record, no row, the junk counter grows. If an anchor cannot be read, the answer is `retry-later` and nothing is stored. (VX-25) | Unit: one case per rule. Service: no row after each refused call. |
+| OB-75 | A reissued version keeps the EEP id, issuer, currency, face value, expiry, `transferable` and `home_exchange`. Its holder is B, and its cause names the endorsement. A chain step with another change is refused. `transferred` with the same holder is refused. (VX-25) | Unit: `eep.rs` table. |
+| OB-76 | B's node accepts v+1 only when it names an endorsement that B's node sent in a request. It does not need earlier versions. B acknowledges v+1. A stores v+1 and does not acknowledge it. (VX-25) | Service on B's node and on A's node. |
+| OB-77 | After the reissue, A's node does not treat the EEP as held: not in the live list, limit, demand, split, return, or statement position. When B passes it back, A holds v+2. | Service, one case for each reader; unit for the positions. |
+| OB-78 | A's node signs at most one endorsement for a version. While the lock holds, it refuses another endorsement, a return, a demand, a split and a request to make it transferable, with `eep-being-passed`. The lock is refused while a demand, a split request or a return is open. I's signed refusal, or a deal that does not form, releases it. | Service on A's node. |
+| OB-79 | Two people hold endorsements of one version. I's node reissues only the first valid request it processes. The other gets a signed refusal `double-spend` that holds A's other endorsement. (VX-26) | Service: both orders, and two requests at the same time. Three or more nodes: one run with two receivers. |
+| OB-80 | `eep.double-spend-proof` accepts two records signed by one holder for one `(eep_id, version)`, on any node, with no data from I. It refuses a pair with different versions, different signers, or the same record twice. (VX-26) | Unit; service. |
+| OB-81 | **Reference code only.** The refusal reason type has exactly four values: `double-spend`, `eep-claimed`, `eep-expired`, `eep-not-transferable`. The reissue code returns a reissue, a signed refusal, a signed `version-unknown` decline, or an error. It never refuses because of who B is or how many EEPs B holds. (VX-27, AG-26 (a)) | Unit: the type and the table of the design. Service: B with 64 live EEPs of I still gets a reissue. |
+| OB-82 | On the writer's node, an `eep-transfer` ends `refused` only with I's signed refusal for this endorsement and one of the four reasons. An unsigned refusal, an unknown reason, or a refusal of another endorsement leaves it `endorsed`. (AG-26 (b)) | Unit: the transition. Service on the writer's node, once with A as the writer and once with B. |
+| OB-83 | The expiry is checked when I's drive signs. A request stored before the expiry and processed after it gets `eep-expired`. | Service with a moved clock. |
+| OB-84 | The same request, or a new request for the same endorsement, gets the same answer, and I signs nothing new. This also holds for a refusal, and after the claim that caused it is released. (VX-28) | Service. |
+| OB-85 | I's node stops after each write of the reissue. After a restart there is one v+1, and both A and B receive it. The same for a stop on A's node (after signing, after storing) and on B's node. (VX-28) | Service with a fault after each write; one test for each row of the restart table. |
+| OB-86 | A transfer and a redemption claim of one version race. Exactly one wins, in both orders. When the claim wins, B gets `eep-claimed`. When the transfer wins, the claim is refused. The same for a split. No order leaves a request with no answer. (VX-26, VX-27) | Service: both orders for each pair. |
+| OB-87 | An open demand of A for a version that is reissued gets the coded decline `version-superseded`. It never reads "no answer". | Service. |
+| OB-88 | An endorsement of v counts for the latest version when every later version names A as the holder (after a reinstatement). | Service. |
+| OB-89 | The states of `eep-transfer` follow the table: events in any order, the two `tick` reasons, and the track end of 37 days. (AG-4) | Unit: `deal/transition.rs` table. |
+| OB-90 | `agreement.cancel` is refused with `eep-transfer-started` when the counterparty may already have endorsed. A transfer with an unsettled `after` list does not stop a cancel. | Service. |
+| OB-91 | A's node endorses at once when `after` is empty. Otherwise it waits until each named commitment is settled. | Service. |
+| OB-92 | B's node checks the version in the quote (I's signature, keys, holder = A, amount, currency, expiry, `transferable`) before it signs. A's node refuses to quote a version that is not held live, not transferable, or in use. Neither party is I. | Service on each node, one case per check; Hub: Accept is off until the check is done. |
+| OB-93 | A passes ₹200 of a ₹300 EEP. I closes v and signs two EEPs, ₹200 for B and ₹100 for A, in one write. The sum is equal. Each part keeps the expiry, `transferable` and `home_exchange`. A part under one major unit is refused before signing. | Unit; service; two-person Hub flow in the demo. |
+| OB-94 | At most 5 refusals are signed for one version in a day. The sixth request gets `retry-later`, and gets its refusal on a later day. | Service with a moved clock. |
+| OB-95 | After a known restore, I's node reissues v again to C. It records a fork when B shows its v+1 in any call: an acknowledgement, a demand or a split request. B gets a signed `version-unknown`. Both versions are valid claims and both count in the total. (VX-24) | Service. |
+| OB-96 | Every version carries `home_exchange`, set in version 1 from the issuing deal and copied by every later version and part. B's node compares a demand quote with it. When the two differ, the Hub warns as RP-45 says. (RP-45) | Unit; service; Hub. |
+| OB-97 | The records of a transfer show only what the privacy table says. I's node receives no term of the deal between A and B. | Service: the exact fields of each call. |
+| OB-98 | Before A's node signs an endorsement, it uses its own card from the conversation when one exists. An imported lock still holds. | Service with an old backup. |
+| OB-99 | The Hub shows each state of the wallet and the agreement panel, the four refusal reasons in plain words, and "Ask again". | Hub. |
+| OB-100 | The three-source view opens for the **issuer** from the quote card, the agreement panel and a held EEP. `home_exchange` is never used as the place where the reader found the person. (RP view) | Hub: `view_places.test.ts`. |
+| OB-101 | The event log and the statement show a transfer on all three nodes. At the end of a period the positions name B and not A. | Service; unit. |
+| **Added in H0 for M08H: bundles, swaps, later changes (H2)** | | |
+| OB-102 | One agreement gives three EEPs of two issuers. One is refused as a double spend. The other two are reissued, and the deal shows each result. (VX-29) | Service for the states; multi-node with two issuers. |
+| OB-103 | `limit.check` warns for each issuer in a bundle, and counts EEPs on their way in. It never blocks. (VX-19) | Service; Hub. |
+| OB-104 | When a transfer ends `refused`, a commitment of the other party that names it in `after` and has not been claimed as paid becomes `cancelled`, `transfer-refused`. With several names, only when all are refused. A paid one does not change. (VX-29) | Unit: transition table. Service. |
+| OB-105 | A swap record counts only with both signatures. An issuer gives an error only for one half. I's answer to the old holder carries both halves. (VX-29 area, "Netting") | Unit; service; multi-node with two issuers. |
+| OB-106 | A request for the first signer's EEP that arrives after `first_use_by_secs`, by the mailbox's stored time, gets an error only. The first signer's lock ends 30 days later. The second signer's lock does not end. | Service with a moved clock. |
+| OB-107 | The holder asks to make an EEP transferable. Yes: a new version with the same holder and `transferable: true`. No: a signed decline. No answer changes nothing. The value never goes from `true` to `false`. | Unit; service; Hub. |
+| OB-108 | I settles a fork: the second holder gets one new EEP, a repeat makes no second one, and I's total does not change. The fork stays visible. (VX-24) | Service; Hub. |
+| **Added in H0 for M08H: trade listings and evidence (H3)** | | |
+| OB-109 | An `eep` entry can name up to 8 issuers. Two entries fit when one list is empty or they share an issuer. Browse, search and want matching agree. (IM rows) | Unit: one table used by all three, with the SQL filter compared to the evaluator. |
+| OB-110 | An offering of an EEP and a want for EEPs match by issuer, currency, face value range and expiry. | Unit; service on the exchange. |
+| OB-111 | A published offering of an EEP holds no EEP id, version or record id. "Agree as listed" is off for it. | Unit; Hub. |
+| OB-112 | B, with no deal with I, publishes a signed decline of its demand at the exchange that the version names. It is refused at another exchange, when the version names none, and when neither I nor B has a publication there. A demand with no answer and an opinion are refused. (RP-4 to RP-6) | Unit: the checks. Service on the exchange. Multi-node. |
+| OB-113 | B publishes a double spend by A in the deal of A and B. The exchange checks the two records of A and shows it about A. A refusal whose reason does not hold goes into a record about I, with the held version as its basis. (RP-6, RP-32) | Unit; service. |
+| OB-114 | No screen or field for an EEP in trade shows a yield, a gain, a price history or a ranking of issuers. | Review; a Hub test of the strings. |
 
 ## Design
 
@@ -244,6 +315,15 @@ These facts were checked on `main` at `c0aac765` (2026-12-07); first checked at 
 | No record type, method, wire field or error code may name the record "listing". A test lists the names and fails on the old word. | roym-intents change, IN-1; `crates/roym_core/src/record/tests/old_record_word.rs` |
 | `catalog`'s local `intent.list` filters by kind and status, and its items carry no price. | `IntentListInput`, `IntentListItem` (`crates/roym_catalog/src/app/intent_ops/input.rs`) |
 | The Hub has no action that revokes a key. Its "revoke" screens withdraw membership credentials. | `crates/roym_web/ui/src/directory/membership.ts`, `screens/synorg_members.ts` |
+| *Added in H0 (`main` at `756fd038`):* | |
+| The causes `transferred` and `made-transferable` are refused. A chain step refuses a new holder and a new `transferable` value. A split part refuses another holder. | `parse_payload` ([eep.rs:277](../../../../crates/roym_core/src/eep.rs#L277)), `check_chain_step` ([eep.rs:608](../../../../crates/roym_core/src/eep.rs#L608)), `check_split_parts` ([eep.rs:345](../../../../crates/roym_core/src/eep.rs#L345)) |
+| Every request over the wire must be signed by the version's holder. A reissue request is signed by the new holder, so it needs its own rule. | `verify_pure` ([wire_request.rs:169](../../../../crates/roym_obligation/src/app/wire_request.rs#L169)) |
+| A request that names a stored version number with another issuer-signed record gets the error `eep-invalid`. No fork is recorded. Only an acknowledgement call records it. | [wire_request.rs:209](../../../../crates/roym_obligation/src/app/wire_request.rs#L209), [wire.rs:124](../../../../crates/roym_obligation/src/app/wire.rs#L124) |
+| `latest_held_live` checks the status and the expiry, not the holder. | [receive.rs:41](../../../../crates/roym_obligation/src/app/receive.rs#L41) |
+| A claim round and a pending row in `eeps`, written in one `create`, with the signature made later in the drive, is a built pattern. | `queue_pending_split` ([split.rs:269](../../../../crates/roym_obligation/src/app/split.rs#L269)) |
+| The call error `-32089` (`retry-later`) makes both the outbox and the mailbox try again. | [proxy_outbox.rs:132](../../../../crates/router/src/proxy_outbox.rs#L132), [message.rs:239](../../../../crates/router/src/mailbox_pull/message.rs#L239) |
+| `after` is checked for unknown ids and cycles, at most 15 entries. No transition reads it. | [deal.rs:502](../../../../crates/roym_core/src/deal.rs#L502), [deal.rs:28](../../../../crates/roym_core/src/deal.rs#L28) |
+| An evidence record ties an EEP version to a commitment of its deal. It refuses split versions. | [eep_records.rs:86](../../../../crates/roym_core/src/reputation/eep_records.rs#L86) |
 
 ### Where it runs
 
@@ -277,6 +357,11 @@ Every record here is signed by a person (the issuer or the holder) through the `
 | `eep-split-request` | holder | person |
 | `commitment-failure` for an `eep-return`, reason `eep-claimed` | issuer (the receiver, which owns the claim) | auto |
 | `eep-holdings-request` | holder | person |
+| *M08H:* `eep-endorsement`, and a half of `eep-swap` | old holder; for the swap, each party | auto, when the agreement forms |
+| *M08H:* `eep-reissue-request` | new holder | auto; "Ask again" is a person's action |
+| *M08H:* `eep`, a reissue or the parts of a partial transfer; `eep-reissue-refusal` | issuer | auto |
+| *M08H:* `eep-transferable-request` | holder | person |
+| *M08H:* `eep`, `made-transferable` or `fork-settled` | issuer | person |
 
 ### Common rules for every record
 
@@ -317,7 +402,7 @@ Cause =
   | { kind: "transferred", endorsement: "rec_…" }      // reserved for M08H; refused in M08E
 ```
 
-An M08E node refuses a version whose `cause.kind` it does not build (`transferred`, or an unknown kind) with `cause-not-supported`, as `quote.set` refuses an unbuilt commitment kind. H0 may refine the `transferred` cause. If it must add fields that a version-1 reader cannot read, it raises `eep` to version 2 with the same earnest-effort sentence, and version-1 EEPs stay valid.
+An M08E node refuses a version whose `cause.kind` it does not build (`transferred`, or an unknown kind) with `cause-not-supported`, as `quote.set` refuses an unbuilt commitment kind. (Changed by M08H: `transferred` is built as written here. The new causes and the new field `home_exchange` are added to version 1 in place, because the product is not released. See [New records](#new-records).)
 
 Field rules:
 
@@ -329,9 +414,9 @@ Field rules:
 | `issuer_address` | The issuer's current obligation address. Every version repeats it, so the latest version a holder has always says where to call. |
 | `currency`, `face_value_minor` | The same in every version of one EEP. A split makes new EEPs; it never changes a face value. |
 | `expires_at_secs` | Version 1's `issued_at_secs` plus the life the agreement names (`expires_in_secs`, from 7 days to 5 years; the Hub's default is 12 months, open question 1). A split part copies its parent's. The same in every version, except that a reinstatement may move it later (see [Resolving a return](#resolving-a-return)). The envelope expiry equals it. |
-| `transferable` | Version 1 copies it from the `eep-issue` commitment (`EepIssueTerms.transferable`). A split part copies its parent's. In M08E every version of one EEP has the same value, and a version that changes it is refused. From M08H it may change only from `false` to `true`, in a new version the issuer signs after the holder asks ([Left for M08H](#left-for-m08h)). It never changes from `true` to `false`. M08E builds no transfer, so the field has no effect yet; the Hub shows "not transferable" when it is `false` (open question 23). |
-| `cause` | Version 1 has `issued` or `split-part`. A later version has `returned`, `reinstated` or `split`. |
-| `split.parts` | 2 to 16 entries. Each `face_value_minor` is at least 1. The sum equals the closing version's `face_value_minor`. In M08E every `holder_did` equals the closing version's `holder_did`. Each `eep_id` is the derived id of that part. |
+| `transferable` | Version 1 copies it from the `eep-issue` commitment (`EepIssueTerms.transferable`). A split part copies its parent's. In M08E every version of one EEP has the same value, and a version that changes it is refused. From M08H it may change only from `false` to `true`, in a new version the issuer signs after the holder asks ([Making an EEP transferable](#making-an-eep-transferable)). It never changes from `true` to `false`. M08E builds no transfer, so the field has no effect yet; the Hub shows "not transferable" when it is `false` (open question 23). |
+| `cause` | Version 1 has `issued` or `split-part`. A later version has `returned`, `reinstated` or `split`. (Changed by M08H: also `transferred` and `made-transferable` for a later version, and `fork-settled` for version 1.) |
+| `split.parts` | 2 to 16 entries. Each `face_value_minor` is at least 1. The sum equals the closing version's `face_value_minor`. In M08E every `holder_did` equals the closing version's `holder_did`. Each `eep_id` is the derived id of that part. (Changed by M08H: in a [partial transfer](#partial-transfer), one part names the new holder.) |
 
 **No free text, no promise text.** The record has no field for a message or a promise. The promise is the standard sentence of the record version: record type `eep` at version 1 means the overview's sentence, word for word. The Hub shows it from its string catalog, in the reader's language, next to every EEP. If the wording ever changes, it becomes record version 2, and every version-1 EEP keeps its meaning (VX-50).
 
@@ -356,12 +441,12 @@ for eep-issue:   EepIssueTerms  { face_value_minor: i64, expires_in_secs: u64,  
                                   transferable: bool }
 for eep-return:  EepReturnTerms { eep_id: "eep_…", version: u32, eep_record: "rec_…",
                                   face_value_minor: i64 }
-for eep-transfer: reserved for M08H
+for eep-transfer: reserved for M08H; see "The eep-transfer commitment"
 ```
 
 Validator rules, on every node (`quote.set`, `verify_quote`):
 
-- `resource_kind` is `eep`, and `kind` is `eep-issue` or `eep-return`. `eep-transfer` stays `commitment-kind-not-supported` until M08H.
+- `resource_kind` is `eep`, and `kind` is `eep-issue` or `eep-return`. `eep-transfer` stays `commitment-kind-not-supported` until M08H's slice H1 ([The eep-transfer commitment](#the-eep-transfer-commitment)).
 - `face_value_minor` equals the commitment's `declared_value_minor`. An EEP's value in the unit of account is its face value. A discount shows in the other side's values, not in a second value here.
 - The EEP's currency is the agreement's `terms.currency`. So "one currency per agreement" holds, and the open point of the agreements document is closed (open question 4).
 - `window`, `location`, `details`, `extension` and every currency-only field are `null`.
@@ -377,6 +462,7 @@ The agreements document gives the overview's names for the EEP kinds and says th
 | --- | --- | --- |
 | `eep-issue` | `promised` → `issued` **(final)** | `ended-unconfirmed` **(final)**; `cancelled` **(final)** |
 | `eep-return` | `promised` → `closed` **(final)** | `reinstated` **(final)**; `ended-unconfirmed` **(final)**; `failed` **(final)**, reason `eep-claimed`; `cancelled` **(final)** |
+| `eep-transfer` (M08H) | `promised` → `endorsed` → `reissued` **(final)** | `refused` **(final)**; `ended-unconfirmed` **(final)**; `cancelled` **(final)**. See [The eep-transfer commitment](#the-eep-transfer-commitment). |
 
 The overview's `returned` state is dropped. The claim, taken when the agreement is signed, already makes the version unusable elsewhere, and the holder's signed agreement half already says "I return this version". A separate return endorsement would add a record and a step that change nothing (see [Deviations](#deviations) and open question 5).
 
@@ -476,7 +562,7 @@ delivery: func() -> option<delivery-info>;
 
 The guest reads it with `roym_core::admit::delivery(host)`, beside `admit::caller`. The time is the issuer's own mailbox's word, which is enough for the issuer's own decision (OB-54). The demand's signed `issued_at_secs` is not used instead. The open check bounds the sealed message's send time, not the demand's own time, so a holder can sign a demand and send it days later. The only bound on the demand's time is its own `answer_by_secs`: after it, the node answers `demand-late`. So a holder could back-date a demand by up to about 7 days and cut the issuer's notice to almost nothing. The 24-hour rule of the deposit proof binds only a third party's check.
 
-**Repeated declines.** Every demand that hits a coded decline gets its own signed decline, whose `answers` names that demand and whose time is the time of this answer. A stored decline is never sent for another demand: its `answers` would name the wrong demand, the holder's node could not match it, and the demand would end `unanswered` against an issuer that did answer. To bound the work, at most 5 coded declines are signed per (EEP, version) per day (a first value to tune). Past that, the demand gets an error in the direct reply only, and nothing is signed (OB-59). An honest holder that hits the cap holds its demand and, on the direct path, the issuer's error. The cap is per (EEP, version), whatever the holder, so it also bounds M08H, where one version may have more than one claimed holder. The 60-call limit per caller still applies.
+**Repeated declines.** Every demand that hits a coded decline gets its own signed decline, whose `answers` names that demand and whose time is the time of this answer. A stored decline is never sent for another demand: its `answers` would name the wrong demand, the holder's node could not match it, and the demand would end `unanswered` against an issuer that did answer. To bound the work, at most 5 coded declines are signed per (EEP, version) per day (a first value to tune). Past that, the demand gets an error in the direct reply only, and nothing is signed (OB-59). An honest holder that hits the cap holds its demand and, on the direct path, the issuer's error. The cap is per (EEP, version), whatever the holder. (Changed by M08H: a refused reissue has its own cap of 5 a day, and the next request gets `retry-later`, not an error, because the new holder needs the signed proof. See [Limits, privacy and security](#limits-privacy-and-security).) The 60-call limit per caller still applies.
 
 A second demand for a version that already has an open demand on the issuer's node is not stored again. The node answers it from the stored one.
 
@@ -599,7 +685,7 @@ A request over a limit is declined with `split-limit`, which names the limit. Wi
 
 ### Per-issuer limit and the stated total
 
-- **Limit.** `limit.set { issuer_did, currency, max_minor }` stores a private limit on the holder's own node. When the Hub shows a quote in which this party receives an `eep-issue` from that issuer, it calls `limit.check { issuer_did, currency, add_minor }`. The answer says whether live EEPs held from that issuer plus the new face value exceed the limit. The Hub then shows a warning. It never blocks (VX-19). In M08H the same check covers `eep-transfer`.
+- **Limit.** `limit.set { issuer_did, currency, max_minor }` stores a private limit on the holder's own node. When the Hub shows a quote in which this party receives an `eep-issue` from that issuer, it calls `limit.check { issuer_did, currency, add_minor }`. The answer says whether live EEPs held from that issuer plus the new face value exceed the limit. The Hub then shows a warning. It never blocks (VX-19). In M08H the same check covers `eep-transfer`, for each issuer in the deal (OB-103).
 - **Stated total.** `obligation.outstanding` returns, per currency, the count and total face value of the live versions this node issued, counting both versions of a fork. The issuer's wallet screen shows it, labelled "stated by you". In M08G the standing card shows it to others as "stated by the issuer, not checked". This document adds no signed record for it.
 
 ### The send path
@@ -826,7 +912,7 @@ Without a known restore, every unknown newer version is declined with `version-u
 
 **Known limit.** A key that leaked and is not revoked, whose certificate window ends after the backup time, can still sign a version dated between the backup and the end of that window. The window is short (a delegated key's certificate), and it is open only right after a restore. Revoking such a key as `compromised` closes it.
 
-**Claims are lost too.** A restore from an old backup also loses claim rows taken after the backup. Until the holder shows a newer version, a second agreement could claim a version that an earlier agreement already returned. This is the same kind of stale state as a stale reissue: visible, not prevented. The holder's node knows the version was returned and refuses to sign it again (OB-46), so in M08E only a holder that also lost its data can meet it. It is in the deferred backlog.
+**Claims are lost too.** A restore from an old backup also loses claim rows taken after the backup. Until the holder shows a newer version, a second agreement could claim a version that an earlier agreement already returned. This is the same kind of stale state as a stale reissue: visible, not prevented. The holder's node knows the version was returned and refuses to sign it again (OB-46), so in M08E only a holder that also lost its data can meet it. It is in the deferred backlog. (Changed by M08H: a reissue can be lost in the same way. Then two holders can each have a version v+1. See [Settling a fork](#settling-a-fork).)
 
 **In-agreement records after a restore.** Before `transaction` asks `obligation` to sign version 1, a closing version or a reinstatement, it looks in the conversation for its own `eep` card with the same `(eep_id, version)`. If it finds one, `obligation` stores that record and signs nothing (OB-22). This is the agreements document's rule "the writer's records after a restore", applied to EEP versions.
 
@@ -839,7 +925,8 @@ A fork is two versions with the same `(eep_id, version)`, both signed by the iss
 - `eep.fork-proof { a, b }` verifies such a pair, on any node, and returns the proof.
 - The issuer's node checks for a fork whenever it receives a version of its own EEP: in a card, in a holder's message, or in catch-up rule 5. It stores the other version as a fork row and appends an `eep-forked` log entry. Its Hub shows a warning.
 - Both versions stay valid claims on the issuer, because the issuer signed both. The outstanding total counts both.
-- In M08E a fork can only come from a bug or a restore, because only one holder ever holds an EEP. Settling a fork (for example by a new EEP to the second holder) is left for M08H, where transfer makes stale reissues possible.
+- In M08E a fork can only come from a bug or a restore, because only one holder ever holds an EEP. M08H settles one: see [Settling a fork](#settling-a-fork).
+- **Found in H0:** the code does not check for a fork when the version comes in a demand or a split request. H1 adds this check (OB-95).
 
 ### Single writer and uniqueness
 
@@ -1047,7 +1134,7 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
 ];
 ```
 
-Every other method is local-only (`-32013` from another node).
+Every other method is local-only (`-32013` from another node). M08H adds two wire methods (see [New methods](#new-methods)).
 
 **How wire calls are admitted.**
 
@@ -1062,7 +1149,7 @@ Every other method is local-only (`-32013` from another node).
   - Each caller may make at most 60 wire calls an hour. The count is kept per slot, not per caller DID: the slot is the first 2 bytes of HMAC-SHA256(node salt, caller DID) modulo 4,096, where the node salt is 32 random bytes that `obligation` makes once and keeps in its data. A caller DID costs nothing, so a row per DID would let fake callers fill any cap and lock out every new caller. With slots, two callers may share a slot and so share the 60, which makes the limit a little stricter for them. The salt is secret, so a caller cannot choose another caller's slot: to block one honest caller, an attacker must fill every slot, about 245,000 calls an hour, which is a flood that no per-caller limit stops. 4,096 is a first value to tune. Over the limit, the call is refused with a rate-limit error, and the sender retries later.
   - Calls that name an unknown EEP or are signed by a non-holder are answered with an error only, sign nothing, store nothing, and count against a limit of 100 an hour for the whole node, whatever the caller (OB-42). A fresh caller DID or a fresh signing key costs an attacker nothing, so only a node-wide limit bounds this.
   - An issuer stores at most one open demand per (EEP, version), and answers at most one holdings request per holder per hour.
-- **What `deliver` accepts.** On the holder's node, `obligation.deliver` stores a record only when it answers a request this node sent (it names that request, or it is a version of an EEP named in that request), or it is a version that extends a chain this node already holds. Every other record is dropped, not stored and not acknowledged (OB-43). So a stranger cannot fill a wallet with records.
+- **What `deliver` accepts.** On the holder's node, `obligation.deliver` stores a record only when it answers a request this node sent (it names that request, or it is a version of an EEP named in that request), or it is a version that extends a chain this node already holds. Every other record is dropped, not stored and not acknowledged (OB-43). So a stranger cannot fill a wallet with records. (Changed by M08H: three more cases are accepted: the answers to a reissue on both sides, and a new EEP that settles a fork. See [New methods](#new-methods).)
 
 | Method | Wire | Caller | What it does |
 | --- | --- | --- | --- |
@@ -1187,23 +1274,498 @@ The position is that latest version. Times are the signed `issued_at_secs` of th
 
 ### Left for M08H
 
-M08H's slice H0 extends this document with the transfer flows. This document leaves these hooks, so that H0 adds causes and records, not a new format:
+M08E left hooks for transfer here. H0 covers every one of them in [Transfer to another person (M08H)](#transfer-to-another-person-m08h). Nothing else is left over from this list.
 
-| M08H needs | Hook left here |
+| Hook of M08E | Designed in |
 | --- | --- |
-| A new holder after a transfer | Every version has `holder_did`, `version` and `prior`. A transfer is version v+1 with a new `holder_did` and a new cause `{ kind: "transferred", endorsement: "rec_…" }`. |
-| "First processed wins" for two transfers of one version | The unique insert on `(eep_id, version)` and the claim rounds. A reissue takes a claim round, then creates `ver:<id>:<v+1>`, as a close does. The loser finds the row. |
-| Refusal only for a double spend, a claimed version, or an expired EEP (VX-27) | The three facts are already rows: `ver:<id>:<v+1>` (double spend), a held claim round (claimed), `expires_at_secs` (expired). |
-| Idempotent reissue, key `(eep_id, version, endorsement hash)` | The `req:` row pattern of the split. |
-| Partial transfer: "pay ₹200 with a ₹300 EEP" to a third person | The split's closing version lists `parts` with a `holder_did` per part, and the split request's `parts` carry a `holder_did` (null in M08E) and a reserved `endorsement`. M08E requires every part's holder to be the current holder. H0 lets one part name the new holder, with the old holder's endorsement. |
-| A transfer cause | `{ kind: "transferred", endorsement }` is reserved. M08E nodes refuse it with `cause-not-supported`. If H0 needs more fields, it raises `eep` to version 2 with the same sentence. |
-| Requests from strangers, while the issuer is offline | The wire-reachable methods, the mailbox path and the deposit proof. |
-| An `eep-transfer` commitment | Its kind is reserved by the agreements document. Its `eep` field is reserved here. |
-| A refused EEP in a bundle | Not needed in M08E. Decided in H0 (open question 2). |
-| Making an EEP transferable on the holder's request | Every version has `transferable`. H0 adds the holder's request record and a cause such as `{ kind: "made-transferable", request: "rec_…" }`: a new version with the same holder and `transferable: true`. M08E refuses that cause as it refuses every unbuilt cause (`cause-not-supported`). |
-| A transfer of an EEP that is not transferable yet | While the latest version has `transferable: false`, the issuer may refuse a transfer, as a fourth reason beside the three of VX-27. The holder can first ask to make the EEP transferable (row above); once the issuer agrees, only the three reasons remain. H0 names the refusal code. |
+| A new holder; the transfer cause | [New records](#new-records) |
+| First processed wins; the double-spend proof | [Double spend](#double-spend), [Races](#races) |
+| The reasons for a refusal; an EEP that is not transferable yet | [Refusals: reasons, signers and blame](#refusals-reasons-signers-and-blame) |
+| The idempotent reissue | [Repeats, lost answers and restarts](#repeats-lost-answers-and-restarts) |
+| Partial transfer | [Partial transfer](#partial-transfer) |
+| Requests from strangers, and an offline issuer | [The reissue on the issuer's node](#the-reissue-on-the-issuers-node), [Limits, privacy and security](#limits-privacy-and-security) |
+| The `eep-transfer` commitment and its field | [The eep-transfer commitment](#the-eep-transfer-commitment) |
+| A refused EEP in a bundle | [Bundles](#bundles) |
+| Making an EEP transferable | [Making an EEP transferable](#making-an-eep-transferable) |
 
-**Partial transfer is M08H's transfer, built on M08E's split.** A partial transfer to a third person is one issuer step that closes the version and makes two EEPs: one for the new holder, one back to the old holder. That is the split's write, with a new holder on one part. What makes it a transfer is the endorsement, the double-spend rules and the refusal, and those are M08H's. The same payment to the issuer itself needs neither: it is a partial redemption with a change EEP (see [Partial redemption](#partial-redemption)), which M08E builds. So M08E builds the mechanism (the split's single write with a holder per part), and M08H builds the flow that names another holder.
+### Transfer to another person (M08H)
+
+*Added in H0. This part designs M08H. The parts above describe what M08E built. Where M08H changes an earlier rule, the rule has a note "(Changed by M08H)". Every code link is to `main` at `756fd038`.*
+
+Some rules below depend on an owner question that is still open. Each such rule names its question ("OQ 24" means open question 24), and the text describes the recommended option.
+
+#### Overview of a transfer
+
+Three people take part. **A** is the old holder, **B** is the new holder, **I** is the issuer.
+
+1. A and B make an agreement. In it, A gives an EEP of I. This is one commitment of kind `eep-transfer`.
+2. When the agreement is formed, A's node signs an **endorsement**: "this version of this EEP is now held by B". It sends the endorsement to B as a card in their conversation.
+3. B's node checks the endorsement. It signs a **reissue request** and sends it to I's `obligation` service, directly or through I's mailbox.
+4. I's node checks the request. It signs the next version of the EEP, with B as the holder. This is the **reissue**. Or it signs a **refusal** with one reason.
+5. I's node sends the answer to both B and A.
+6. The writer of the agreement moves the commitment to `reissued` or `refused`.
+
+No person acts after step 1. A agreed to give the EEP, B agreed to take it, and I has a duty to reissue (VX-27).
+
+I is never a party of this agreement. When I receives its own EEP, the kind is `eep-return`. When I gives its own EEP, the kind is `eep-issue`.
+
+#### Rules for a transfer
+
+- **Only I can change who holds an EEP.** The endorsement alone moves nothing. Until I signs the reissue, I's records name A. This keeps the rule of [Single writer and uniqueness](#single-writer-and-uniqueness).
+- **One transfer at a time (OQ 24).** B cannot pass the EEP on before the reissue. So an endorsement always names a version that I signed, and A is the holder that this version names.
+- **The EEP stays the same EEP.** A whole transfer keeps `eep_id`, `issuer_did`, `currency`, `face_value_minor`, `expires_at_secs`, `transferable` and `home_exchange`. Only `version`, `prior`, `holder_did` and `cause` change, and `issuer_address` when I moved its service.
+- **No new duty for I.** The reissue replaces the old version. I's stated total stays the same.
+
+#### New records
+
+Every record follows [Common rules for every record](#common-rules-for-every-record). Each new type joins `RECORD_TYPES` ([record.rs:19](../../../../crates/roym_core/src/record.rs#L19)) at version 1, and refuses unknown fields.
+
+```text
+eep-endorsement            signed by A. Envelope expiry = the EEP's expiry.
+{
+  eep_id, version, eep_record,     // the version that I signed and that names A
+  issuer_did,
+  from_did,                        // = the envelope's issuer = the version's holder_did
+  to_did,                          // B. Differs from from_did and issuer_did
+  part_minor:     i64 | null,      // null = the whole EEP; else the part that B gets
+  agreement:      "rec_…",         // the agreement of A and B
+  commitment_id:  string,
+  reply_to:       string,          // A's obligation address; I sends its answer there too
+}
+
+eep-reissue-request        signed by B. Envelope expiry = the EEP's expiry.
+{
+  eep_id, version, eep_record,
+  endorsement:    "rec_…",         // the record id of the endorsement (or of the swap, H2)
+  reply_to:       string,          // B's obligation address
+}
+
+eep-reissue-refusal        signed by I
+{
+  answers:        "rec_…",         // the reissue request
+  endorsement:    "rec_…",
+  eep_id, version,
+  issuer_did, from_did, to_did,
+  reason:  "double-spend" | "eep-claimed" | "eep-expired" | "eep-not-transferable",
+  used_by: null                                            // for the last two reasons, or when I lost the record
+    | { kind: "endorsement",   envelope: string }          // double-spend: A's other endorsement
+    | { kind: "split-request", envelope: string }          // double-spend: A's signed split request
+    | { kind: "agreement",     agreement: "rec_…" }        // eep-claimed: the deal that used it
+}
+```
+
+**Changes in the `eep` record** (in place, version 1; the product is not released):
+
+- The cause `transferred` is built: `{ kind: "transferred", endorsement: "rec_…" }`. Its `status` is `live`. Today `parse_payload` refuses it ([eep.rs:277](../../../../crates/roym_core/src/eep.rs#L277)).
+- A new field `home_exchange: string | null` on every version (OQ 30). See [The home exchange after a transfer](#the-home-exchange-after-a-transfer).
+- In a `split` closing version, a part may name another holder than the closing version, when the split came from a partial transfer. Today `check_split_parts` refuses this ([eep.rs:357](../../../../crates/roym_core/src/eep.rs#L357)).
+- H2 adds the cause `made-transferable` and the version-1 cause `fork-settled`.
+
+**Checks on a chain.** `check_chain_step` refuses a new `holder_did` and a new `transferable` value today ([eep.rs:608](../../../../crates/roym_core/src/eep.rs#L608)). M08H lets the cause decide: `transferred` must change the holder and nothing else, `made-transferable` must change `transferable` from `false` to `true` and nothing else, and every other cause keeps both.
+
+**Times and key revocations.** I's node checks the keys of both signers, A and B, with the time rule of [Revocations that take effect from a time](#revocations-that-take-effect-from-a-time). If it cannot read one of the two anchors, it answers `retry-later` and stores nothing. This is the answer that catch-up gives today ([wire_request.rs:266](../../../../crates/roym_obligation/src/app/wire_request.rs#L266)). The sender's outbox and the mailbox both retry after this code ([message.rs:239](../../../../crates/router/src/mailbox_pull/message.rs#L239)).
+
+**Countersigns.** A reissue or a refusal names the endorsement and carries I's time. So it is a countersign for the endorsement (see [Countersigns for every record](#countersigns-for-every-record)). B's acknowledgement countersigns the reissue, as for every version.
+
+#### What each person's node stores
+
+| Node | Rows | Collection |
+| --- | --- | --- |
+| A | `held:<id>:<v>` stays. A **transfer lock** `lock:<id>:<v>:<n>` names the agreement and the commitment, and later holds the endorsement and I's answer. `lockfree:<id>:<v>:<n>` releases it. After a reissue, `held:<id>:<v+1>` holds the version that names B. | `held` |
+| B | `take:<endorsement>` holds the endorsement, A's version, the signed request, the deposit proofs and I's answer. After a reissue, `held:<id>:<v+1>` and `ack:<record>` as for every version it holds. | `held` |
+| I | `reissue:<endorsement>` (the fence for repeats, and the answer), the claim round `claim:` / `confirmed:`, and the new version `ver:<id>:<v+1>`. While I has not signed yet: `pendreissue:<endorsement>`, with its index in `outbox`, as the pending split has today ([split.rs:269](../../../../crates/roym_obligation/src/app/split.rs#L269)). `reissuesend:` rows track the two deliveries. | `eeps` |
+
+**A keeps the version that names B.** It is A's proof that the transfer is done. But A no longer holds the EEP. A does not acknowledge it; B does. Today no reader checks the holder of a held row, because every held row names this node's person: `latest_held_live` checks only the status and the expiry ([receive.rs:41](../../../../crates/roym_obligation/src/app/receive.rs#L41)), and `HeldRow` has no holder field ([store.rs:87](../../../../crates/roym_obligation/src/app/store.rs#L87)). So H1 adds `holder_did` to `HeldRow`. Every reader of held rows must then skip a version that names another holder: the wallet list, the limit check, the demand, the split, the held check, the holder event log and the statement. The function that builds the statement's positions checks the holder already ([log.rs:446](../../../../crates/roym_core/src/eep/log.rs#L446)).
+
+**The transfer lock.** A's node takes the lock when A signs its acceptance (A is the counterparty), or in the writer's decision (A is the writer). It uses rounds, as a claim does. `transaction` releases it on the same events that release a claim today: the deal certainly does not form, or the commitment ends `cancelled`. While a lock holds:
+
+- A's node signs no other endorsement, return, demand, split request or request to make the EEP transferable for this version. It refuses with `eep-being-passed`.
+- The wallet shows "on its way to B".
+
+After the endorsement is signed, only I's signed refusal releases the lock. The lock protects an honest A from a double spend by mistake. It does not protect B: a changed node can skip it. I's claim round is the only real fence. (M08E rejected a lock on the holder's node. See [Deviations](#deviations).)
+
+**A cannot lock a version that is already in use.** The lock is refused while A has an open demand, an open split request or an unfinished `eep-return` for the version. The check for the unfinished return is new: today A's node checks only that it holds the version live (OB-46), and I's claim stops a second return.
+
+#### The reissue on the issuer's node
+
+The wire method is `obligation.reissue { request, version, endorsement }`. The idempotency key of the call is the request's record id. The call goes "deposit first", with "retry until" the earlier of 30 days and the EEP's expiry. After that, B's Hub offers "Ask again", which sends a new request for the same endorsement.
+
+The order of checks follows `admit_request` ([wire_request.rs:220](../../../../crates/roym_obligation/src/app/wire_request.rs#L220)): cheap shape checks, the repeat check, signatures, the known EEP or catch-up, revocations, the stored version.
+
+1. **Shape and signatures.** The version is signed by I. The endorsement is signed by the version's holder. The request is signed by the endorsement's `to_did`. All three name the same version. Today the shared check requires that the version's holder signs the request ([wire_request.rs:169](../../../../crates/roym_obligation/src/app/wire_request.rs#L169)), so the reissue needs its own rule here. A request that fails gets an error in the direct reply only. Nothing is signed or stored, and the junk counter grows (OB-42).
+2. **Repeat.** If `reissue:<endorsement>` exists, see [Repeats, lost answers and restarts](#repeats-lost-answers-and-restarts).
+3. **Which version is the latest.** See the table below.
+4. **Claim.** One `create` writes the next claim round, `reissue:<endorsement>` and `pendreissue:<endorsement>`. If a row exists already, another request or a redemption won. The node reads again and answers from the table.
+5. **Sign.** `obligation.drive` signs the reissue (or the refusal). A wire handler cannot sign in the owner's name while it answers a stranger. M08E found this for splits and declines (see [Deviations](#deviations)).
+6. **Store and send.** One `create` writes `ver:<id>:<v+1>`, `confirmed:` and the two `out:` rows: one for the request's `reply_to` (B), one for the endorsement's `reply_to` (A).
+
+What the node finds in step 3, for an endorsement of version v:
+
+| I's latest version | Answer |
+| --- | --- |
+| v, live, no claim round holds | reissue |
+| v, live, a claim round of an `eep-return` holds (confirmed or not) | refusal `eep-claimed` |
+| v, live, a claim round of another reissue holds and is not signed yet | `retry-later`; the next try finds the signed version |
+| v, live, a claim round of a split, or of a change to transferable, holds and is not signed yet | `retry-later` |
+| v, and it has expired when the drive signs | refusal `eep-expired` |
+| v, live, `transferable: false` | refusal `eep-not-transferable` |
+| newer: the version after v has the cause `transferred` with another endorsement | refusal `double-spend`, with that endorsement |
+| newer: the version after v has the cause `split` | refusal `double-spend`, with the signed split request, or with the endorsement when the split came from a partial transfer |
+| newer: the version after v has the cause `returned` | refusal `eep-claimed`, with the agreement id |
+| newer, and every version after v names A as the holder (`reinstated`, `made-transferable`) | the request counts for the latest version, as if the endorsement named it |
+| older than v, or the EEP is unknown | catch-up as for a demand. If catch-up does not accept v: a signed `eep-decline` with the code `version-unknown` when I knows the EEP, an error only when it does not |
+
+The order matters for the third row. An answer `double-spend` needs the winner's endorsement in a signed version. So the loser waits for one more try.
+
+**`version-unknown` is not a reason of VX-27.** I signs version v, but its own records do not have it. The fault is on I's side. So this decline leaves the commitment `endorsed`, and it is evidence about I.
+
+**An open demand of A.** When I signs a reissue, an open demand of A for version v is answered with a coded decline `version-superseded`. So it cannot end as "no answer" against I. A's own node allows this case only after a restore, because of the lock.
+
+#### Refusals: reasons, signers and blame
+
+I signs every refusal. A refusal is one `eep-reissue-refusal` record. No `commitment-failure` is signed for an `eep-transfer`. Today `failure_rule` names no signer for a kind it does not know ([commitment_failure.rs:86](../../../../crates/roym_core/src/commitment_failure.rs#L86)), and that stays true for this kind.
+
+| Reason | The reason holds when | Who it counts against, when it holds |
+| --- | --- | --- |
+| `double-spend` | `used_by` holds another record that A signed for the same version: another endorsement, or a split request | **A**, the endorser |
+| `eep-claimed` | I says so. The refusal names only the agreement id. | nobody from this record alone. Readers see "the issuer says A already used it" (OQ 26) |
+| `eep-expired` | the refusal's `issued_at_secs` is at or after the EEP's `expires_at_secs` | nobody |
+| `eep-not-transferable` | the named version has `transferable: false` | nobody. B saw this before it accepted |
+
+**When the reason does not hold, the refusal counts against I.** Anyone can check three of the four reasons from the signed records. Examples: `eep-not-transferable` for a version with `transferable: true`, or `double-spend` with no second record of A. The second example can also happen to an honest I that lost A's record in a restore: then `used_by` is `null`, and the Hub tells I to restore a newer backup or to ask A. This answers the RP-32 question of [M08H task.md](../../milestones/M08H-eep-transfer/task.md): I signs, and the refusal itself is the evidence.
+
+**A refusal is final for its endorsement.** I never reissues on that endorsement later, also when the claim is released. A's lock is released. If A still holds the EEP, A can pass it in a new agreement.
+
+**The new reason is a change of VX-27 and AG-26.** They name three reasons. Open question 23 (decided 2026-12-10) already lets I refuse while the EEP is not transferable. OQ 26 asks the owner to confirm the name and the wording. A's node never endorses such an EEP. So only a changed node can cause this refusal.
+
+**What I may not use as a reason:** who B is, how many EEPs B holds (the limit of 64 live EEPs for a holder binds splits only), or a per-day limit. A limit may only delay an answer.
+
+#### Double spend
+
+A double spend means: A signed two records for one version, and each gives the version away.
+
+- **First processed wins.** I's node handles requests one after the other, and only one `create` for a claim round succeeds. The mailbox gives no order between senders. So "first" means the order on I's node, not the order in time.
+- **The loser gets proof.** B already has A's endorsement to B. The refusal carries A's other record. Two signed records of A for one `(eep_id, version)` prove the double spend with no help from I. `eep.double-spend-proof { a, b }` checks such a pair on any node, as `eep.fork-proof` checks a fork ([fork.rs:25](../../../../crates/roym_obligation/src/app/fork.rs#L25)).
+- **The winner is not told.** Its EEP is good.
+- **The proof names the winner.** The loser learns the winner's DID and the id of its agreement with A. VX-26 requires both endorsements, so this cannot be avoided.
+
+#### Repeats, lost answers and restarts
+
+The fence is the row `reissue:<endorsement>`, where `<endorsement>` is the record id of the endorsement. This is the overview's key `(EEP id, version, endorsement hash)`: a record id is the hash of the record, and the endorsement names the EEP and the version.
+
+| Case | What happens |
+| --- | --- |
+| The same request again | The same answer is sent again. Nothing is signed. |
+| A new request of B for the same endorsement | The same. The answer goes to the new request's `reply_to`, so B can move its service. At most one answer is sent again in an hour for one endorsement. |
+| The direct reply is lost | The reply is only `{}`. B's outbox sends again with the same idempotency key. |
+| The answer to B is lost | `out:` rows are retried as for a split. After 30 days, B presses "Ask again". |
+| I stops before step 4 | Nothing is stored. The call is retried. |
+| I stops between step 4 and step 6 | `pendreissue:` is in the same collection as the fence. The next drive signs again. A record that was signed but not stored was never sent. |
+| I stops after step 6 | The `out:` rows exist. The next drive sends them. |
+| A stops after it signed the endorsement and before it stored it | The record was not sent. The next pass signs one again. |
+| A stops after it stored it | The next pass finds it on the lock and sends the same record. |
+| A restores an old backup | Before A's node signs, `transaction` looks for its own `eep-endorsement` card in the conversation and uses that record. This is the rule of OB-22. |
+| B stops before it stored the request | The card is in the conversation. The next pass signs the request. |
+
+B matches an answer by the endorsement, not by the request. So an answer to an older request is good too.
+
+#### Races
+
+All of these use the same fence: the claim round of version v, and then the unique row `ver:<id>:<v+1>`.
+
+| Race | Result |
+| --- | --- |
+| Two transfers | The first `create` wins. The other gets `double-spend`. |
+| Transfer and redemption | If the claim is first, B gets `eep-claimed` at once. I does not wait to see whether the deal forms. If the transfer is first, the return fails: `obligation.claim` finds the round taken, the writer declines or the commitment ends `failed` with `eep-claimed`, as today. |
+| Transfer and a demand of A | A demand takes no claim. A's lock stops a new demand. I answers an open one with `version-superseded`. |
+| Transfer and a close or reinstatement | Both need a confirmed claim of the return, so the transfer is refused with `eep-claimed`. After a reinstatement, an endorsement of the older version counts for the new one (see the table above). |
+| Transfer and a split | If the split is first, B gets `double-spend` with the split request. If the transfer is first, the split gets the coded decline `version-superseded`. The split's known gap, "a clash with another completed round leaves the request unanswered" (see [Deviations](#deviations)), must not exist for a reissue: after a clash the node always reads again and answers. |
+| Transfer and expiry | The expiry is checked when the drive signs, because nobody can sign a version that has expired. So a request that waited in the mailbox past the expiry is refused. B's deposit proof shows when it asked. The Hub warns B before it accepts an EEP with less than 30 days left. |
+| Transfer and a restore of I | I's node may not know v+1 and may reissue v again. This makes a fork. See [Settling a fork](#settling-a-fork). |
+| Transfer and a cancel | See [The eep-transfer commitment](#the-eep-transfer-commitment). |
+
+#### The eep-transfer commitment
+
+The `eep` field of the commitment, hidden as today:
+
+```text
+EepTransferTerms {
+  eep_id, version, eep_record,
+  issuer_did,
+  face_value_minor: i64,       // what B gets; equals declared_value_minor
+  version_envelope: string,    // the version that A holds, as I signed it
+  swap_with: string | null,    // H2: the commitment that goes the other way
+}
+```
+
+- **Why the whole version is in the quote.** B must see who the issuer is, the face value, the expiry and the `transferable` flag before it accepts, and B's node must check I's signature and keys first. One version is 1,279 bytes (measured in E3a). 16 of them fit in the 96 KiB limit for hidden fields of one record ([disclosure.rs:20](../../../../crates/roym_core/src/disclosure.rs#L20)).
+- `face_value_minor` is the version's face value (a whole transfer) or less (a partial transfer).
+- The EEP's currency is the agreement's currency, as for the other EEP kinds (open question 4). A lower price shows in the other side's values: "a ₹300 EEP for ₹280 in money".
+- Neither the giver nor the receiver is `issuer_did`. Refused with `eep-transfer-party`.
+- **Before A signs** the quote or its acceptance, `obligation.transfer-check` must pass: A holds the version, it is live, transferable, not expired, and not in use.
+- **Before B signs**, B's `obligation` verifies the version, the keys and the amounts. The Accept button is off until this is done. If the check fails, `agreement.accept` is refused with the code.
+
+New names in the deal core: the kind `eep-transfer` ([deal.rs:104](../../../../crates/roym_core/src/deal.rs#L104)), the states `endorsed`, `reissued` and `refused` ([transition.rs:20](../../../../crates/roym_core/src/deal/transition.rs#L20)), and the pair `eep` + `eep-transfer` ([check.rs:43](../../../../crates/roym_core/src/extension/check.rs#L43)).
+
+**States.** The path is that of the agreements document (`promised` → `endorsed` → `reissued`), with one more end.
+
+| State | `endorsement` | `eep-version` (reissue) | `refusal` | `tick` | `cancel` | `other-failed` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `promised` | `endorsed` | `reissued` | `refused`, with the reason | `ended-unconfirmed`, `not-endorsed` | `cancelled` | `cancelled`, `other-commitment-failed` |
+| `endorsed` | no change | `reissued` | `refused`, with the reason | `ended-unconfirmed`, `issuer-silent` | refused | no change |
+| `reissued`, `refused`, `cancelled`, `ended-unconfirmed` (all **final**) | no change | no change | no change | no change | refused | no change |
+
+- **Settled** means `reissued`. The writer must hold I's version whose cause names the endorsement of this commitment, and whose holder is B. For a partial transfer it must hold B's part and the closing version.
+- **Refused** means the writer holds I's signed `eep-reissue-refusal` for this endorsement with one of the four reasons, and the node checked I's signature (AG-26). An unsigned answer, or another reason, changes nothing. A reason that does not hold still ends the commitment, because I will not reissue. Readers then count it against I.
+- **Failed** is not used. A commitment fails when its giver loses what it reserved. Here A's lock makes sure that A can endorse, and the decision after that is I's.
+- **`refused` is not "other commitment failed".** It does not cancel the other transfers of the agreement (VX-29). What it does to a payment is in [Bundles](#bundles).
+- **Track end:** `agreed_at_secs + TRACK_WINDOW_SECS + RESOLUTION_WINDOW_SECS`, so 37 days ([transition.rs:13](../../../../crates/roym_core/src/deal/transition.rs#L13)) (OQ 27). The reason code says who was silent: `not-endorsed` is about A, `issuer-silent` is about I. A reissue that arrives later still gives B the EEP. Only the commitment's state stays.
+- **How the writer learns the answer.** I sends it to both A and B, and the writer is one of them. `transaction` asks its own node with `obligation.transfer-state { agreement, commitment_id }` in its sync and its drive. No card carries the answer.
+- **When A endorses.** At once when `after` is empty. When `after` names other commitments, A's node waits until each of them is settled (for a payment: `acknowledged`). So a seller can ask for the money first. Today `after` is only shown, and nothing acts on it.
+- **Cancel.** `agreement.cancel` is refused with `eep-transfer-started` when the counterparty gives an `eep-transfer` that may already be endorsed: its `after` list is empty or settled. Without this rule, a writer could cancel while A's endorsement is on its way, and still use it. This is the same kind of rule as open question 18.
+
+#### Partial transfer
+
+Example: A holds a ₹300 EEP of I and gives B ₹200 of it.
+
+- The commitment's `face_value_minor` is 200. The endorsement has `part_minor: 200`.
+- I does one step, as for a split: it closes version v (cause `split`) and signs two new EEPs (cause `split-part`). Part 1 names B (₹200). Part 2 names A (₹100). Both keep the currency, the expiry, `transferable` and `home_exchange`.
+- The cause `split` names the reissue request in its `request` field. All rows go in one `create`, as the split's rows do today ([split.rs:440](../../../../crates/roym_obligation/src/app/split.rs#L440)).
+- I sends the closing version and part 1 to B. It sends the closing version and both parts to A. Each of them acknowledges only the part that names it.
+- Both parts must be at least one major unit of the currency, as for a split. A's node and B's node check this before they sign. An endorsement that breaks the rule is not a valid request: error only.
+- Two reserved fields of the split request are not needed: `holder_did` of a part and `endorsement` of the request. Every transfer uses one request type, `eep-reissue-request`. H1 removes the two fields, which every node refuses today when they are not null ([requests.rs:193](../../../../crates/roym_core/src/eep/requests.rs#L193)).
+
+#### Making an EEP transferable
+
+The issuer can issue an EEP with `transferable: false` (open question 23). The holder can ask I to change it.
+
+```text
+eep-transferable-request   signed by the holder
+{ eep_id, version, eep_record, reply_to }
+```
+
+1. The holder presses "Ask to make it transferable". The node sends `obligation.make-transferable { request, version }`, deposit first.
+2. I's node checks the request as it checks a demand, and stores it. I's wallet shows it.
+3. I's person answers (OQ 28):
+   - **Yes.** The node claims the version and signs version v+1: the same holder, `transferable: true`, cause `{ kind: "made-transferable", request: "rec_…" }`. If a claim holds, the answer is not possible yet, and the Hub says so.
+   - **No.** An `eep-decline` with no code and an optional reason, as for a demand.
+4. No answer has no effect. It is not evidence against I: I never promised to agree.
+
+Limits: one open request for each version. After a "no", the same version cannot be asked again (`already-answered`). `obligation.drive` deletes a request row 30 days after its answer, or 90 days after it arrived with no answer.
+
+An EEP never goes from `true` to `false` (open question 23).
+
+#### Settling a fork
+
+A fork is two versions with the same id and number, both signed by I. M08E detects it and proves it (VX-24). Transfer makes a real one possible: I restores an old backup, does not know that it reissued v to B, and reissues v again to C.
+
+Both B and C keep a valid claim on I. But one id cannot serve both: the claim rounds and the next version use the key `(eep_id, version)`. Today the holder whose version is not in I's `ver:` row gets only the error `eep-invalid` for a demand, with no signed answer ([wire_request.rs:209](../../../../crates/roym_obligation/src/app/wire_request.rs#L209)).
+
+**A gap in M08E's code, found in H0.** I's node should record a fork "whenever it receives a version of its own EEP" (see [Forks](#forks)). It does this for an acknowledgement call ([wire.rs:124](../../../../crates/roym_obligation/src/app/wire.rs#L124)), but not for a demand or a split request. H1 adds the check to the shared admission step. It also answers such a request with a signed decline `version-unknown`, so the holder has proof.
+
+To settle (OQ 29):
+
+1. I's Hub shows: "You signed this EEP twice. B and C both hold it. You owe both."
+2. I presses "Give C a new EEP". The node signs a new EEP, version 1, for C: the same face value, currency, expiry, `transferable` and `home_exchange`.
+   - Its cause is `{ kind: "fork-settled", fork: "rec_…" }`, where `fork` is the record id of C's version.
+   - Its id is derived from `{ issuer_did, { fork } }`. So one fork can be settled only once.
+3. C's node accepts it because it replaces a version that C holds. It marks the old version as replaced. C acknowledges the new EEP.
+4. The line in `ver:` stays with its holder. It does not change.
+
+Which line stays: the one in I's `ver:` rows. The other one is in a `fork:` row ([fork.rs:56](../../../../crates/roym_obligation/src/app/fork.rs#L56)).
+
+I's stated total counts both versions today, and it counts the new EEP instead of the forked version after the settlement. So the total does not change. The fork stays visible as evidence against I.
+
+#### Bundles
+
+A bundle is an agreement with two or more `eep-transfer` commitments. H2 adds no record for it.
+
+- Each EEP has its own commitment, endorsement, reissue and end state. The issuers never know about each other.
+- One refused EEP changes no other transfer (VX-29).
+- **The payment rule (OQ 25).** A commitment of the other party that is still `promised` or `payment-requested`, and whose `after` list names an `eep-transfer`, becomes `cancelled` with the reason `transfer-refused` when that transfer ends `refused`. When the list names several transfers, it is cancelled only when all of them are refused.
+- So the simple form is one payment for each EEP, and each payment names its EEP in `after`. The Hub's quote form builds this form.
+- People may also agree one payment for the whole bundle. Then a refused EEP does not change the payment. The quote card says: "If an issuer refuses one EEP, you still owe the full amount."
+- A payment that was already made is not touched. The two people agree a refund, as the deal's refund terms say.
+- An agreement has at most 16 commitments. So a bundle has at most 8 EEPs with a payment for each, or 15 with one payment.
+- B can wait with its payment until the reissue arrives. The Hub shows "waiting for the issuer" on the payment line, because `after` names the transfer.
+
+#### Two-party swaps
+
+Example: A gives B an EEP of I1. B gives A an EEP of I2. The agreement has two `eep-transfer` commitments that name each other in `swap_with`. Both EEPs are in the agreement's one currency, so a swap between two currencies is two agreements (OQ 32).
+
+One record replaces the two endorsements:
+
+```text
+eep-swap        signed by both, as two envelopes with the same payload
+{
+  agreement: "rec_…",
+  legs: [ leg, leg ],              // each has the fields of eep-endorsement, without `agreement`
+  first_use_by_secs: u64,          // see below
+}
+```
+
+- The quote author signs first, and sends its half as a card. The counterparty signs second.
+- **The record counts only with both signatures.** An issuer accepts it only when the request carries both halves. Each request names its own leg.
+- **Nobody can use it in secret.** The issuer's answer to the old holder carries both halves. Example: B signs second and does not send its half to A. When B uses the record at I1, I1's answer to A contains B's half. Now A can use it at I2.
+- **The first signer is not locked for ever.** The first signer's EEP must be asked for before `first_use_by_secs`: 7 days after the agreement formed. I1 uses the mailbox's stored time, or the time of the call. A later request is not valid: error only. The first signer's lock ends 30 days after that date, when no mailbox can still hold an older request. The second signer's leg has no such date, because the second signer held the full record first.
+- **Only the signatures are atomic, not the two reissues.** I1 and I2 act alone. I1 can reissue while I2 refuses. Then the person who lost has the refusal as proof, and the deal shows one `reissued` and one `refused`. To make both reissues atomic, the two issuers would have to act together. The overview rules that out (principle 4).
+
+#### EEPs listed for trade
+
+Today the `eep` entry in `accepts` and `gives` says only yes or no ([price.rs:36](../../../../crates/roym_core/src/intent/price.rs#L36), [want.rs:50](../../../../crates/roym_core/src/intent/want.rs#L50)). H3 adds two things (OQ 33).
+
+**1. Whose EEPs can be given in return.** The `eep` entry gets an optional list of issuers:
+
+```text
+{ kind: "eep", issuers: [did, …] }      // 0..=8 entries; empty = any, as today
+```
+
+- In an offering: "I take EEPs of these people". In a want: "I can give EEPs of these people".
+- An empty list keeps the meaning of today: ask in the chat. It includes the payer's own EEP.
+- **Matching.** Two `eep` entries fit when one of the lists is empty, or when they share an issuer. The browse filter `in_return`, the search at an exchange and the matching of wants use one rule today ([in_return.rs:18](../../../../crates/roym_core/src/browse/in_return.rs#L18), [matching.rs:32](../../../../crates/roym_core/src/matching.rs#L32)). H3 changes this one rule: each issuer adds one token to the stored token string, and a list with no issuer adds a token for "any".
+
+**2. An EEP as the thing that is offered or wanted.** An intent gets an optional block:
+
+```text
+eep: {
+  issuers: [did, …],             // an offering: exactly 1; a want: 1..=8
+  currency,
+  min_face_minor, max_face_minor,// an offering: equal
+  expires_after_secs: u64,       // an offering: the EEP's expiry, rounded down to the day; a want: the earliest it accepts
+}
+```
+
+- Such an intent uses the new base category `eep` in the taxonomy. A want needs at least one category, so this also lets a person browse for EEPs.
+- An offering's price is the usual `Price` with the model `fixed`. Example: face value ₹300, price ₹280.
+- **Matching.** An offering fits a want when the offering's issuer is in the want's list, the currencies are equal, the face value is inside the range, and the offering's expiry is not earlier than the want's. Then the usual rules apply (price, area, `in_return`).
+- **The offering names no EEP id and no version.** Both would let any reader follow one EEP. The buyer's node sees the real version in the quote, and checks it there.
+- **An exchange checks nothing about the EEP.** It cannot know what the person holds. The Hub says "The seller says it holds this EEP. Your node checks it when you get the quote."
+- "Agree as listed" stays off for these offerings. The quote must name the version, and only the seller's node knows it. `as_listed` builds no EEP commitment today.
+- When the EEP is passed or returned, the seller's Hub offers to withdraw the offering.
+- The Hub shows no yield, no gain, no price history and no ranking of issuers (see [Scope and non-goals](#scope-and-non-goals)).
+
+Offerings that an exchange stored before need `exchange.reindex`, as after earlier changes of the browse row. There is no data migration.
+
+#### The home exchange after a transfer
+
+**The rule of RP-45 stays.** A demand quote carries the home exchange of the deal that issued the EEP. A reissue does not change it. I's node still finds it: a whole transfer keeps the id, so version 1 is still there, and a part leads back to its parent ([origin.rs:31](../../../../crates/roym_obligation/src/app/origin.rs#L31)).
+
+**What changes: B can check it (OQ 30).** Every version gets the field `home_exchange`. I writes it in version 1 from the issuing deal, and every later version and every part copies it. I signs it. B's node then compares a demand quote with the version B holds. The message "your node cannot check the exchange" (RP-45) goes away for B and for a holder of a split part.
+
+Two limits. Only the first holder can check the value against the issuing deal. And the value tells each later holder the home exchange of a deal it was not part of. Without the field, B would learn the same value from the first demand quote.
+
+The exchange of A's and B's own deal is another thing. It is the home exchange for evidence between A and B.
+
+#### What a new holder can publish
+
+Evidence needs a deal between the publisher and the subject today (the M08G known limit; [eep_records.rs:86](../../../../crates/roym_core/src/reputation/eep_records.rs#L86) ties each version to a commitment of the deal). B has no deal with I. There are two cases.
+
+**1. About A, in the deal of A and B.** This needs no new kind of evidence. `eep_records` of an evidence record also accepts:
+
+- the version that the commitment names,
+- the `eep-endorsement` (or `eep-swap`) of this deal,
+- the `eep-reissue-refusal` that answers it, with A's other record inside,
+- I's reissue.
+
+The exchange ties them to the deal by the `agreement` and `commitment_id` in the endorsement. It checks the double-spend proof itself, and shows "gave one EEP to two people" about A. `not_received` also accepts a commitment in the state `refused`. The exchange is the home exchange of the deal of A and B.
+
+**2. About I, with no deal (OQ 31).** An evidence record can have a second **basis**: a held version in place of a presentation.
+
+```text
+evidence.basis = { kind: "held-version", version: envelope, endorsement: envelope | null }
+```
+
+- **The publisher** is the version's holder. Or it is the `to_did` of an endorsement of that version, when I refused the reissue. **The subject** is the version's issuer.
+- **The exchange** is the `home_exchange` in the version. I signed this value, so neither side can choose a friendlier exchange later. If it is `null`, B cannot publish. B can still show its records to another person by hand.
+- **What it can hold:** a demand with I's signed decline, a refusal whose reason does not hold, a fork proof, and a decline `version-unknown`.
+- **What it cannot hold:** a demand with no answer. Its proof is a mailbox receipt, and version 1 of the evidence record carries none (RP-6). And no opinion: an opinion needs a deal.
+- **The spam gate** is the same as for a deal: I or B has a publication at this exchange (`no-publication-here`, [publish.rs:88](../../../../crates/roym_exchange/src/app/evidence/publish.rs#L88)). One record for each publisher and EEP.
+- It can only hold bad news or nothing. When I answers B's demand with a quote, the two form a normal deal, and normal evidence applies. So a group of friends cannot use this basis to praise an issuer.
+
+The holder of a split part gets the same right. This covers the second M08H row of the deferred backlog.
+
+#### Hub screens
+
+| Who | Where | What they see and do |
+| --- | --- | --- |
+| A | Wallet, a live EEP | "Give to someone". Opens the quote form with an `eep-transfer` line. Off with a reason when the EEP is in use or not transferable. In the second case: "Ask to make it transferable". |
+| A | Quote form | "Give an EEP I hold", next to "My own EEP" and "Return an EEP". Choose whole or part. In a bundle, one payment line for each EEP. |
+| A | Wallet, after the deal | "On its way to B", then "Passed to B on <date>". On a refusal: the reason, and "You still hold this EEP" when that is true. |
+| B | Quote card, before Accept | I's name, the face value, the expiry, the earnest-effort sentence, "signature checked", and warnings: I is not in your contacts; less than 30 days left; over your limit for this issuer; I has no mailbox. |
+| B | Quote card, under the EEP line | **"What is known about <I>"**: the three-source view of the issuer, closed at first. |
+| B | Agreement panel | "Waiting for the issuer", "You hold it now", or "The issuer refused" with the reason in plain words and "Show the proof". After a double spend: "Publish this" for the deal with A. |
+| B | Wallet | The new EEP, with "You got this from A". "Ask again" when the request got no answer for 30 days. |
+| I | Wallet, an issued EEP | The new holder and the date. I does nothing. Requests to make an EEP transferable, and forks to settle, are in the list of things to answer. |
+| Anyone | Offering and want forms, shop, matches (H3) | The issuer list of the `eep` entry, and the "An EEP" offering. |
+
+**Where the view of the issuer opens.** The view starts closed and is mounted with `viewSlot` ([view_slot.ts:66](../../../../crates/roym_web/ui/src/reputation/view_slot.ts#L66)). Today it opens for the other party, for example in the agreement panel ([agreement_panel.ts:451](../../../../crates/roym_web/ui/src/deals/agreement_panel.ts#L451)). The issuer is a third person, so M08H adds places for the issuer's DID: the `eep-transfer` line of a quote card and of the agreement panel, a held EEP in the wallet, and an offering of an EEP with its match. The value `home_exchange` of a version is never passed as `foundAt`, because I chose it.
+
+#### New methods
+
+| Method | Rule | Slice |
+| --- | --- | --- |
+| `obligation.reissue` | wire, `VerifiedOnly` | H1 |
+| `obligation.make-transferable` | wire, `VerifiedOnly` | H2 |
+| `obligation.transfer-check`, `.transfer-lock`, `.transfer-unlock`, `.endorse`, `.take`, `.transfer-state` | local, called by `transaction` | H1 |
+| `eep.double-spend-proof`, `transfer.ask-again` | local | H1 |
+| `eep.ask-transferable`, `eep.answer-transferable`, `eep.settle-fork` | local | H2 |
+| `obligation.swap-sign`, `obligation.swap-complete` | local, called by `transaction` | H2 |
+
+The answers use `obligation.deliver`. The wire table grows from five to seven entries ([api.rs:39](../../../../crates/roym_obligation/src/api.rs#L39)). No other Roym service gets a new wire method: H3 extends the input of `exchange.publish-evidence`.
+
+**What `deliver` accepts now.** Three cases are new. B's node accepts a version or a refusal that names an endorsement in one of its `take:` rows. It does not need the versions before it. A's node accepts a version or a refusal that names the endorsement on one of its locks. A node accepts a `fork-settled` EEP when it holds the version that the cause names (H2). Today a version that extends no held chain is dropped, except a split part or an answer to a holdings request.
+
+`CARD_TYPES` gets `eep-endorsement` (H1) and `eep-swap` (H2) ([card.rs:11](../../../../crates/roym_core/src/card.rs#L11)).
+
+#### Limits, privacy and security
+
+**Requests from strangers.** I has never met B. Any person with a key can send a request. These rules bound the work:
+
+- The caller limits of today stay: 60 calls an hour for one caller slot, 100 bad requests an hour for the node ([limits.rs:13](../../../../crates/roym_obligation/src/app/limits.rs#L13)).
+- A request costs a signature or a row only when it carries an endorsement signed by the real holder of a real version. So only a holder of one of I's EEPs can cause work.
+- Such a holder can endorse one version to many keys. So I signs at most 5 refusals a day for one version. The next request gets `retry-later`, not an error, and a later try gets its refusal. So a real loser always gets its proof, only later. This is different from the cap for demands, which answers with an error ([limits.rs:29](../../../../crates/roym_obligation/src/app/limits.rs#L29)).
+- Answers go only to an address that A or B signed. B's own node stores only answers to its own requests.
+- Refusal rows are kept 30 days after the EEP's expiry. Then `obligation.drive` deletes them.
+
+**What each person learns:**
+
+| Person | Learns | Does not learn |
+| --- | --- | --- |
+| I | B's DID and address, and the id of the agreement of A and B | the price, the other terms, or why A gave the EEP |
+| B | A (from the version), the version number, the home exchange of the issuing deal, and hashes in `cause` | the holders before A. The version number shows only how often the EEP changed. |
+| A | that I answered, and B's DID | what B does with the EEP later |
+| A loser of a double spend | the winner's DID and the id of its agreement with A | its terms |
+| Readers of an offering (H3) | that the seller says it holds an EEP of I, with face value and expiry | the EEP id |
+
+With OQ 24 option A, no chain of endorsements exists, so nobody sees more than one earlier holder.
+
+**The per-issuer limit.** `limit.check` counts `eep-transfer` lines that this person receives, for each issuer. It adds EEPs that are on their way in, and it still counts EEPs that are on their way out. It warns and never blocks (VX-19). Today the check works for one issuer, the other party ([holding_limit.rs:126](../../../../crates/roym_obligation/src/app/holding_limit.rs#L126)). A bundle needs one call for each issuer.
+
+**A stolen key of A.** A thief with A's delegated key can pass A's EEP to itself. I reissues it, because the endorsement is valid. A later revocation does not undo the reissue. This is the same risk as for every signed act of a person. The short life of a delegated key bounds it.
+
+**A stolen key of I.** A thief can sign a false version for a new holder. I's own node does not know this version and refuses it. B's check before it accepts does not see this. B is safe only after the reissue, which I's own node signs. This is a reason to pay after the reissue.
+
+#### Event log, statement and backup
+
+- New log events: `eep-passed` (A), `eep-taken` (B), `eep-reissued` (I), `reissue-refused` (all three), `eep-made-transferable` and `eep-fork-settled` (H2).
+- The statement's positions follow the holder. At the end of a period, A no longer shows the EEP, and B does. A transfer settled by an agreement has its commitment row, as an issue and a return have.
+- Locks, `take:`, `reissue:` and `pendreissue:` rows are in collections that the backup carries already. Two rules on import: a lock is never dropped, and an index row in `outbox` is rebuilt.
+- After an import, A's node may miss a lock that it took after the backup. The card rule in [Repeats, lost answers and restarts](#repeats-lost-answers-and-restarts) finds the endorsement in the conversation. If the conversation was restored from the same old backup, nothing finds it, and A can endorse twice by mistake. The Hub warns after every restore: "EEPs you gave away after <date> may still show here. Ask the issuer again." `holdings.request` then shows the truth.
+
+#### Who owns the shared criteria
+
+| Criterion | Owner | What this document adds |
+| --- | --- | --- |
+| VX-24 to VX-29 | [roym-value-exchange](../roym-value-exchange/change.md) | The OB rows that prove them. VX-27 gets the fourth reason. |
+| VX-19 (limit) | [roym-value-exchange](../roym-value-exchange/change.md) | OB-103 |
+| AG-4 (kinds and tables), AG-26 (`refused`) | [roym-agreements](../roym-agreements/change.md) | The table of `eep-transfer`. H1 edits AG-26 to name four reasons, and adds the reason codes `transfer-refused`, `not-endorsed`, `issuer-silent`. |
+| RP-4 to RP-6, RP-12 (evidence), RP-32 (blame), RP-45 (home exchange) | [roym-reputation](../roym-reputation/change.md) | The second basis and the new `eep_records`. H3 edits those rows. |
+| IN and IM rows for `accepts`, `gives`, `in_return` and matching | [roym-intents](../roym-intents/change.md), [roym-intent-matching](../roym-intent-matching/change.md) | The issuer list and the `eep` block. H3 edits those documents. |
+| S-1, `D-C6-6` (mailbox) | [service-mailbox](../service-mailbox/change.md) | nothing new |
+
+#### ADR-0032 and a new ADR
+
+ADR-0032 already says that EEP versions, fork proofs and double-spend proofs are shown whole. Three facts are new: a refusal shows the winner to the loser, every version shows the home exchange of its issuing deal, and a holder with no deal may publish. ADRs are not rewritten. So a new ADR is useful (OQ 35).
 
 ### Rejected options
 
@@ -1227,9 +1789,20 @@ M08H's slice H0 extends this document with the transfer flows. This document lea
 - **Holder-side locks on a held version.** The issuer's claim is the one fence. A second lock on the holder's node could disagree with it.
 - **Asking the person to sign version 1.** The person already agreed to the EEP when it signed the agreement. A second action would only let an issuer agree and then not issue.
 
+Rejected in H0, for M08H:
+
+- **The endorsement moves the EEP by itself.** Then two people could each believe that they hold it, and only the issuer could tell. The issuer stays the only writer.
+- **A transfer with no agreement.** A gift can be an agreement with one commitment. A second path would need its own states and its own evidence.
+- **The refusal as an `eep-decline` with more codes.** A decline answers the holder of a version. A refusal goes to a person who does not hold it, names the endorsement, and carries proof. One record for both would have many empty fields.
+- **A `commitment-failure` for a refused transfer.** Neither party of the deal decides it. The issuer's signed refusal is the record.
+- **Waiting while a redemption claim is open.** The new holder would wait up to the end of another deal it cannot see. VX-27 allows a refusal at once.
+- **Sending the reissue as an `eep` card.** The issuer is not in the conversation of the two parties.
+- **Keeping the old holder's copy out of `held`.** The statement needs the version that ended its position, and the EEP may come back.
+- **The EEP id in a published offering.** It would let anybody follow one EEP.
+
 ## Open questions
 
-Each has a recommendation and a reason. The owner decided every question: OQ 3, 13, 16, 17 and 18 on 2026-11-26, the others on 2026-12-07.
+Each has a recommendation and a reason. The owner decided OQ 1 to 23: OQ 3, 13, 16, 17 and 18 on 2026-11-26, OQ 23 on 2026-12-10, the others on 2026-12-07. **OQ 24 to 35 are open** (added in H0, for M08H).
 
 1. **The default EEP expiry, and its limits.**
    Recommendation: default 12 months, the overview's first value. The agreement names a life (`expires_in_secs`), from 7 days to 5 years, counted from version 1's signing time.
@@ -1363,7 +1936,98 @@ Each has a recommendation and a reason. The owner decided every question: OQ 3, 
     The overview rejected a non-transferable flag, because the issuer confirms every transfer anyway. But then a holder learns only at transfer time whether the issuer will reissue, and a refusal says nothing about the issuer, because no rule was promised.
     Recommendation: a field `transferable: bool` in every EEP version. The issuer chooses it in the `eep-issue` commitment, so the holder agrees to it with the quote; the Hub's default is `true`. It may change only from `false` to `true`: the holder asks, and the issuer signs a new version. It never changes from `true` to `false`, because that would take a right the holder already has. M08E adds the field and its rules (E3). The holder's request and the new cause come with transfer in M08H.
     Reason: with `true`, the issuer has promised to reissue, and may refuse only for the reasons of VX-27, so a refusal for another reason is evidence against it. With `false`, the holder knew it before accepting, and a market can price it. The field goes in now because E3 fixes the record format; adding it later would need `eep` version 2.
-    **Decided 2026-12-10, owner:** as recommended. See [The EEP record](#the-eep-record) and [Left for M08H](#left-for-m08h).
+    **Decided 2026-12-10, owner:** as recommended. See [The EEP record](#the-eep-record) and [Making an EEP transferable](#making-an-eep-transferable).
+
+Questions 24 to 35 are new, from H0 (2027-01-01). They are for M08H and **none of them is decided yet**. The design text uses the recommended option of each.
+
+24. **May an EEP pass through several people while the issuer is offline?** (New, H0.)
+    The overview says yes: each new holder adds an endorsement, and the issuer checks the chain.
+    - **A.** No. An EEP can be passed on only after the reissue.
+    - **B.** Yes, with a limit, for example 4 endorsements.
+    - **C.** Yes, with no limit, as in the overview.
+    Recommendation: A for M08H.
+    Reason: with a chain, one double spend at the start breaks every later deal. Each later holder would also see all earlier ones. The issuer must then decide between chains that share a part, and that adds many race cases to the most delicate code. Most issuers will answer within minutes or a day. The step is not lost: the record can get a `prior_endorsement` field later. This changes an overview rule, so it needs your yes.
+
+25. **What happens to the payment when one EEP of a bundle is refused?** (Overview open question; moved here by open question 2.)
+    - **A.** The commitment that names the transfer in `after` ends by itself (`transfer-refused`). The Hub builds one payment for each EEP.
+    - **B.** One payment for the bundle, and the people agree a refund.
+    - **C.** The whole agreement ends when one EEP is refused.
+    Recommendation: A, and B stays possible for people who choose it.
+    Reason: A needs no refund in the usual case, because the payment comes after the reissue. It works also for goods or a lesson in place of money. It uses a field that exists. C breaks VX-29.
+    Cost of A: the list `after` gets an effect. Today it is only shown.
+
+26. **The fourth refusal reason, and the reason "already used in a redemption".** (Task.md, AG-26; open question 23.)
+    Part 1: the name of the fourth reason is `eep-not-transferable`, and VX-27 and AG-26 then say "four reasons".
+    Part 2: who does `eep-claimed` count against? The issuer can say it without proof, because the redemption deal is private.
+    - **A.** Nobody, from this record alone. The refusal names only the agreement id.
+    - **B.** The old holder, as for a double spend.
+    - **C.** The issuer must show a part of the redemption deal as proof.
+    Recommendation: confirm part 1, and A for part 2.
+    Reason: with B, a dishonest issuer can blame an honest holder. C shows hidden terms of a deal to a stranger, and ADR-0032 allows no such grant in version 1. With A, the reader sees the fact and who said it.
+
+27. **How does a transfer end when the issuer never answers?** (New, H0. The agreements document names no end for this.)
+    - **A.** After 37 days it reads `ended-unconfirmed` with the reason `issuer-silent`. The EEP still moves if the issuer answers later.
+    - **B.** It stays `endorsed` until the EEP expires.
+    - **C.** The receiver may give the EEP back, and the old holder can use it again.
+    Recommendation: A.
+    Reason: every other commitment has an end, and a deal that never ends blocks the statement and the evidence. 37 days is the usual 30 days plus the 7 days that a return already gets. C is unsafe: the issuer may still process the first request later.
+
+28. **Who answers a request to make an EEP transferable?** (Task.md.)
+    - **A.** The issuer's person, for each request. No answer has no effect.
+    - **B.** The issuer's node, always yes.
+    - **C.** A setting of the issuer: always yes, always no, or ask.
+    Recommendation: A.
+    Reason: the issuer chose "not transferable" on purpose, so the node must not change it alone. Such requests are rare, so a setting is not worth its cost now.
+
+29. **How is an issuer fork settled?** (VX-24; deferred backlog.)
+    - **A.** The issuer's person presses a button, and the second holder gets a new EEP with a new id.
+    - **B.** The node does this by itself as soon as it sees the fork.
+    - **C.** Nothing is signed. Both holders keep one id, and the issuer's node keeps two separate lines.
+    Recommendation: A.
+    Reason: the issuer owes both, so the new EEP adds no new debt. But a stolen old key can also make a false fork. With B, the node would then turn a false version into a real EEP. C makes every fence key longer for a very rare case.
+
+30. **Does a version show its home exchange?** (Task.md, "The home exchange after a transfer".)
+    The home exchange itself does not change after a reissue. The question is whether the new holder can check it.
+    - **A.** A new signed field `home_exchange` in every version.
+    - **B.** No field. The new holder sees "your node cannot check the exchange", as today.
+    - **C.** The home exchange moves to the exchange of the deal between the old and the new holder.
+    Recommendation: A.
+    Reason: it also tells a holder with no deal where it can publish (question 31). C would let two friends move an issuer's record to an exchange they control. Cost of A: each later holder learns one hidden term of the first deal. Today it learns the same term from the first demand quote.
+
+31. **What can a holder with no deal with the issuer publish, and where?** (Task.md; deferred backlog.)
+    - **A.** A signed decline, a refusal whose reason does not hold, and a fork proof, at the home exchange that the version names.
+    - **B.** The same, at any exchange where the issuer has a publication.
+    - **C.** Nothing. The holder can only show its records in a chat.
+    Recommendation: A.
+    Reason: the issuer signed the exchange's name into the version, so the place is fair to both. With B, the holder chooses the place, and RP-45 rejected that. With C, an issuer could refuse every new holder and nobody would see it. Limit of A: no evidence when the issuing deal had no home exchange, and none for "no answer".
+
+32. **The two-party swap.** (Overview, "Netting".)
+    - **A.** One record with both endorsements. It counts only with both signatures. The two reissues are still separate, so one can be refused.
+    - **B.** No new record. Two normal transfers, where the second waits for the first (`after`).
+    - **C.** Leave swaps out of M08H.
+    Recommendation: A, in one currency only.
+    Reason: the overview asks for one record. With B, the second person can take the first EEP and then not sign. Please confirm two limits: "atomic" means the signatures, not the reissues; and a swap between two currencies is two agreements, because an agreement has one currency. If H2 gets too large, the swap is the part to leave out.
+
+33. **What does an offering or a want say about EEPs?** (Left to M08H by the intents document.)
+    - **A.** The `eep` entry gets a list of issuers. An intent gets an optional block for an EEP as the thing that is offered or wanted (issuer, currency, face value, expiry day), with no EEP id.
+    - **B.** Only the list of issuers.
+    - **C.** As A, and the offering also names the exact EEP (id and version).
+    Recommendation: A.
+    Reason: B does not meet the goal "list EEPs for trade". C lets every reader follow one EEP through all its holders, and an exchange cannot check it anyway.
+
+34. **The size of the `obligation` component.** (New, H0.)
+    Its accepted size is 2,115,018 bytes, and one slice may add at most 15% without your yes. H1 adds four record checks and a new flow, so it may go over.
+    - **A.** Keep the 15% rule. The H1 plan measures first and asks you only when it is over.
+    - **B.** Accept a larger growth for H1 now, for example 25%.
+    Recommendation: A.
+    Reason: there is no measurement yet. The plan can give you a real number.
+
+35. **Does M08H need a new ADR?** (Asked by the task.)
+    Topic: **"Passing an EEP to another person: the issuer reissues, and what the records show"** (next free number: 0033).
+    - **A.** Yes, one ADR, written in H1. It fixes: the issuer is the only one who moves an EEP; one transfer at a time; first processed wins; the refusal reasons; and the three new disclosures (the winner of a double spend, the home exchange in a version, evidence with no deal).
+    - **B.** No. This document is enough.
+    Recommendation: A.
+    Reason: other clients must follow these rules, and change documents are archived later. ADR-0032 covers what is shown, and it is not rewritten.
 
 ## Tasks
 
@@ -1379,6 +2043,37 @@ Each has a recommendation and a reason. The owner decided every question: OQ 3, 
 - [x] E5: close-out; every row audited; demo stories 80 and 81 run in `mise run demo`.
 
 [M08E task.md](../../milestones/M08E-eeps/task.md) is the source for the order of the slices and their dependencies. This list must name the same OB rows, and the same part of each row that spans slices.
+
+**M08H** (H0 is this extension of the document; no box is checked before the slice is merged):
+
+- [ ] H1: transfer (size L; needs H0). **Too large for one PR. Two PRs:**
+  - **H1, PR 1** (L; needs H0, and the answers to OQ 24, 26, 30, 34, 35): the records, `home_exchange` in every version, the chain rule, the lock, the reissue and the refusals, partial transfer, double-spend proof, the limits, the fork check in the admission step, the log and the backup; the new ADR. In `roym_core` and `roym_obligation`. (OB-74 to OB-81, OB-83 to OB-88, OB-93 to OB-98, without their deal and Hub parts.)
+  - **H1, PR 2** (L; needs PR 1, and the answer to OQ 27): the `eep-transfer` kind, its table and its field; the passes of `transaction`; cancel and `after`; the card; the wallet, the quote form and the agreement panel; the multi-node tests; demo story 82. (OB-72, OB-73, OB-82, OB-89 to OB-92, OB-99 to OB-101, and the deal and Hub parts of the rows above.)
+  - Quality reason for two PRs: PR 1 is the part where a mistake loses or doubles an EEP. It needs a careful review of its write order, with no Hub code beside it. It can be tested alone with service tests, as E3a was before E3b.
+- [ ] H2: bundles, swaps and later changes (size L; needs H1, and the answers to OQ 25, 28, 29, 32). One PR.
+  - Bundles and the payment rule (M): OB-102 to OB-104.
+  - Swap (M): OB-105, OB-106.
+  - Making an EEP transferable (S) and settling a fork (S): OB-107, OB-108.
+  - Demo story 83.
+- [ ] H3: EEPs listed for trade, evidence, close-out (size L; needs H1, and the answers to OQ 31, 33). One PR.
+  - Listings and matching (M): OB-109 to OB-111, OB-114.
+  - Evidence of a holder with no deal, and of a double spend (M): OB-112, OB-113.
+  - Close-out (S): every row audited, the living docs, the sibling documents, the backlog rows, demo story 84.
+
+**Number of PRs: 4** (H1 two, H2 one, H3 one). If the H3 plan finds more than about 3,000 changed lines without tests, evidence becomes its own PR. Quality reason: public evidence about a person needs its own privacy review.
+
+**Can H2 and H3 run in parallel after H1?** They can, because no part of H3 uses code of H2. (The outline in task.md says that H3 needs H2. Only the close-out does.) But both change these files:
+
+| File | H2 | H3 |
+| --- | --- | --- |
+| `crates/roym_web/ui/src/quote_form/` (`form.ts`, `rows.ts`, `defaults.ts`) | bundle and swap lines | start from an EEP offering |
+| `crates/roym_web/ui/src/screens/wallet.ts` | transferable requests, forks | "Offer this EEP" |
+| `crates/roym_web/ui/src/i18n/en.ftl`, `hi.ftl` | new texts | new texts |
+| `crates/roym_core/src/record.rs`, `card.rs` | new record types, `eep-swap` | tests of the lists |
+| `crates/roym_obligation/src/api.rs` | new methods | publishing reads |
+| this document, `AGENTS.md`, `deferred-backlog.md`, `traceability-matrix.md` | both | both |
+
+Recommendation: one after the other, H2 first. The Hub files overlap most, `form.ts` is already 866 lines, and H3 holds the close-out of all rows.
 
 ## Deviations
 
@@ -1637,6 +2332,25 @@ What M08G decided about this document (close-out, 2027-01-01; the decisions are 
 - **OB-49:** Compromised-key countersigns for acknowledgements (`receive/tests.rs`), declines (`demand/tests/issuer.rs`), and deposit proofs (`evidence/tests.rs`) pass at the service level, and `wallet.ts` shows `Revoked:` on EEP versions (`wallet.test.ts`). The Hub demand and decline panel (`crates/roym_web/ui/src/screens/wallet/demands.ts`) does not yet show `"signed with a key revoked as compromised"` on demands or declines; tracked in [deferred-backlog.md](../../deferred-backlog.md).
 - **OB-68:** `crates/substrate/tests/roym_eep_demand_e2e.rs` (`a_demand_waits_for_an_offline_issuer_and_arrives_when_it_returns`) covers an offline issuer coming back before `answer_by_secs`. A two-node test where the issuer stays offline for 7 days is not practical in a test run; the never-returns timeout and `"could not reach the issuer"` level are tested at unit and service level (`crates/router/src/proxy/tests/tracked_retry.rs`, `crates/roym_core/src/eep/requests/tests.rs`, `crates/roym_obligation/src/app/demand/tests/send.rs`).
 
+### Added in H0 (design of M08H, 2027-01-01)
+
+These are design decisions of H0. Rows with an open question change when the owner decides it.
+
+- **Overview, VX-27, and agreements, AG-26: three refusal reasons.** Four, with `eep-not-transferable` (open questions 23 and 26).
+- **Overview, "Chain length": an EEP can pass several hands while the issuer is offline.** Not in M08H (open question 24).
+- **Overview, VX-27: every refusal is signed.** Kept for a valid request. A request that is not valid (wrong signer, unknown EEP, a used swap date) gets an error only, as OB-42 does for a demand.
+- **Overview, "Refused reissue: the double spender if the reason holds".** True for `double-spend` only. `eep-claimed`, `eep-expired` and `eep-not-transferable` count against nobody when they hold (open question 26).
+- **Overview, "only a two-party swap is atomic".** The signatures are atomic. The two reissues are not (open question 32).
+- **Overview, "across currencies, the two parties agree a rate".** A swap between two currencies needs two agreements, because an agreement has one currency.
+- **Agreements, the `eep-transfer` table.** One more end: `ended-unconfirmed`, with the reason `not-endorsed` or `issuer-silent` (open question 27).
+- **Agreements, `after` is only a hint.** It gets two effects: a transfer waits for the commitments it names, and a commitment that names a refused transfer is cancelled (open question 25).
+- **Agreements, cancel.** Refused with `eep-transfer-started` when the other party may have endorsed.
+- **This document, rejected option "holder-side locks on a held version".** M08H adds one, the transfer lock. M08E needed none, because every use of an EEP went to the issuer first. An endorsement is signed with no word from the issuer, so the old holder's node must itself remember it. The issuer's claim round stays the only fence that other people can trust.
+- **This document, "If H0 needs more fields, it raises `eep` to version 2".** The field `home_exchange` and the new causes go into version 1 in place. The product is not released.
+- **This document, the split request.** The reserved fields `holder_did` of a part and `endorsement` are removed. A partial transfer uses the reissue request.
+- **Reputation, "evidence needs a deal" and RP-45, "cannot check the exchange".** A held version is a second basis, and every version names its home exchange (open questions 30 and 31).
+- **Found in the code (OB-95):** a version in a demand or a split request is not checked for a fork, although [Forks](#forks) says so. H1 fixes this.
+
 ## Close-out
 
 Before merge, update the living docs so they describe the result, then set `status: done` and fill in `living-docs-touched` and `demo`. Expected changes:
@@ -1650,3 +2364,31 @@ Before merge, update the living docs so they describe the result, then set `stat
 - The service mailbox change, the overview and the agreements document (its reason-code table, the cancel rule, `commitment-failure`, the card count), where [Deviations](#deviations) names them.
 
 Record anything postponed in [deferred-backlog.md](../../deferred-backlog.md): pruning expired EEPs, revocation checks in the other Roym services, the prekey bundle in a demand, fork settlement (M08H), claim rows lost in a restore, the no-mailbox warning on the issuer's own wallet and before accepting an `eep-issue`, the two ways of open question 19, and anything the slices defer.
+
+### Close-out of M08H
+
+M08H's last slice (H3) sets `status: done` again. Expected changes, beside the code:
+
+**Living docs:**
+
+- `docs/system-requirements-spec.md`: transfer, refusal and trade listings under `[APP-ESC]`; evidence by a holder with no deal.
+- `docs/system-architecture.md`: the two new wire methods of `obligation`, and the message flow between three nodes.
+- `docs/roym-integrated-experience-spec.md`: giving an EEP, the new cards and states, bundles and swaps, EEP offerings, and the new places of the reputation view.
+- `docs/developer-guide.md`: the new component sizes and test files, if it names them.
+- `docs/TERMINOLOGY.md`: the M08H terms of this document.
+- `docs/demo/demo.md`, `docs/planning/traceability-matrix.md`, `docs/planning/deferred-backlog.md` (close the two M08H rows and the M08H part of the demo row), and `AGENTS.md` (the methods and rows of `obligation`, `exchange` and `transaction`).
+- The new ADR, if the owner says yes (open question 35).
+
+**Sibling change documents:** the ones named in [Who owns the shared criteria](#who-owns-the-shared-criteria), each in the slice that changes its rule.
+
+**Demo stories:**
+
+| File (expected) | Slice | What the viewer sees |
+| --- | --- | --- |
+| `82-roym-eep-transfer.spec.ts` | H1 | A gives B an EEP of I while I is offline. B looks up I before it accepts. I comes online, and B's wallet shows the EEP. |
+| `83-roym-eep-bundle.spec.ts` | H2 | One deal with two EEPs and one payment for each. Then a swap. |
+| `84-roym-eep-trade.spec.ts` | H3 | A offers an EEP. B's want finds it, and the deal passes it. |
+
+Stories show the working path only. A double spend is shown by tests, not by a story. A story with three nodes can start the third node itself, as story 97 does.
+
+**Backlog rows to add when the owner agrees:** passing an EEP on before the reissue (open question 24, option A); a swap between two currencies; evidence of a request with no answer, which needs the mailbox receipt in an evidence record.
