@@ -3185,7 +3185,7 @@ the EEP again.
 **Fix:** Name `endorsement-ended` in OB-81, as a value that is no allowed reason
 and counts against nobody.
 
-**Status:** Open
+**Status:** Fixed, as proposed. OB-81 names `endorsement-ended` as a value that is no allowed reason and counts against nobody.
 
 ### P80 — minor — An old quote can stop an honest A's endorsement
 
@@ -3204,7 +3204,7 @@ the refusal, the endorsement does not match the quote, and the commitment ends
 the refusals that A has for this version. The person then makes a new quote. Add
 the case to OB-92.
 
-**Status:** Open
+**Status:** Fixed, as proposed. `transfer-check` and the lock step refuse a quote that does not hold every refusal that A has for this version (`quote-misses-refusal`), and no deal is formed. OB-92 is changed, with a case for each author of the quote.
 
 ### P81 — minor — The late mark can blame A when B's node was off
 
@@ -3222,4 +3222,11 @@ does not count. If the issuer does not answer in those days, the commitment ends
 **Fix:** Write the mark only when B's node has run for one full day after the 7
 days ended, and no card came. A's retries can arrive in that day.
 
-**Status:** Open
+**Status:** Fixed, with one change. The mark needs 24 hours of running time after the 7 days. The time is counted in total, not in one stretch. Otherwise a node that runs only some hours a day would never write the mark, and A could hold the card back against it. OB-91 has your case and the 8-hours-a-day case.
+
+## Fix session round 12 — Claude Opus 5.6 (Claude Code), 2027-01-01
+
+Worked on `7f834825`. All 3 findings are right and are fixed in
+[change.md](change.md). P81 differs from the proposal in one point: the running
+time is counted in total. OB-81, OB-91 and OB-92 are changed in place. There is
+no new row and no owner question. No item of this file's M08H rounds is open.
