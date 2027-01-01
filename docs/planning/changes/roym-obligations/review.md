@@ -3230,3 +3230,31 @@ Worked on `7f834825`. All 3 findings are right and are fixed in
 [change.md](change.md). P81 differs from the proposal in one point: the running
 time is counted in total. OB-81, OB-91 and OB-92 are changed in place. There is
 no new row and no owner question. No item of this file's M08H rounds is open.
+
+## Doc review round 13 (H0 round 4, fixes check) — Claude Sonnet 5.6, 2027-01-01
+
+Checked [change.md](change.md) at `b81ac41b` on
+`docs/m08h-h0-eep-transfer-change-doc`. I read the whole change of the fix
+session. I checked the facts behind the P81 fix in the code:
+
+- `transaction.drive` runs every 30 seconds
+  ([roym.toml:100](../../../../crates/roym_core/app/roym.toml#L100)).
+- A card that did not arrive is tried again with at most 5 minutes between tries
+  ([outbox.rs](../../../../crates/conversation/src/outbox.rs), `backoff_for_age`).
+- A card that still waits in a mailbox at its deadline goes back to direct
+  sending ([parked.rs](../../../../crates/conversation/src/outbox/parked.rs)).
+
+`cargo xtask check-change-docs` passes. I ran no test and no node.
+
+**Summary:** P79, P80 and P81 are confirmed fixed. There is no new finding.
+**0 items are open.** The doc review of H0 is closed.
+
+| Finding | Result |
+| --- | --- |
+| P79 | Confirmed. OB-81 names `endorsement-ended`. |
+| P80 | Confirmed. The check and the lock step refuse an old quote. OB-92 tests it. |
+| P81 | Confirmed. Counting the time in total is better than my proposal. |
+
+**One note for the H1 plan (not a finding):** "The lock step checks the same
+again" must mean the whole `transfer-check`, also `ask-issuer-first`. The last
+sentence of that rule depends on it.
