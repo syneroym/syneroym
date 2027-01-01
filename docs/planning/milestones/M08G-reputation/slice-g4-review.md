@@ -985,3 +985,97 @@ Reviewed at `5b522e75`, part 1 of the slice. This round checks the fix of R13 an
 - **CI has not finished on this code.** The run on `8ced8311` had passed the lints when this was written, and its tests were still running. `5b522e75` was not pushed yet.
 - Temporary tests ran in copies outside the repository. No code changed.
 - Not run here: Rust tests and the demo stories.
+
+## Code review round 6 — Claude Opus 5.6 (Claude Code), 2027-01-01
+
+Reviewed at `16eca2e5`: part 2 of the slice, `b551e7cd..16eca2e5` (steps S13 to S19). Part 1 was reviewed in rounds 1 to 5 and has nothing open.
+
+**New in this round: 0 blockers, 2 major, 3 minor (R14 to R18). 5 open.**
+
+### R14 — major — the burst test fails in CI, and it proves little when it passes
+
+*Where:* [exchange_forward.rs:137](../../../../crates/roym_web/tests/dual_build_parity/exchange_forward.rs#L137).
+
+*Problem.* The job "Test 1/6" of [the CI run on `16eca2e5`](https://github.com/syneroym/syneroym/actions/runs/53064050807) failed three times out of three in `a_burst_of_searches_and_reads_waits_for_a_slow_friend_in_at_most_two_batches`, with "an evidence read was passed on". It is the only failed test. So the pull request cannot merge.
+
+*Cause.* It is in the test, not in the product code. One caller may ask friends 10 times a minute for each kind of read. The 20 callers of the burst keep the same name and call again every 50 ms, also when another call has the one start of the 2 seconds. Measured in a copy: every caller had made 12 calls after 0.7 to 1.7 seconds. After that each answer is `rate-limited`, and nothing is passed on until the next minute of the clock. So a whole run passed on only 2 calls, often both of one kind. The longer burst of 20 seconds does not help.
+
+It is not only slow in CI. On a Mac the same test failed in 6 of 8 runs, in both directions ("an evidence read" or "a search"). One run that passed was timed: it ended just after a new minute began.
+
+With 2 calls in all, "at most 2 calls waited at once" can never fail. So exit criterion 7 is not proved.
+
+*Fix.* Three parts:
+
+1. Give the callers new names during the burst, so that the limit of one caller does not stop it.
+2. Do not leave it to chance which kind gets a start. New names alone are not enough: in 5 runs in a copy, 4 passed, and one passed on 11 searches and no evidence read.
+3. Keep a proof that both kinds **share** the start. When all callers make the same kind of call at the same time, the burst also passes with one start for each kind, which could let 4 calls wait. A unit test with no clock race is best: a search takes the start of a step, and an evidence read in the same step gets `rate-limited` for each friend, and the other way round. No test does this today.
+
+Run the burst at least five times, also away from a change of the minute.
+
+*Status:* Open.
+
+### R15 — major — a failed **Read there** hides the records that the friend's part already gave
+
+*Where:* [friend_boxes.ts:152](../../../../crates/roym_web/ui/src/reputation/friend_boxes.ts#L152) (`friendBoxEl`), [friend_boxes.ts:67](../../../../crates/roym_web/ui/src/reputation/friend_boxes.ts#L67) (`boxRead`).
+
+*Problem.* **Read there** opens the direct list at once, and an open list replaces the part. While the read runs, the box shows only "reading". When the read fails, the box shows only the error and **Retry**, and the checked records and opinions of the part are gone. `boxRead` still counts them as shown, so the next exchange that holds the same record says "This is already shown above". Nothing is shown above.
+
+*Failure case.* The part of a friend was cut and has one record. A second exchange lists the same record. The person presses **Read there**, and the friend cannot be reached. A temporary test counted the record cards on the page: 1 before, 0 after. The line "This is already shown above" stays under the second exchange. Until the view is opened again with a new read, the person sees this record nowhere.
+
+*Fix.* Show the direct list only after it has given something (`loaded`). Until then keep the part, and add `statusPart(list)` below it when the list is open. This was tried in a copy: the temporary test and the 428 tests of `src/reputation` pass. Add a test with a failed direct read.
+
+*Status:* Open.
+
+### R16 — minor — a friend that was read only with **Read there** has no line about the closed group
+
+*Where:* [friend_boxes.ts:147](../../../../crates/roym_web/ui/src/reputation/friend_boxes.ts#L147).
+
+*Problem.* The box says "These records were not checked for a closed group" only when the part is `ok`. After a friend did not answer, **Read there** can bring its records. The box then shows them without the line. The RP doc and the pull request say that the box keeps the line. A temporary test showed this.
+
+*Fix.* Show the line when the part is `ok` or the direct list has given something. Tried in the same copy. Add the check to the test "are read directly after no answer".
+
+*Status:* Open.
+
+### R17 — minor — the view does not say that friend exchanges learn who is looked up
+
+*Where:* `view-lookup-note` in [en.ftl:345](../../../../crates/roym_web/ui/src/i18n/reputation/en.ftl#L345) and `hi.ftl`; the RP doc, line 132.
+
+*Problem.* The RP doc says: "A friend exchange learns the subject too, and sees the asking exchange as the caller. The view says so." The view says only: "Each exchange read here can see that you looked up this person." Since part 2, opening the view also sends the person's DID to up to 4 friends of each exchange, and the note says nothing about them. For a person who asks through their own exchange, the friend can guess who asks. The comment of `readThere` is also wrong: the friend knows already who is looked up. With a direct read it learns who is asking.
+
+*Fix.* Add one sentence to the note, in both languages, for example: "Their friend exchanges can see that somebody looked up this person." Correct the comment. Make the spec say the same.
+
+*Status:* Open.
+
+### R18 — minor — four rules of the forwarded read have no failing test
+
+*Where:* [part.rs](../../../../crates/roym_exchange/src/app/evidence/tests/part.rs), [parts.rs](../../../../crates/roym_exchange/src/app/reputation_client/read/tests/parts.rs).
+
+*Problem.* The pull request says that each rule was broken by hand and a test failed each time. I broke 13 rules in a copy, one at a time, and ran the 184 tests of evidence, forwarding and reading. Nine made a test fail. These four did not:
+
+| Rule that was broken | Why it matters |
+|---|---|
+| The newest record goes into the part before the opinions | Exit criterion 6 and T16. `large_opinions_do_not_push_out_the_newest_record_and_keep_their_label` passes also when the opinions go first, so its opinions do not take the room of the record. It also checks no label. |
+| `memberships_left_out` of a part reaches the reader | Without it, a publisher whose membership was left out to save space is shown as a person with no credential. |
+| `truncated` is set when the membership data of an author was too large to be given at all | The box then does not offer **Read there**. |
+| A part with more than 50 records or 50 opinions is refused by the reader | The RP doc names this rule. |
+
+*Fix.* Add one check for each. For the first, use opinions that fill their half of the part, and a newest record that does not fit beside them. First see the test fail with the order changed.
+
+*Status:* Open.
+
+### What else was checked and found correct
+
+- **The move of the forwarding code (S13) changes nothing for search.** The function bodies are the same, and the tests of search did not change. The generic call reads the frame once.
+- **The conditions for asking friends, the limits and the shared start** follow D-G4-11 and D-G4-13. The counters for evidence and for searches are apart.
+- **The three sizes, the smaller item and the order of the cuts** follow D-G4-12. A friend that did not answer has no totals.
+- **The reader checks each part against its own source,** with its own membership data, and all parts share one budget. Breaking each of these makes a test fail.
+- **One try for each question,** with 2 400 ms when friends are asked, also in the two other methods.
+- **The Hub** gives no box to an exchange that is read directly, adds no totals, asks no friend directly before the person presses the button, and stops when the view has left the page.
+- **Docs:** every `RP-*` row names a test and has a row in the matrix, and each test name given in the RP doc exists. The design note is rewritten.
+
+### Tests and CI
+
+- Run here at `16eca2e5`: Hub tests, 1692 passed in 149 files, and the type check; the checks for file lengths, duplication (6.17%), module layout, lint suppressions and change docs.
+- CI on `16eca2e5`: all jobs pass but "Test 1/6" (R14). **Story 96 took 10.1 of its 15 minutes in CI.** The pull request and the status row say that this time is not known.
+- Temporary tests and changes ran in copies outside the repository. No code changed.
+- Not run here: the full suite, the demo stories and the two-node tests. CI ran them.
