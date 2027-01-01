@@ -33,8 +33,8 @@ part 1 is merged, on a new branch from `main`.
   [VX](../../changes/roym-value-exchange/change.md) (the overview),
   [AG](../../changes/roym-agreements/change.md),
   [RP](../../changes/roym-reputation/change.md) and
-  [MB](../../changes/service-mailbox/change.md) (the mailbox). H1 changes `RP-12` in RP in part 2 (for
-  `eep-transfer` when the publisher is the writer). H1 changes no rule in MB. MB was not in
+  [MB](../../changes/service-mailbox/change.md) (the mailbox). H1 changes `RP-12` in RP in part 2: it only
+  learns the new states of `eep-transfer` (Q5). H1 changes no rule in MB. MB was not in
   the list of change docs for this plan, but `task.md` names it for H1, so it was read too.
 
 ### Terms used in this plan
@@ -91,7 +91,8 @@ For a developer:
 
 ### 2.1 Questions
 
-The owner decided all four on 2027-01-01, each as recommended. No question is open.
+The owner decided all five on 2027-01-01, each as recommended. Q5 came from the plan review. No
+question is open.
 
 **Q1. How large may `transaction` become?** You decided on 2027-01-01 that this plan sets the limit.
 
@@ -167,6 +168,22 @@ paid. B did nothing wrong.
 - (c) No default. The person must choose each time.
 
 In each case the person can change the order in the form, and the form says who carries the risk.
+
+**Decided 2027-01-01, owner:** (a).
+
+**Q5. May the quote's writer say "not received" about a transfer?** An earlier text of this plan
+gave the writer a special rule: no "not received" for `endorsed`, `reissued`, `refused`, or
+`ended-unconfirmed` with `no-answer-seen`.
+
+- **(a) No special rule (recommended).** The new states follow the rules of today: `endorsed` like
+  `promised`, `reissued` like `fulfilled`, `refused` like `cancelled`, and `ended-unconfirmed` with
+  any reason. So the writer can still not list `reissued` or `refused`. The writer can list a
+  transfer that had no answer, and an `endorsed` one when rule (c) of `RP-12` holds. It is true that
+  B got nothing, and a dispute is not a failure of either party.
+- (b) Keep the special rule. It protects an A who did nothing wrong, but only when B is the writer.
+  When A is the writer, the special rule does not stop B.
+
+The cost of (a): A's item can show as disputed although A did nothing wrong.
 
 **Decided 2027-01-01, owner:** (a).
 
@@ -255,8 +272,8 @@ Write each test name only in the doc that owns the row.
 | VX | `VX-19` for one transfer | 2 | through `OB-103` |
 | AG | `AG-26`, and `AG-4` for `eep-transfer` | 2 | `OB-82`, `OB-89`, `OB-91` |
 
-`VX-29` and the open part of `VX-24` stay open for H2. RP: `RP-12` is narrowed for `eep-transfer` when
-the publisher is the writer (part 2, B2 and B10). MB: no row is met or changed.
+`VX-29` and the open part of `VX-24` stay open for H2. RP: `RP-12` gets the new states of `eep-transfer`
+(part 2, B2 and B10), with no new rule (Q5). MB: no row is met or changed.
 
 ### 3.2 Schema and record versions
 
@@ -855,7 +872,7 @@ Each step builds, and its tests pass. Commit after each step.
   | `deal.rs:320` `counterparty_closes_at_once` | no change: the transfer has its own cancel rule |
   | `eep_issue.rs:451`, `:468` | the gate of D-H1-21 |
   | `reputation/eep_records.rs` | no transfer EEP records yet (H3) |
-  | `reputation/not_received.rs` | when the publisher **is** the writer, refuse `endorsed`, `reissued`, `refused`, and `ended-unconfirmed` with `no-answer-seen` (case (d) already refuses `cancelled`). When the publisher is **not** the writer, keep the existing rules: treat `endorsed` like `promised` (rule (c)), `reissued` like `fulfilled` (rule (b)), and `refused` like `cancelled` (rule (d)) |
+  | `reputation/not_received.rs` | no special rule for the writer (Q5). The new states follow the rules of today: treat `endorsed` like `promised` (rule (c)), `reissued` like `fulfilled` (rule (b)), and `refused` like `cancelled` (rule (d)). `ended-unconfirmed` stays allowed with every reason (rule (a)) |
   | `deal/transition.rs:68` (`is_final`) | add `Reissued` and `Refused` |
   | `eventlog.rs:240` (`derive_commitments`), `:338` (`failure_event`) | `Reissued` gives `CommitmentSettled`; `Refused` gives `CommitmentFailed`; `Endorsed` stays in the open arm with no log entry |
   | Hub: every `c.kind === "eep-return"` and `"eep-issue"` | search `crates/roym_web/ui/src` |
@@ -920,7 +937,7 @@ sign while it answers a stranger.
 | --- | --- | --- |
 | T17 | Unit, core | The whole state table, every state and every event. A new file, because `transition/tests.rs` has 691 lines. `is_final` covers `reissued` and `refused`, and one event-log test checks `reissued` (`commitment-settled`), `refused` (`commitment-failed`) and `endorsed` (no entry yet). |
 | T18 | Unit, core | Track ends with chains of `after`, among them "EEP, payment, lesson". `settle_waiting` with a chain of three. A deal without a transfer has the same ends as before. `TransfersEnded`: the three ends of a transfer, and a payment that was already claimed. |
-| T19 | Unit, core | `endorsement_counts`: the end date with a 60-second difference and with 61; signed before the deal; overdue. A return beside a transfer, one case for each end. `check_not_received`: when the publisher is the writer, refuses `endorsed`, `reissued`, `refused`, `cancelled`, and `no-answer-seen` for `eep-transfer`; when the publisher is not the writer, treats `endorsed` like `promised`, `reissued` like `fulfilled`, and `refused` like `cancelled`. |
+| T19 | Unit, core | `endorsement_counts`: the end date with a 60-second difference and with 61; signed before the deal; overdue. A return beside a transfer, one case for each end. `check_not_received` for `eep-transfer`, once with the publisher as the writer and once not: `endorsed` like `promised`, `reissued` like `fulfilled`, `refused` like `cancelled`, and `ended-unconfirmed` with `no-answer-seen` is allowed. |
 | T20 | Service | The lock through the deal: not formed; final with no endorsement (including when A is the writer, and the tick ends the transfer and closes the agreement in one sync); a writer that was off past the track end, with a sync first and with `agreement.get` first (both give `reissued`); no snapshots; the 30 days after a silent writer; a deal with no issuer answer leaves the drive candidate list 30 days after its track end. A confirm never makes a `commitment-failure`. One backup test checks that restored `eep-endorsement` and `eep-reissue-refusal` cards carry `verified: false` and `transfer-card-from-backup`. |
 | T21 | Service | `OB-91` with the running clock: a node that is always on, one that runs 8 hours a day, and one that was off until day 26. Once with A and once with B as the writer. |
 | T22 | Service | `OB-82`, `OB-90` and `OB-92`, one case for each check, on each side. An old quote after a new refusal, with A and with B as its author. |
@@ -1049,10 +1066,10 @@ Change docs, each fact only in the doc that owns it:
   `eep-transfer`. The state table (line 677) gets `cancelled` and `ended-unconfirmed` with their reasons.
   The reason codes `not-endorsed`, `no-answer-seen`, `awaited-not-settled` and
   `transfer-not-done`. The track ends.
-- **RP**: update `RP-12` in part 2 (step B10, after the owner reviews the wording): when the
-  publisher is the writer, refuse `endorsed`, `reissued`, `refused`, and `ended-unconfirmed` with
-  `no-answer-seen` for `eep-transfer`; when the publisher is not the writer, keep the existing rules
-  (`endorsed` like `promised`, `reissued` like `fulfilled`, `refused` like `cancelled`).
+- **RP**: update `RP-12` in part 2 (step B10, after the owner reviews the wording): add the states
+  of `eep-transfer` (`endorsed` like `promised`, `reissued` like `fulfilled`, `refused` like
+  `cancelled`). `ended-unconfirmed` stays allowed with every reason. The writer gets no special
+  rule (Q5).
 - **MB**: no text changes. Check that no sentence there is now false.
 
 Then [task.md](task.md): a "H1 result" paragraph, and the sizes.

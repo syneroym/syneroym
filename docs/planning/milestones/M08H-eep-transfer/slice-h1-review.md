@@ -140,6 +140,8 @@ The receiver writes it when the commitment is final and "no endorsement card is 
 
 **Fix:** the node lists what `check_not_received` passes. It takes out only a thing that its own rows show that it got, for example a transfer whose new EEP version the node holds. Say this in B6, and write T23 in the same words.
 
+**After round 4.** The owner decided on 2027-01-01 that the writer has no special rule (plan, Q5). This replaces the writer part of the round 2 fix. The part about the node's list stays. No item is open again.
+
 ### P4 — minor — Three parts of the holdings recovery are not in the steps
 
 **Where:** D-H1-14, A8. [holdings.rs:132](../../../../crates/roym_obligation/src/app/holdings.rs#L132), [decline.rs:20](../../../../crates/roym_obligation/src/app/receive/decline.rs#L20).
