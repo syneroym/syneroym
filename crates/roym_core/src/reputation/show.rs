@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{money::is_currency_shape, presentation::Presentation, statement::MAX_SAFE_INTEGER};
+use crate::{money, presentation::Presentation, statement::MAX_SAFE_INTEGER};
 
 pub const SHOWN_DEAL_VERSION: u32 = 1;
 pub const STANDING_CARD_VERSION: u32 = 1;
@@ -48,7 +48,8 @@ impl StandingCardPayload {
     pub fn totals_are_well_formed(&self) -> bool {
         self.outstanding.len() <= MAX_STANDING_CURRENCIES
             && self.outstanding.iter().all(|t| {
-                is_currency_shape(&t.currency) && (0..=MAX_SAFE_INTEGER).contains(&t.total_minor)
+                money::is_currency_shape(&t.currency)
+                    && (0..=MAX_SAFE_INTEGER).contains(&t.total_minor)
             })
             && self.outstanding.windows(2).all(|pair| pair[0].currency < pair[1].currency)
     }

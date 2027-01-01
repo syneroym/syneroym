@@ -128,9 +128,7 @@
 
 Syneroym is a truly peer-to-peer, locality-first ecosystem for autonomous mini-applications (**SynApps**). These mini-apps run on ordinary hardware that participants control. Clusters work together through federation. Federation here means that independently owned peer clusters cooperate over shared protocols. It is not server federation. A direct connection between two participants needs no server in the data path. An Iroh relay helps two peers connect. The relay carries their traffic until a direct path is found, or for as long as no direct path exists. A coordinator forwards traffic only in two cases. One case is when a caller names it as the entry point. The other case is when a browser falls back to the tunnel. Registries store signed endpoint records and answer lookups. The [thesis](../THESIS.md) states the core bet. The system aims to give the benefits of large participant platforms. These benefits are discovery, reputation, standard transaction flows and institutional trust. The system also aims to avoid their drawbacks. These drawbacks are vendor lock-in, loss of data ownership, unequal governance and opaque algorithms.
 
-**Reputation.** A party to a deal can publish signed evidence about it, and an opinion about the other party, at one exchange. Roym computes no score. See [Trust & Reputation](#trust--reputation).
-
-> **Envisioned.** Not built yet. A reputation view in the Hub, and reputation from more than one source. Today trust comes from the signed membership credentials of a SynOrg.
+**Reputation.** A party to a deal can publish signed evidence about it, and an opinion about the other party, at one exchange. The Hub shows one view of a person with three sources: what that person shows, what the reader's contacts show, and what exchanges list. Roym computes no score. See [Trust & Reputation](#trust--reputation).
 
 This document defines the architecture, technology stack, and component design for:
 
@@ -180,7 +178,7 @@ block-beta
   block:L4["Layer 4 — SynApp Layer"]
     block:ROYM["SynApp 1: Roym"]
       R1["Discovery (exchange)"]
-      R2["Trust (SynOrg membership credentials)"]
+      R2["Trust (credentials, evidence, opinions)"]
       R3["Transactions and payment records"]
     end
     C["Future SynApps..."]
@@ -207,7 +205,7 @@ block-beta
 
 Layer 3 holds two substrate utilities: identity and messaging. Discovery and matching, trust and reputation, and payments are Roym features. They are not substrate components, so the diagram shows them in Roym. The [Layer 3](#layer-3--shared-substrate-utilities) section describes them too.
 
-> **Envisioned.** Not built yet. Replication of service databases, a bootstrap server, a substrate on an Android phone, and reputation views. Today the built data backup is the Roym archive. Keys have their own backups: `roymctl identity export` and `roymctl supervisor export-master`. A relay is a URL in the substrate config, or an entry in the coordinator list of its registry. Trust is the signed membership credentials of a SynOrg. The replication design is open: see [PLT-RED](#plt-red-service-redundancy).
+> **Envisioned.** Not built yet. Replication of service databases, a bootstrap server, and a substrate on an Android phone. Today the built data backup is the Roym archive. Keys have their own backups: `roymctl identity export` and `roymctl supervisor export-master`. A relay is a URL in the substrate config, or an entry in the coordinator list of its registry. Trust comes from the signed membership credentials of a SynOrg, and from signed evidence and opinions that a reader checks. The replication design is open: see [PLT-RED](#plt-red-service-redundancy).
 
 ### Conceptual Entity Model
 
@@ -843,7 +841,7 @@ A person may later attach an optional assurance credential to a master key, for 
 #### Signed Records
 A signed record is a statement that one identity makes and that any node can check without asking the issuer. The substrate defines one envelope. It holds `envelope_version`, `version`, `record_type`, `issuer`, `subject`, `issued_at_secs`, an optional `expires_at_secs`, an optional `supersedes`, the `payload` (a JSON object), an optional `delegation` (a certificate, as JSON) and the `signature`. The record id is `rec_` followed by the z-base-32 SHA-256 digest of the canonical signed envelope. A correction is a new record that names the id of the record it corrects in `supersedes`. Nothing is edited.
 
-Limits on a record: the `payload` is at most 64 KiB when canonicalized, nests at most 32 deep, and holds integers only (a price is in minor units). The `record_type` is 1 to 64 bytes of lowercase ASCII letters, digits, and `-`. The `subject` is at most 256 bytes. The substrate checks the shape of the record type and not its vocabulary. Roym fixes the table of the twenty-three record types that it produces.
+Limits on a record: the `payload` is at most 64 KiB when canonicalized, nests at most 32 deep, and holds integers only (a price is in minor units). The `record_type` is 1 to 64 bytes of lowercase ASCII letters, digits, and `-`. The `subject` is at most 256 bytes. The substrate checks the shape of the record type and not its vocabulary. Roym fixes a table of the record types that it produces.
 
 **Signing.** A guest component calls `sign-record` of the `syneroym:signing` interface with a draft. The host builds the envelope and signs it. The component cannot state its own issuer or its own times. No function of the interface returns key material, and no function signs bytes that the caller supplies. The key is the signing key that the node derives for the service. The component picks one of two principals:
 
@@ -1241,7 +1239,7 @@ flowchart TD
     CATALOG -->|"depends on"| PROFILE & INBOX
     TXN -->|"depends on"| CONV
     TXN -->|"reserve hooks"| SCHED
-    TXN -->|"depends on"| OBLIGATION & CATALOG & DIR
+    TXN -->|"depends on"| OBLIGATION & CATALOG & DIR & PROFILE
     OBLIGATION -->|"depends on"| CATALOG
     DIR -->|"depends on"| CATALOG & INBOX
     DIR -->|"sibling status/changes"| MEMBERSHIP
@@ -1258,7 +1256,7 @@ flowchart TD
 
 The Hub calls its own node only. It never calls the quote author's node.
 
-> **Envisioned.** Not built yet. A DRM content server (an OCI service for protected media), push notifications, payment adapters for external gateways, and a review service. Roym declares no OCI service. Today a card reaches the other person as a message in the conversation, and Roym has no push code, no payment gateway code, and no review record. Also Envisioned: wRPC and WebSocket links from the Hub, which uses HTTP today. See [Payments](#payments) and [Trust & Reputation](#trust--reputation).
+> **Envisioned.** Not built yet. A DRM content server (an OCI service for protected media), push notifications, and payment adapters for external gateways. Roym declares no OCI service. Today a card reaches the other person as a message in the conversation, and Roym has no push code and no payment gateway code. Also Envisioned: wRPC and WebSocket links from the Hub, which uses HTTP today. See [Payments](#payments) and [Trust & Reputation](#trust--reputation).
 
 #### Cards
 
@@ -1331,7 +1329,7 @@ The rules of the agreement:
 
 **Listing and message rules.** The catalog saves the whole listing with `put`, so the last write wins for the listing. Each version is also kept in a history collection. The listing owner owns the catalog. A message log is append-only. An entry that is already stored is ignored. Messages are immutable once sent.
 
-> **Envisioned.** Not built yet. A dispute workflow, a refund, a review of a completed booking and a cancel by the counterparty. Today the cancellation terms, the refund terms, and the dispute path are text in the agreed terms, and the Roym `exchange` settings carry a dispute path as text. A rule that the quote author wins a cancel from the counterparty at the same instant needs a counterparty cancel first. That rule would say: a quote author action beats a same-instant counterparty action, and otherwise the first request wins, because the quote author has operational authority over their service. Today the nearest rule is the agreement decision.
+> **Envisioned.** Not built yet. A dispute workflow, a refund and a cancel by the counterparty. Today the cancellation terms, the refund terms, and the dispute path are text in the agreed terms, and the Roym `exchange` settings carry a dispute path as text. A rule that the quote author wins a cancel from the counterparty at the same instant needs a counterparty cancel first. That rule would say: a quote author action beats a same-instant counterparty action, and otherwise the first request wins, because the quote author has operational authority over their service. Today the nearest rule is the agreement decision.
 
 #### Counterparty Transaction Flow
 
@@ -1387,7 +1385,7 @@ Notes on the flow:
 - **Fulfilment.** The commitment is complete when the claim and confirmation halves are both filed. The counterparty's confirmation closes the fulfilment commitment at once, even if the quote author has not claimed the work. It takes effect on the quote author's node when the card is filed there.
 - **Closing and Statements.** Either party can close open commitments with `agreement.close`. Final commitments derive entries in the local event log (`eventlog.list`), which powers exportable statements (`statement.export`).
 
-> **Envisioned.** Not built yet. A payment through an external gateway: a Stripe `PaymentIntent`, a client secret, a card confirmed with the Stripe SDK and a webhook that marks the booking as paid. Also a review that the counterparty submits after the booking. Roym has no gateway code and no review record. See [Payments](#payments) and [Flexible Payment Integration](#3-flexible-payment-integration).
+> **Envisioned.** Not built yet. A payment through an external gateway: a Stripe `PaymentIntent`, a client secret, a card confirmed with the Stripe SDK and a webhook that marks the booking as paid. Roym has no gateway code. See [Payments](#payments) and [Flexible Payment Integration](#3-flexible-payment-integration).
 
 #### Recommendation Algorithm
 
@@ -1469,7 +1467,7 @@ A third-party SynApp is federation-compatible if it implements:
 
 > **Envisioned.** Not built yet. Today Roym has no `ReputationRecord` (the [evidence record](#trust--reputation) of one party is not one), and the reputation design is not frozen: see [P2P-REP](#p2p-rep-satisfaction-signal-mechanics). Also Envisioned: an identity document in the DHT, a generic archive format for third-party SynApps, and one check of every record against `RECORD_TYPES` before the verifiers run. Also Envisioned: a shared Routing Schema that places each signed record (see the Envisioned note above).
 
-No central coordinator is required. These contracts are based on convention, and schema validation enforces them. Each Roym verifier that accepts a record from another party checks that the record has the type and version it expects, and refuses any other. Code that re-reads a record this node signed itself does not check the type again. The table `RECORD_TYPES` lists the twenty-seven record types and their versions. The code does not read this table when it verifies. The `agreement-progress` record is signed by the quote author's service and is not in the table.
+No central coordinator is required. These contracts are based on convention, and schema validation enforces them. Each Roym verifier that accepts a record from another party checks that the record has the type and version it expects, and refuses any other. Code that re-reads a record this node signed itself does not check the type again. The table `RECORD_TYPES` lists the thirty-four record types and their versions. The code does not read this table when it verifies. The `agreement-progress` record is signed by the quote author's service and is not in the table.
 
 
 ---

@@ -342,7 +342,7 @@ Integration and end-to-end test harnesses MUST dynamically allocate network port
 
 - Every durable record has a documented owner or controller, permitted writers, retention policy, export representation, and deletion or tombstone behaviour. FDAE policies enforce permissions (`crates/fdae/src/policy.rs`). Exchange publications enforce retention pruning (`crates/roym_exchange/src/app/publication_ops.rs`). Deleted messages leave tombstones in the conversation DAG (`crates/conversation/src/host_impl.rs:333`).
 - A single party cannot rewrite shared records such as agreements, receipts, and revocations. These records are tamper-proof canonical signed Roym records (`crates/signed_record/`). A participant may remove their local copy or personal display when law permits. The protocol preserves the other party's signed record and stores later corrections separately.
-  > **Envisioned.** Not built yet. Public reviews, reputation ratings, and generic W3C Verifiable Credentials 2.0 envelopes. Today shared records use canonical signed Roym records and bilateral agreement receipts.
+  > **Envisioned.** Not built yet. Computed reputation ratings and generic W3C Verifiable Credentials 2.0 envelopes. Today shared records use canonical signed Roym records, such as bilateral agreement receipts, evidence records and opinions.
 - Access grants have limited purpose and scope. Grants expire by default for sensitive data. Grants can be revoked through UCAN tokens (`crates/ucan/src/token.rs`), delegation certificates (`crates/identity/src/delegation.rs`), and Master Anchor deny lists (`crates/core/src/dht_registry/master_anchor.rs`).
   > **Envisioned.** Not built yet. A graphical UI dashboard displaying active access grants and explaining what revocation can and cannot retract from already-received data. Today capability grants and revocations are enforced cryptographically via UCAN tokens and Master Anchor deny lists.
 - Export and account deletion are separate actions. Deletion identifies data held by the listing owner, operator, backup destination, peers, and legally required records. The product must not promise deletion that it cannot enforce. Users export data through sealed backup archives (`roymctl roym backup create`). Message deletion removes readable bodies locally and leaves DAG tombstones (`crates/roym_profile/src/app/profile_ops.rs:25`).
@@ -410,7 +410,7 @@ Minimum requirements at transaction time:
 - The product avoids collecting stronger identity details than risk warrants. Searchers use lightweight device-bound Ed25519 session keys. Listing owners configure contact rate limits and block lists (`crates/roym_core/src/safety.rs`).
   > **Envisioned.** Not built yet. Dynamic configuration, by listing owners, of searcher-side gates (mandatory deposits, required prior receipts, verified external contacts, or named facilitators). Today searchers use lightweight session identities with recipient-configurable rate limits and block lists.
 - Trust displays present separate facts (credentials, receipts from completed interactions, recency) rather than hiding facts behind a single score. Exchange search ranking uses open, explainable deterministic text score, distance and freshness at the exchange, and round-robin merging (`crates/roym_federated_query/src/merge.rs`); personal ranking on the person's node reorders only the merged page with contacts, past deals, language and distance.
-  > **Envisioned.** Not built yet. Joint DHT reputation records, exponential moving average (EMA) score formulas, and participant vouch graphs are unbuilt. Today trust relies on independent credentials and bilateral receipts without numerical reputation scores.
+  > **Envisioned.** Not built yet. Joint DHT reputation records, exponential moving average (EMA) score formulas, and participant vouch graphs are unbuilt. Today trust relies on independent credentials, bilateral receipts, evidence records and opinions, without numerical reputation scores.
 
 ### Trust Layers
 
@@ -430,7 +430,7 @@ Trust in the Syneroym ecosystem operates across multiple layers:
 
 **Layer 4: Interaction receipts and feedback.** Completed commercial interactions create bilateral agreement receipts (`AgreementReceiptPayload`) and per-commitment fulfilment receipts (`FulfilmentReceiptPayload`). Each party signs and stores these receipts independently. A receipt proves that both parties agreed to a workflow event under identical terms. It does not prove that every real-world claim is true. Export archives preserve record provenance with signed manifests.
 
-> **Envisioned.** Not built yet. Separately signed feedback from counterparties, public reviews, and zero-knowledge proofs are unbuilt. Today interactions produce bilateral independent agreement and fulfilment receipts with selective disclosure, and parties can present deal records to third parties with chosen hidden fields revealed.
+> **Envisioned.** Not built yet. Zero-knowledge proofs are unbuilt. Today interactions produce bilateral independent agreement and fulfilment receipts with selective disclosure, each party can publish evidence and an opinion about a deal at its home exchange, and parties can present deal records to third parties with chosen hidden fields revealed.
 
 **Layer 5: Community moderation.** Guilds and communities maintain signed membership revocation and suspension records (`crates/roym_core/src/membership.rs`). Abuse reports submitted by users stay on recipient nodes (`crates/roym_profile/src/app/moderation.rs`). The system does not broadcast reports as global truth. Searchers can see the source of moderation policies.
 
@@ -699,8 +699,7 @@ Reference SynApps validate shared ecosystem contracts without forcing different 
   > **Envisioned.** Not built yet. Counterparty-initiated cancellation and automated dispute arbiters. Today only the quote author can cancel and dispute resolution is handled out-of-band.
 - **Settle `[VRT-PAY]`.** Payments and resource exchanges use signed settlement records: payment requests, payment acknowledgements and fulfilment receipts, one set for each commitment. Quote authors request payment stating currency and minor-unit amount. Both parties independently record signed settlement halves, or close open commitments via `agreement.close`. Settled commitments derive local append-only event log entries and exportable statements (`statement.export`), grouping totals by currency, direction, and resource kind. The system does not process funds directly. The system never treats an unverified return from a third-party payment app as final settlement.
   > **Envisioned.** Not built yet. Integrated payment processors (such as Stripe Connect SDK) and in-app escrow custody. Today transactions record signed out-of-band payment notices only, and earnest effort promises (`[APP-ESC]`) handle bilateral obligations.
-- **Close and return.** Workflow completion produces the signed `agreement-receipt` and the per-commitment settlement records. Either party can start a repeat request in the existing conversation without re-entering consented information.
-  > **Envisioned.** Not built yet. Counterparty feedback and review submissions tied to receipts.
+- **Close and return.** Workflow completion produces the signed `agreement-receipt` and the per-commitment settlement records. Either party can start a repeat request in the existing conversation without re-entering consented information. Each party can write a signed opinion about the other, which carries both halves of the agreement receipt (see [P2P-REP]).
 
 ### [ROY-ADM] Application-Tier Local-Only Ingress Firewall
 
@@ -1336,7 +1335,7 @@ Discovery uses a SynOrg's membership authority (`syneroym-roym-membership`) and 
 
 **Principles.** The reputation design is not frozen yet. It will be frozen later. Only these principles are fixed today: reputation is decentralized, reliable, transparent, and under the owner's control of what is shared.
 
-**Built today.** Trust evidence uses portable signed records and bilateral independent interaction receipts rather than public ratings or reputation scores. Commercial transactions generate signed agreement receipts and fulfilment receipts. Each party signs its own attestation without requiring a joint multi-party transaction.
+**Built today.** Trust evidence uses portable signed records and bilateral independent interaction receipts. Roym computes no reputation score. Commercial transactions generate signed agreement receipts and fulfilment receipts. Each party signs its own attestation without requiring a joint multi-party transaction.
 
 - **Coarse-Grained Satisfaction Signal:**
   An opinion about a deal can hold a rating of 0=Poor, 1=Decent or 2=Great. See **Opinions About a Deal** below.
@@ -1437,7 +1436,7 @@ Roym is the only SynApp built so far. It combines exchange discovery, catalog li
 - **Discovery Exchanges (Aggregator):** Operators run search services and community exchanges that collect and index listings. This helps users discover services.
 - **Spam Prevention (Aggregator):** Operators enforce declared publication rate limits, recipient block controls, and abuse response policies. Fuel quotas and economic costs remain optional mechanisms.
 - **Trust Summaries (Aggregator):** Exchange services serve sourced membership credentials and verify trust records under a declared community policy.
-  > **Envisioned.** Not built yet. Computed opinion scores and automated trust summary ratings. Today exchange services return verified membership credentials and revocations without computing numerical scores.
+  > **Envisioned.** Not built yet. Computed opinion scores and automated trust summary ratings. Today exchange services return membership credentials, revocations, evidence records and opinions, and compute no score.
   >
   > An aggregator output is an opinion or calculation, not a guaranteed objective truth score.
 - **Financial Gateways (Facilitator):**

@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    are_the_parties, check_nothing_beyond_proof, check_opinion, check_opinion_contents,
-    open_opinion, open_record, open_record_with_skew, proved_view,
+    are_the_parties, check_opinion, check_opinion_contents, open_opinion, open_record,
+    open_record_with_skew, proved_view,
 };
 use crate::{
     deal::LocalText,
@@ -165,7 +165,7 @@ fn check_contacts_deal(
     if !are_the_parties(&view, contact, subject) {
         return Err(CheckError::NotAParty);
     }
-    check_nothing_beyond_proof(&view)?;
+    super::check_nothing_beyond_proof(&view)?;
     Ok(AnswerContent::Deal { view: Box::new(view) })
 }
 

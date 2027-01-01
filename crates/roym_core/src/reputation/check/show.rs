@@ -1,6 +1,5 @@
 //! The checks of a card by which a person shows their own record.
 
-use super::{check_nothing_beyond_proof, open_record, proved_view};
 use crate::{
     presentation::PresentationView,
     record::{RECORD_SHOWN_DEAL, RECORD_STANDING_CARD, VerifiedRecord},
@@ -36,7 +35,7 @@ pub fn open_shown_deal(
     now: u64,
 ) -> Result<OpenedShownDeal, CheckError> {
     let (verified, payload): (_, ShownDealPayload) =
-        open_record(envelope, RECORD_SHOWN_DEAL, SHOWN_DEAL_VERSION, now)?;
+        super::open_record(envelope, RECORD_SHOWN_DEAL, SHOWN_DEAL_VERSION, now)?;
     check_sent_here(&verified, &payload.conversation, conversation)?;
     Ok(OpenedShownDeal {
         record_id: verified.record_id,
@@ -53,7 +52,7 @@ pub fn open_standing_card(
     now: u64,
 ) -> Result<OpenedStandingCard, CheckError> {
     let (verified, payload): (_, StandingCardPayload) =
-        open_record(envelope, RECORD_STANDING_CARD, STANDING_CARD_VERSION, now)?;
+        super::open_record(envelope, RECORD_STANDING_CARD, STANDING_CARD_VERSION, now)?;
     check_sent_here(&verified, &payload.conversation, conversation)?;
     if !payload.totals_are_well_formed() {
         return Err(CheckError::RecordRefused("the totals have the wrong form".to_string()));
@@ -72,12 +71,12 @@ pub fn check_shown_deal(
     opened: &OpenedShownDeal,
     now: u64,
 ) -> Result<PresentationView, CheckError> {
-    let view = proved_view(&opened.payload.presentation, now)?;
+    let view = super::proved_view(&opened.payload.presentation, now)?;
     let signer = &opened.signer_did;
     if *signer != view.deal.quote_author_did && *signer != view.deal.counterparty_did {
         return Err(CheckError::NotAParty);
     }
-    check_nothing_beyond_proof(&view)?;
+    super::check_nothing_beyond_proof(&view)?;
     Ok(view)
 }
 

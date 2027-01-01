@@ -10,6 +10,7 @@ living-docs-touched:
   - docs/planning/traceability-matrix.md
   - docs/planning/deferred-backlog.md
   - AGENTS.md
+  - docs/reputation-design-note.md
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/81-roym-eep-demand.spec.ts

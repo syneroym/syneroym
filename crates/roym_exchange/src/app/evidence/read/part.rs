@@ -13,7 +13,7 @@ use syneroym_roym_core::{
 
 use super::{
     super::{opinion_page, opinion_rows::OpinionRow, pairs::AuthorPairs, rows::EvidenceRow},
-    Answer, item, json_len, page_rows,
+    Answer,
 };
 
 /// Leaves out one text that an item can do without. `false` when it has none.
@@ -36,7 +36,7 @@ impl<H: AppHost> Answer<'_, H> {
         limit: u32,
     ) -> Result<(), Response> {
         // One more row than the limit shows whether there is a next page.
-        let (mut records, _) = page_rows(self.host, input, limit + 1).await?;
+        let (mut records, _) = super::page_rows(self.host, input, limit + 1).await?;
         let (mut opinions, _) =
             opinion_page::rows(self.host, &input.subject_did, self.now, limit + 1, None).await?;
         let limit = limit as usize;
@@ -59,7 +59,7 @@ impl<H: AppHost> Answer<'_, H> {
     }
 
     async fn fit_record(&mut self, row: &EvidenceRow) -> Result<(), Response> {
-        let Some(record) = item(self.host, row).await? else { return Ok(()) };
+        let Some(record) = super::item(self.host, row).await? else { return Ok(()) };
         let pairs = self.memberships.of(&row.publisher_did).await?;
         let room = self.shape.cap.saturating_sub(self.size);
         let cuts: [Cut<EvidenceItem>; 1] = [|record| without_text(&mut record.response)];
@@ -127,8 +127,8 @@ fn fit<T: Serialize>(
 }
 
 fn cost<T: Serialize>(item: &T, pairs: &AuthorPairs) -> Result<usize, Response> {
-    let named = pairs.left_out.as_ref().map_or(Ok(0), json_len)?;
-    Ok(json_len(item)? + json_len(&pairs.pairs)? + named)
+    let named = pairs.left_out.as_ref().map_or(Ok(0), super::json_len)?;
+    Ok(super::json_len(item)? + super::json_len(&pairs.pairs)? + named)
 }
 
 /// A response with no text and no removal time, which a reader shows as one

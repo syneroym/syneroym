@@ -10,6 +10,7 @@ living-docs-touched:
   - docs/planning/deferred-backlog.md
   - docs/demo/demo.md
   - AGENTS.md
+  - docs/reputation-design-note.md
 demo:
   - crates/substrate/tests/e2e/demo/50-roym-deal.spec.ts
   - crates/substrate/tests/e2e/demo/70-roym-shop.spec.ts
@@ -743,7 +744,7 @@ Milestone 8 is split into sub-milestones, in dependency order. Each has a folder
 - [x] **M08D, intents and shop.** Offerings and wants as one intent record in `catalog`, with in-return terms. The accept-at-once or confirm-first mode stays on the offering record, as M08C put it there; D1 records that nothing moved. [Roym intents](../roym-intents/change.md), [Roym shop](../roym-shop/change.md).
 - [x] **M08E, EEPs between two parties.** First: revocations gain `effective_from` and a reason, with the countersign rule after a key compromise, and the mailbox signs its `stored` receipt. Then the `obligation` service, deployed `public`, with its wire-reachable methods and mailbox paths: issue, redemption with the claim rule, decline, set-off, split signed by the issuer, expiry, holder acknowledgements, the restore rule, the per-issuer limit, the stated outstanding total. Work items: a wallet screen in the Hub and card types for EEP records.
 - [x] **M08F, discovery and matching.** Wants and bids (Want-Bid) next to offerings and enquiries (List-Search), with one negotiation flow. [Roym intent matching](../roym-intent-matching/change.md). Split the directory into `membership` and `exchange`. Friend exchanges with one-hop forwarding and the v1 merge rule.
-- [ ] **M08G, reputation, evidence and opinions.** An ADR for the disclosure rule first. Evidence records, responses and withdrawals on the exchange, with credential labels. Opinions from both parties: sealed writing, reveal to each other, resolution window, then publish. Feedback that points at an extension step. Contact queries over Conversation, one level. The three-source view.
+- [x] **M08G, reputation, evidence and opinions.** An ADR for the disclosure rule first. Evidence records, responses and withdrawals on the exchange, with credential labels. Opinions from both parties: sealed writing, reveal to each other, resolution window, then publish. Feedback that points at an extension step. Contact queries over Conversation, one level. The three-source view.
 - [ ] **M08H, EEP transfer.** Endorsement, reissue, refusals, idempotency, bundles, two-party swaps, listing EEPs for trade. After M08G, so that a receiver can find an issuer's published evidence first.
 - [ ] **Later: analytics and insight extensions.** Exchange aggregates with the minimum group size. Suggestions on the participant's node. Insight extensions (see [Roym extensions](../roym-extensions/change.md)).
 
@@ -823,6 +824,25 @@ change doc refines each row below through its `AG-*` rows.
 - **M08G:** VX-37 to VX-44, VX-51, the opinions part of VX-52, and VX-53.
 - **M08H:** VX-25 to VX-29.
 - **Later (analytics):** VX-47 and VX-48.
+
+**Written when M08G closed out (2027-01-01).** Every criterion that M08G owns
+is met through the `RP-*` rows named in its Test cell: VX-37 to VX-44, VX-51,
+the opinions part of VX-52, VX-53, and what a reader sees for VX-12 and VX-55.
+This change stays `draft`: VX-25 to VX-29 (M08H), VX-47 and VX-48 (later) are
+left. The differences from this overview are listed in the
+[reputation change](../roym-reputation/change.md), "Deviations". The ones that
+narrow what this document says:
+
+- **VX-12:** a signed failure is shown for published evidence only. A deal that
+  a person or a contact shows carries the writer's progress report, which names
+  nobody.
+- **VX-38:** there is no grant, so deal evidence never shows amounts or payment
+  details.
+- **VX-52:** no exchange relays an opinion. Each party sends its own opinion to
+  the home exchange directly, so the case "through a friend exchange" does not
+  exist.
+- **Inverse-frequency weighting of counterparties** ("Reputation, evidence and
+  opinions" and "Known limit: fake identities") is not built.
 
 ## Close-out
 
