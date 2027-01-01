@@ -172,9 +172,33 @@ is. We can evaluate it, but it has downsides:
   searcher trusts. This is against principle 8.
 - **Fake deals.** A higher position is a reason to make deals between identities
   of one person.
+- **Missing records.** A rank puts a person with no records lower. So a missing
+  record says something, which is against principle 4.
+- **Privacy.** To rank by published records, the reader's node must look up every
+  person in the results, and each exchange that is asked can see this. The other
+  way is to trust numbers that an exchange sends.
 
 A rank also needs a number from the records. An evaluation must show how it
 handles each downside, and how it fits principle 1.
+
+**One way to try it**, which uses no published records:
+
+1. The exchange matches and orders results with no reputation.
+2. The reader's node moves up people whom the reader has a good reason to trust:
+   their own deals that ended well, and answers that their contacts already gave.
+   Nothing new leaves the node.
+3. Some places, for example 1 in 5, go to people chosen at random among those
+   whom the reader does not know. Each has a label. The choice is by person, not
+   by listing, so more listings do not give more chances. The order stays the
+   same during one search.
+
+The node can mix only what the exchanges sent. To help a person who never reaches
+those results, an exchange must also add some random ones. This needs no
+judgment about anyone. The random places help with starvation and concentration,
+not with fake deals.
+
+Today **For you** on the reader's node already moves contacts and past
+counterparties up, however the deal ended. Steps 2 and 3 can help there too.
 
 ## What Roym does not do
 
