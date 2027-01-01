@@ -162,9 +162,10 @@ H0 (done) ─▶ H1 PR 1 ─▶ H1 PR 2 ─▶ H2 ─▶ H3
 
 ## 5. Questions for the owner
 
-It does not block the H1 plan or H1 PR 1.
+No question is open.
 
-1. **How much may `transaction` grow?** It has 41 724 bytes left under its limit of 4 500 000. H1 PR 2 adds a new commitment kind and new steps there. Part 1 of M08G's slice G4 alone added 201 899 bytes to this component, so the room is probably too small. Recommendation: the H1 plan gives an estimate for PR 2, and you set the new limit when you read that plan. Open question 34 of the obligations doc covers only `obligation`.
+1. **How much may `transaction` grow?** It has 41 724 bytes left under its limit of 4 500 000. H1 PR 2 adds a new commitment kind and new steps there. Part 1 of M08G's slice G4 alone added 201 899 bytes to this component, so the room is probably too small. Open question 34 of the obligations doc covers only `obligation`.
+   **Decided 2027-01-01, owner:** the new limit is set with the H1 plan, not before. The H1 plan gives the size measured on `main`, an estimate for each PR, and a proposed limit with a stop. It also says what makes the component large, and whether some code can move or shrink. This does not block H1 PR 1.
 
 ## 6. Deferred-backlog rows for M08H
 
