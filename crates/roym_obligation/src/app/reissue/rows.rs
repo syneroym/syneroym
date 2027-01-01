@@ -46,7 +46,6 @@ pub(crate) async fn prepare_deliveries<H: AppHost>(
     request_id: &str,
     targets: &[Target],
     now: u64,
-    answer_row_id: &str,
 ) -> Reply<(Vec<(String, Vec<u8>)>, Vec<String>)> {
     let mut rows = Vec::new();
     let mut pending_keys = Vec::new();
@@ -61,13 +60,8 @@ pub(crate) async fn prepare_deliveries<H: AppHost>(
         for chunk in chunks {
             let key = format!("{request_id}:{now}:{}:{}", target.number, chunk.number);
             let chunk = wire::DeliverChunk { idempotency_key: key, ..chunk };
-            let send_id = store::delivery_send_key(
-                "anssend",
-                answer_row_id,
-                now,
-                target.number,
-                chunk.number,
-            );
+            let send_id =
+                store::delivery_send_key("anssend", request_id, now, target.number, chunk.number);
             let pending_key = pending_outbox_key(&chunk.idempotency_key);
             let pending = PendingOutboxRow {
                 collection: EEPS.to_string(),
@@ -101,9 +95,8 @@ pub(crate) async fn queue_deliver_with<H: AppHost>(
     request_id: &str,
     targets: &[Target],
     now: u64,
-    answer_row_id: &str,
 ) -> Reply<()> {
-    let (rows, pending) = prepare_deliveries(host, request_id, targets, now, answer_row_id).await?;
+    let (rows, pending) = prepare_deliveries(host, request_id, targets, now).await?;
     let clash = store::create_rows(host, EEPS, rows).await.map_err(Response::internal_error)?;
     if clash.is_some() {
         delete_pending_keys(host, &pending).await;
@@ -165,7 +158,6 @@ pub(crate) async fn send_answer_again<H: AppHost>(
     if outcome.envelopes.is_empty() || outcome.kind.starts_with("pending") {
         return Ok(());
     }
-    let row_id = answer_key(&answer.endorsement_id);
     let request_id = &shape.request_v.record_id;
     for (number, address) in two_addresses(&shape.request.reply_to, &shape.endorsement.reply_to) {
         if !take_answer_hour(host, &answer.endorsement_id, address, now).await? {
@@ -173,7 +165,7 @@ pub(crate) async fn send_answer_again<H: AppHost>(
         }
         let target =
             Target { number, address: address.to_string(), envelopes: outcome.envelopes.clone() };
-        queue_deliver_with(host, request_id, &[target], now, &row_id).await?;
+        queue_deliver_with(host, request_id, &[target], now).await?;
     }
     Ok(())
 }
@@ -254,7 +246,7 @@ pub(crate) async fn send_again_from_version<H: AppHost>(
             continue;
         }
         let single = Target { envelopes: dedup(&target.envelopes), ..target };
-        queue_deliver_with(host, &shape.request_v.record_id, &[single], now, &answer_key).await?;
+        queue_deliver_with(host, &shape.request_v.record_id, &[single], now).await?;
     }
     Ok(())
 }
@@ -373,45 +365,32 @@ pub(crate) async fn store_refusal_row<H: AppHost>(
     let existing = store::get_row::<H, RefusalRow>(host, EEPS, &key)
         .await
         .map_err(Response::internal_error)?;
-    let row = match existing {
-        Some(row) => row,
-        None => {
-            let used_by = build_used_by(host, s, &used_by).await?;
-            let row = RefusalRow {
-                kind: "refusal".into(),
-                eep_id: s.endorsement.eep_id.clone(),
-                version: s.endorsement.version,
-                eep_record: s.endorsement.eep_record.clone(),
-                holder_did: s.endorsement.from_did.clone(),
-                reason: reason.as_str().to_string(),
-                used_by,
-                endorsement: None,
-                reply_to_request: s.request.reply_to.clone(),
-                reply_to_endorsement: s.endorsement.reply_to.clone(),
-                arrived_at_secs: a.arrived_at_secs,
-                created_at_secs: now,
-            };
-            let bytes = row_bytes(&row).map_err(Response::internal_error)?;
-            let clash = store::create_rows(host, EEPS, vec![(key.clone(), bytes)])
-                .await
-                .map_err(Response::internal_error)?;
-            if clash.is_some() {
-                store::get_row::<H, RefusalRow>(host, EEPS, &key)
-                    .await
-                    .map_err(Response::internal_error)?
-                    .ok_or_else(|| {
-                        Response::internal_error("the winning refusal row disappeared")
-                    })?
-            } else {
-                row
-            }
-        }
-    };
+    if existing.is_none() {
+        let used_by = build_used_by(host, s, &used_by).await?;
+        let row = RefusalRow {
+            kind: "refusal".into(),
+            eep_id: s.endorsement.eep_id.clone(),
+            version: s.endorsement.version,
+            eep_record: s.endorsement.eep_record.clone(),
+            holder_did: s.endorsement.from_did.clone(),
+            reason: reason.as_str().to_string(),
+            used_by,
+            endorsement: None,
+            reply_to_request: s.request.reply_to.clone(),
+            reply_to_endorsement: s.endorsement.reply_to.clone(),
+            arrived_at_secs: a.arrived_at_secs,
+            created_at_secs: now,
+        };
+        let bytes = row_bytes(&row).map_err(Response::internal_error)?;
+        let _ = store::create_rows(host, EEPS, vec![(key.clone(), bytes)])
+            .await
+            .map_err(Response::internal_error)?;
+    }
     let sig = store::get_row::<H, RefSigRow>(host, EEPS, &refsig_key(&key))
         .await
         .map_err(Response::internal_error)?;
     if let Some(sig) = sig {
-        send_refusal_to_request(host, a, &sig.envelope, &row, now).await?;
+        send_refusal_to_request(host, a, &sig.envelope, now).await?;
     } else {
         let wait_key =
             refusalwait_key(&s.endorsement.eep_id, s.endorsement.version, &s.request_v.record_id);
@@ -438,7 +417,6 @@ pub(crate) async fn send_refusal_to_request<H: AppHost>(
     host: &H,
     a: &Admitted,
     envelope: &str,
-    row: &RefusalRow,
     now: u64,
 ) -> Reply<()> {
     let s = &a.shape;
@@ -449,14 +427,7 @@ pub(crate) async fn send_refusal_to_request<H: AppHost>(
         }
         let target =
             Target { number, address: address.to_string(), envelopes: vec![envelope.to_string()] };
-        queue_deliver_with(
-            host,
-            &s.request_v.record_id,
-            &[target],
-            now,
-            &refusal_key(&row.eep_id, row.version),
-        )
-        .await?;
+        queue_deliver_with(host, &s.request_v.record_id, &[target], now).await?;
     }
     Ok(())
 }

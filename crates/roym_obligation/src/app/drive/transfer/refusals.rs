@@ -215,7 +215,7 @@ async fn sign_answer_refusals<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
             })
             .collect();
         let (deliveries, pending_keys) =
-            prepare_deliveries(host, &row.request_id(), &targets, now, &id).await?;
+            prepare_deliveries(host, &row.request_id(), &targets, now).await?;
         let mut rows_to_write = deliveries;
         rows_to_write.push((refsig_key(&id), row_bytes(&sig).map_err(Response::internal_error)?));
         let clash = store::create_rows(host, EEPS, rows_to_write)
@@ -282,14 +282,8 @@ pub(super) async fn process_waits<H: AppHost>(host: &H, now: u64) -> Reply<bool>
                 address: address.to_string(),
                 envelopes: vec![sig.envelope.clone()],
             };
-            crate::app::reissue::rows::queue_deliver_with(
-                host,
-                &request_id,
-                &[target],
-                now,
-                &r_key,
-            )
-            .await?;
+            crate::app::reissue::rows::queue_deliver_with(host, &request_id, &[target], now)
+                .await?;
         }
         store::delete_row(host, EEPS, &id).await.map_err(Response::internal_error)?;
         changed = true;

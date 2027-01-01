@@ -59,8 +59,7 @@ pub(super) async fn process_pending<H: AppHost>(host: &H, now: u64) -> Reply<boo
         let signed = sign_reissue(host, &row, &endorsement, now).await?;
         let envelopes = signed.envelopes.clone();
         let (deliveries, pending_keys) =
-            prepare_deliveries(host, &row.request_record_id, &signed.targets, now, &ans_key)
-                .await?;
+            prepare_deliveries(host, &row.request_record_id, &signed.targets, now).await?;
         let mut rows_to_write = signed.rows;
         rows_to_write.extend(deliveries);
         rows_to_write.push((

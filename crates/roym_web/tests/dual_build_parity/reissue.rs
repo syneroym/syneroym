@@ -1,7 +1,10 @@
 //! EEP transfer parity: one whole transfer, one partial transfer and one
 //! refusal produce identical record payloads in the WASM and native builds.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
+use syneroym_core::dht_registry::{MasterAnchorPayload, MasterAnchorResolver, RevocationReader};
 use syneroym_identity::{Identity, substrate};
 use syneroym_roym_core::{
     eep::{
@@ -193,9 +196,46 @@ async fn export_both(h: &super::helpers::Harness) -> (Value, Value) {
     (w, n)
 }
 
+#[derive(Debug)]
+struct EmptyAnchors;
+
+#[async_trait::async_trait]
+impl MasterAnchorResolver for EmptyAnchors {
+    async fn resolve_master_anchor(
+        &self,
+        master_id: &str,
+    ) -> Result<MasterAnchorPayload, anyhow::Error> {
+        self.resolve_master_anchor_any_age(master_id).await
+    }
+
+    async fn resolve_master_anchor_any_age(
+        &self,
+        _master_id: &str,
+    ) -> Result<MasterAnchorPayload, anyhow::Error> {
+        Ok(MasterAnchorPayload {
+            revoked_keys: Vec::new(),
+            timestamp: wall_now() * 1_000_000,
+            ..Default::default()
+        })
+    }
+}
+
+fn install_anchor_readers(h: &super::helpers::Harness) {
+    let resolver = Arc::new(EmptyAnchors);
+    if let Some(signer) = h.wasm.engine.record_signer.get() {
+        signer.set_revocation_reader(Arc::new(RevocationReader::new(resolver.clone())));
+    }
+    for factory in &h.native_factories {
+        if let Some(signer) = factory.record_signer() {
+            signer.set_revocation_reader(Arc::new(RevocationReader::new(resolver.clone())));
+        }
+    }
+}
+
 #[tokio::test]
 async fn both_builds_reissue_whole_and_partial_transfers_and_refuse_alike() {
     let h = harness().await;
+    install_anchor_readers(&h);
     super::fixtures::enrol_signing(&h, "obligation").await;
     let alice = peer_did();
     let (bob_id, bob_did) = new_identity();
