@@ -61,7 +61,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 - Write a ledger row when nothing is left to do, as `eep_return` does. Until then, the drive keeps the conversation in its candidates, also when the agreement is terminal.
 - Add to T20: the deal where A is the writer, the tick ends the transfer and closes the agreement in one sync, and the lock is gone after that sync.
 
-*Status:* Open. Fixed in part in `35dd1479`, reopened in round 2. **What remains is major.**
+*Status:* Fixed (c6614d88)
 
 **Round 2 note.** The loop, the guards and the candidate list are right. Two points are not.
 
@@ -85,7 +85,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Give each send its own key: `<request record id>:<send number>:<chunk>`. Keep the send number in the `answer:` row, and raise it in the same write that makes the new `out:` rows. Use this for `SendAgain` and for stored refusals. Say that the existing `deliver_chunks` gets the send number as an input. Add one test with the real queue and the real receiver fence: B runs the first answer and refuses it, B calls again, B gets the EEP.
 
-*Status:* Open. Fixed in part in `35dd1479`, reopened in round 2. **What remains is minor.**
+*Status:* Fixed (c6614d88)
 
 **Round 2 note.** The send number is right for an answer that has an `answer:` row. A stored refusal of a **version** also goes to each later loser. Its row is `refusal:<id>:<v>`, and such a loser has no `answer:` row. So there is no place for its send number, and a repeat can use the same key again.
 
@@ -107,7 +107,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** In `check_not_received`, allow an `eep-transfer` commitment only when it is `ended-unconfirmed` with `not-endorsed` (the case that the OB doc allows), or `promised` under the rule of today. Refuse `endorsed`, `reissued`, `refused`, `cancelled` and `no-answer-seen`. Refuse every commitment that ended `transfer-not-done`. Hide the "not received" box for these in the Hub. Add unit tests. Change `RP-12` in the RP doc, and change section 9 to say so.
 
-*Status:* Open. Fixed in part in `35dd1479`, reopened in round 2. **What remains is major.**
+*Status:* Fixed (c6614d88)
 
 **Round 2 note.** The plan does what I asked in round 1, and what I asked was too wide. The new refusals also apply when the publisher is **not** the writer. Then the writer can block "not received" by what it writes in its own snapshot. Two documents say that it must not be able to:
 
@@ -140,7 +140,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Add the three changes to A8. For the third: while a version stored before the backup has no `asked:` row, the drive sends a request for the next 64 of them, at most one an hour for each issuer. Add "A passed its only EEP" and "65 live versions" to T13.
 
-*Status:* Open. Fixed in part in `35dd1479`, reopened in round 2. **What remains is major.**
+*Status:* Fixed (c6614d88)
 
 **Round 2 note.** All three changes are in the plan. But the new loop of the third change has no stop. I proposed it in this form in round 1.
 
@@ -161,7 +161,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 **Fix:** Say which ends count. Make the next call when the last one ended **without** reaching I (`call-failed`, `given-up`, `undeliverable`). After `delivered`, wait (for example 7 days, as A's own request does). Add one test.
 
-*Status:* Open. Fixed in part in `35dd1479`, reopened in round 2. **What remains is minor.**
+*Status:* Fixed (c6614d88)
 
 **Round 2 note.** The wait after `delivered` is right. The list of states is wrong. `call-failed` means that the receiver **got** the call and answered with an error ([outbox_forwarding.rs:273](../../../../crates/router/src/proxy/outbox_forwarding.rs#L273)). `undeliverable` also covers a refusal that the receiver signed ([outbox_parked.rs:242](../../../../crates/router/src/proxy/outbox_parked.rs#L242)). So both mean that I was reached. Also, `status-lost` is not named ([drive.rs:283](../../../../crates/roym_obligation/src/app/drive.rs#L283)).
 
@@ -210,7 +210,7 @@ The same filter stops two more steps. B never calls `take` when the writer's sna
 
 Checked: the changes of `35dd1479` to the plan and to the RP doc, at `e7c84790`. The code was read at the same commit. No build and no test was run.
 
-**Summary:** 0 blocker, 3 major (P1, P3, P4), 3 minor (P2, P5, P9) are open.
+**Summary:** 0 blocker, 3 major (P1, P3, P4), 3 minor (P2, P5, P9) reopened or added in round 2. All 6 fixed in `c6614d88` (0 open).
 
 | Item | Result |
 | --- | --- |
@@ -241,4 +241,4 @@ One thing for the owner: the fix of P3 changed `RP-12`, a rule of a finished doc
 
 **Fix:** put the address number into the key, for example `<request record id>:<send time>:<address number>:<chunk>`. Make one set of rows when the two addresses are equal. Say this in D-H1-8, for the first send and for each later one.
 
-*Status:* Open
+*Status:* Fixed (c6614d88)
