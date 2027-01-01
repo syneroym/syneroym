@@ -803,7 +803,7 @@ change doc refines each row below through its `AG-*` rows.
 - **VX-13 to VX-24, VX-49 and VX-50** are met through the OB rows [roym-obligations](../roym-obligations/change.md) names in each Test cell.
 - **VX-15:** met for an issuer whose record names a mailbox (`roym_eep_demand_mailbox_e2e.rs`); for an issuer with no mailbox, the demand waits in the holder's outbox and arrives only when both nodes are online ([roym-obligations](../roym-obligations/change.md), "An issuer or holder with no mailbox").
 - **VX-16:** met as a visible warning, not a block. The holder's node never accepts a quote that answers a demand on its own, and shows both values (`"above the listed price"`) before the person signs (OB-19).
-- **VX-17:** met for option A (reinstate when the issuer made no claim of delivery); option C is decided in M08G ([roym-obligations](../roym-obligations/change.md), open question 3).
+- **VX-17:** met for option A (reinstate when the issuer made no claim of delivery); option C was rejected in M08G (D-RP-7 of the [reputation change](../roym-reputation/change.md)), so option A is the final rule.
 - **VX-18:** the issuer's node signs every split with no person action, inside fixed limits, and declines above them with `split-limit`.
 - **VX-24:** a fork is detected and proved; settling one is M08H.
 - **VX-45 and VX-46:** EEP events live in `obligation`'s own log, and the statement takes its EEP section from `obligation.statement-part`.
@@ -833,6 +833,9 @@ left. The differences from this overview are listed in the
 [reputation change](../roym-reputation/change.md), "Deviations". The ones that
 narrow what this document says:
 
+- **VX-17:** option C (reinstate an EEP on a signed "not received") is
+  rejected. "Not received" is a field of the evidence record. It changes no
+  deal and no EEP.
 - **VX-12:** a signed failure is shown for published evidence only. A deal that
   a person or a contact shows carries the writer's progress report, which names
   nobody.

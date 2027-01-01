@@ -756,7 +756,7 @@ Each row is a rule of the overview or a sibling document that this design change
 - **A withdrawal has a `subject_did`, and `supersedes` is the envelope's own field** in evidence, response and withdrawal.
 - **The daily limits are counted last,** after `members-only`, so a refused record uses no budget.
 - **New refusal codes** that the text above does not name: `record-refused`, `record-not-allowed`, `no-such-record`, `not-the-subject`, `too-many-dids`, `receipt-pending`, and the codes of a presentation that does not verify. All are listed in the developer guide.
-- **`exchange.evidence` takes no `hops`, `budget_ms` or `visited` yet,** and it has no totals of opinions. A wire input ignores a field that it does not know, so they can be added later.
+- **`exchange.evidence` got its `hops`, `budget_ms` and `visited` fields and its totals of opinions in later slices.** G1b built it without them, because a wire input ignores a field that it does not know. G2 added the opinions and their totals. G4 added the three fields and `parts`.
 - **The `exchange` component is over its size stop.** A local build is 3 586 340 bytes, 752 365 over the base of 2 833 975. The stop for this part was 620 000 over the base. The owner accepted it and set the new total limit before the client half is added ([open question 6](#open-questions)). With the client half, a local build is 3 787 257 bytes, under the new stop of 3 800 000. The Linux build is not measured.
 - **The dependency check of Roym crates has one exception** (owner, 2026-12-27). The plan puts the
   test signer in `roym_core`'s test host, and a signer needs `syneroym-identity` and `z32`.

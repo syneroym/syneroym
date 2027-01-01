@@ -1601,6 +1601,13 @@ The owner's answers to the D3a plan's questions (recorded 2026-12-02): Q1 (a), Q
 - **A presentation carries `commitment-failure` and `step`**, and its view has `snapshot`, `failures` and `steps`. A snapshot that lists one commitment twice is refused.
 - **A quote for an enquiry takes `intent_id` from the enquiry** when the input has none and the author's own catalog holds that offering. So the quote can also get a `home_exchange` and a category. A slot of another offering then needs that offering's id in `terms.intent_id`, else `slot-not-in-offering`.
 
+**How the open questions that waited for M08G ended (2027-01-01).** The decisions are in the [reputation change](../roym-reputation/change.md).
+
+- **Open question 6:** a deal has one visible category for the whole deal, not one for each commitment.
+- **Open question 11:** there is no grant in v1. Evidence, opinions and forwards to a third person carry no disclosures, so a private forward does not show the price ([ADR-0032](../../../decisions/0032-disclosure-of-deal-evidence.md), decision 4).
+- **Open question 14:** the reader's view shows `formed_as` for each deal, and labels `as-listed-instant` as a weak signal (RP-31).
+- **Open question 15:** "not received" is a field of the evidence record, not a new failure record (D-RP-7). It changes no deal state.
+
 ## Close-out
 
 Before merge, update the living docs (requirements, architecture, integrated spec, developer guide, terminology) so they describe the result. Then set `status: done` and fill in `living-docs-touched` and `demo`. Record anything you postponed in [deferred-backlog.md](../../deferred-backlog.md).
