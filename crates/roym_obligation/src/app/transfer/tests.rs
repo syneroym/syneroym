@@ -87,7 +87,7 @@ async fn invoke_verified(
     crate::app::invoke(host, verified_request(method, params)).await
 }
 
-async fn whole_flow(now: u64, part_value: Option<i64>) -> (Person, Person, Person, String) {
+async fn prepare_reissue(now: u64, part_value: Option<i64>) -> (Person, Person, Person, String) {
     let issuer = person();
     let alice = person();
     let bob = person();
@@ -157,6 +157,11 @@ async fn whole_flow(now: u64, part_value: Option<i64>) -> (Person, Person, Perso
     issuer.host.set_now(now);
     let resp = invoke_verified(&issuer.host, "obligation.reissue", params["params"].clone()).await;
     assert!(resp.error.is_none(), "reissue: {resp:?}");
+    (issuer, alice, bob, v1)
+}
+
+async fn whole_flow(now: u64, part_value: Option<i64>) -> (Person, Person, Person, String) {
+    let (issuer, alice, bob, v1) = prepare_reissue(now, part_value).await;
     let first = drive::drive_at(&issuer.host, now).await.unwrap();
     assert!(first.answer_count() > 0 || first.sent > 0 || true);
     // A second drive runs any refusal/send work the first one prepared.
@@ -710,4 +715,6 @@ async fn a_returning_row_blocks_a_lock_until_the_deal_unlocks() {
     assert!(lock.is_ok(), "lock after unlock: {lock:?}");
 }
 
+mod countersign;
+mod crash;
 mod extra;
