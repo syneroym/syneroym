@@ -290,14 +290,15 @@ async fn push_endorsement_counters<H: AppHost>(
 }
 
 fn request_proof_matches(request_json: &str, endorsement_id: &str) -> bool {
-    let Ok(req) = serde_json::from_str::<syneroym_roym_core::envelope::Request>(request_json)
+    let Ok(request) = serde_json::from_str::<syneroym_roym_core::envelope::Request>(request_json)
     else {
         return false;
     };
-    if req.method != "obligation.reissue" {
+    if request.method != "obligation.reissue" {
         return false;
     }
-    req.params
+    request
+        .params
         .get("endorsement")
         .and_then(Value::as_str)
         .and_then(|text| record::Envelope::from_json(text).ok())

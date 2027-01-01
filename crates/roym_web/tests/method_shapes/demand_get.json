@@ -28,5 +28,8 @@
   "send_state": "string",
   "state": "sent",
   "version": "number",
+  "version_home": {
+    "home_exchange": "null"
+  },
   "version_envelope": "string"
 }

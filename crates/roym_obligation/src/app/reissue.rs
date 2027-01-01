@@ -376,14 +376,14 @@ async fn check_shape_refusals<H: AppHost>(
 }
 
 fn proof_matches(request_json: &str, request_id: &str, endorsement_id: &str) -> bool {
-    let Ok(req) = serde_json::from_str::<syneroym_roym_core::envelope::Request>(request_json)
+    let Ok(request) = serde_json::from_str::<syneroym_roym_core::envelope::Request>(request_json)
     else {
         return false;
     };
-    if req.method != "obligation.reissue" {
+    if request.method != "obligation.reissue" {
         return false;
     }
-    let params = &req.params;
+    let params = &request.params;
     let request_ok = params.get("request").and_then(Value::as_str).is_some_and(|text| {
         Envelope::from_json(text).ok().and_then(|e| e.record_id().ok()).as_deref()
             == Some(request_id)

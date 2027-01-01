@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::eep::transfer::EepTransferTerms;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct ReissueInput {
     pub request: String,
     pub version: String,
