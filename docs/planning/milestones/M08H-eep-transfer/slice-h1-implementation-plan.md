@@ -90,7 +90,7 @@ For a developer:
 
 ### 2.1 Questions
 
-Four questions are open. Q2 is needed before part 1. Q1, Q3 and Q4 are needed before part 2.
+The owner decided all four on 2027-01-01, each as recommended. No question is open.
 
 **Q1. How large may `transaction` become?** You decided on 2027-01-01 that this plan sets the limit.
 
@@ -127,15 +127,20 @@ together is about 4 708 000.
   speed of every call, in the same pull request that adds the transfer.
 - (c) Raise to 5 000 000. Then no stop warns in H1, and H2 and H3 use the room with no question.
 
+**Decided 2027-01-01, owner:** (a).
+
 **Q2. How much may `obligation` grow?** Open question 34 allows 15% for one slice without your yes.
 Counted from the last accepted size (2 115 018), that is 2 432 270. Today it is 2 139 300. Part 1 adds
 about 1 700 to 2 000 lines there. At 166 to 200 bytes a line, the component becomes **2 420 000 to
 2 540 000**. So it can pass the limit.
 
-- **(a) A limit of 2 600 000 for H1 (recommended).** That is 23% over the last accepted size. Measure after A6 and at the end. The size at the
-  end of H1 becomes the new accepted size for the 15% rule.
+- **(a) A limit of 2 600 000 for H1 (recommended).** That is 23% over the last accepted size.
+  Measure after A6 and at the end. The size at the end of H1 becomes the new accepted size for the 15%
+  rule.
 - (b) Keep 2 432 270 and stop when it passes. The stop then comes in the middle of part 1, most likely
   at partial transfer.
+
+**Decided 2027-01-01, owner:** (a).
 
 **Q3. What happens to B's payment when I refuses?** In H1, B's payment can wait for the transfer. The
 rule that cancels such a payment (`transfer-not-done`, `OB-104`) is planned for H2. With only H1, B's
@@ -149,6 +154,8 @@ paid. B did nothing wrong.
 - (c) Let H1 refuse a payment that waits for a transfer. Then B must always pay first, and B carries
   all the risk.
 
+**Decided 2027-01-01, owner:** (a).
+
 **Q4. Who goes first when an EEP is paid with money?** The form must choose a default.
 
 - **(a) The EEP first, then the payment (recommended).** B pays only after I has signed the EEP in B's
@@ -159,6 +166,8 @@ paid. B did nothing wrong.
 - (c) No default. The person must choose each time.
 
 In each case the person can change the order in the form, and the form says who carries the risk.
+
+**Decided 2027-01-01, owner:** (a).
 
 ### 2.2 Points found while reading the code
 
@@ -211,7 +220,7 @@ Write them into the OB doc, section "Deviations", in the part that builds them.
 | 3 | I stores the signed refusal in the row with the facts | In its own row `refsig:`, made by `create` (D-H1-8) | two runs at one time must not sign two refusals |
 | 4 | The key of the call is the request's record id | `<record id>:<n>` (D-H1-10) | 2.2, point 5 |
 | 5 | B's running time is kept in a row for each commitment | One clock for the node, and one start mark for each late commitment (D-H1-20) | the drive visits at most 8 chats a run, so a count for each commitment would be too low |
-| 6 | `transfer-not-done` is H2 | H1 part 2, for one transfer, if Q3 is (a) | Q3 |
+| 6 | `transfer-not-done` is H2 | H1 part 2, for one transfer | Q3 |
 | 7 | I changes the row `answer:` when the end date passed before the signature | Also a fence row `done:` (D-H1-8) | two runs at one time must not reissue and refuse |
 | 8 | An `eep-return` beside a transfer is not described | The holder gets the returned EEP back when the transfer did not end `reissued` (D-H1-19) | the code needs an answer for the new kind |
 
@@ -239,7 +248,7 @@ Write each test name only in the doc that owns the row.
 | OB | `OB-99`, `OB-100`, the warnings of `OB-96` and `OB-119` | 2 | D-H1-21, D-H1-22; T23 |
 | OB | `OB-101` | rows in 1, screen in 2 | T15, T24 |
 | OB | `OB-103` for one transfer | count in 1, notice in 2 | T10, T23 |
-| OB | `OB-104` for one transfer | 2 | only if Q3 is (a); T18 |
+| OB | `OB-104` for one transfer | 2 | D-H1-16; T18 |
 | OB | The multi-node runs of `OB-79`, `OB-93`, `OB-116`; the release by the deal in `OB-115` | 2 | T24, T20 |
 | VX | `VX-25` to `VX-28` | 2 | through the OB rows above |
 | VX | `VX-19` for one transfer | 2 | through `OB-103` |
@@ -276,7 +285,7 @@ Everything that is not in this table stays the same.
 | 11 | 1 | After an import, `obligation` asks each issuer about its EEPs by itself. | a person who restores; each issuer gets one request |
 | 12 | 2 | The kind `eep-transfer` with its states and reasons. A quote with it was refused before. | both parties; older nodes refuse the quote |
 | 13 | 2 | Track ends change for a deal that has an `eep-transfer`. Deals without one keep their ends. | both parties |
-| 14 | 2 | `after` decides when A endorses. For every other kind it is still only shown. With Q3 (a), it also cancels a payment. | both parties |
+| 14 | 2 | `after` decides when A endorses. For every other kind it is still only shown. It also cancels a payment when its transfer did not succeed. | both parties |
 | 15 | 2 | `agreement.cancel` can answer `eep-transfer-started`. | a writer |
 | 16 | 2 | New routed methods: `transfer.ask-again`, and `eep.double-spend-proof` through the prefix `eep.`. All others of 6.0 stay local. | the Hub |
 | 17 | 2 | `limit.check` adds EEPs that are on their way in. | B |
@@ -609,7 +618,7 @@ judges an unchecked record (`OB-82`). This also keeps `transaction` small (Q1).
 
 - `deal/transition/transfer.rs`: `step_eep_transfer`. `CommitmentState` gets `Endorsed`, `Reissued` and
   `Refused`. `EepOutcome` gets `Reissued`. `CommitmentEvent` gets `Endorsement`, `Refusal { reason }` and
-  `AwaitedEnded`, and with Q3 (a) also `TransfersEnded`.
+  `AwaitedEnded` and `TransfersEnded`.
 - `deal/transition/ends.rs`: `commitment_track_end` moves here and follows the table "Track ends". The
   callers stay the same ([progress.rs:434](../../../../crates/roym_core/src/progress.rs#L434),
   [progress_ops.rs:314](../../../../crates/roym_transaction/src/app/progress_ops.rs#L314),
@@ -831,7 +840,7 @@ sign while it answers a stranger.
 | # | Kind | What it checks |
 | --- | --- | --- |
 | T17 | Unit, core | The whole state table, every state and every event. A new file, because `transition/tests.rs` has 691 lines. |
-| T18 | Unit, core | Track ends with chains of `after`, among them "EEP, payment, lesson". `settle_waiting` with a chain of three. A deal without a transfer has the same ends as before. With Q3 (a): the three ends of a transfer, and a payment that was already claimed. |
+| T18 | Unit, core | Track ends with chains of `after`, among them "EEP, payment, lesson". `settle_waiting` with a chain of three. A deal without a transfer has the same ends as before. `TransfersEnded`: the three ends of a transfer, and a payment that was already claimed. |
 | T19 | Unit, core | `endorsement_counts`: the end date with a 60-second difference and with 61; signed before the deal; overdue. A return beside a transfer, one case for each end. |
 | T20 | Service | The lock through the deal: not formed; final with no endorsement; no snapshots; the 30 days after a silent writer. A confirm never makes a `commitment-failure`. |
 | T21 | Service | `OB-91` with the running clock: a node that is always on, one that runs 8 hours a day, and one that was off until day 26. Once with A and once with B as the writer. |
@@ -900,7 +909,8 @@ This folder has no earlier slice plan and no slice review. So the lessons are fr
 | `web` and the six others | as in [task.md](task.md) | + 0 to 5 KB each | ask at + 5% |
 | Hub main script, `gzip -9` | 108 998 | + 700 to 2 000 | 112 640 |
 
-**If part 1 alone brings `transaction` over 4 500 000,** stop and ask, when Q1 is not answered yet. The
+**If part 1 alone brings `transaction` over 4 500 000,** stop and ask. Part 1 should add
+only shared types there, so this size would show a mistake. The
 estimates are not measured. Report the size of every component before and after, from one build folder.
 
 Lines without tests: part 1 about 2 900, part 2 about 2 300 with the Hub. Both are large. Part 1 must
@@ -926,8 +936,6 @@ Add:
 | **The daily reissue limit can cost days with no mailbox** | 2.2, point 8. | TBD |
 | **A lock stays for 30 days when the writer is silent** | 2.2, point 7. | TBD |
 | **No evidence about a transfer can be published** | The records are not tied to a deal on an exchange yet. | M08H, slice H3 |
-
-If Q3 is not (a), also add: **A payment that waits for a refused transfer stays open**, target H2.
 
 ## 9. Living docs and change docs at close-out
 
@@ -960,11 +968,11 @@ Change docs, each fact only in the doc that owns it:
 - **AG**: `AG-26` (four allowed reasons, and the two values that are no allowed reasons) and the test names
   of `AG-4` and `AG-26`. The row `after` (line 414) says "never a gate". That is now false for
   `eep-transfer`. The state table (line 677) gets `cancelled` and `ended-unconfirmed` with their reasons.
-  The reason codes `not-endorsed`, `no-answer-seen` and `awaited-not-settled`, and with Q3 (a) also
+  The reason codes `not-endorsed`, `no-answer-seen`, `awaited-not-settled` and
   `transfer-not-done`. The track ends.
 - **RP** and **MB**: no text changes. Check that no sentence there is now false.
 
-Then [task.md](task.md): a "H1 result" paragraph, the sizes, and, with Q3 (a), `OB-104` in H1 and H2.
+Then [task.md](task.md): a "H1 result" paragraph, and the sizes.
 [status.md](status.md): the row of H1 names both pull requests.
 
 ## 10. Exit criteria

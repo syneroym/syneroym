@@ -1939,7 +1939,7 @@ The limit of one holdings answer an hour for one holder stays. A with more than 
 | VX-24 to VX-29 | [roym-value-exchange](../roym-value-exchange/change.md) | The OB rows that prove them. H1 edits VX-26 (what counts as proof) and VX-27 (the fourth reason). |
 | The overview's "Netting" (one swap record) | [roym-value-exchange](../roym-value-exchange/change.md) | OB-105. H2 edits the text: a swap is two transfers (OQ 32). |
 | VX-19 (limit) | [roym-value-exchange](../roym-value-exchange/change.md) | OB-103 |
-| AG-4 (kinds and tables), AG-26 (`refused`) | [roym-agreements](../roym-agreements/change.md) | The table of `eep-transfer`, the track ends, and the event `transfers-ended`. H1 edits AG-26 to name four allowed reasons, and the values `version-unknown` and `endorsement-ended`. H1 adds the reason codes `not-endorsed`, `no-answer-seen` and `awaited-not-settled`. H2 adds `transfer-not-done`. |
+| AG-4 (kinds and tables), AG-26 (`refused`) | [roym-agreements](../roym-agreements/change.md) | The table of `eep-transfer`, the track ends, and the event `transfers-ended`. H1 edits AG-26 to name four allowed reasons, and the values `version-unknown` and `endorsement-ended`. H1 adds the reason codes `not-endorsed`, `no-answer-seen`, `awaited-not-settled` and `transfer-not-done`. |
 | RP-4 to RP-6, RP-12 (evidence), RP-32 (blame), RP-45 (home exchange) | [roym-reputation](../roym-reputation/change.md) | The second basis, the new `eep_records`, and the lines for each end of a transfer. H3 edits those rows. |
 | The rows for `accepts`, `gives`, `in_return` and matching | [roym-intents](../roym-intents/change.md), [roym-intent-matching](../roym-intent-matching/change.md) | The issuer list and the `eep` block. H3 edits those documents. |
 | S-1, `D-C6-6` (mailbox) | [service-mailbox](../service-mailbox/change.md) | nothing new |
@@ -2238,6 +2238,7 @@ Questions 24 to 35 are new, from H0 (2027-01-01). Questions 36 and 37 come from 
     Recommendation: A.
     Reason: there is no measurement yet. The plan can give you a real number.
     **Decided 2027-01-01, owner:** as recommended (A).
+    **For H1, decided 2027-01-01, owner:** a limit of 2,600,000 bytes, because the H1 plan expects 2,420,000 to 2,540,000. The size at the end of H1 is the new accepted size.
 
 35. **Does M08H need a new ADR?** (Asked by the task. Changed in review round 10, P49 and P60.)
     Topic: **"Passing an EEP to another person: the issuer reissues, and what the records show"** (next free number: 0033).
@@ -2284,10 +2285,10 @@ Questions 24 to 35 are new, from H0 (2027-01-01). Questions 36 and 37 come from 
 
 - [ ] H1: transfer (size L; needs H0). **Too large for one PR. Two PRs:**
   - **H1, PR 1** (L; needs H0. Every owner question is decided, so the ADR can be written here): the records, `home_exchange` in every version, the chain rule, the lock, the reissue and the refusals, partial transfer, double-spend proof, the limits, the fork check in the admission step, the holdings request with versions, the fix for split parts in a holdings answer, the log and the backup; the new ADR. In `roym_core` and `roym_obligation`, and the check of version 1 on the writer's node. (OB-74 to OB-81; OB-83 to OB-88; OB-94; OB-95; OB-97; OB-98; OB-115 to OB-119; OB-121; OB-124; OB-125; and the record and service parts of OB-93 and OB-96.)
-  - **H1, PR 2** (L; needs PR 1): the `eep-transfer` kind, its table and its field; the track ends; the passes of `transaction`; cancel, and a transfer that waits for `after`; the card; the wallet, the quote form and the agreement panel; the multi-node tests; demo story 82. (OB-72; OB-73; OB-82; OB-89 to OB-92; OB-99 to OB-101; OB-120; the one-transfer part of OB-103; and these parts of PR 1's rows: the multi-node runs of OB-79, OB-93 and OB-116, the warning of OB-96 and OB-119, and the release of the lock by the deal in OB-115.)
+  - **H1, PR 2** (L; needs PR 1): the `eep-transfer` kind, its table and its field; the track ends; the passes of `transaction`; cancel, and a transfer that waits for `after`; the card; the wallet, the quote form and the agreement panel; the multi-node tests; demo story 82. (OB-72; OB-73; OB-82; OB-89 to OB-92; OB-99 to OB-101; OB-120; the one-transfer parts of OB-103 and OB-104; and these parts of PR 1's rows: the multi-node runs of OB-79, OB-93 and OB-116, the warning of OB-96 and OB-119, and the release of the lock by the deal in OB-115.)
   - Quality reason for two PRs: PR 1 is the part where a mistake loses or doubles an EEP. It needs a careful review of its write order, with no Hub code beside it. It can be tested alone with service tests, as E3a was before E3b.
 - [ ] H2: bundles, swaps and later changes (size L; needs H1). One PR.
-  - Bundles and the payment rule (M): the bundle part of OB-103; OB-102; OB-104.
+  - Bundles and the payment rule (M): the bundle parts of OB-103 and OB-104; OB-102.
   - Swap as two transfers (S): OB-105. OB-106 is not built.
   - Making an EEP transferable (S) and settling a fork (S): OB-107, OB-108.
   - Demo story 83.
