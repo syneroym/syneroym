@@ -709,7 +709,7 @@ Private SynApp services enforce an application-tier admission firewall on all in
 - **Fail-Closed Rejection (`NOT_LOCAL`):** The firewall rejects inbound calls from remote nodes (`CallerOrigin::Verified` or `CallerOrigin::Anonymous`) with JSON-RPC error code `-32013` (`NOT_LOCAL`: "this method is reachable only from inside this installation"). This refusal reveals no internal service identifiers or caller DIDs to unauthorized callers.
 - **Explicit Wire Exceptions:** A service may define an explicit wire exception table (`WireRule`) for foreign callers. `exchange`, `membership`, `catalog`, `obligation` and `inbox` each have one:
   - `WireRule::Open`: Permits unauthenticated foreign callers for public read operations (`exchange.search`, `exchange.info`, `exchange.evidence`, `membership.info`, `membership.status`, `catalog`'s `shop.image`, `shop.resolve` and `shop.browse`).
-  - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`exchange.publish`, `exchange.publish-evidence`, `exchange.respond`, `exchange.withdraw`, `exchange.counterparty-sets`, and `exchange.forward-want` and `exchange.forwarded-match`, which admit only the exchange's listed friends). `membership.changes` is listed `VerifiedOnly` and admits only a same-node (`Caller::Internal`) caller or a verified caller on the authority's reader list. The five wire methods of `obligation` (`obligation.demand`, `.split`, `.acknowledge`, `.holdings` and `.deliver`) are `VerifiedOnly`. `inbox.notify` is `VerifiedOnly` and admits only an exchange on the node's allow-list, or the exchange on the same node.
+  - `WireRule::VerifiedOnly`: Permits remote callers whose identity was verified by the router for authenticated operations (`exchange.publish`, `exchange.publish-evidence`, `exchange.write-opinion`, `exchange.report-final`, `exchange.opinion-state`, `exchange.respond`, `exchange.withdraw`, `exchange.counterparty-sets`, and `exchange.forward-want` and `exchange.forwarded-match`, which admit only the exchange's listed friends). `membership.changes` is listed `VerifiedOnly` and admits only a same-node (`Caller::Internal`) caller or a verified caller on the authority's reader list. The five wire methods of `obligation` (`obligation.demand`, `.split`, `.acknowledge`, `.holdings` and `.deliver`) are `VerifiedOnly`. `inbox.notify` is `VerifiedOnly` and admits only an exchange on the node's allow-list, or the exchange on the same node.
 - **Default Isolation:** Services without explicit wire exception tables (such as `profile`, `transaction`, `scheduling`, `conversation` and `web`) remain internal and reject all off-node calls.
 
 ### [TXN-SLT] First-Claim Slot Reservation Concurrency Fence
@@ -1338,10 +1338,10 @@ Discovery uses a SynOrg's membership authority (`syneroym-roym-membership`) and 
 **Built today.** Trust evidence uses portable signed records and bilateral independent interaction receipts. Roym computes no reputation score. Commercial transactions generate signed agreement receipts and fulfilment receipts. Each party signs its own attestation without requiring a joint multi-party transaction.
 
 - **Coarse-Grained Satisfaction Signal:**
-  An opinion about a deal can hold a rating of 0=Poor, 1=Decent or 2=Great. See **Opinions About a Deal** below.
+  An opinion about a deal can hold a rating of 0, 1 or 2. The Hub shows them as Bad, Fair and Good. See **Opinions About a Deal** below.
   > **Envisioned.** Not built yet. Numerical scores computed from ratings. Today each rating stands alone, and Roym computes no score.
   >
-  > The system uses a low-resolution scale for reputation (such as 0=Poor, 1=Decent, 2=Great) to minimize mental effort and mathematical complexity.
+  > The system uses a low-resolution scale for reputation (such as 0=Bad, 1=Fair, 2=Good) to minimize mental effort and mathematical complexity.
 - **Cryptographic Tying & Bilateral Receipts:** Interaction agreements produce bilateral receipts (`AgreementReceiptPayload` and `FulfilmentReceiptPayload`). Each party signs and stores its own attestation in its own ledger without joint multi-party ceremonies.
   An opinion carries the two halves of the agreement receipt of its deal.
   > **Envisioned.** Not built yet. Labelling of feedback that has no receipt. Today every opinion at an exchange has one.
@@ -1425,8 +1425,8 @@ Roym is the only SynApp built so far. It combines exchange discovery, catalog li
   >
   > Invoices can feed into an automated debt-clearing ledger or route through external payment gateways based on business configuration.
 - **Professional Guilds:** Professionals join private group chats with industry peers to share work, refer clients, and coordinate projects.
-- **Reputation Building:** Listing owners collect portable signed agreement receipts, fulfilment receipts, and SynOrg membership credentials that preserve provenance.
-  > **Envisioned.** Not built yet. Review systems in the Hub and across exchanges. Today trust evidence consists of cryptographic receipts, membership credentials, and the evidence records and opinions at the home exchange of a deal.
+- **Reputation Building:** Listing owners collect portable signed agreement receipts, fulfilment receipts, and SynOrg membership credentials that preserve provenance. Both parties of a deal can also write an opinion, and publish evidence about it, at the home exchange of the deal. Both are signed and tied to the receipts of the deal. The owner can show their own deals to another person in a direct chat.
+  > **Envisioned.** Not built yet. Published evidence and opinions that move from one exchange to another. Today each one belongs to the home exchange of its deal, and a reader does not accept it as belonging to another exchange.
   >
   > Listing owners collect portable, receipt-linked feedback and signed trust evidence that preserve provenance across hosts.
 

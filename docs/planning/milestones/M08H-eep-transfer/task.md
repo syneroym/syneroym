@@ -34,3 +34,10 @@ A holder can pass an EEP to someone else, and the issuer reissues it to the new 
 - Settling an issuer fork ([roym-value-exchange](../../changes/roym-value-exchange/change.md) `VX-24`; [M08E task.md](../M08E-eeps/task.md) §5).
 - `AG-26`: `eep-transfer` refusal reasons (`VX-27`) and the writer `refused` rule ([roym-agreements](../../changes/roym-agreements/change.md)).
 - [roym-obligations](../../changes/roym-obligations/change.md) moves from `done` back to `in-progress` when H0 starts.
+
+**From M08G:**
+
+- **A holder who has no deal with the issuer cannot publish evidence.** Evidence needs an agreement between the publisher and the subject. Transfer makes this case common, because the new holder never traded with the issuer. H0 decides what such a holder can publish about a refused demand, and at which exchange ([deferred backlog](../../deferred-backlog.md); [roym-reputation](../../changes/roym-reputation/change.md), known limits).
+- **The home exchange after a transfer.** A demand quote takes the home exchange of the deal that issued the EEP (RP-45). A new holder does not hold that deal, so its Hub says that it cannot check the exchange. H0 says whether a reissue changes this.
+- **What a receiver can use to judge an issuer is built:** evidence, opinions, the standing card with the stated EEP total, and answers from contacts, in one view with no score. H0 says where the transfer screens open this view.
+- **What counts against whom.** A failure counts against the signer of its `commitment-failure` (RP-32). H0 says who signs when an issuer refuses a transfer.

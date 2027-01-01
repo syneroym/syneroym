@@ -2,7 +2,7 @@
 
 *Reader: developers who build this sub-milestone, and the project owner.*
 
-**Status: done (2027-01-01). Refreshed on 2026-12-26 against `main` at `cc28e5b0`. G0, G1a to G1c, G2, G3 and both parts of G4 are built.** Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
+**Status: done (2027-01-01). Refreshed on 2026-12-26 against `main` at `cc28e5b0`. Every slice, G0 to G4, is merged.** The result is in section 8, [Close-out](#8-close-out). Progress is in [status.md](status.md). Milestone overview and order: [M08-overview.md](../M08-overview.md).
 
 ## Goal
 
@@ -27,7 +27,7 @@ Read them first. Each slice below names the change docs it builds part of.
 
 | Change doc | Status | Built here |
 | --- | --- | --- |
-| [roym-reputation](../../changes/roym-reputation/change.md) | draft, reviewed, 0 open items ([review](../../changes/roym-reputation/review.md)). Every owner question is decided. | `RP-1` to `RP-46`. This is the module doc for M08G. |
+| [roym-reputation](../../changes/roym-reputation/change.md) | done (M08G). Every owner question is decided ([review](../../changes/roym-reputation/review.md), 0 open items). | `RP-1` to `RP-46`. This is the module doc for M08G. |
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-37` to `VX-44`, `VX-51`, the opinion part of `VX-52`, `VX-53`; the reader's view for `VX-12` and `VX-55` |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | No new `AG-*` criterion. M08G extends its presentations and terms (open questions 6, 11, 14 and 15). |
 | [roym-obligations](../../changes/roym-obligations/change.md) | done (M08E) | No new `OB-*` criterion. M08G shows EEP evidence: the `OB-23` and `OB-49` "no answer" levels and the `OB-27` total on a standing card. |
@@ -155,7 +155,7 @@ Change docs: roym-reputation, roym-value-exchange, roym-extensions, roym-multili
 
 Change docs: roym-reputation, roym-value-exchange.
 
-**G3 result (2026-12-30):** a person asks their contacts about the other party of an offer, and each contact chooses what to show: deals of their own, and their own opinions that are public or belong to a deal with no home exchange. The asker's node checks every record. `RP-23`, `RP-24`, `RP-25` and `RP-36` are met. So are `RP-21`, `VX-42` and `VX-53`, because a kept opinion can now be shown. Done in [PR #471](https://github.com/syneroym/syneroym/pull/471). The limit of `transaction` went to 4 400 000 bytes (owner). Nobody can ask before they send an offer; that is for G4. Demo: story 97.
+**G3 result (2026-12-31):** a person asks their contacts about the other party of an offer, and each contact chooses what to show: deals of their own, and their own opinions that are public or belong to a deal with no home exchange. The asker's node checks every record. `RP-23`, `RP-24`, `RP-25` and `RP-36` are met. So are `RP-21`, `VX-42` and `VX-53`, because a kept opinion can now be shown. Done in [PR #471](https://github.com/syneroym/syneroym/pull/471). The limit of `transaction` went to 4 400 000 bytes (owner). Nobody can ask before they send an offer; that is for G4. Demo: story 97.
 
 ### G4: Three-source view, forwarded reads and close-out (L, one PR)
 
@@ -225,3 +225,31 @@ Each of these has a backlog row or is a stated non-goal of the reputation doc:
 - EEP transfer (M08H).
 
 Never: one merged score.
+
+## 8. Close-out
+
+*Audit of 2027-01-01, on `main` at `60b4d1ef`.*
+
+Every slice (G0 to G4) is merged, and every review file has 0 open items. The audit found no criterion unmet and no code gap. It checked that every test file and test name in the `RP-*` table exists. It read the code that decides the main rules: the record checks, the time windows, "not received", the limits, opinions, final proofs, passed-on reads and the reader's labels. It did not read the code behind every row; for the others it relied on the named tests. It ran the tests of `roym-core`, `roym-exchange`, `roym-transaction`, `roym-obligation` and `roym-federated-query` (2 245 passed) and of the Hub (1 693 passed). It did not run the parity, two-node and browser tests again; for those it relies on CI (see [status.md](status.md)).
+
+| Change doc | Criteria that M08G owns | Result | Doc status |
+| --- | --- | --- | --- |
+| [roym-reputation](../../changes/roym-reputation/change.md) | `RP-1` to `RP-46` | all met | `done` |
+| [roym-value-exchange](../../changes/roym-value-exchange/change.md) | `VX-37` to `VX-44`, `VX-51`, the opinion part of `VX-52`, `VX-53`; the reader's view for `VX-12` and `VX-55` | all met | `draft`: M08H and analytics are open |
+| [roym-obligations](../../changes/roym-obligations/change.md) | none new; the reader's view for `OB-23`, `OB-27` and `OB-49` | shown (`RP-26`, `RP-33`) | `done` |
+| [roym-agreements](../../changes/roym-agreements/change.md) | none new; open questions 6, 11, 14 and 15 | all four answered | `done` |
+| [roym-exchange-membership](../../changes/roym-exchange-membership/change.md) | none new | its M08G deviations are recorded | `done` |
+| [roym-extensions](../../changes/roym-extensions/change.md) | `EX-9` | met through `RP-16` | `done` |
+| [roym-multilingual](../../changes/roym-multilingual/change.md) | `ML-26`, opinion display | met | `done` |
+
+The audit corrected stale text:
+
+- **Living docs:** the number and names of the `exchange` wire methods, the calls that take no hourly slot, the limit of 50 000 opinions, the words of the ratings, the home exchange of a demand quote, the service table of the integrated spec, and two statements about the order of search results.
+- **Change docs:** option C of `VX-17` is rejected, and the open questions that waited for M08G have their answers.
+
+Moved to later milestones, or open in [deferred-backlog.md](../../deferred-backlog.md):
+
+- **M08H:** evidence from an EEP holder who has no deal with the issuer.
+- **TBD:** the other items of section 7.
+
+These commits came after the last code review, so no reviewer has seen them: `348e851d`, `1daf34cd` and `dcc7c9c6` of G3, and `0dc17a2e` of G4, which changes imports in four source files.

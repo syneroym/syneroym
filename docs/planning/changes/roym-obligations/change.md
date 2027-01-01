@@ -1623,6 +1623,13 @@ Different from the design (M08G G1a):
 
 - **A demand quote carries the home exchange of the issuing agreement.** An input `home_exchange` for a demand is refused. `demand.get` returns `issued_in` (`agreement`, `commitment_id`): the deal that issued version 1 of the EEP, also for a split part. The holder's node compares the quote with that deal when it holds it.
 
+What M08G decided about this document (close-out, 2027-01-01; the decisions are in the [reputation change](../roym-reputation/change.md)):
+
+- **Open question 3, option C is rejected** (D-RP-7). Option A stays. "Not received" is a field of the evidence record. It changes no deal state and gives no EEP back.
+- **Open question 19: neither way was added.** A reader sees the "no answer" levels in words, with no weight. A level that needs a mailbox receipt is not shown from an exchange (RP-33).
+- **OB-27:** the standing card now shows the stated total to another person, labelled "stated by the issuer, not checked" (RP-26).
+- **The failure rule of the close-out list is built** (RP-32): a failure counts against the signer of its `commitment-failure`.
+
 ### Found at the M08E close-out
 
 - **OB-37:** Face value, declared value, life bounds and forbidden fields are tested on the `eep` commitment in `crates/roym_core/src/deal/tests/eep.rs`. A commitment's `eep` field carries no currency, so the rule that an EEP version's currency matches `terms.currency` is checked on the signed version against the commitment (`eep.rs`, `CurrencyMismatch`), tested in `crates/roym_core/src/eep/tests.rs` (`check_issued_version_refuses_each_wrong_fact`) and by the OB-14 tests.

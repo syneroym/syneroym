@@ -229,9 +229,11 @@ neighbourhood.
   distance.
 - **Wire slot:** one of 4096 per-hour counters that a service keeps for
   verified wire callers, keyed by HMAC of the caller DID with a secret node
-  salt. `exchange` gives each verified caller 600 calls an hour across
-  `search`, `info` and `publish`; over it the answer is `-32602` with message
-  `rate-limited` and no `data`. Anonymous and same-node calls take no slot.
+  salt. `exchange` gives each verified caller 600 calls an hour across all its
+  wire methods; over it the answer is `-32602` with message `rate-limited` and
+  no `data`. Anonymous and same-node calls take no slot. A search or a read of
+  evidence that another exchange passes on takes no slot either: each of the
+  two has its own limit of 60 a minute for one caller.
   `obligation` uses the shared code with a limit of 60.
 - **Find offerings:** the action on a want that calls
   `exchange.find-for-want` to search every exchange source for fitting
@@ -261,8 +263,9 @@ neighbourhood.
 - **Home exchange (`home_exchange`):** the exchange where the two opinions of
   a deal are paired. For a bid it is the want's source exchange. For a quote
   answering an enquiry it is the enquiry's `found_at` exchange, and only when
-  the quote author's node published that offering there; otherwise the field
-  is absent. It must be a `did:key`.
+  the quote author's node published that offering there. For a quote answering
+  an EEP demand it is the home exchange of the deal that issued the EEP. In
+  every other case the field is absent. It must be a `did:key`.
 - **Proof of formation:** the two receipt halves of a deal, one signed by each
   party. They show that the deal formed.
 - **Evidence record:** a signed record that one party of a deal publishes at the
