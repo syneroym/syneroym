@@ -241,6 +241,7 @@ Write them into the OB doc, section "Deviations", in the part that builds them.
 | 6 | `transfer-not-done` is H2 | H1 part 2, for one transfer | Q3 |
 | 7 | I changes the row `answer:` when the end date passed before the signature | Also a fence row `done:` (D-H1-8) | two runs at one time must not reissue and refuse |
 | 8 | An `eep-return` beside a transfer is not described | The holder gets the returned EEP back when the transfer did not end `reissued` (D-H1-19) | the code needs an answer for the new kind |
+| 9 | `not_received` accepts a `refused` commitment only when A gave one EEP to two people | H1 part 2 treats it like `cancelled`, so a publisher that is not the writer can list it with no such proof. H3 closes this with `OB-113`. It must keep that a writer cannot block "not received" by writing `refused` | H1 publishes no record that can show that A gave one EEP to two people |
 
 ## 3. What H1 meets
 
@@ -1032,6 +1033,7 @@ Add:
 | **The daily reissue limit can cost days with no mailbox** | 2.2, point 8. | TBD |
 | **A lock stays for 30 days when the writer is silent** | 2.2, point 7. | TBD |
 | **No evidence about a transfer can be published** | The records are not tied to a deal on an exchange yet. | M08H, slice H3 |
+| **`not_received` accepts a refused transfer with no proof of one EEP to two people** | The design allows it only with that proof. H1 publishes no transfer records (2.3, row 9). A writer must still not be able to block "not received". | M08H, slice H3 |
 
 ## 9. Living docs and change docs at close-out
 
