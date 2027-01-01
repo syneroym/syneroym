@@ -1079,3 +1079,24 @@ Run the burst at least five times, also away from a change of the minute.
 - CI on `16eca2e5`: all jobs pass but "Test 1/6" (R14). **Story 96 took 10.1 of its 15 minutes in CI.** The pull request and the status row say that this time is not known.
 - Temporary tests and changes ran in copies outside the repository. No code changed.
 - Not run here: the full suite, the demo stories and the two-node tests. CI ran them.
+
+## Code review round 7 — Claude Opus 5.6 (Claude Code), 2027-01-01
+
+Reviewed at `0ff799bb`: the fixes of R14 to R18, `2965dc4a..0ff799bb`. The fixes change no Rust product code. They change Rust tests, one Hub file, one text in two languages, and docs.
+
+**R14 to R18 are fixed. No new finding. 0 open.**
+
+| Finding | How it was checked |
+|---|---|
+| R14 | The burst test passed 15 times out of 15 in a copy, started at each of the 8 seconds of its cycle, and also across a change of the minute. Each run passed on 3 or 4 calls, with both kinds among them. With a permit that always succeeds, the new unit test `a_search_and_an_evidence_read_share_the_one_start_of_a_step` fails. |
+| R15 | The temporary test of round 6 passes on the new code. With the old `friend_boxes.ts`, the new test "keep the records of a part when the direct read fails" fails. |
+| R16 | The temporary test of round 6 passes. With the old file, "are read directly after no answer" fails. |
+| R17 | The note has the new sentence in English and Hindi. The comment of `readThere`, the RP doc, the experience spec and the architecture doc agree with it. |
+| R18 | Each of the four rules was broken again in a copy. Each time exactly one test failed, and it was the test for that rule. |
+
+### Tests and CI
+
+- Run here at `0ff799bb`: Hub tests, 1693 passed in 149 files, and the type check; the checks for file lengths, duplication, lint suppressions and change docs. In a copy: the 189 tests of evidence, forwarding and reading.
+- CI on `0ff799bb`: lints and checks passed. The six test jobs and the Playwright job had not started when this was written. **They must pass before the merge.**
+- Not run here: the full suite, the demo stories and the two-node tests.
+- The pull request text still says that R15 to R18 are open.
