@@ -1,5 +1,7 @@
 //! Signing pending reissues and ended endorsements.
 
+use std::collections::HashMap;
+
 use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -48,12 +50,35 @@ pub(super) async fn process_pending<H: AppHost>(host: &H, now: u64) -> Reply<Ste
     .map_err(Response::internal_error)?;
     let mut errors = 0u32;
     let mut work = Vec::new();
+    let mut decline_left: HashMap<(String, u32), u64> = HashMap::new();
     for (row_id, row) in rows {
         let d_key = done_key(&row.endorsement_id);
         if let Some(done) = store::get_row::<H, DoneRow>(host, EEPS, &d_key)
             .await
             .map_err(Response::internal_error)?
         {
+            if done.kind == "reissued"
+                && let Ok(endorsement) = parse_endorsement(&row.endorsement_envelope)
+            {
+                let open = open_decline_demands(host, &row, &endorsement.from_did).await?;
+                if !open.is_empty() {
+                    let key = (row.eep_id.clone(), row.version);
+                    let available = match decline_left.get(&key) {
+                        Some(value) => *value,
+                        None => {
+                            let value =
+                                limits::decline_day_left(host, &row.eep_id, row.version, now)
+                                    .await?;
+                            decline_left.insert(key.clone(), value);
+                            value
+                        }
+                    };
+                    if available == 0 {
+                        continue;
+                    }
+                    decline_left.insert(key, available - 1);
+                }
+            }
             work.push(PendingWork::Done(row_id, row, done));
             continue;
         }
@@ -222,12 +247,11 @@ async fn finish_ended<H: AppHost>(
     delete_pending(host, &pending_reissue_row_key(&row.endorsement_id), &row.endorsement_id).await
 }
 
-async fn decline_open_demands<H: AppHost>(
+async fn open_decline_demands<H: AppHost>(
     host: &H,
     row: &PendingReissueRow,
     holder_did: &str,
-    now: u64,
-) -> Reply<bool> {
+) -> Reply<Vec<(String, store::IssuerDemandRow)>> {
     let filter = Some(json!({ "eep_id": row.eep_id }).to_string());
     let rows: Vec<(String, store::IssuerDemandRow)> = paging::filter_map(host, EEPS, filter, |r| {
         if !r.id.starts_with("dmd:") {
@@ -237,11 +261,23 @@ async fn decline_open_demands<H: AppHost>(
     })
     .await
     .map_err(Response::internal_error)?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, dmd)| {
+            dmd.version == row.version && dmd.holder_did == holder_did && dmd.state == "received"
+        })
+        .collect())
+}
+
+async fn decline_open_demands<H: AppHost>(
+    host: &H,
+    row: &PendingReissueRow,
+    holder_did: &str,
+    now: u64,
+) -> Reply<bool> {
+    let rows = open_decline_demands(host, row, holder_did).await?;
     let mut settled = true;
     for (id, mut dmd) in rows {
-        if dmd.version != row.version || dmd.holder_did != holder_did || dmd.state != "received" {
-            continue;
-        }
         let record_id = id.strip_prefix("dmd:").unwrap_or(&id).to_string();
         let target = DeclineTarget {
             record_id: &record_id,

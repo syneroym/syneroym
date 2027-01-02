@@ -109,6 +109,33 @@ pub(crate) async fn take_refusal_day<H: AppHost>(
     bump(host, &key, now, 5, Window::Day).await
 }
 
+/// Remaining version refusals for one EEP version today.
+pub(crate) async fn refusal_day_left<H: AppHost>(
+    host: &H,
+    eep_id: &str,
+    version: u32,
+    now: u64,
+) -> Result<u64, Response> {
+    let key = format!("day:refusal:{eep_id}:{version}");
+    day_left(host, &key, 5, now).await
+}
+
+/// Remaining coded declines for one EEP version today.
+pub(crate) async fn decline_day_left<H: AppHost>(
+    host: &H,
+    eep_id: &str,
+    version: u32,
+    now: u64,
+) -> Result<u64, Response> {
+    let key = format!("day:decline:{eep_id}:{version}");
+    day_left(host, &key, DECLINE_DAY_LIMIT, now).await
+}
+
+async fn day_left<H: AppHost>(host: &H, key: &str, limit: u64, now: u64) -> Result<u64, Response> {
+    let count = wire_slot::current_count(host, STORE, key, now, Window::Day).await?;
+    Ok(limit.saturating_sub(count))
+}
+
 /// Copies the parent's count of the day to a new part's eep id.
 pub(crate) async fn copy_reissue_day<H: AppHost>(
     host: &H,

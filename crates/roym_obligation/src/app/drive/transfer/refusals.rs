@@ -48,13 +48,30 @@ pub(super) async fn process_late<H: AppHost>(host: &H, now: u64) -> Reply<StepOu
         Answer(String, String, Box<LateRow>),
     }
     let mut work = Vec::new();
+    let mut left: HashMap<(String, u32), u64> = HashMap::new();
     for (id, late) in lates {
         let ans_key = answer_key(&late.endorsement_id);
         if answers.contains(&ans_key) {
             work.push(LateWork::Delete(id));
-        } else if now >= late.created_at_secs.saturating_add(LATE_REQUEST_WAIT_SECS) {
-            work.push(LateWork::Answer(id, ans_key, Box::new(late)));
+            continue;
         }
+        if now < late.created_at_secs.saturating_add(LATE_REQUEST_WAIT_SECS) {
+            continue;
+        }
+        let key = (late.eep_id.clone(), late.version);
+        let available = match left.get(&key) {
+            Some(value) => *value,
+            None => {
+                let value = limits::refusal_day_left(host, &late.eep_id, late.version, now).await?;
+                left.insert(key.clone(), value);
+                value
+            }
+        };
+        if available == 0 {
+            continue;
+        }
+        left.insert(key, available - 1);
+        work.push(LateWork::Answer(id, ans_key, Box::new(late)));
     }
     let more = work.len() > MAX_STEP_ROWS;
     for item in work.into_iter().take(MAX_STEP_ROWS) {
