@@ -287,7 +287,7 @@ Rules:
 - **One currency per agreement in v1.** Every declared value in an agreement uses the same unit of account.
 - An **offering** (called a `listing` before M08D) is what the participant gives, its price in the unit of account, and what it **accepts in return**. Its `PaymentTerms` becomes a `Price` block (the unit of account) and an `accepts` list of resource kinds: currency methods and a payee, goods or services (a mixed exchange), EEPs (`crates/roym_core/src/intent/price.rs`). "Accepts EEPs" means EEPs at face value. Which issuer and how much are negotiated in the quote and fixed in the agreement. Acceptance rules are never published in detail.
 - A **want** is the mirror of an offering: what the participant needs (categories, description), an approximate area, a time window, a close time, and what it can **give in return** (currency, its own goods or services, EEPs). Offerings and wants are one intent record in `catalog`, with a kind field.
-- An EEP is a resource like any other. Once transfer is enabled, a holder can list an EEP in an offering, and a participant can publish a want for EEPs of one issuer.
+- An EEP is a resource like any other. Once transfer is enabled, a holder can list an EEP in an offering, and a participant can publish a want for EEPs of named issuers, or of a trade in an area.
 
 ### Two ways to start an exchange
 

@@ -32,7 +32,7 @@ Read them first. Each slice below names the change docs it builds part of.
 
 | Change doc | Status | Built here |
 | --- | --- | --- |
-| [roym-obligations](../../changes/roym-obligations/change.md) | in-progress. Every owner question is decided ([review](../../changes/roym-obligations/review.md), 0 open items). | `OB-72` to `OB-125`, without `OB-106`. This is the module doc for M08H. Read its section "Transfer to another person (M08H)". |
+| [roym-obligations](../../changes/roym-obligations/change.md) | in-progress. Every owner question is decided ([review](../../changes/roym-obligations/review.md), 0 open items). | `OB-72` to `OB-126`, without `OB-106`. This is the module doc for M08H. Read its section "Transfer to another person (M08H)". |
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-25` to `VX-29`; the part of `VX-24` that settles a fork; `VX-19` for transfers |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | The `eep-transfer` part of `AG-4`, and `AG-26` |
 | [roym-reputation](../../changes/roym-reputation/change.md) | done (M08G) | No new `RP-*` criterion. H3 edits `RP-4` to `RP-6`, `RP-12`, `RP-32` and `RP-45`. |
@@ -132,6 +132,7 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements, roym-reputa
 
 - **Bundles and the payment rule (M).** When every transfer that a payment names has ended and none succeeded, the payment is cancelled. The Hub builds one payment for each EEP. Criteria: `OB-102`, the bundle part of `OB-103` and of `OB-104`. H1 PR 2 builds the rule of `OB-104` for one transfer.
 - **Swap as two transfers (S).** The second person's node signs only after the first transfer succeeded. Criterion: `OB-105`.
+- **Showing a held EEP (S).** A holder shows an EEP to one person in a direct chat, so that this person can write the quote. A swap needs it: the writer holds only its own EEP. Criterion: `OB-126`.
 - **Making an EEP transferable (S).** The holder asks, and the issuer's person answers yes or no. Criterion: `OB-107`.
 - **Settling a fork (S).** A **fork** is two versions with one id and number, both signed by the issuer. The issuer gives one of the two holders a new EEP. Criterion: `OB-108`.
 - Demo story 83.
@@ -142,7 +143,7 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements. H2 edits th
 
 ### H3: EEPs listed for trade, reports and close-out (L, one PR)
 
-- **Listings and matching (M).** An offering or a want can name issuers and categories (what the issuers offer), and can be about an EEP. The area of the intent says where the issuer works. Browse, search and matching use one rule. The category and the area are the seller's word, and the Hub says so (owner, 2027-01-02, open question 33). The taxonomy gets the category `eep`. The Hub shows no yield, gain, price history or ranking of issuers. Criteria: `OB-109` to `OB-111`, `OB-114`.
+- **Listings and matching (M).** An offering or a want can name issuers and categories (what the issuers offer), and can be about an EEP. The area of the intent says where the issuer works. Browse, search and matching use one rule. The category and the area are the seller's word, and the Hub says so (owner, 2027-01-02, open question 33). The taxonomy gets the group `promises` with the category `eep`. The exchange stores the EEP's trade, issuer, currency, face value and expiry beside each row, so that a busy exchange loses no match. The Hub shows no yield, gain, price history or ranking of issuers. Criteria: `OB-109` to `OB-111`, `OB-114`.
 - **Reports (M).** A holder with no deal with the issuer can publish a refused demand at the exchange that the EEP names. A person who got an EEP that was given twice can publish it about the giver. The reputation view has a line for each end of a transfer. Criteria: `OB-112`, `OB-113`, `OB-122`, `OB-123`, the evidence part of `OB-125`.
 - **Close-out (S).** Every `OB-*`, `VX-*` and `AG-*` row of M08H names its test. The living docs, the sibling documents, the traceability matrix, AGENTS.md and the backlog. The list is in the obligations doc, "Close-out of M08H".
 - Demo story 84. It needs four nodes. The plan measures the cost of the fourth one.
@@ -164,7 +165,7 @@ H0 (done) ─▶ H1 PR 1 ─▶ H1 PR 2 ─▶ H2 ─▶ H3
 
 ## 5. Questions for the owner
 
-No question is open. On 2027-01-02 the owner changed open question 33 of the obligations doc: EEPs also match by category and area. The review of the H3 plan must check this change, because the H0 review did not see it.
+No question is open. On 2027-01-02 the owner changed open question 33 of the obligations doc: EEPs also match by category and area. [Review](../../changes/roym-obligations/review.md) round 14 checked the change, and its 13 findings are fixed. H2 got one new part from it (`OB-126`).
 
 1. **How much may `transaction` grow?** It has 41 724 bytes left under its limit of 4 500 000. H1 PR 2 adds a new commitment kind and new steps there. Part 1 of M08G's slice G4 alone added 201 899 bytes to this component, so the room is probably too small. Open question 34 of the obligations doc covers only `obligation`.
    **Decided 2027-01-01, owner:** the new limit is set with the H1 plan, not before. The H1 plan gives the size measured on `main`, an estimate for each PR, and a proposed limit with a stop. It also says what makes the component large, and whether some code can move or shrink. This does not block H1 PR 1.

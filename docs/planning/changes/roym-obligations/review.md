@@ -3340,7 +3340,7 @@ child `eep`. No other code goes into this group, so no service want can reach
 `eep` through a group. Add both codes to the Hub labels. (Or change the group
 rule, and say so.)
 
-**Status:** Open.
+**Status:** Fixed as proposed. H3 adds the group `promises` with one child, `eep`. The code `promises` is also refused as a category of an intent.
 
 ### P83 — major — The `eep` block has no stored columns, so the caps lose matches
 
@@ -3379,7 +3379,7 @@ job and the friends' job select wants by these tokens. `query_for_want` copies
 the block, and the browse item carries it. The table test of OB-109 also
 compares SQL and evaluator for the block.
 
-**Status:** Open.
+**Status:** Fixed as proposed. "Stored columns" names the columns, the three reads and the two jobs. OB-110 tests it with more rows of other trades than the read limits.
 
 ### P84 — major — A swap quote cannot get the other person's EEP
 
@@ -3410,7 +3410,7 @@ of story 84 step 4: Asha asks from the offering, shows her EEP, Binod writes
 the quote, Asha accepts. Also say that Tara and Pavan publish at the same
 exchange as Binod, or step 3 cannot find Pavan's offering.
 
-**Status:** Open.
+**Status:** Fixed. New criterion OB-126 in H2: a holder shows a held EEP to one person in a direct chat. Story 84 has the new steps, and all four people use one exchange. The card also carries the issuer's earlier refusals, because a quote must hold them.
 
 ### P85 — major — Issuer lists publish who holds whose EEP, and the table does not say it
 
@@ -3439,7 +3439,7 @@ added. An entry with only categories does not fit an entry with only issuers,
 and the Hub says that too. Record the issuer's case as a known limit (the
 exchange owner can hide an offering).
 
-**Status:** Open.
+**Status:** Fixed. The privacy table has three new rows. The Hub leaves the issuer out of in-return terms and shows a notice when it is added. The issuer's case is a known limit with a backlog row.
 
 ### P86 — minor — A query entry with two empty lists needs the plain `eep` token
 
@@ -3461,7 +3461,7 @@ category adds one token; an entry with two empty lists adds "any". A query entry
 with no lists asks for `eep`. A query entry with lists asks for "any", its
 issuers and its categories.
 
-**Status:** Open.
+**Status:** Fixed as proposed, with a table of the tokens.
 
 ### P87 — minor — The 8 category limit of a query can refuse a valid want
 
@@ -3482,7 +3482,7 @@ matches.
 categories, that `BrowseQuery.check` tests these and the block filter, and that
 the shared count of 8 stays for goods only.
 
-**Status:** Open.
+**Status:** Fixed as proposed. Each `eep` entry has its own limits. The shared 8 stays for goods.
 
 ### P88 — minor — A DID is a safe token only with a strict check
 
@@ -3504,7 +3504,7 @@ it for a query where the evaluator refuses it.
 characters only, at most the address limit. Say that the SQL filter may return
 more rows than the evaluator (letter case), and never fewer.
 
-**Status:** Open.
+**Status:** Fixed, with another length limit: 120 characters after the prefix, as `MAX_DID_KEY_LEN` in link.rs. The text says that SQL can return a row too many, never one too few.
 
 ### P89 — minor — `eep` without a block, or beside other categories, is not refused
 
@@ -3522,7 +3522,7 @@ matches an offering of an EEP" is not true for it.
 block, and then it is the only one. Refuse `eep` in goods-or-service entries. A
 block filter refuses an item with no block.
 
-**Status:** Open.
+**Status:** Fixed as proposed. The group code is refused in the same places.
 
 ### P90 — minor — The block filter has no rule for a want query
 
@@ -3539,7 +3539,7 @@ holder of a ₹300 EEP searches wants and gets wrong results or none.
 **Fix:** Either say how a want query compares (the asked face value is inside
 the want's range, and so on), or refuse the block filter on a want query.
 
-**Status:** Open.
+**Status:** Fixed with the first option. A query for wants takes the place of the offering in the one comparison. The offering job needs this direction too.
 
 ### P91 — minor — An offering of an EEP can have no area
 
@@ -3556,7 +3556,7 @@ Asha's want never finds it. The card also says "in this area" with no area.
 **Fix:** An offering with the block needs a location with at least one area, or
 `remote`. The intent check refuses it otherwise.
 
-**Status:** Open.
+**Status:** Fixed as proposed.
 
 ### P92 — minor — An offering of an expired EEP stays listed
 
@@ -3572,7 +3572,7 @@ quote, and the check then refuses it (`not expired`).
 **Fix:** An offering of an EEP whose expiry is past never matches and is not in
 a browse answer. State it in the rule and in the table test.
 
-**Status:** Open.
+**Status:** Fixed as proposed. The Hub also offers to withdraw the offering when the EEP expires.
 
 ### P93 — minor — A match does not check the currency of the EEP given in return
 
@@ -3588,7 +3588,7 @@ currency, so no single agreement can hold both lines.
 **Fix:** Add it to the known limits and to the backlog row about swaps, and let
 the Hub show the currency problem in the quote form.
 
-**Status:** Open.
+**Status:** Fixed as proposed.
 
 ### P94 — minor — Two places still describe the old `eep` entry
 
@@ -3611,4 +3611,23 @@ roym-intent-matching; the sentence about the exact issuer
 ([roym-intent-matching](../roym-intent-matching/change.md), line 121) changes
 there too.
 
-**Status:** Open.
+**Status:** Fixed in both places. The form never hides a line, because the lists are a hint. roym-intent-matching describes what is built, so H3 changes its sentence. "Who owns the shared criteria" says so.
+
+## Fix session round 14 — Claude Opus 5.6 (Claude Code), 2027-01-02
+
+Worked on `06e6c7c8`. All 13 findings are right, and all are fixed in
+[change.md](change.md). I checked the code facts of P82, P83, P87, P88 and P91
+again. Each finding has its answer in its **Status** line. No code is changed.
+
+**The largest changes:**
+
+- H2 gets a new part: a holder shows an EEP to one person (P84, OB-126). It
+  adds a record, a card and a screen.
+- The exchange stores columns for the `eep` block, and the two match jobs use
+  them (P83).
+
+**Where the fix differs from the proposal:** P88 (the length limit) and P94
+(the sentence in roym-intent-matching changes in H3, not now).
+
+**Please check first in the next round:** the rules of `shown-eep`, and the
+comparison for a query that searches wants. They are new.
