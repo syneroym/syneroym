@@ -28,7 +28,7 @@ A transfer needs two things that did not exist before. A must be able to sign an
 - I signs at most one next version and one refusal per version, in every order and after a stop at each write.
 - A wire call stores facts and never signs for the owner.
 - A holder whose node restored an old backup learns from I before it passes the EEP again.
-- The obligation component grows past the limit set for this slice when the full part 1 lands, so the owner must decide the limit before merge. The plan records this as an open size question.
+- **What each record shows.** An endorsement shows the old holder, the new holder, the version and the agreement to its two parties and to the issuer. A reissue request shows the same version and endorsement to the issuer. A refusal of a version shows the issuer's winning endorsement and the version that answered it to each loser; the winner is not told. A published double-spend proof shows the winner's endorsement to every reader of the exchange, including the winner who did nothing wrong. Every EEP version shows the home exchange of its issuing deal. A holder with no deal with the issuer may publish a refusal as evidence (H3).
 - Two known limits remain: a lock can last 30 days when the writer is silent, and the daily reissue limit can cost days without a mailbox. Both are backlog rows.
 
 ## Alternatives considered
