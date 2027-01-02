@@ -850,4 +850,26 @@ Reviewed at `4716d279`. This round checks the fixes of R22 and R28 to R33. Line 
 
 *Fix.* When the work list is built, leave out the rows of an EEP version whose count for today is full, and take at most 5 rows for one version. They are not "more" today. Test: 60 due rows of one version and one of another version. The other one is answered in the first run, and `again` is false at the end. A `pendreissue:` row that waits for the next day because of `decline-cap` has the same form; leave it out of "more" in the same way.
 
-*Status:* Fixed (9026d994), docs in a1e625e9. Proof: restoring the old drive step files failed both `sixty_due_late_requests_of_one_version_do_not_hide_another` (55 rows left after 5 answers, and the other version was not answered in the first run) and `pending_reissues_waiting_on_the_decline_cap_are_not_more_work`. Tests: roym-core 1114 passed, roym-obligation 195 passed; parity reissue and obligation passed; real-node reissue e2e passed. `obligation` is 2 987 588 bytes after the fix, under the limit of 3 200 000.
+*Status:* Fixed (9026d994), docs in a1e625e9. Proof: restoring the old drive step files failed both `sixty_due_late_requests_of_one_version_do_not_hide_another` (55 rows left after 5 answers, and the other version was not answered in the first run) and `pending_reissues_waiting_on_the_decline_cap_are_not_more_work`. Tests: roym-core 1114 passed, roym-obligation 195 passed; parity reissue and obligation passed; real-node reissue e2e passed. `obligation` is 2 987 588 bytes after the fix, under the limit of 3 200 000. Confirmed in round 4.
+
+## Code review round 4 — Claude Opus 5.6, 2027-01-02
+
+Reviewed at `05e507d3`. This round checks the fix of R34.
+
+**Counts: 0 blockers, 0 major, 0 minor. 0 open.** R1 to R34 are closed.
+
+### What was checked and found correct
+
+- **Late requests.** `process_late` takes only as many rows of one EEP version as the daily limit still allows. I ran my test of round 3 again, now over 13 days. 60 late requests for one EEP are answered 5 a day. The second run of each day answers `again: false`. The author's test shows that the late request for another EEP is answered in the first run.
+- **Pending reissues.** A finished reissue that waits only for the decline limit is not counted as work on that day.
+- **The limits are only read, not used up.** `refusal_day_left` and `decline_day_left` use the same counter keys as the functions that count.
+- **Size.** `obligation` is 2 987 588 bytes in this checkout, as the documents say. The limit is 3 200 000.
+
+### A note, not a finding
+
+If the node stops just after it stores a reissue, and the decline limit of this EEP is full, and a demand is open, then the recovery now waits for the next day ([reissue.rs:55-81](../../../../crates/roym_obligation/src/app/drive/transfer/reissue.rs#L55)). Until then the answer row says `pending-reissue`, and a repeated request gets `retry-later`. The new version is already queued to both people, so nothing is lost. A temporary test shows that the next day's run repairs the row. No change is needed.
+
+### Tests and CI
+
+- I ran the tests of the two crates: `roym-core` 1114 passed, `roym-obligation` 195 passed. These are the author's numbers.
+- CI passed on `79461fd6`, which has the fixes of R1 to R33. For `05e507d3`, with the fix of R34, CLA and "Lints, licenses & checks" pass, and the test jobs were not finished. Read `gh pr checks 481` again before the merge.
