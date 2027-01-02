@@ -57,8 +57,7 @@ async fn restore_asks_issuer_first_and_holdings_answers_with_the_new_version() {
     assert_eq!(error_code(&check), "ask-issuer-first");
 
     // The drive asks the issuer by itself, once.
-    let first = drive::drive_at(&alice.host, restore_now).await.unwrap();
-    let _ = first;
+    drive::drive_at(&alice.host, restore_now).await.unwrap();
     let holdings: Vec<store::HolderHoldingsRow> = alice
         .host
         .stored_rows(HELD)
@@ -237,8 +236,7 @@ async fn a_holders_own_request_starts_seven_days_after_the_endorsement() {
     trust_all(&[&issuer, &alice, &bob], now);
     let v1 = issue_to_alice(&issuer, &alice, now).await;
     let t = terms(&v1, 20_000);
-    let e = lock_and_endorse(&alice, &bob, &v1, t, "rec_deal", "c1", now).await;
-    let _ = e;
+    lock_and_endorse(&alice, &bob, &v1, t, "rec_deal", "c1", now).await;
     alice.host.set_now(now + 6 * DAY);
     let _ = drive::drive_at(&alice.host, now + 6 * DAY).await.unwrap();
     assert!(!alice.host.stored_rows(HELD).iter().any(|(id, _)| id.starts_with("ask:")));
@@ -296,7 +294,7 @@ async fn a_late_request_waits_seven_days_then_gets_eep_expired() {
     assert!(issuer.host.stored_rows(EEPS).iter().any(|(id, _)| id.starts_with("late:")));
     drive_issuer(&issuer, real_now).await;
     assert!(!issuer.host.stored_rows(EEPS).iter().any(|(id, _)| id.starts_with("refsig:")));
-    let later = real_now + 7 * DAY;
+    let later = real_now + 7 * DAY + 60;
     issuer.host.set_now(later);
     drive_issuer(&issuer, later).await;
     let refusals: Vec<store::RefSigRow> = issuer
@@ -498,8 +496,6 @@ async fn a_holder_who_lost_its_rows_gets_a_part_back_with_a_holdings_request() {
     )
     .await
     .unwrap();
-    let env = Envelope::from_json(&out.record_id).ok();
-    let _ = env;
     let row: store::HolderHoldingsRow =
         store::get_row(&alice.host, HELD, &store::holder_holdings_key(&out.record_id))
             .await

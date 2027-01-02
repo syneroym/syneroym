@@ -154,7 +154,7 @@ fn check_endorsement_accepts_a_good_record_and_refuses_each_bad_field() {
     let issuer = Signer::new();
     let alice = Signer::new();
     let bob = Signer::new();
-    let (v_text, v_v) = signed_version(&issuer, &alice.did, 1, 100_000, 1_000);
+    let (_v_text, v_v) = signed_version(&issuer, &alice.did, 1, 100_000, 1_000);
     let mut payload = serde_json::json!({
         "eep_id": version_eep_id(&issuer),
         "version": 1,
@@ -182,7 +182,7 @@ fn check_endorsement_accepts_a_good_record_and_refuses_each_bad_field() {
 
     let mut bad = p;
     bad.after_refusals = (0..=MAX_AFTER_REFUSALS).map(|i| format!("rec_{i}")).collect();
-    let (t3, tv3) = alice.sign(
+    let (_, tv3) = alice.sign(
         crate::record::RECORD_EEP_ENDORSEMENT,
         "eep_1",
         &serde_json::to_value(&bad).unwrap(),
@@ -190,8 +190,6 @@ fn check_endorsement_accepts_a_good_record_and_refuses_each_bad_field() {
         Some(100_000),
     );
     assert!(check_endorsement(&bad, &tv3, &v_v).is_err());
-    let _ = t3;
-    let _ = v_text;
 }
 
 #[test]
@@ -284,7 +282,7 @@ fn a_closed_version_cannot_be_endorsed_or_extended_except_by_reinstatement() {
         home_exchange: None,
         cause: Cause::Returned { agreement: "rec_agr".into(), commitment_id: "c1".into() },
     };
-    let (closed_text, closed_v) = issuer.sign(
+    let (_closed_text, closed_v) = issuer.sign(
         RECORD_EEP,
         &version_eep_id(&issuer),
         &serde_json::to_value(&closed_payload).unwrap(),
@@ -314,7 +312,6 @@ fn a_closed_version_cannot_be_endorsed_or_extended_except_by_reinstatement() {
     );
     let end: EepEndorsementPayload = serde_json::from_value(end_payload).unwrap();
     assert!(check_endorsement(&end, &end_v, &closed_v).is_err());
-    let _ = closed_text;
 
     let next = EepPayload {
         version: 3,
