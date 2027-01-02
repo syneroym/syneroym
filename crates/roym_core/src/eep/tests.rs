@@ -105,6 +105,7 @@ fn base_payload(issuer: &str, at: u64) -> EepPayload {
         face_value_minor: 20_000,
         expires_at_secs: at + MIN_EEP_LIFE_SECS,
         transferable: true,
+        home_exchange: None,
         cause: Cause::Issued {
             agreement: "rec_agreement_1".to_string(),
             commitment_id: "c1".to_string(),
@@ -122,6 +123,7 @@ fn facts(s: &Signer) -> IssueFacts {
         face_value_minor: 20_000,
         expires_in_secs: MIN_EEP_LIFE_SECS,
         transferable: true,
+        home_exchange: None,
     }
 }
 
@@ -254,13 +256,10 @@ fn a_version_with_an_unknown_field_does_not_parse() {
 }
 
 #[test]
-fn a_transferred_or_unknown_cause_is_cause_not_supported() {
+fn an_unknown_cause_is_cause_not_supported() {
     let s = signer();
     let version = matched_version(&s);
     let mut value = version.payload.clone();
-    value["cause"] = json!({ "kind": "transferred", "endorsement": "rec_e" });
-    assert_eq!(parse_payload(&value), Err(EepError::CauseNotSupported));
-
     value["cause"] = json!({ "kind": "made-transferable", "request": "rec_r" });
     assert_eq!(parse_payload(&value), Err(EepError::CauseNotSupported));
 
@@ -495,6 +494,7 @@ fn a_split_closing_version_checks_its_parts() {
                 holder_did: payload.holder_did.clone(),
             },
         ],
+        endorsement: None,
     };
     let signed = s.sign(&payload, now(&s), Some(payload.expires_at_secs));
     let version = s.verify(&signed, now(&s));

@@ -64,6 +64,7 @@ pub(crate) async fn load_verified_want<H: AppHost>(
         demand_record_id: None,
         found_at: None,
         issued_in: None,
+        version_home: None,
         eep_issuer_did: None,
         category_from: CategoryFrom::Known(category),
     })

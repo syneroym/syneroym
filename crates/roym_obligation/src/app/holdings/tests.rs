@@ -24,6 +24,7 @@ fn holdings_request_json(holder: &Person, issuer_did: &str, reply_to: &str) -> S
     let payload = EepHoldingsRequestPayload {
         issuer_did: issuer_did.to_string(),
         reply_to: reply_to.to_string(),
+        versions: Vec::new(),
     };
     let draft = RecordDraft {
         version: 1,
@@ -57,6 +58,7 @@ async fn seed_live_closed_expired(alice: &Person, holder: &str, now: u64) -> Str
                 face_value_minor: 5_000,
                 expires_in_secs: MIN_EEP_LIFE_SECS,
                 transferable: true,
+                home_exchange: None,
                 found_card: None,
             },
         )

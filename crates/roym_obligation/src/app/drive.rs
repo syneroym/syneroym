@@ -2,6 +2,7 @@
 
 mod cleanup;
 mod outbox;
+pub(crate) mod transfer;
 
 use serde_json::{Value, json};
 use syneroym_app_host::{
@@ -29,9 +30,9 @@ use super::{
     store::{
         self, AckRow, ClaimRow, ConfirmedRow, EEPS, FreeRow, FreeWhy, HELD, HeldRow,
         HolderDemandRow, HolderHoldingsRow, HolderSplitRow, MailboxOfRow, OPEN_CLAIMS, OUTBOX,
-        OpenClaimRow, OutRow, PendingAckRow, PendingOutboxRow, PollOutboxRow, SendState, SentRow,
-        ack_key, confirmed_key, free_key, gc_key, held_key, mailbox_of_key, out_key,
-        pending_outbox_key, sent_key,
+        OpenClaimRow, OutRow, OwnRequestRow, PendingAckRow, PendingOutboxRow, PollOutboxRow,
+        SendState, SentRow, TakeRow, ack_key, confirmed_key, free_key, gc_key, held_key,
+        mailbox_of_key, out_key, pending_outbox_key, sent_key,
     },
 };
 
@@ -84,18 +85,47 @@ pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutpu
     let (holdings_polled, holdings_more) =
         poll_holder_rows(host, now, &held.holdings, false, &held.sent, remaining_after_splits)
             .await?;
-    let remaining_polled = remaining_after_splits.saturating_sub(holdings_polled as usize);
+    let remaining_after_holdings = remaining_after_splits.saturating_sub(holdings_polled as usize);
+    let (take_polled, take_more) =
+        poll_holder_rows(host, now, &held.takes, true, &held.sent, remaining_after_holdings)
+            .await?;
+    let remaining_after_takes = remaining_after_holdings.saturating_sub(take_polled as usize);
+    let (ask_polled, ask_more) =
+        poll_holder_rows(host, now, &held.asks, true, &held.sent, remaining_after_takes).await?;
+    let remaining_polled = remaining_after_takes.saturating_sub(ask_polled as usize);
     let (issuer_polled, issuer_more) =
         poll_issuer_sends(host, now, &outbox.polls, remaining_polled).await?;
     let deleted = limits::delete_old_counters(host, now, MAX_DELETED).await?;
     let lapsed_more = lapse_claims(host, now).await?;
-    let (cleaned, cleaned_more, cleanup_errors) = cleanup::run(host, now, &held, &outbox).await;
+    let known_out: std::collections::HashSet<String> =
+        held.out.iter().map(|(id, _)| id.clone()).collect();
+    let known_pending: std::collections::HashSet<String> =
+        outbox.pending.iter().map(|(id, _)| id.clone()).collect();
+    let (transfer_more, transfer_errors) = transfer::process(host, now).await?;
+    let held2 = read_held(host).await?;
+    let new_out: Vec<_> =
+        held2.out.iter().filter(|(id, _)| !known_out.contains(id)).cloned().collect();
+    let (held_extra_sent, _) = send_outbox(host, now, &new_out, &held2.sent).await?;
+    let outbox2 = read_outbox(host).await?;
+    let new_pending: Vec<_> =
+        outbox2.pending.iter().filter(|(id, _)| !known_pending.contains(id)).cloned().collect();
+    let remaining2 = MAX_SENT.saturating_sub(held_extra_sent as usize);
+    let (outbox_extra_sent, outbox_more2) =
+        send_outbox_index(host, now, &new_pending, remaining2).await?;
+    let (cleaned, cleaned_more, cleanup_errors) = cleanup::run(host, now, &held2, &outbox2).await;
     Ok(DriveOutput {
-        sent: held_sent + outbox_sent,
-        polled: ack_polled + demand_polled + split_polled + holdings_polled + issuer_polled,
+        sent: held_sent + outbox_sent + held_extra_sent + outbox_extra_sent,
+        polled: ack_polled
+            + demand_polled
+            + split_polled
+            + holdings_polled
+            + take_polled
+            + ask_polled
+            + issuer_polled,
         deleted,
         cleaned,
         cleanup_errors,
+        transfer_errors,
         again: queued_acks_more
             || held_more
             || outbox_more
@@ -103,10 +133,14 @@ pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutpu
             || demand_more
             || split_more
             || holdings_more
+            || take_more
+            || ask_more
             || issuer_more
             || pending_declines_more
             || pending_splits_more
             || lapsed_more
+            || transfer_more
+            || outbox_more2
             || cleaned_more,
     })
 }
@@ -121,6 +155,8 @@ struct HeldRows {
     splits: Vec<(String, HolderSplitRow)>,
     holdings: Vec<(String, HolderHoldingsRow)>,
     pending_acks: Vec<(String, PendingAckRow)>,
+    takes: Vec<(String, TakeRow)>,
+    asks: Vec<(String, OwnRequestRow)>,
 }
 
 async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
@@ -157,12 +193,22 @@ async fn read_held<H: AppHost>(host: &H) -> Reply<HeldRows> {
             && let Ok(row) = serde_json::from_slice::<PendingAckRow>(&payload)
         {
             held.pending_acks.push((id, row));
+        } else if id.starts_with("take:")
+            && let Ok(row) = serde_json::from_slice::<TakeRow>(&payload)
+        {
+            held.takes.push((id, row));
+        } else if id.starts_with("ask:")
+            && let Ok(row) = serde_json::from_slice::<OwnRequestRow>(&payload)
+        {
+            held.asks.push((id, row));
         }
     }
     held.acks.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     held.demands.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     held.splits.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     held.holdings.sort_by_key(|(_, row)| row.send.last_read_at_secs);
+    held.takes.sort_by_key(|(_, row)| row.send.last_read_at_secs);
+    held.asks.sort_by_key(|(_, row)| row.send.last_read_at_secs);
     Ok(held)
 }
 
@@ -282,6 +328,9 @@ async fn apply_issuer_poll_outcome<H: AppHost>(
         None if is_final(&send.state) => {
             send.state = "status-lost".to_string();
             send.final_read = true;
+            if send.final_at_secs.is_none() {
+                send.final_at_secs = Some(now);
+            }
             write_send_fields(host, EEPS, target.answer_row_id, value, send).await?;
         }
         None => {
@@ -333,6 +382,9 @@ pub(crate) fn apply_send_status(
         if demand_states { demand_state_word(&status.state) } else { state_word(&status.state) };
     send.last_read_at_secs = now;
     send.final_read = was_final;
+    if !was_final && is_final(&send.state) {
+        send.final_at_secs = Some(now);
+    }
     for proof in &status.deposit_proofs {
         if !send.proofs.contains(proof) {
             send.proofs.push(proof.clone());
@@ -401,6 +453,26 @@ impl HolderSendRow for HolderSplitRow {
 }
 
 impl HolderSendRow for HolderHoldingsRow {
+    fn issuer(&self) -> &str {
+        &self.issuer_did
+    }
+
+    fn send_mut(&mut self) -> &mut SendState {
+        &mut self.send
+    }
+}
+
+impl HolderSendRow for TakeRow {
+    fn issuer(&self) -> &str {
+        &self.issuer_did
+    }
+
+    fn send_mut(&mut self) -> &mut SendState {
+        &mut self.send
+    }
+}
+
+impl HolderSendRow for OwnRequestRow {
     fn issuer(&self) -> &str {
         &self.issuer_did
     }
@@ -499,6 +571,9 @@ async fn apply_send_outcome<H: AppHost>(
         None if is_final(&send.state) => {
             send.state = "status-lost".to_string();
             send.final_read = true;
+            if send.final_at_secs.is_none() {
+                send.final_at_secs = Some(now);
+            }
             Ok(true)
         }
         None => {
@@ -690,6 +765,7 @@ async fn queue_pending_acks<H: AppHost>(
                 last_read_at_secs: 0,
                 proofs: vec![],
                 final_read: false,
+                final_at_secs: None,
             },
         };
         let out = OutRow {

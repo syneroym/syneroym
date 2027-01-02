@@ -26,6 +26,9 @@ pub const SETTINGS: &str = "settings";
 pub const COUNTERS: &str = "counters";
 pub const EEP_LOG: &str = "eep_log";
 
+mod transfer;
+pub use transfer::*;
+
 pub const SALT_ID: &str = "salt";
 pub const RESTORE_LATEST_ID: &str = "restore:latest";
 
@@ -88,11 +91,18 @@ pub struct HeldRow {
     pub envelope: String,
     pub eep_id: String,
     pub version: u32,
+    pub holder_did: String,
     pub issuer_did: String,
     pub issuer_address: String,
     pub status: String,
     pub expires_at_secs: u64,
     pub revocation: String,
+}
+
+impl HeldRow {
+    pub(crate) fn is_mine(&self, me: &str) -> bool {
+        self.holder_did == me
+    }
 }
 
 /// One acknowledgement this node signed and queued, and its send state.
@@ -178,6 +188,8 @@ pub struct SendState {
     pub proofs: Vec<String>,
     #[serde(default)]
     pub final_read: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_at_secs: Option<u64>,
 }
 
 impl SendState {
@@ -190,6 +202,7 @@ impl SendState {
             last_read_at_secs: 0,
             proofs: vec![],
             final_read: false,
+            final_at_secs: None,
         }
     }
 }
@@ -373,6 +386,16 @@ pub struct DeclRecRow {
     pub demand_record_id: String,
 }
 
+/// What a claim round is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClaimPurpose {
+    #[default]
+    Return,
+    Split,
+    Transfer,
+}
+
 /// One claim round on a live EEP version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClaimRow {
@@ -380,6 +403,8 @@ pub struct ClaimRow {
     pub commitment_id: String,
     pub quote_expires_at_secs: u64,
     pub created_at_secs: u64,
+    #[serde(default)]
+    pub purpose: ClaimPurpose,
 }
 
 /// Why a claim round was freed.

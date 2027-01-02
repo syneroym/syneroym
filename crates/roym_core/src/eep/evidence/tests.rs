@@ -123,6 +123,7 @@ impl Fixture {
             face_value_minor: 30_000,
             expires_at_secs: expires_at,
             transferable: true,
+            home_exchange: None,
             cause: Cause::Issued {
                 agreement: "rec_agreement_1".to_string(),
                 commitment_id: "c1".to_string(),
@@ -149,6 +150,7 @@ impl Fixture {
             face_value_minor: 30_000,
             expires_at_secs: expires_at,
             transferable: true,
+            home_exchange: None,
             cause: Cause::Reinstated {
                 agreement: "rec_agreement_1".to_string(),
                 commitment_id: "c1".to_string(),
@@ -294,10 +296,9 @@ fn check_record_split_and_holdings_rows() {
         eep_record: f.eep_v.record_id.clone(),
         issuer_did: f.issuer.master_did.clone(),
         parts: vec![
-            SplitPartRequest { face_value_minor: 10_000, holder_did: None },
-            SplitPartRequest { face_value_minor: 20_000, holder_did: None },
+            SplitPartRequest { face_value_minor: 10_000 },
+            SplitPartRequest { face_value_minor: 20_000 },
         ],
-        endorsement: None,
         reply_to: f.holder_addr.to_string(),
     };
     let (split_v, split_raw) = f.holder.sign(
@@ -326,10 +327,9 @@ fn check_record_split_and_holdings_rows() {
             eep_record: f.eep_v.record_id.clone(),
             issuer_did: f.issuer.master_did.clone(),
             parts: vec![
-                SplitPartRequest { face_value_minor: 10_000, holder_did: None },
-                SplitPartRequest { face_value_minor: 20_000, holder_did: None },
+                SplitPartRequest { face_value_minor: 10_000 },
+                SplitPartRequest { face_value_minor: 20_000 },
             ],
-            endorsement: None,
             reply_to: f.holder_addr.to_string(),
         }),
         f.at,
@@ -356,6 +356,7 @@ fn check_record_split_and_holdings_rows() {
     let h_payload = EepHoldingsRequestPayload {
         issuer_did: f.issuer.master_did.clone(),
         reply_to: f.holder_addr.to_string(),
+        versions: Vec::new(),
     };
     let (hold_v, hold_raw) = f.holder.sign(
         RECORD_EEP_HOLDINGS_REQUEST,

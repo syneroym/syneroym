@@ -39,6 +39,7 @@ async fn issue_and_receive(
             face_value_minor,
             expires_in_secs: MAX_EEP_LIFE_SECS,
             transferable: true,
+            home_exchange: None,
             found_card: None,
         },
     )

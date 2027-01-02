@@ -52,6 +52,7 @@ interface EepGet {
 const STATE_WORDS = new Map<string, string>([
   ["live", messageId("eep-state-live")],
   ["claimed", messageId("eep-state-claimed")],
+  ["passing", messageId("eep-state-passing")],
   ["expired", messageId("eep-state-expired")],
   ["closed", messageId("eep-state-closed")],
 ]);

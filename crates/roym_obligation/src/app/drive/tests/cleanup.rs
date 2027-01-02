@@ -45,6 +45,7 @@ fn send_state(key: &str, state: &str, final_read: bool) -> SendState {
         last_read_at_secs: 0,
         proofs: vec![],
         final_read,
+        final_at_secs: None,
     }
 }
 

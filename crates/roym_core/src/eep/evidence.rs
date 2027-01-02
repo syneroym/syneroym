@@ -32,6 +32,7 @@ pub enum EvidenceRow {
     HoldingsRequest,
     Acknowledgement,
     Decline,
+    ReissueRequest,
 }
 
 /// Checked deposit facts returned by the host's proof verifier.
@@ -138,6 +139,10 @@ fn check_holder_request_row(
             check_ack_evidence(&ver, binding, req, record, record_envelope)?;
             Ok(None)
         }
+        EvidenceRow::ReissueRequest => {
+            check_reissue_evidence(&ver, binding, req, record, record_envelope)?;
+            Ok(None)
+        }
         EvidenceRow::Decline => unreachable!("handled in check_decline_row"),
     }
 }
@@ -206,6 +211,62 @@ fn check_split_evidence(
     }
     if record.issuer != ver.holder_did {
         return Err(EvidenceError::RecordMismatch("split signer is not the holder".to_string()));
+    }
+    Ok(())
+}
+
+fn check_reissue_evidence(
+    ver: &EepPayload,
+    binding: &VerifiedRecord,
+    req: &Request,
+    record: &VerifiedRecord,
+    record_envelope: &str,
+) -> Result<(), EvidenceError> {
+    let payload: crate::eep::transfer::EepReissueRequestPayload =
+        serde_json::from_value(record.payload.clone())
+            .map_err(|e| EvidenceError::RecordMismatch(format!("reissue payload: {e}")))?;
+    if payload.eep_id != ver.eep_id
+        || payload.version != ver.version
+        || payload.eep_record != binding.record_id
+    {
+        return Err(EvidenceError::BindingMismatch(
+            "reissue request does not name the binding version".to_string(),
+        ));
+    }
+    if req.method != "obligation.reissue" {
+        return Err(EvidenceError::RecordMismatch("wrong method for reissue request".to_string()));
+    }
+    if req.params.get("request").and_then(Value::as_str) != Some(record_envelope) {
+        return Err(EvidenceError::RecordMismatch(
+            "reissue request missing or differs in request".to_string(),
+        ));
+    }
+    let Some(endorsement_env) = req.params.get("endorsement").and_then(Value::as_str) else {
+        return Err(EvidenceError::RecordMismatch("endorsement missing in request".to_string()));
+    };
+    let end_env = crate::record::Envelope::from_json(endorsement_env)
+        .map_err(|e| EvidenceError::RecordMismatch(format!("endorsement: {e}")))?;
+    if end_env.record_type != crate::record::RECORD_EEP_ENDORSEMENT {
+        return Err(EvidenceError::RecordMismatch("not an endorsement".to_string()));
+    }
+    let end_id = end_env
+        .record_id()
+        .map_err(|e| EvidenceError::RecordMismatch(format!("endorsement id: {e}")))?;
+    let end: crate::eep::transfer::EepEndorsementPayload = serde_json::from_value(end_env.payload)
+        .map_err(|e| EvidenceError::RecordMismatch(format!("endorsement payload: {e}")))?;
+    if payload.endorsement != end_id
+        || end.eep_id != ver.eep_id
+        || end.version != ver.version
+        || end.eep_record != binding.record_id
+    {
+        return Err(EvidenceError::RecordMismatch(
+            "request does not name this endorsement and version".to_string(),
+        ));
+    }
+    if record.issuer != end.to_did && record.issuer != end.from_did {
+        return Err(EvidenceError::RecordMismatch(
+            "reissue request signer is not the endorsement's holder".to_string(),
+        ));
     }
     Ok(())
 }

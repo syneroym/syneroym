@@ -2,7 +2,7 @@
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    method::obligation::IssuedIn,
+    method::obligation::{IssuedIn, VersionHome},
     transaction::{self, PairState},
 };
 
@@ -24,8 +24,12 @@ pub(crate) enum IssuingHome {
 pub(crate) async fn read<H: AppHost>(
     host: &H,
     issued_in: Option<&IssuedIn>,
+    version_home: Option<&VersionHome>,
     eep_issuer_did: &str,
 ) -> Result<IssuingHome, String> {
+    if let Some(version_home) = version_home {
+        return Ok(IssuingHome::Held(version_home.home_exchange.clone()));
+    }
     let Some(issued_in) = issued_in else { return Ok(IssuingHome::NotHeld) };
     let row: Option<AgreementRow> = get_row(host, AGREEMENTS, &issued_in.agreement).await?;
     Ok(row.map_or(IssuingHome::NotHeld, |row| {

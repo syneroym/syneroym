@@ -1485,6 +1485,7 @@ wallet-holdings-issuer = Ask { $issuer }
 wallet-holdings-asked = Asked { $issuer } for your promises.
 wallet-holdings-failed = Could not ask: { $detail }
 eep-state-claimed = In a redemption
+eep-state-passing = Being passed to a new holder
 wallet-eep-stated-total = Promises outstanding, stated by you: { $count }, { $amount }
 wallet-limits-title = Holding limits
 wallet-limit-row = { $issuer }: held { $held }, limit { $limit }

@@ -209,6 +209,7 @@ pub(crate) fn issue_input(holder: &str) -> IssueInput {
         face_value_minor: FACE,
         expires_in_secs: LIFE,
         transferable: true,
+        home_exchange: None,
         found_card: None,
     }
 }

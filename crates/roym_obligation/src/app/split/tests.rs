@@ -39,6 +39,7 @@ async fn setup_held_eep(alice: &Person, bob: &Person, agreement: &str, face_valu
             face_value_minor: face_value,
             expires_in_secs: MIN_EEP_LIFE_SECS,
             transferable: true,
+            home_exchange: None,
             found_card: None,
         },
     )
@@ -66,9 +67,8 @@ fn split_request_json(holder: &Person, version_env: &str, parts: &[i64]) -> Stri
         issuer_did: payload.issuer_did,
         parts: parts
             .iter()
-            .map(|&face_value_minor| SplitPartRequest { face_value_minor, holder_did: None })
+            .map(|&face_value_minor| SplitPartRequest { face_value_minor })
             .collect(),
-        endorsement: None,
         reply_to: holder.address(),
     };
     let draft = RecordDraft {
@@ -344,6 +344,7 @@ fn expired_version_env(alice: &Person, bob: &Person, now: u64) -> (String, Strin
         face_value_minor: 20_000,
         expires_at_secs: now - 1,
         transferable: true,
+        home_exchange: None,
         cause: Cause::Issued {
             agreement: "rec_split_late".to_string(),
             commitment_id: "c1".to_string(),
@@ -400,6 +401,7 @@ fn stage_expired_split(now: u64) -> (Person, Person, String, String, &'static st
             commitment_id: "split".to_string(),
             quote_expires_at_secs: now,
             created_at_secs: now,
+            purpose: crate::app::store::ClaimPurpose::Split,
         },
     );
     alice.host.set_storage_row(
@@ -545,6 +547,7 @@ async fn split_decline_over_limit_names_the_limit() {
                 face_value_minor: 6_000,
                 expires_in_secs: MIN_EEP_LIFE_SECS,
                 transferable: true,
+                home_exchange: None,
                 found_card: None,
             },
         )

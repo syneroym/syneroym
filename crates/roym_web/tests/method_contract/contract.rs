@@ -85,7 +85,7 @@ fn every_catalog_method_has_typed_input_and_output() {
 #[test]
 fn every_obligation_method_has_typed_input_and_output() {
     let table = obligation_api::method_table();
-    assert_eq!(table.len(), 38);
+    assert_eq!(table.len(), 47);
     let wire: Vec<&str> = obligation_api::WIRE_REACHABLE.iter().map(|(n, _)| *n).collect();
     // Only `transaction` and the wake call the local methods, and the five
     // wire methods are reached over the wire, not from the Hub, so no route
@@ -111,6 +111,13 @@ fn every_obligation_method_has_typed_input_and_output() {
             "obligation.acknowledge",
             "obligation.holdings",
             "obligation.deliver",
+            "obligation.reissue",
+            "obligation.transfer-check",
+            "obligation.transfer-lock",
+            "obligation.transfer-unlock",
+            "obligation.endorse",
+            "obligation.take",
+            "obligation.transfer-state",
             "demand.answered",
         ],
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../roym_obligation/src"),

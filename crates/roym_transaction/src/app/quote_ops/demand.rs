@@ -8,7 +8,7 @@ use syneroym_roym_core::{
     envelope::Response,
     method::{
         SiblingError, call_sibling,
-        obligation::{DemandAnsweredInput, DemandGetInput, DemandGetOutput, IssuedIn},
+        obligation::{DemandAnsweredInput, DemandGetInput, DemandGetOutput, IssuedIn, VersionHome},
     },
     services,
     transaction::{Answers, DealRole},
@@ -31,6 +31,8 @@ pub(crate) struct QuoteTarget {
     /// The deal that issued the demanded EEP, when the obligation service
     /// holds its first version.
     pub(crate) issued_in: Option<IssuedIn>,
+    /// The home exchange of the demanded version, when the node holds it.
+    pub(crate) version_home: Option<VersionHome>,
     /// Who issued the demanded EEP. Set for a demand only.
     pub(crate) eep_issuer_did: Option<String>,
 }
@@ -112,6 +114,7 @@ pub(crate) async fn load_verified_demand<H: AppHost>(
         found_at: None,
         category_from: CategoryFrom::Intent(out.intent_id),
         issued_in: out.issued_in,
+        version_home: out.version_home,
         eep_issuer_did: Some(out.issuer_did),
     })
 }

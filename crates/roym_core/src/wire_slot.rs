@@ -258,6 +258,40 @@ pub async fn decrement<H: AppHost>(
     put_row(host, store.counters, &row_id, &row).await.map_err(Response::internal_error)
 }
 
+/// Reads the current window's count for a key, zero when no row exists.
+pub async fn current_count<H: AppHost>(
+    host: &H,
+    store: SlotStore,
+    key: &str,
+    now: u64,
+    window: Window,
+) -> Result<u64, Response> {
+    ensure(host, store.counters).await.map_err(Response::internal_error)?;
+    let bucket = now / window.secs();
+    let row_id = counter_key(key, bucket);
+    Ok(get_row::<H, CounterRow>(host, store.counters, &row_id)
+        .await
+        .map_err(Response::internal_error)?
+        .map_or(0, |row| row.n))
+}
+
+/// Writes a count into the current window for a key.
+pub async fn set_count<H: AppHost>(
+    host: &H,
+    store: SlotStore,
+    key: &str,
+    now: u64,
+    window: Window,
+    n: u64,
+) -> Result<(), Response> {
+    ensure(host, store.counters).await.map_err(Response::internal_error)?;
+    let bucket = now / window.secs();
+    let row_id = counter_key(key, bucket);
+    put_row(host, store.counters, &row_id, &CounterRow { n })
+        .await
+        .map_err(Response::internal_error)
+}
+
 /// Whether a response is the shared `rate-limited` refusal.
 pub fn is_rate_limited(resp: &Response) -> bool {
     resp.error.as_ref().is_some_and(|e| e.message == "rate-limited")

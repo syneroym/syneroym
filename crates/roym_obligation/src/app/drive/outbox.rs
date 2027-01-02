@@ -1,7 +1,7 @@
 //! The `obligation.drive` outbox: the rows that hold work to send, the
 //! issuer-side `out:` rows, and the tracking rows the poll reads.
 
-use serde_json::json;
+use serde_json::{Value, json};
 use syneroym_app_host::{
     AppHost, AppQueued,
     types::{
@@ -63,6 +63,16 @@ pub(super) async fn read_outbox<H: AppHost>(host: &H) -> Reply<OutboxRows> {
                             .map_err(Response::internal_error)?;
                     }
                 }
+            }
+        } else if id.starts_with("pendingreissue:")
+            && let Ok(index) = serde_json::from_slice::<PendingRowIndex>(&payload)
+        {
+            if store::get_row::<H, Value>(host, EEPS, &index.row_id)
+                .await
+                .map_err(Response::internal_error)?
+                .is_none()
+            {
+                store::delete_row(host, OUTBOX, &id).await.map_err(Response::internal_error)?;
             }
         } else if id.starts_with("pendingsplit:")
             && let Ok(index) = serde_json::from_slice::<PendingRowIndex>(&payload)

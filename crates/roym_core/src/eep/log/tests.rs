@@ -28,6 +28,7 @@ fn sample_payload(
         face_value_minor: 5000,
         expires_at_secs,
         transferable: false,
+        home_exchange: None,
         cause,
     }
 }
@@ -78,6 +79,7 @@ fn cause_payloads() -> Vec<EepPayload> {
                     face_value_minor: 2500,
                     holder_did: "did:key:holder".to_string(),
                 }],
+                endorsement: None,
             },
             9000,
         ),

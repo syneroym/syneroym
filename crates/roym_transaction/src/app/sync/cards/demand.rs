@@ -139,7 +139,13 @@ async fn holder_checks<H: AppHost>(
     demand: &DemandGetOutput,
     terms: &DealTerms,
 ) -> Result<QuoteChecks, String> {
-    let issuing = issuing_home::read(host, demand.issued_in.as_ref(), &demand.issuer_did).await?;
+    let issuing = issuing_home::read(
+        host,
+        demand.issued_in.as_ref(),
+        demand.version_home.as_ref(),
+        &demand.issuer_did,
+    )
+    .await?;
     // The holder kept the offering it demanded, so the issuer cannot change
     // what the quote is compared with.
     let asked: Option<IntentPayload> = demand

@@ -40,6 +40,9 @@ pub const RECORD_TYPES: &[(&str, u32)] = &[
     ("eep-decline", 1),
     ("eep-split-request", 1),
     ("eep-holdings-request", 1),
+    ("eep-endorsement", 1),
+    ("eep-reissue-request", 1),
+    ("eep-reissue-refusal", 1),
     ("evidence", 1),
     ("response", 1),
     ("withdrawal", 1),
@@ -76,6 +79,9 @@ pub const RECORD_EEP_DEMAND: &str = "eep-demand";
 pub const RECORD_EEP_DECLINE: &str = "eep-decline";
 pub const RECORD_EEP_SPLIT_REQUEST: &str = "eep-split-request";
 pub const RECORD_EEP_HOLDINGS_REQUEST: &str = "eep-holdings-request";
+pub const RECORD_EEP_ENDORSEMENT: &str = "eep-endorsement";
+pub const RECORD_EEP_REISSUE_REQUEST: &str = "eep-reissue-request";
+pub const RECORD_EEP_REISSUE_REFUSAL: &str = "eep-reissue-refusal";
 pub const RECORD_EVIDENCE: &str = "evidence";
 pub const RECORD_RESPONSE: &str = "response";
 pub const RECORD_WITHDRAWAL: &str = "withdrawal";

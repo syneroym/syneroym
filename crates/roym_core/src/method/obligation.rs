@@ -10,10 +10,17 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 pub mod ledger;
+pub mod transfer;
 pub use ledger::{
     EepLogListInput, EepLogListOutput, EepLogRebuildOutput, LimitCheckInput, LimitCheckOutput,
     LimitItem, LimitListOutput, LimitReturnItem, LimitSetInput, OutstandingOutput,
     OutstandingTotal, StatementPartInput,
+};
+pub use transfer::{
+    AskAgainInput, DoubleSpendProofInput, DoubleSpendProofOutput, EndorseInput, EndorseOutput,
+    EndorsementView, ForDeal, LockWord, ReissueInput, TakeInput, TakeOutput, TransferAnswer,
+    TransferCheckInput, TransferCheckOutput, TransferLockInput, TransferLockOutput, TransferSide,
+    TransferStateInput, TransferStateOutput, TransferUnlockInput,
 };
 
 use crate::{
@@ -38,6 +45,8 @@ pub struct IssueInput {
     pub face_value_minor: i64,
     pub expires_in_secs: u64,
     pub transferable: bool,
+    #[serde(default)]
+    pub home_exchange: Option<String>,
     /// The issuer's own `eep` card found in the conversation after a
     /// restore. When it verifies against the input, it is stored and
     /// nothing is signed.
@@ -146,6 +155,8 @@ pub struct HeldCheckInput {
     pub version: u32,
     pub eep_record: String,
     pub issuer_did: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_deal: Option<ForDeal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,6 +325,9 @@ pub struct DriveOutput {
     /// false, so a failing row does not cause a rerun loop.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub cleanup_errors: u32,
+    /// Transfer rows that failed to process in this pass.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub transfer_errors: u32,
     /// True when a per-run bound stopped the pass early.
     pub again: bool,
 }
@@ -594,6 +608,16 @@ pub struct DemandGetOutput {
     /// Absent when this node does not hold the first version of the EEP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issued_in: Option<IssuedIn>,
+    /// The home exchange of the version this node holds. None only when the
+    /// node holds no such version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_home: Option<VersionHome>,
+}
+
+/// The home exchange carried by one EEP version.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionHome {
+    pub home_exchange: Option<String>,
 }
 
 /// `evidence.verify`: check one kept deposit proof against the record it
@@ -640,6 +664,7 @@ pub fn state_word(status: &str, expires_at_secs: u64, now_secs: u64) -> &'static
 
 /// The state word an issued EEP carries: `closed`, then `claimed` (when an
 /// open claim round holds the latest version), then `expired`, then `live`.
+/// The wallet view also uses `passing` while an open transfer round holds it.
 #[must_use]
 pub fn issuer_state_word(
     status: &str,

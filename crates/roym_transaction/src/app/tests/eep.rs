@@ -168,6 +168,7 @@ impl FakeObligation {
             face_value_minor: face,
             expires_at_secs: now + life,
             transferable,
+            home_exchange: input.get("home_exchange").and_then(Value::as_str).map(str::to_string),
             cause: Cause::Issued { agreement, commitment_id },
         };
         let draft = RecordDraft {

@@ -23,7 +23,7 @@ use super::{
         PendingRowIndex, PollOutboxRow, RESTORE_LATEST_ID, RestoreRow, SALT_ID, SETTINGS,
         SendState, SentRow, ensure_eep_log, ensure_eeps, ensure_held, ensure_open_claims,
         ensure_outbox, ensure_settings, gc_key, pending_decline_key, pending_outbox_key,
-        pending_split_key, poll_outbox_key, restore_key, row_bytes,
+        pending_reissue_key, pending_split_key, poll_outbox_key, restore_key, row_bytes,
     },
 };
 
@@ -151,6 +151,7 @@ async fn rebuild_open_claims<H: AppHost>(host: &H, records: &[Value]) -> Reply<(
         } else if let Some(suffix) = id.strip_prefix("claim:")
             && let Some(payload) = record.get("payload")
             && let Ok(row) = serde_json::from_value::<ClaimRow>(payload.clone())
+            && row.purpose == store::ClaimPurpose::Return
         {
             claims.push((id.to_string(), suffix.to_string(), row));
         }
@@ -192,9 +193,12 @@ async fn rebuild_outbox<H: AppHost>(host: &H, records: &[Value], now: u64) -> Re
             pending_indexes.push((pending_split_key(key), id.to_string()));
         } else if let Some(key) = id.strip_prefix("penddecl:") {
             pending_indexes.push((pending_decline_key(key), id.to_string()));
+        } else if let Some(key) = id.strip_prefix("pendreissue:") {
+            pending_indexes.push((pending_reissue_key(key), id.to_string()));
         } else if (id.starts_with("decline:")
             || id.starts_with("reqsend:")
-            || id.starts_with("holdingsend:"))
+            || id.starts_with("holdingsend:")
+            || id.starts_with("anssend:"))
             && let Some(payload) = record.get("payload")
             && let Ok(send) = serde_json::from_value::<SendState>(payload.clone())
         {

@@ -281,6 +281,7 @@ async fn resolve_quote_target<H: AppHost>(
                 demand_record_id: None,
                 found_at: req_payload.found_at,
                 issued_in: None,
+                version_home: None,
                 eep_issuer_did: None,
                 category_from: CategoryFrom::Enquiry { asked: req_payload.intent_id },
             })

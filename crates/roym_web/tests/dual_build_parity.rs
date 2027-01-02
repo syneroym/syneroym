@@ -132,6 +132,8 @@ mod profile;
 mod read_evidence_ceiling;
 #[path = "dual_build_parity/read_evidence_friends.rs"]
 mod read_evidence_friends;
+#[path = "dual_build_parity/reissue.rs"]
+mod reissue;
 #[path = "dual_build_parity/scheduling.rs"]
 mod scheduling;
 #[path = "dual_build_parity/search_scripts.rs"]

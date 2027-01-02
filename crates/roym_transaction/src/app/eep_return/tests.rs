@@ -264,6 +264,7 @@ fn return_envelope(
         face_value_minor: 5_000,
         expires_at_secs,
         transferable: true,
+        home_exchange: None,
         cause,
     };
     let draft = RecordDraft {

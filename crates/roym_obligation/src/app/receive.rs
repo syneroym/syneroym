@@ -54,12 +54,23 @@ pub(crate) async fn latest_held_live<H: AppHost>(
     else {
         return Err(refused("eep-not-held"));
     };
-    if let Some(next_v) = version.checked_add(1)
-        && store::get_row::<H, HeldRow>(host, HELD, &held_key(eep_id, next_v))
+    let mut newest = version;
+    while let Some(next_v) = newest.checked_add(1) {
+        if store::get_row::<H, HeldRow>(host, HELD, &held_key(eep_id, next_v))
             .await
             .map_err(Response::internal_error)?
             .is_some()
-    {
+        {
+            newest = next_v;
+        } else {
+            break;
+        }
+    }
+    if newest != version {
+        return Err(refused("eep-not-held"));
+    }
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    if !latest.is_mine(&me) {
         return Err(refused("eep-not-held"));
     }
     if latest.status != "live" || now >= latest.expires_at_secs {
@@ -73,6 +84,9 @@ pub(crate) async fn held_check_at<H: AppHost>(
     input: HeldCheckInput,
     now: u64,
 ) -> Reply<HeldCheckOutput> {
+    if super::transfer::lock::holds(host, &input.eep_id, input.version).await? {
+        return Err(refused("eep-being-passed"));
+    }
     let latest = latest_held_live(host, &input.eep_id, input.version, now).await?;
     let env = record::Envelope::from_json(&latest.envelope)
         .map_err(|e| Response::internal_error(e.to_string()))?;
@@ -82,6 +96,23 @@ pub(crate) async fn held_check_at<H: AppHost>(
     }
     if latest.issuer_did != input.issuer_did {
         return Err(refused("eep-terms-mismatch"));
+    }
+    if let Some(for_deal) = &input.for_deal {
+        store::ensure_held(host).await.map_err(Response::internal_error)?;
+        let row = store::ReturningRow {
+            agreement: for_deal.agreement.clone(),
+            commitment_id: for_deal.commitment_id.clone(),
+            quote_expires_at_secs: for_deal.quote_expires_at_secs,
+        };
+        let key = store::returning_key(&input.eep_id, input.version, &for_deal.agreement);
+        let bytes = store::row_bytes(&row).map_err(Response::internal_error)?;
+        let _ = store::create_rows(host, HELD, vec![(key.clone(), bytes)])
+            .await
+            .map_err(Response::internal_error)?;
+        if super::transfer::lock::holds(host, &input.eep_id, input.version).await? {
+            let _ = store::delete_row(host, HELD, &key).await;
+            return Err(refused("eep-being-passed"));
+        }
     }
     Ok(HeldCheckOutput { held: true })
 }
@@ -96,6 +127,11 @@ pub(crate) async fn receive<H: AppHost>(host: &H, input: ReceiveInput) -> Reply<
     let (verified, payload) = records::verify_eep(host, &input.envelope, now).await?;
     let _ =
         fork::check_issuer_fork_verified(host, &verified, &payload, &input.envelope, now).await?;
+    if let Some(crate::app::receive::transfer::Accept::Taken { revocation, fork }) =
+        transfer::accept_eep_local(host, &verified, &payload, &input.envelope, now).await?
+    {
+        return Ok(ReceiveOutput { verified: true, revocation, fork });
+    }
     if payload.holder_did != person {
         return Err(refused("not-holder"));
     }
@@ -156,6 +192,8 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
     }
 
     let verdict = records::revocation_word(verified.revocation_status);
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    let mine = payload.holder_did == me;
     let ack_payload = EepAcknowledgementPayload {
         acknowledges: verified.record_id.clone(),
         record_type: AcknowledgedType::Eep,
@@ -164,7 +202,8 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
         issuer_did: payload.issuer_did.clone(),
         holder_did: payload.holder_did.clone(),
     };
-    let ack_envelope = records::sign_acknowledgement(host, &ack_payload).await?;
+    let ack_envelope =
+        if mine { records::sign_acknowledgement(host, &ack_payload).await? } else { String::new() };
     let idempotency_key = record::content_digest("ack_", &json!({ "acks": [&verified.record_id] }))
         .map_err(|e| Response::internal_error(e.to_string()))?;
     let request = json!({
@@ -180,6 +219,7 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
         envelope: envelope.to_string(),
         eep_id: payload.eep_id.clone(),
         version: payload.version,
+        holder_did: payload.holder_did.clone(),
         issuer_did: payload.issuer_did.clone(),
         issuer_address: payload.issuer_address.clone(),
         status: payload.status.as_str().to_string(),
@@ -195,6 +235,7 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
             last_read_at_secs: 0,
             proofs: vec![],
             final_read: false,
+            final_at_secs: None,
         },
     };
     let out = OutRow {
@@ -205,11 +246,17 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
         deposit_first: true,
     };
 
-    let rows = vec![
-        (key.clone(), store::row_bytes(&held).map_err(Response::internal_error)?),
-        (ack_key(&verified.record_id), store::row_bytes(&ack).map_err(Response::internal_error)?),
-        (out_key(&idempotency_key), store::row_bytes(&out).map_err(Response::internal_error)?),
-    ];
+    let mut rows = vec![(key.clone(), store::row_bytes(&held).map_err(Response::internal_error)?)];
+    if mine {
+        rows.push((
+            ack_key(&verified.record_id),
+            store::row_bytes(&ack).map_err(Response::internal_error)?,
+        ));
+        rows.push((
+            out_key(&idempotency_key),
+            store::row_bytes(&out).map_err(Response::internal_error)?,
+        ));
+    }
     let clash = store::create_rows(host, HELD, rows).await.map_err(Response::internal_error)?;
     if clash.is_some() {
         // The other call stored all three rows. Its acknowledgement is the
@@ -223,7 +270,7 @@ pub(crate) async fn store_held_and_ack<H: AppHost>(
     Ok((verdict, false))
 }
 
-async fn handle_existing_held<H: AppHost>(
+pub(crate) async fn handle_existing_held<H: AppHost>(
     host: &H,
     existing: &HeldRow,
     verified: &record::VerifiedRecord,
@@ -278,14 +325,15 @@ pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<
     Ok(WireOk {})
 }
 
-pub(super) enum DeliveryDrop {
+#[derive(Debug)]
+pub(crate) enum DeliveryDrop {
     /// The record does not extend a chain or answer a request this node sent,
     /// or it does not verify. It is dropped and counted.
     Invalid,
     Internal(String),
 }
 
-async fn accept_delivery<H: AppHost>(
+pub(crate) async fn accept_delivery<H: AppHost>(
     host: &H,
     answers: Option<&str>,
     text: &str,
@@ -295,10 +343,16 @@ async fn accept_delivery<H: AppHost>(
     if env.record_type == record::RECORD_EEP_DECLINE {
         return decline::accept(host, answers, text, now).await;
     }
+    if env.record_type == record::RECORD_EEP_REISSUE_REFUSAL {
+        return transfer::accept_refusal(host, text, now).await;
+    }
     if env.record_type != record::RECORD_EEP {
         return Err(DeliveryDrop::Invalid);
     }
     let payload = eep::parse_payload(&env.payload).map_err(|_| DeliveryDrop::Invalid)?;
+    if try_transfer_delivery(host, answers, text, &payload, now).await? {
+        return Ok(());
+    }
     if let Some(prior_version) = payload.version.checked_sub(1)
         && let Some(prior_record_id) = payload.prior.as_deref()
         && let Some(prior_row) =
@@ -319,14 +373,108 @@ async fn accept_delivery<H: AppHost>(
         }
         .map_err(|_| DeliveryDrop::Invalid)?;
         eep::check_chain_step(&prior_verified, &verified).map_err(|_| DeliveryDrop::Invalid)?;
-        return deliver_store(host, &verified, &payload, text, now).await;
+        let result = deliver_store(host, &verified, &payload, text, now).await;
+        if result.is_ok()
+            && let Some(req_id) = answers
+        {
+            mark_asked_for_request(host, req_id, &payload, now).await;
+        }
+        return result;
     }
 
     if payload.prior.is_none() && matches!(payload.cause, Cause::SplitPart { .. }) {
+        if let Some(result) = try_holdings_part(host, answers, text, &payload, now).await? {
+            return result;
+        }
         return accept_v1_delivery(host, answers, text, &payload, now).await;
     }
 
-    accept_holdings_delivery(host, answers, text, &payload, now).await
+    let result = accept_holdings_delivery(host, answers, text, &payload, now).await;
+    if result.is_ok()
+        && let Some(req_id) = answers
+    {
+        mark_asked_for_request(host, req_id, &payload, now).await;
+    }
+    result
+}
+
+async fn try_transfer_delivery<H: AppHost>(
+    host: &H,
+    answers: Option<&str>,
+    text: &str,
+    payload: &EepPayload,
+    now: u64,
+) -> Result<bool, DeliveryDrop> {
+    let is_transfer = matches!(
+        payload.cause,
+        Cause::Transferred { .. }
+            | Cause::Split { endorsement: Some(_), .. }
+            | Cause::SplitPart { .. }
+    );
+    if !is_transfer {
+        return Ok(false);
+    }
+    let (verified, verified_payload) =
+        records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
+    let taken =
+        transfer::accept_eep_deliver(host, &verified, &verified_payload, text, now).await.map_err(
+            |resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()),
+        )?;
+    if taken.is_none() {
+        return Ok(false);
+    }
+    if let Some(req_id) = answers {
+        mark_asked_for_request(host, req_id, &verified_payload, now).await;
+    }
+    Ok(true)
+}
+
+async fn try_holdings_part<H: AppHost>(
+    host: &H,
+    answers: Option<&str>,
+    text: &str,
+    payload: &EepPayload,
+    now: u64,
+) -> Result<Option<Result<(), DeliveryDrop>>, DeliveryDrop> {
+    let Some(req_id) = answers else { return Ok(None) };
+    let Some(req_row) =
+        store::get_row::<H, HolderHoldingsRow>(host, HELD, &holder_holdings_key(req_id))
+            .await
+            .map_err(DeliveryDrop::Internal)?
+    else {
+        return Ok(None);
+    };
+    if req_row.issuer_did != payload.issuer_did || req_row.holder_did != payload.holder_did {
+        return Ok(None);
+    }
+    let existing: Vec<HeldRow> = paging::filter_map(
+        host,
+        HELD,
+        Some(json!({ "eep_id": payload.eep_id }).to_string()),
+        |row| serde_json::from_slice(&row.payload).ok(),
+    )
+    .await
+    .map_err(DeliveryDrop::Internal)?;
+    if existing.iter().any(|row| row.version > payload.version) {
+        return Ok(Some(Err(DeliveryDrop::Invalid)));
+    }
+    let (verified, payload) =
+        records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
+    let result = deliver_store(host, &verified, &payload, text, now).await;
+    Ok(Some(result))
+}
+
+async fn mark_asked_for_request<H: AppHost>(
+    host: &H,
+    req_id: &str,
+    payload: &EepPayload,
+    now: u64,
+) {
+    if let Ok(Some(req_row)) =
+        store::get_row::<H, HolderHoldingsRow>(host, HELD, &holder_holdings_key(req_id)).await
+        && transfer::mark_asked_for_version(host, &req_row.envelope, payload, now).await.is_err()
+    {
+    }
 }
 
 async fn accept_holdings_delivery<H: AppHost>(
@@ -362,7 +510,7 @@ async fn accept_holdings_delivery<H: AppHost>(
         },
     )
     .await
-    .map_err(|resp| DeliveryDrop::Internal(resp.to_string()))?;
+    .map_err(DeliveryDrop::Internal)?;
     if existing.iter().any(|row| row.version > payload.version) {
         return Err(DeliveryDrop::Invalid);
     }
@@ -372,7 +520,7 @@ async fn accept_holdings_delivery<H: AppHost>(
     deliver_store(host, &verified, &payload, text, now).await
 }
 
-async fn deliver_store<H: AppHost>(
+pub(crate) async fn deliver_store<H: AppHost>(
     host: &H,
     verified: &record::VerifiedRecord,
     payload: &EepPayload,
@@ -395,12 +543,14 @@ async fn deliver_store<H: AppHost>(
         envelope: text.to_string(),
         eep_id: payload.eep_id.clone(),
         version: payload.version,
+        holder_did: payload.holder_did.clone(),
         issuer_did: payload.issuer_did.clone(),
         issuer_address: payload.issuer_address.clone(),
         status: payload.status.as_str().to_string(),
         expires_at_secs: payload.expires_at_secs,
         revocation: verdict,
     };
+    let me = signing::owner_did(host).await.map_err(|e| DeliveryDrop::Internal(e.to_string()))?;
     let pending = PendingAckRow {
         decline_record_id: verified.record_id.clone(),
         record_type: AcknowledgedType::Eep,
@@ -411,27 +561,41 @@ async fn deliver_store<H: AppHost>(
         issuer_address: payload.issuer_address.clone(),
         version_envelope: Some(text.to_string()),
     };
-    let rows = vec![
-        (key.clone(), store::row_bytes(&held).map_err(DeliveryDrop::Internal)?),
-        (
+    let mut rows = vec![(key.clone(), store::row_bytes(&held).map_err(DeliveryDrop::Internal)?)];
+    if payload.holder_did == me {
+        rows.push((
             pending_ack_key(&verified.record_id),
             store::row_bytes(&pending).map_err(DeliveryDrop::Internal)?,
-        ),
-    ];
+        ));
+    }
     let clash = store::create_rows(host, HELD, rows).await.map_err(DeliveryDrop::Internal)?;
     if clash.is_some() {
-        let row = store::get_row::<H, HeldRow>(host, HELD, &key)
+        if let Some(row) =
+            store::get_row::<H, HeldRow>(host, HELD, &key).await.map_err(DeliveryDrop::Internal)?
+        {
+            return handle_existing_held(host, &row, verified, payload, text, now)
+                .await
+                .map(|_| ())
+                .map_err(|resp| {
+                    DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
+                });
+        }
+        // The held row is missing while another row of the batch exists (a
+        // stale pending acknowledgement). Store the held row alone.
+        let held_bytes = store::row_bytes(&held).map_err(DeliveryDrop::Internal)?;
+        let _ = store::create_rows(host, HELD, vec![(key.clone(), held_bytes)])
             .await
-            .map_err(DeliveryDrop::Internal)?
-            .ok_or_else(|| {
-                DeliveryDrop::Internal("the winning held row disappeared".to_string())
-            })?;
-        return handle_existing_held(host, &row, verified, payload, text, now)
-            .await
-            .map(|_| ())
-            .map_err(|resp| {
-                DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
-            });
+            .map_err(DeliveryDrop::Internal)?;
+        if let Some(row) =
+            store::get_row::<H, HeldRow>(host, HELD, &key).await.map_err(DeliveryDrop::Internal)?
+        {
+            return handle_existing_held(host, &row, verified, payload, text, now)
+                .await
+                .map(|_| ())
+                .map_err(|resp| {
+                    DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
+                });
+        }
     }
     Ok(())
 }
@@ -479,6 +643,7 @@ async fn accept_v1_delivery<H: AppHost>(
 }
 
 pub(crate) mod decline;
+pub(crate) mod transfer;
 
 #[cfg(test)]
 mod tests;

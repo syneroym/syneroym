@@ -11,15 +11,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use thiserror::Error;
 
+pub mod chain;
+pub mod double_spend;
 pub mod evidence;
 pub mod log;
 pub mod requests;
 pub mod resolve;
+pub mod transfer;
+
+pub use chain::check_chain_step;
 
 use crate::{
     deal::{CommitmentKind, transition::EepOutcome},
     envelope::Response,
-    money,
+    money, person,
     record::{self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, VerifiedRecord},
 };
 
@@ -94,7 +99,8 @@ pub enum Cause {
     SplitPart { parent: String, parent_version: u32, part: u32, parts: u32 },
     Returned { agreement: String, commitment_id: String },
     Reinstated { agreement: String, commitment_id: String },
-    Split { request: String, parts: Vec<SplitPartRef> },
+    Split { request: String, parts: Vec<SplitPartRef>, endorsement: Option<String> },
+    Transferred { endorsement: String },
 }
 
 impl Cause {
@@ -107,14 +113,16 @@ impl Cause {
             Self::Returned { .. } => "returned",
             Self::Reinstated { .. } => "reinstated",
             Self::Split { .. } => "split",
+            Self::Transferred { .. } => "transferred",
         }
     }
 
     fn agrees_with(&self, status: EepStatus) -> bool {
         match self {
-            Self::Issued { .. } | Self::SplitPart { .. } | Self::Reinstated { .. } => {
-                status == EepStatus::Live
-            }
+            Self::Issued { .. }
+            | Self::SplitPart { .. }
+            | Self::Reinstated { .. }
+            | Self::Transferred { .. } => status == EepStatus::Live,
             Self::Returned { .. } | Self::Split { .. } => status == EepStatus::Closed,
         }
     }
@@ -135,6 +143,7 @@ pub struct EepPayload {
     pub face_value_minor: i64,
     pub expires_at_secs: u64,
     pub transferable: bool,
+    pub home_exchange: Option<String>,
     pub cause: Cause,
 }
 
@@ -212,8 +221,12 @@ pub enum EepError {
     LifeOutsideWindow,
     #[error("a later version changed transferable")]
     TransferableChanged,
+    #[error("home_exchange is not the expected value")]
+    HomeExchangeMismatch,
     #[error("a later version did not link to or continue its prior version")]
     ChainBroken,
+    #[error("the prior version is not live")]
+    PriorNotLive,
     #[error("the acknowledgement does not name the acknowledged record's facts")]
     AckMismatch,
     #[error("demand shape: {0}")]
@@ -224,6 +237,12 @@ pub enum EepError {
     SplitShape(String),
     #[error("holdings request shape: {0}")]
     HoldingsShape(String),
+    #[error("endorsement shape: {0}")]
+    EndorsementShape(String),
+    #[error("reissue request shape: {0}")]
+    ReissueRequestShape(String),
+    #[error("refusal shape: {0}")]
+    RefusalShape(String),
 }
 
 impl EepError {
@@ -244,6 +263,8 @@ impl EepError {
             | Self::LifeOutsideWindow
             | Self::TransferableChanged
             | Self::ChainBroken => "eep-terms-mismatch",
+            Self::PriorNotLive => "eep-invalid",
+            Self::HomeExchangeMismatch => "home-exchange-mismatch",
             Self::AckMismatch => "eep-invalid",
             Self::Malformed(_)
             | Self::PriorLink
@@ -259,7 +280,10 @@ impl EepError {
             | Self::DemandShape(_)
             | Self::DeclineShape(_)
             | Self::SplitShape(_)
-            | Self::HoldingsShape(_) => "eep-invalid",
+            | Self::HoldingsShape(_)
+            | Self::EndorsementShape(_)
+            | Self::ReissueRequestShape(_)
+            | Self::RefusalShape(_) => "eep-invalid",
         }
     }
 
@@ -277,7 +301,7 @@ impl EepError {
 pub fn parse_payload(value: &Value) -> Result<EepPayload, EepError> {
     let kind = value.get("cause").and_then(|cause| cause.get("kind")).and_then(Value::as_str);
     match kind {
-        Some("issued" | "split-part" | "returned" | "reinstated" | "split") => {}
+        Some("issued" | "split-part" | "returned" | "reinstated" | "split" | "transferred") => {}
         _ => return Err(EepError::CauseNotSupported),
     }
     serde_json::from_value(value.clone()).map_err(|e| EepError::Malformed(e.to_string()))
@@ -332,7 +356,10 @@ fn check_derived_id(payload: &EepPayload) -> Result<(), EepError> {
         )?,
         // A later version repeats the id of the EEP it continues; its origin
         // was fixed by version 1 and is not re-derived here.
-        Cause::Returned { .. } | Cause::Reinstated { .. } | Cause::Split { .. } => {
+        Cause::Returned { .. }
+        | Cause::Reinstated { .. }
+        | Cause::Split { .. }
+        | Cause::Transferred { .. } => {
             return Ok(());
         }
     };
@@ -343,18 +370,35 @@ fn check_derived_id(payload: &EepPayload) -> Result<(), EepError> {
 }
 
 fn check_split_parts(payload: &EepPayload) -> Result<(), EepError> {
-    let Cause::Split { parts, .. } = &payload.cause else {
+    let Cause::Split { parts, endorsement, .. } = &payload.cause else {
         return Ok(());
     };
     if !(2..=16).contains(&parts.len()) {
         return Err(EepError::SplitParts(format!("{} parts; a split has 2 to 16", parts.len())));
     }
+    if endorsement.is_some() && parts.len() != 2 {
+        return Err(EepError::SplitParts("a partial transfer has exactly two parts".to_string()));
+    }
     let mut sum: i64 = 0;
-    for part in parts {
+    for (idx, part) in parts.iter().enumerate() {
         if part.face_value_minor < 1 {
             return Err(EepError::SplitParts("a part is smaller than 1".to_string()));
         }
-        if part.holder_did != payload.holder_did {
+        if endorsement.is_some() {
+            if !person::is_did_key(&part.holder_did) {
+                return Err(EepError::SplitParts("a part names an invalid holder".to_string()));
+            }
+            if idx == 0 && part.holder_did == payload.holder_did {
+                return Err(EepError::SplitParts(
+                    "the first part must name another holder".to_string(),
+                ));
+            }
+            if idx == 1 && part.holder_did != payload.holder_did {
+                return Err(EepError::SplitParts(
+                    "the second part must name the closing holder".to_string(),
+                ));
+            }
+        } else if part.holder_did != payload.holder_did {
             return Err(EepError::SplitParts(
                 "a part names another holder than the closing version".to_string(),
             ));
@@ -383,6 +427,7 @@ pub struct IssueFacts {
     pub face_value_minor: i64,
     pub expires_in_secs: u64,
     pub transferable: bool,
+    pub home_exchange: Option<String>,
 }
 
 /// The one "matches" rule for version 1 of an issued EEP: derived id,
@@ -426,6 +471,9 @@ pub fn check_issued_version(env: &VerifiedRecord, expect: &IssueFacts) -> Result
     }
     if payload.transferable != expect.transferable {
         return Err(EepError::TransferableMismatch);
+    }
+    if payload.home_exchange != expect.home_exchange {
+        return Err(EepError::HomeExchangeMismatch);
     }
     if !life_is_inside(env.issued_at_secs, payload.expires_at_secs, expect.expires_in_secs) {
         return Err(EepError::LifeOutsideWindow);
@@ -600,34 +648,6 @@ pub fn life_is_inside(issued_at_secs: u64, expires_at_secs: u64, life_secs: u64)
     let actual = expires_at_secs.saturating_sub(issued_at_secs);
     let floor = life_secs.saturating_sub(MAX_ISSUE_CLOCK_GAP_SECS);
     actual >= floor && actual <= life_secs
-}
-
-/// The rule for a version that extends one this node already holds: the
-/// version link, the unchanged EEP id, issuer, holder, currency and face
-/// value, and a `transferable` flag that never changes in this build.
-pub fn check_chain_step(prior: &VerifiedRecord, next: &VerifiedRecord) -> Result<(), EepError> {
-    let prior_payload = parse_payload(&prior.payload)?;
-    let next_payload = parse_payload(&next.payload)?;
-    if next_payload.version != prior_payload.version.saturating_add(1)
-        || next_payload.prior.as_deref() != Some(prior.record_id.as_str())
-    {
-        return Err(EepError::ChainBroken);
-    }
-    if next_payload.eep_id != prior_payload.eep_id
-        || next_payload.issuer_did != prior_payload.issuer_did
-        || next_payload.holder_did != prior_payload.holder_did
-    {
-        return Err(EepError::ChainBroken);
-    }
-    if next_payload.currency != prior_payload.currency
-        || next_payload.face_value_minor != prior_payload.face_value_minor
-    {
-        return Err(EepError::ChainBroken);
-    }
-    if next_payload.transferable != prior_payload.transferable {
-        return Err(EepError::TransferableChanged);
-    }
-    check_payload(&next_payload, next)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

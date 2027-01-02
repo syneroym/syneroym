@@ -29,6 +29,7 @@ pub const MAX_REASON_BYTES: usize = 512;
 pub const MIN_SPLIT_PARTS: usize = 2;
 pub const MAX_SPLIT_PARTS: usize = 16;
 pub const MAX_LIVE_EEPS_PER_ISSUER: usize = 64;
+pub const MAX_HOLDINGS_VERSIONS: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,7 +95,6 @@ pub struct EepDeclinePayload {
 #[serde(deny_unknown_fields)]
 pub struct SplitPartRequest {
     pub face_value_minor: i64,
-    pub holder_did: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,8 +105,15 @@ pub struct EepSplitRequestPayload {
     pub eep_record: String,
     pub issuer_did: String,
     pub parts: Vec<SplitPartRequest>,
-    pub endorsement: Option<serde_json::Value>,
     pub reply_to: String,
+}
+
+/// One version the holder believes it holds, in a holdings request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingsVersionRef {
+    pub eep_id: String,
+    pub version: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +121,8 @@ pub struct EepSplitRequestPayload {
 pub struct EepHoldingsRequestPayload {
     pub issuer_did: String,
     pub reply_to: String,
+    #[serde(default)]
+    pub versions: Vec<HoldingsVersionRef>,
 }
 
 /// Checks every field rule of an `eep-demand` record.
@@ -209,9 +218,6 @@ pub fn check_split_request(
         return Err(EepError::SplitShape("issuer_did must differ from the holder".to_string()));
     }
     check_split_parts_shape(&payload.parts)?;
-    if payload.endorsement.is_some() {
-        return Err(EepError::SplitShape("endorsement must be null".to_string()));
-    }
     check_address(&payload.reply_to, "reply_to").map_err(EepError::SplitShape)?;
     Ok(())
 }
@@ -222,10 +228,8 @@ fn check_split_parts_shape(parts: &[SplitPartRequest]) -> Result<i64, EepError> 
     }
     let mut sum: i64 = 0;
     for part in parts {
-        if part.face_value_minor < 1 || part.holder_did.is_some() {
-            return Err(EepError::SplitShape(
-                "each part must be at least 1 with holder_did null".to_string(),
-            ));
+        if part.face_value_minor < 1 {
+            return Err(EepError::SplitShape("each part must be at least 1".to_string()));
         }
         sum = sum
             .checked_add(part.face_value_minor)
@@ -327,6 +331,14 @@ pub fn check_holdings_request(
         return Err(EepError::HoldingsShape("issuer_did must differ from the holder".to_string()));
     }
     check_address(&payload.reply_to, "reply_to").map_err(EepError::HoldingsShape)?;
+    if payload.versions.len() > MAX_HOLDINGS_VERSIONS {
+        return Err(EepError::HoldingsShape(format!("at most {MAX_HOLDINGS_VERSIONS} versions")));
+    }
+    for v in &payload.versions {
+        if v.eep_id.is_empty() || v.version == 0 {
+            return Err(EepError::HoldingsShape("invalid version entry".to_string()));
+        }
+    }
     Ok(())
 }
 

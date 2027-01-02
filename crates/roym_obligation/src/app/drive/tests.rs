@@ -52,6 +52,7 @@ fn ack_row(key: &str) -> (String, AckRow) {
                 last_read_at_secs: 0,
                 proofs: vec![],
                 final_read: false,
+                final_at_secs: None,
             },
         },
     )
@@ -89,6 +90,7 @@ fn held_row() -> HeldRow {
         envelope: "{}".to_string(),
         eep_id: "eep_x".to_string(),
         version: 1,
+        holder_did: "did:key:zHolder".to_string(),
         issuer_did: "did:key:zIssuer".to_string(),
         issuer_address: "did:key:zIssuerObligation".to_string(),
         status: "live".to_string(),
@@ -370,6 +372,7 @@ async fn drive_frees_unconfirmed_claims_after_quote_expiry_plus_thirty_days() {
             commitment_id: "c1".to_string(),
             quote_expires_at_secs: not_yet_due,
             created_at_secs: not_yet_due - 1_000,
+            purpose: crate::app::store::ClaimPurpose::Return,
         },
     );
     put(
@@ -388,6 +391,7 @@ async fn drive_frees_unconfirmed_claims_after_quote_expiry_plus_thirty_days() {
             commitment_id: "c1".to_string(),
             quote_expires_at_secs: due,
             created_at_secs: due - 1_000,
+            purpose: crate::app::store::ClaimPurpose::Return,
         },
     );
     put(
@@ -407,6 +411,7 @@ async fn drive_frees_unconfirmed_claims_after_quote_expiry_plus_thirty_days() {
             commitment_id: "c1".to_string(),
             quote_expires_at_secs: due,
             created_at_secs: due - 1_000,
+            purpose: crate::app::store::ClaimPurpose::Return,
         },
     );
     put(
@@ -454,6 +459,7 @@ async fn drive_uses_claim_row_expiry_and_keeps_fresh_orphan_pointers() {
             commitment_id: "c1".to_string(),
             quote_expires_at_secs: not_yet_due,
             created_at_secs: not_yet_due - 1_000,
+            purpose: crate::app::store::ClaimPurpose::Return,
         },
     );
     put(
@@ -473,6 +479,7 @@ async fn drive_uses_claim_row_expiry_and_keeps_fresh_orphan_pointers() {
             commitment_id: "c1".to_string(),
             quote_expires_at_secs: due,
             created_at_secs: due - 1_000,
+            purpose: crate::app::store::ClaimPurpose::Return,
         },
     );
     put(
@@ -700,6 +707,7 @@ async fn polling_a_demand_maps_call_failed_and_undeliverable_and_copies_mailbox(
                     last_read_at_secs: 0,
                     proofs: vec![],
                     final_read: false,
+                    final_at_secs: None,
                 },
                 answer: None,
                 price_check: None,

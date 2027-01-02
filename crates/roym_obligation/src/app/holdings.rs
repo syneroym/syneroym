@@ -7,7 +7,10 @@ use syneroym_roym_core::{
     admit, clock,
     eep::{
         EepError,
-        requests::{EepHoldingsRequestPayload, check_holdings_request},
+        requests::{
+            DeclineCode, EepHoldingsRequestPayload, HoldingsVersionRef, MAX_HOLDINGS_VERSIONS,
+            check_holdings_request,
+        },
     },
     envelope::Response,
     method::{
@@ -20,17 +23,49 @@ use syneroym_roym_core::{
 };
 
 use super::{
+    demand::decline::DeclineTarget,
     limits, records,
     store::{
         self, EEPS, HELD, HolderHoldingsRow, HoldingSendRow, HoldingsReqRow, OUTBOX, OutRow,
         SendState, VersionRow, holder_holdings_key, holding_send_key, holdings_req_key, out_key,
+        row_bytes,
     },
-    wire,
-    wire_request::live_latest_held_versions,
+    wire, wire_request,
+    wire_request::{live_latest_held_versions, send_coded_decline},
 };
-use crate::app::{refused, store::row_bytes};
+use crate::app::{ledger, refused};
 
 const HOLDINGS_RETRY_SECS: u64 = 30 * 24 * 60 * 60;
+
+/// The live versions this node believes it holds from `issuer_did`, newest
+/// state first, capped at 64.
+pub(crate) async fn live_held_refs<H: AppHost>(
+    host: &H,
+    issuer_did: &str,
+    now: u64,
+) -> Reply<Vec<HoldingsVersionRef>> {
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    let rows = ledger::held_from(host, issuer_did).await?;
+    let mut latest: std::collections::BTreeMap<String, store::HeldRow> = Default::default();
+    for row in rows {
+        latest
+            .entry(row.eep_id.clone())
+            .and_modify(|cur| {
+                if row.version > cur.version {
+                    *cur = row.clone();
+                }
+            })
+            .or_insert(row);
+    }
+    let mut refs: Vec<HoldingsVersionRef> = latest
+        .into_values()
+        .filter(|row| row.is_mine(&me) && row.status == "live" && now < row.expires_at_secs)
+        .map(|row| HoldingsVersionRef { eep_id: row.eep_id, version: row.version })
+        .collect();
+    refs.sort_by(|a, b| a.eep_id.cmp(&b.eep_id).then_with(|| a.version.cmp(&b.version)));
+    refs.truncate(MAX_HOLDINGS_VERSIONS);
+    Ok(refs)
+}
 
 /// `holdings.request`: signs an `eep-holdings-request` and queues
 /// `obligation.holdings` to the named issuer's obligation address.
@@ -39,18 +74,30 @@ pub(crate) async fn request<H: AppHost>(
     input: HoldingsRequestInput,
 ) -> Reply<HoldingsRequestOutput> {
     let now = clock::now_secs();
+    let versions = live_held_refs(host, &input.issuer_did, now).await?;
+    request_for_versions(host, input.issuer_did, input.issuer_address, versions, now).await
+}
+
+/// Sends a holdings request naming exactly `versions`.
+pub(crate) async fn request_for_versions<H: AppHost>(
+    host: &H,
+    issuer_did: String,
+    issuer_address: String,
+    versions: Vec<HoldingsVersionRef>,
+    now: u64,
+) -> Reply<HoldingsRequestOutput> {
     let me = signing::owner_did(host).await.map_err(|e| Response::invalid_params(e.to_string()))?;
-    if !person::is_did_key(&input.issuer_did)
-        || input.issuer_did == me
-        || input.issuer_address.trim().is_empty()
-        || input.issuer_address.len() > MAX_ADDRESS_LEN
+    if !person::is_did_key(&issuer_did)
+        || issuer_did == me
+        || issuer_address.trim().is_empty()
+        || issuer_address.len() > MAX_ADDRESS_LEN
     {
         return Err(refused("eep-invalid"));
     }
 
     store::ensure_held(host).await.map_err(Response::internal_error)?;
     let reply_to = admit::service_id(host).await;
-    let payload = EepHoldingsRequestPayload { issuer_did: input.issuer_did.clone(), reply_to };
+    let payload = EepHoldingsRequestPayload { issuer_did: issuer_did.clone(), reply_to, versions };
     let envelope = records::sign_holdings_request(host, &payload).await?;
     let env =
         Envelope::from_json(&envelope).map_err(|e| Response::internal_error(e.to_string()))?;
@@ -69,12 +116,12 @@ pub(crate) async fn request<H: AppHost>(
         request_record_id: record_id.clone(),
         envelope,
         holder_did: me,
-        issuer_did: input.issuer_did,
-        issuer_address: input.issuer_address.clone(),
+        issuer_did,
+        issuer_address: issuer_address.clone(),
         send: SendState::new(record_id.clone()),
     };
     let out = OutRow {
-        target: input.issuer_address,
+        target: issuer_address,
         method: "obligation.holdings".to_string(),
         request: wire_req,
         retry_until_secs: now.saturating_add(HOLDINGS_RETRY_SECS),
@@ -94,8 +141,8 @@ pub(crate) async fn request<H: AppHost>(
 }
 
 /// `obligation.holdings`: verifies a holder's request, enforces the per-holder
-/// hourly rate limit, and queues the holder's latest live versions in chunks of
-/// at most 16 records per `obligation.deliver` call.
+/// hourly rate limit, and queues the requested versions (or the latest live
+/// versions for an empty list) in batches of at most 16 records.
 pub(crate) async fn receive_holdings<H: AppHost>(host: &H, input: HoldingsInput) -> Reply<WireOk> {
     let now = clock::now_secs();
     let Some(req_id) = peek_holdings(&input.request) else {
@@ -128,8 +175,7 @@ pub(crate) async fn receive_holdings<H: AppHost>(host: &H, input: HoldingsInput)
         return wire::junk(host, now, "eep-invalid").await;
     }
 
-    let mut live = live_latest_held_versions(host, &req_v.issuer, now).await?;
-    if live.is_empty() {
+    if !knows_holder(host, &req_v.issuer).await? {
         return wire::junk(host, now, "eep-unknown").await;
     }
 
@@ -142,9 +188,115 @@ pub(crate) async fn receive_holdings<H: AppHost>(host: &H, input: HoldingsInput)
 
     limits::take_holdings_hour(host, &req_v.issuer, now).await?;
 
-    live.sort_by(|a, b| a.eep_id.cmp(&b.eep_id).then_with(|| a.version.cmp(&b.version)));
-    queue_holdings_batches(host, &req_v.record_id, &req_v.issuer, &payload.reply_to, &live, now)
-        .await
+    let (mut envelopes, first_unknown) =
+        build_holdings_envelopes(host, &req_v.issuer, &payload, now).await?;
+    if let Some(unknown) = first_unknown {
+        let target = DeclineTarget {
+            record_id: &req_id,
+            holder_did: &req_v.issuer,
+            eep_id: &unknown.eep_id,
+            version: unknown.version,
+            reply_to: &payload.reply_to,
+            answer_by_secs: now,
+        };
+        if let Err(resp) = send_coded_decline(host, target, DeclineCode::VersionUnknown, now).await
+            && resp.error.as_ref().is_none_or(|e| e.message != "decline-cap")
+        {
+            return Err(resp);
+        }
+    }
+
+    if envelopes.is_empty() {
+        return Ok(WireOk {});
+    }
+    envelopes.sort();
+    envelopes.dedup();
+    queue_holdings_batches(
+        host,
+        &req_v.record_id,
+        &req_v.issuer,
+        &payload.reply_to,
+        &envelopes,
+        now,
+    )
+    .await
+}
+
+async fn build_holdings_envelopes<H: AppHost>(
+    host: &H,
+    holder_did: &str,
+    payload: &EepHoldingsRequestPayload,
+    now: u64,
+) -> Reply<(Vec<String>, Option<HoldingsVersionRef>)> {
+    let mut envelopes = Vec::new();
+    let mut first_unknown: Option<HoldingsVersionRef> = None;
+    if payload.versions.is_empty() {
+        let mut live = live_latest_held_versions(host, holder_did, now).await?;
+        live.sort_by(|a, b| a.eep_id.cmp(&b.eep_id).then_with(|| a.version.cmp(&b.version)));
+        envelopes.extend(live.into_iter().map(|r| r.envelope));
+        return Ok((envelopes, None));
+    }
+    for entry in &payload.versions {
+        let rows = wire_request::load_versions(host, &entry.eep_id).await?;
+        let latest_order = rows.iter().max_by_key(|r| r.version).map(|r| r.version);
+        let stored = rows.iter().find(|r| r.version == entry.version);
+        let Some(stored) = stored else {
+            first_unknown.get_or_insert(entry.clone());
+            continue;
+        };
+        if stored.holder_did != holder_did {
+            first_unknown.get_or_insert(entry.clone());
+            continue;
+        }
+        if latest_order == Some(entry.version) {
+            envelopes.push(stored.envelope.clone());
+            continue;
+        }
+        let Some(next) = rows.iter().find(|r| r.version == entry.version + 1) else {
+            continue;
+        };
+        envelopes.push(next.envelope.clone());
+        let next_env = Envelope::from_json(&next.envelope).ok();
+        let next_payload =
+            next_env.as_ref().and_then(|e| syneroym_roym_core::eep::parse_payload(&e.payload).ok());
+        if let Some(next_payload) = next_payload
+            && let syneroym_roym_core::eep::Cause::Split { parts, .. } = &next_payload.cause
+        {
+            for part in parts {
+                if part.holder_did != holder_did {
+                    continue;
+                }
+                if let Some(row) = store::get_row::<H, VersionRow>(
+                    host,
+                    EEPS,
+                    &store::version_key(&part.eep_id, 1),
+                )
+                .await
+                .map_err(Response::internal_error)?
+                {
+                    envelopes.push(row.envelope);
+                }
+            }
+        }
+    }
+    Ok((envelopes, first_unknown))
+}
+
+async fn knows_holder<H: AppHost>(host: &H, holder_did: &str) -> Reply<bool> {
+    let rows: Vec<VersionRow> = syneroym_roym_core::paging::filter_map(
+        host,
+        EEPS,
+        Some(json!({ "holder_did": holder_did }).to_string()),
+        |r| {
+            if !r.id.starts_with("ver:") {
+                return None;
+            }
+            serde_json::from_slice(&r.payload).ok()
+        },
+    )
+    .await
+    .map_err(Response::internal_error)?;
+    Ok(rows.iter().any(|r| r.holder_did == holder_did))
 }
 
 fn peek_holdings(text: &str) -> Option<String> {
@@ -164,11 +316,10 @@ async fn queue_holdings_batches<H: AppHost>(
     req_id: &str,
     holder_did: &str,
     reply_to: &str,
-    live: &[VersionRow],
+    envelopes: &[String],
     now: u64,
 ) -> Reply<WireOk> {
-    let envelopes: Vec<String> = live.iter().map(|row| row.envelope.clone()).collect();
-    let chunks = wire::deliver_chunks(req_id, &envelopes, reply_to, HOLDINGS_RETRY_SECS, now);
+    let chunks = wire::deliver_chunks(req_id, envelopes, reply_to, HOLDINGS_RETRY_SECS, now);
     let pending_keys = wire::index_deliver_chunks(
         host,
         &chunks,
@@ -181,7 +332,7 @@ async fn queue_holdings_batches<H: AppHost>(
         kind: "holdreq".to_string(),
         request_record_id: req_id.to_string(),
         holder_did: holder_did.to_string(),
-        version_count: live.len(),
+        version_count: envelopes.len(),
         created_at_secs: now,
     };
     let mut rows: Vec<(String, Vec<u8>)> = Vec::with_capacity(1 + chunks.len() * 2);

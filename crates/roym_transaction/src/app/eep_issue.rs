@@ -76,6 +76,7 @@ impl IssueTarget<'_> {
             face_value_minor: self.terms.face_value_minor,
             expires_in_secs: self.terms.expires_in_secs,
             transferable: self.terms.transferable,
+            home_exchange: self.agreement.terms.home_exchange.clone(),
         }
     }
 }
@@ -298,6 +299,7 @@ async fn issue_version<H: AppHost>(
         face_value_minor: facts.face_value_minor,
         expires_in_secs: facts.expires_in_secs,
         transferable: facts.transferable,
+        home_exchange: facts.home_exchange.clone(),
         found_card,
     };
     let outcome = call_sibling::<_, IssueInput, IssueOutput>(
@@ -431,6 +433,7 @@ pub(crate) async fn held_check<H: AppHost>(
         version: terms.version,
         eep_record: terms.eep_record,
         issuer_did: issuer_did.to_string(),
+        for_deal: None,
     };
     match call_sibling::<_, HeldCheckInput, HeldCheckOutput>(
         host,
@@ -497,6 +500,7 @@ pub(crate) fn issue_facts_for(row: &AgreementRow, commitment: &Commitment) -> Op
         face_value_minor: terms.face_value_minor,
         expires_in_secs: terms.expires_in_secs,
         transferable: terms.transferable,
+        home_exchange: row.terms.home_exchange.clone(),
     })
 }
 
@@ -543,7 +547,7 @@ pub(crate) fn deal_cause(payload: &EepPayload) -> Option<(DealCause, &str, &str)
         Cause::Reinstated { agreement, commitment_id } => {
             Some((DealCause::Reinstated, agreement, commitment_id))
         }
-        Cause::SplitPart { .. } | Cause::Split { .. } => None,
+        Cause::SplitPart { .. } | Cause::Split { .. } | Cause::Transferred { .. } => None,
     }
 }
 

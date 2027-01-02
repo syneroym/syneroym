@@ -8,17 +8,21 @@ use syneroym_roym_core::{
     method::{
         MethodInfo, NoParams, PingOutput, Reply,
         obligation::{
-            AcknowledgeInput, CanIssueInput, CanIssueOutput, ClaimInput, ClaimOutput,
-            ClaimReleaseInput, DeliverInput, DemandAnsweredInput, DemandDeclineInput,
+            AcknowledgeInput, AskAgainInput, CanIssueInput, CanIssueOutput, ClaimInput,
+            ClaimOutput, ClaimReleaseInput, DeliverInput, DemandAnsweredInput, DemandDeclineInput,
             DemandGetInput, DemandGetOutput, DemandInput, DemandListOutput, DemandSendInput,
-            DemandSendOutput, DriveOutput, EepGetInput, EepGetOutput, EepListOutput,
-            EepLogListInput, EepLogListOutput, EepLogRebuildOutput, EepVerifyInput,
-            EepVerifyOutput, EvidenceVerifyInput, EvidenceVerifyOutput, ForkProofInput,
-            ForkProofOutput, HeldCheckInput, HeldCheckOutput, HoldingsInput, HoldingsRequestInput,
+            DemandSendOutput, DoubleSpendProofInput, DoubleSpendProofOutput, DriveOutput,
+            EepGetInput, EepGetOutput, EepListOutput, EepLogListInput, EepLogListOutput,
+            EepLogRebuildOutput, EepVerifyInput, EepVerifyOutput, EndorseInput, EndorseOutput,
+            EvidenceVerifyInput, EvidenceVerifyOutput, ForkProofInput, ForkProofOutput,
+            HeldCheckInput, HeldCheckOutput, HoldingsInput, HoldingsRequestInput,
             HoldingsRequestOutput, IssueInput, IssueOutput, LimitCheckInput, LimitCheckOutput,
             LimitListOutput, LimitSetInput, ObligationImportOutput, OutstandingOutput,
-            ReceiveInput, ReceiveOutput, ResolveReturnInput, ResolveReturnOutput, SplitInput,
-            SplitRequestInput, SplitRequestOutput, StatementPartInput, WireOk,
+            ReceiveInput, ReceiveOutput, ReissueInput, ResolveReturnInput, ResolveReturnOutput,
+            SplitInput, SplitRequestInput, SplitRequestOutput, StatementPartInput, TakeInput,
+            TakeOutput, TransferCheckInput, TransferCheckOutput, TransferLockInput,
+            TransferLockOutput, TransferStateInput, TransferStateOutput, TransferUnlockInput,
+            WireOk,
         },
     },
     services,
@@ -31,7 +35,7 @@ use syneroym_roym_core::{
 
 use crate::app::{
     backup, claim, demand, drive, eeplog, evidence, fork, holding_limit, holdings, issue, receive,
-    resolve, split, statement_part, verify, views, wire,
+    reissue, resolve, split, statement_part, transfer, verify, views, wire,
 };
 
 /// The methods another node may call. Every entry needs a verified caller,
@@ -42,6 +46,7 @@ pub const WIRE_REACHABLE: &[(&str, WireRule)] = &[
     ("obligation.acknowledge", WireRule::VerifiedOnly),
     ("obligation.holdings", WireRule::VerifiedOnly),
     ("obligation.deliver", WireRule::VerifiedOnly),
+    ("obligation.reissue", WireRule::VerifiedOnly),
 ];
 
 async fn ping<H: AppHost>(_host: &H, _: NoParams) -> Reply<PingOutput> {
@@ -64,10 +69,12 @@ syneroym_roym_core::service_methods! {
     "obligation.demand": wire::demand [DemandInput => WireOk],
     "obligation.split": wire::split [SplitInput => WireOk],
     "obligation.holdings": wire::holdings [HoldingsInput => WireOk],
+    "obligation.reissue": reissue::receive [ReissueInput => WireOk],
     "eep.get": views::get [EepGetInput => EepGetOutput],
     "eep.list": views::list [NoParams => EepListOutput],
     "eep.verify": verify::verify [EepVerifyInput => EepVerifyOutput],
     "eep.fork-proof": fork::proof [ForkProofInput => ForkProofOutput],
+    "eep.double-spend-proof": transfer::proof [DoubleSpendProofInput => DoubleSpendProofOutput],
     "evidence.verify": evidence::verify [EvidenceVerifyInput => EvidenceVerifyOutput],
     "demand.send": demand::send [DemandSendInput => DemandSendOutput],
     "demand.get": demand::get [DemandGetInput => DemandGetOutput],
@@ -76,6 +83,13 @@ syneroym_roym_core::service_methods! {
     "demand.answered": demand::answered [DemandAnsweredInput => PriceCheck],
     "split.request": split::request [SplitRequestInput => SplitRequestOutput],
     "holdings.request": holdings::request [HoldingsRequestInput => HoldingsRequestOutput],
+    "obligation.transfer-check": transfer::transfer_check [TransferCheckInput => TransferCheckOutput],
+    "obligation.transfer-lock": transfer::lock::transfer_lock [TransferLockInput => TransferLockOutput],
+    "obligation.transfer-unlock": transfer::lock::transfer_unlock [TransferUnlockInput => WireOk],
+    "obligation.endorse": transfer::endorse::endorse [EndorseInput => EndorseOutput],
+    "obligation.take": transfer::take::take [TakeInput => TakeOutput],
+    "obligation.transfer-state": transfer::state::transfer_state [TransferStateInput => TransferStateOutput],
+    "transfer.ask-again": transfer::ask::ask_again [AskAgainInput => WireOk],
     "limit.set": holding_limit::set [LimitSetInput => WireOk],
     "limit.list": holding_limit::list [NoParams => LimitListOutput],
     "limit.check": holding_limit::check [LimitCheckInput => LimitCheckOutput],
