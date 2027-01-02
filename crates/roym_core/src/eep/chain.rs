@@ -1,11 +1,14 @@
 //! The rule for a version that extends one this node already holds.
 
-use super::{EepError, check_payload, parse_payload};
+use super::{
+    Cause, EepError, EepStatus, check_payload, parse_payload, transfer::MAX_ENDORSEMENT_LIFE_SECS,
+};
 use crate::record::VerifiedRecord;
 
 /// The rule for a version that extends one this node already holds: the
-/// version link, the unchanged EEP id, issuer, holder, currency and face
-/// value, and a `transferable` flag that never changes in this build.
+/// version link, the unchanged EEP id, issuer, currency and face value,
+/// `transferable` that only `made-transferable` may change, `home_exchange`
+/// that never changes, and the holder and expiry each cause allows.
 pub fn check_chain_step(prior: &VerifiedRecord, next: &VerifiedRecord) -> Result<(), EepError> {
     let prior_payload = parse_payload(&prior.payload)?;
     let next_payload = parse_payload(&next.payload)?;
@@ -13,6 +16,11 @@ pub fn check_chain_step(prior: &VerifiedRecord, next: &VerifiedRecord) -> Result
         || next_payload.prior.as_deref() != Some(prior.record_id.as_str())
     {
         return Err(EepError::ChainBroken);
+    }
+    if !matches!(next_payload.cause, Cause::Reinstated { .. })
+        && prior_payload.status != EepStatus::Live
+    {
+        return Err(EepError::PriorNotLive);
     }
     if next_payload.eep_id != prior_payload.eep_id
         || next_payload.issuer_did != prior_payload.issuer_did
@@ -31,7 +39,7 @@ pub fn check_chain_step(prior: &VerifiedRecord, next: &VerifiedRecord) -> Result
         return Err(EepError::ChainBroken);
     }
     match &next_payload.cause {
-        crate::eep::Cause::Transferred { .. } => {
+        Cause::Transferred { .. } => {
             if next_payload.holder_did == prior_payload.holder_did
                 || next_payload.holder_did == next_payload.issuer_did
             {
@@ -39,7 +47,7 @@ pub fn check_chain_step(prior: &VerifiedRecord, next: &VerifiedRecord) -> Result
             }
             check_transfer_expiry(prior_payload.expires_at_secs, next_payload.expires_at_secs)?;
         }
-        crate::eep::Cause::Split { endorsement: Some(_), .. } => {
+        Cause::Split { endorsement: Some(_), .. } => {
             if next_payload.holder_did != prior_payload.holder_did {
                 return Err(EepError::ChainBroken);
             }
@@ -56,10 +64,7 @@ pub fn check_chain_step(prior: &VerifiedRecord, next: &VerifiedRecord) -> Result
 
 fn check_transfer_expiry(prior_secs: u64, next_secs: u64) -> Result<(), EepError> {
     if next_secs < prior_secs
-        || next_secs
-            > prior_secs
-                .saturating_add(crate::eep::transfer::MAX_ENDORSEMENT_LIFE_SECS)
-                .saturating_add(60)
+        || next_secs > prior_secs.saturating_add(MAX_ENDORSEMENT_LIFE_SECS).saturating_add(60)
     {
         return Err(EepError::ChainBroken);
     }

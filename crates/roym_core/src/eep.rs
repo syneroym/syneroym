@@ -225,6 +225,8 @@ pub enum EepError {
     HomeExchangeMismatch,
     #[error("a later version did not link to or continue its prior version")]
     ChainBroken,
+    #[error("the prior version is not live")]
+    PriorNotLive,
     #[error("the acknowledgement does not name the acknowledged record's facts")]
     AckMismatch,
     #[error("demand shape: {0}")]
@@ -261,6 +263,7 @@ impl EepError {
             | Self::LifeOutsideWindow
             | Self::TransferableChanged
             | Self::ChainBroken => "eep-terms-mismatch",
+            Self::PriorNotLive => "eep-invalid",
             Self::HomeExchangeMismatch => "home-exchange-mismatch",
             Self::AckMismatch => "eep-invalid",
             Self::Malformed(_)

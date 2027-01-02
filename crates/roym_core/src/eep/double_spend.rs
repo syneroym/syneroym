@@ -5,8 +5,11 @@ use thiserror::Error;
 
 use crate::{
     eep::{
-        parse_payload,
-        transfer::{ENDORSEMENT_GRACE_SECS, EepEndorsementPayload, RefusalReason, refusal_answers},
+        Cause, parse_payload,
+        transfer::{
+            ENDORSEMENT_GRACE_SECS, EepEndorsementPayload, EepReissueRefusalPayload, RefusalReason,
+            UsedBy, refusal_answers, version_matches_endorsement,
+        },
     },
     record::{RECORD_EEP, RECORD_EEP_ENDORSEMENT, RECORD_EEP_REISSUE_REFUSAL, VerifiedRecord},
 };
@@ -86,8 +89,12 @@ fn endorsement(signed: &Signed<'_>) -> Result<EepEndorsementPayload, DoubleSpend
     if signed.record.record_type != RECORD_EEP_ENDORSEMENT || signed.record.version != 1 {
         return Err(DoubleSpendError::NotEndorsements);
     }
-    serde_json::from_value(signed.record.payload.clone())
-        .map_err(|_| DoubleSpendError::NotEndorsements)
+    let payload: EepEndorsementPayload = serde_json::from_value(signed.record.payload.clone())
+        .map_err(|_| DoubleSpendError::NotEndorsements)?;
+    if signed.record.issuer != payload.from_did {
+        return Err(DoubleSpendError::NotEndorsements);
+    }
+    Ok(payload)
 }
 
 fn check_named_refusals(
@@ -102,10 +109,17 @@ fn check_named_refusals(
         if found.record.record_type != RECORD_EEP_REISSUE_REFUSAL {
             return Err(DoubleSpendError::RefusalMissing);
         }
-        let payload: crate::eep::transfer::EepReissueRefusalPayload =
+        let payload: EepReissueRefusalPayload =
             serde_json::from_value(found.record.payload.clone())
                 .map_err(|_| DoubleSpendError::RefusalMissing)?;
-        if payload.issuer_did != endorsement_payload.issuer_did || payload.endorsement.is_none() {
+        if found.record.issuer != payload.issuer_did
+            || payload.issuer_did != endorsement_payload.issuer_did
+            || payload.holder_did != endorsement_payload.from_did
+            || payload.eep_id != endorsement_payload.eep_id
+            || payload.version != endorsement_payload.version
+            || payload.eep_record != endorsement_payload.eep_record
+            || payload.endorsement.is_none()
+        {
             return Err(DoubleSpendError::RefusalMissing);
         }
         let one_endorsement_reason = match payload.reason {
@@ -113,7 +127,7 @@ fn check_named_refusals(
             | RefusalReason::EndorsementEnded
             | RefusalReason::VersionUnknown => true,
             RefusalReason::EepClaimed => {
-                matches!(payload.used_by, Some(crate::eep::transfer::UsedBy::Agreement { .. }))
+                matches!(payload.used_by, Some(UsedBy::Agreement { .. }))
             }
             RefusalReason::DoubleSpend | RefusalReason::EepNotTransferable => false,
         };
@@ -133,16 +147,32 @@ fn check_used(used: &Signed<'_>, a: &Signed<'_>, b: &Signed<'_>) -> Result<(), D
     }
     let payload =
         parse_payload(&used.record.payload).map_err(|_| DoubleSpendError::NotEndorsements)?;
+    if used.record.issuer != payload.issuer_did {
+        return Err(DoubleSpendError::NotOneVersion);
+    }
     let answered = match &payload.cause {
-        crate::eep::Cause::Transferred { endorsement } => endorsement.as_str(),
-        crate::eep::Cause::Split { endorsement: Some(endorsement), .. } => endorsement.as_str(),
+        Cause::Transferred { endorsement } => endorsement.as_str(),
+        Cause::Split { endorsement: Some(endorsement), .. } => endorsement.as_str(),
         _ => return Err(DoubleSpendError::NotOneVersion),
     };
-    if answered == a.record.record_id || answered == b.record.record_id {
-        Ok(())
+    let (endorsement_signed, endorsement_payload) = if answered == a.record.record_id {
+        (a, endorsement(a)?)
+    } else if answered == b.record.record_id {
+        (b, endorsement(b)?)
     } else {
-        Err(DoubleSpendError::NotOneVersion)
+        return Err(DoubleSpendError::NotOneVersion);
+    };
+    if used.record.issuer != endorsement_payload.issuer_did
+        || version_matches_endorsement(
+            &payload,
+            &endorsement_payload,
+            &endorsement_signed.record.record_id,
+        )
+        .is_err()
+    {
+        return Err(DoubleSpendError::NotOneVersion);
     }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -263,6 +263,209 @@ fn a_chain_step_follows_its_cause() {
 }
 
 #[test]
+fn a_closed_version_cannot_be_endorsed_or_extended_except_by_reinstatement() {
+    let issuer = Signer::new();
+    let alice = Signer::new();
+    let bob = Signer::new();
+    let (_, v1) = signed_version(&issuer, &alice.did, 1, 100_000, 1_000);
+    let p1 = parse_payload(&v1.payload).unwrap();
+    let closed_payload = EepPayload {
+        eep_id: p1.eep_id.clone(),
+        version: 2,
+        prior: Some(v1.record_id.clone()),
+        status: EepStatus::Closed,
+        issuer_did: issuer.did.clone(),
+        holder_did: alice.did.clone(),
+        issuer_address: p1.issuer_address.clone(),
+        currency: p1.currency.clone(),
+        face_value_minor: p1.face_value_minor,
+        expires_at_secs: p1.expires_at_secs,
+        transferable: true,
+        home_exchange: None,
+        cause: Cause::Returned { agreement: "rec_agr".into(), commitment_id: "c1".into() },
+    };
+    let (closed_text, closed_v) = issuer.sign(
+        RECORD_EEP,
+        &version_eep_id(&issuer),
+        &serde_json::to_value(&closed_payload).unwrap(),
+        2_000,
+        Some(p1.expires_at_secs),
+    );
+    let end_payload = serde_json::json!({
+        "eep_id": p1.eep_id,
+        "version": 2,
+        "eep_record": closed_v.record_id,
+        "issuer_did": issuer.did,
+        "from_did": alice.did,
+        "to_did": bob.did,
+        "part_minor": null,
+        "agreement": "rec_agr2",
+        "commitment_id": "c2",
+        "valid_until_secs": 50_000,
+        "after_refusals": [],
+        "reply_to": "did:key:zAliceObl",
+    });
+    let (_, end_v) = alice.sign(
+        crate::record::RECORD_EEP_ENDORSEMENT,
+        &p1.eep_id,
+        &end_payload,
+        2_000,
+        Some(p1.expires_at_secs),
+    );
+    let end: EepEndorsementPayload = serde_json::from_value(end_payload).unwrap();
+    assert!(check_endorsement(&end, &end_v, &closed_v).is_err());
+    let _ = closed_text;
+
+    let next = EepPayload {
+        version: 3,
+        prior: Some(closed_v.record_id.clone()),
+        status: EepStatus::Live,
+        holder_did: bob.did.clone(),
+        cause: Cause::Transferred { endorsement: "rec_e".into() },
+        ..closed_payload.clone()
+    };
+    let (_, next_v) = issuer.sign(
+        RECORD_EEP,
+        &version_eep_id(&issuer),
+        &serde_json::to_value(&next).unwrap(),
+        3_000,
+        Some(p1.expires_at_secs),
+    );
+    assert!(check_chain_step(&closed_v, &next_v).is_err());
+
+    let reinstated = EepPayload {
+        version: 3,
+        prior: Some(closed_v.record_id.clone()),
+        status: EepStatus::Live,
+        holder_did: alice.did,
+        cause: Cause::Reinstated { agreement: "rec_agr".into(), commitment_id: "c1".into() },
+        ..closed_payload
+    };
+    let (_, reinstated_v) = issuer.sign(
+        RECORD_EEP,
+        &version_eep_id(&issuer),
+        &serde_json::to_value(&reinstated).unwrap(),
+        3_000,
+        Some(p1.expires_at_secs),
+    );
+    assert!(check_chain_step(&closed_v, &reinstated_v).is_ok());
+}
+
+#[test]
+fn a_new_version_must_match_the_endorsement_holder_and_part() {
+    let issuer = Signer::new();
+    let alice = Signer::new();
+    let bob = Signer::new();
+    let carol = Signer::new();
+    let (_, v1) = signed_version(&issuer, &alice.did, 1, 100_000, 1_000);
+    let p1 = parse_payload(&v1.payload).unwrap();
+    let endorsement = EepEndorsementPayload {
+        eep_id: p1.eep_id.clone(),
+        version: 1,
+        eep_record: v1.record_id.clone(),
+        issuer_did: issuer.did.clone(),
+        from_did: alice.did.clone(),
+        to_did: bob.did.clone(),
+        part_minor: None,
+        agreement: "rec_agr".into(),
+        commitment_id: "c1".into(),
+        valid_until_secs: 50_000,
+        after_refusals: vec![],
+        reply_to: "did:key:zAliceObl".into(),
+    };
+    let whole = EepPayload {
+        eep_id: p1.eep_id.clone(),
+        version: 2,
+        prior: Some(v1.record_id.clone()),
+        status: EepStatus::Live,
+        issuer_did: issuer.did.clone(),
+        holder_did: bob.did.clone(),
+        issuer_address: p1.issuer_address.clone(),
+        currency: p1.currency.clone(),
+        face_value_minor: p1.face_value_minor,
+        expires_at_secs: p1.expires_at_secs,
+        transferable: true,
+        home_exchange: None,
+        cause: Cause::Transferred { endorsement: "rec_e".into() },
+    };
+    assert!(version_matches_endorsement(&whole, &endorsement, "rec_e").is_ok());
+    let wrong = EepPayload { holder_did: carol.did.clone(), ..whole.clone() };
+    assert!(version_matches_endorsement(&wrong, &endorsement, "rec_e").is_err());
+    assert!(version_matches_endorsement(&whole, &endorsement, "rec_other").is_err());
+
+    let partial = EepEndorsementPayload { part_minor: Some(8_000), ..endorsement };
+    let closing = EepPayload {
+        status: EepStatus::Closed,
+        holder_did: alice.did.clone(),
+        cause: Cause::Split {
+            request: "rec_req".into(),
+            parts: vec![
+                SplitPartRef {
+                    eep_id: "eep_p1".into(),
+                    face_value_minor: 8_000,
+                    holder_did: bob.did.clone(),
+                },
+                SplitPartRef {
+                    eep_id: "eep_p2".into(),
+                    face_value_minor: 12_000,
+                    holder_did: alice.did.clone(),
+                },
+            ],
+            endorsement: Some("rec_e".into()),
+        },
+        ..whole
+    };
+    assert!(version_matches_endorsement(&closing, &partial, "rec_e").is_ok());
+    let bad_closing = EepPayload {
+        cause: Cause::Split {
+            request: "rec_req".into(),
+            parts: vec![
+                SplitPartRef {
+                    eep_id: "eep_p1".into(),
+                    face_value_minor: 8_000,
+                    holder_did: alice.did.clone(),
+                },
+                SplitPartRef {
+                    eep_id: "eep_p2".into(),
+                    face_value_minor: 12_000,
+                    holder_did: bob.did.clone(),
+                },
+            ],
+            endorsement: Some("rec_e".into()),
+        },
+        ..closing
+    };
+    assert!(version_matches_endorsement(&bad_closing, &partial, "rec_e").is_err());
+}
+
+#[test]
+fn a_double_spend_refusal_must_name_non_empty_texts() {
+    let issuer = Signer::new();
+    let payload = EepReissueRefusalPayload {
+        eep_id: "eep_1".into(),
+        version: 1,
+        eep_record: "rec_v1".into(),
+        issuer_did: issuer.did.clone(),
+        holder_did: "did:key:zAlice".into(),
+        endorsement: None,
+        reason: RefusalReason::DoubleSpend,
+        used_by: Some(UsedBy::Endorsement {
+            envelope: String::new(),
+            refusals: vec![],
+            reissue: "rec_v2".into(),
+        }),
+    };
+    let (_, verified) = issuer.sign(
+        crate::record::RECORD_EEP_REISSUE_REFUSAL,
+        "eep_1",
+        &serde_json::to_value(&payload).unwrap(),
+        100,
+        None,
+    );
+    assert!(check_refusal(&payload, &verified).is_err());
+}
+
+#[test]
 fn a_partial_transfer_chain_keeps_the_holder_and_has_two_parts() {
     let issuer = Signer::new();
     let alice = Signer::new();

@@ -162,7 +162,7 @@ fn a_used_version_has_no_time_rule() {
         "prior": "rec_v1",
         "status": "live",
         "issuer_did": id,
-        "holder_did": holder.did,
+        "holder_did": "did:key:zBob",
         "issuer_address": "did:key:zIssuerObl",
         "currency": "INR",
         "face_value_minor": 100,
@@ -203,6 +203,104 @@ fn a_named_refusal_must_be_supplied_and_must_not_answer_the_other() {
     assert_eq!(
         double_spend(&signed(&a, &av), &signed(&b, &bv), &[signed(&r_text, &r_v)], None),
         Err(DoubleSpendError::RefusalMissing)
+    );
+}
+
+#[test]
+fn endorsements_signed_by_another_key_are_not_endorsements() {
+    let holder = Signer::new();
+    let thief = Signer::new();
+    let issuer = "did:key:zIssuer";
+    let payload = serde_json::json!({
+        "eep_id": "eep_1",
+        "version": 1,
+        "eep_record": "rec_v1",
+        "issuer_did": issuer,
+        "from_did": holder.did,
+        "to_did": "did:key:zBob",
+        "part_minor": null,
+        "agreement": "rec_agr",
+        "commitment_id": "c1",
+        "valid_until_secs": 1_000,
+        "after_refusals": [],
+        "reply_to": "did:key:zHolderObl",
+    });
+    let (a, av) = thief.sign(RECORD_ENDORSE, &payload, 100, Some(1_000));
+    let (b, bv) = thief.sign(RECORD_ENDORSE, &payload, 500, Some(1_000));
+    assert_eq!(
+        double_spend(&signed(&a, &av), &signed(&b, &bv), &[], None),
+        Err(DoubleSpendError::NotEndorsements)
+    );
+}
+
+#[test]
+fn a_named_refusal_must_be_signed_by_the_issuer_and_name_the_version() {
+    let holder = Signer::new();
+    let issuer = Signer::new();
+    let (b, bv) = endorsement(&holder, &issuer.did, 1, 100, 1_000, vec![]);
+    let refusal_payload = serde_json::json!({
+        "eep_id": "eep_1",
+        "version": 1,
+        "eep_record": "rec_v1",
+        "issuer_did": issuer.did,
+        "holder_did": holder.did,
+        "endorsement": bv.record_id,
+        "reason": "endorsement-ended",
+        "used_by": null,
+    });
+    let (_wrong_text, wrong_v) =
+        holder.sign(crate::record::RECORD_EEP_REISSUE_REFUSAL, &refusal_payload, 50, None);
+    let (a, av) = endorsement(&holder, &issuer.did, 1, 200, 1_000, vec![wrong_v.record_id.clone()]);
+    assert_eq!(
+        double_spend(&signed(&a, &av), &signed(&b, &bv), &[signed("", &wrong_v)], None),
+        Err(DoubleSpendError::RefusalMissing)
+    );
+
+    let mut wrong_version = refusal_payload;
+    wrong_version["version"] = serde_json::json!(2);
+    let (ref_text, ref_v) =
+        issuer.sign(crate::record::RECORD_EEP_REISSUE_REFUSAL, &wrong_version, 50, None);
+    let (a2, av2) = endorsement(&holder, &issuer.did, 1, 200, 1_000, vec![ref_v.record_id.clone()]);
+    assert_eq!(
+        double_spend(&signed(&a2, &av2), &signed(&b, &bv), &[signed(&ref_text, &ref_v)], None),
+        Err(DoubleSpendError::RefusalMissing)
+    );
+}
+
+#[test]
+fn a_used_version_must_be_signed_by_the_issuer_and_follow_the_endorsement() {
+    let holder = Signer::new();
+    let issuer = Signer::new();
+    let id = issuer.did.clone();
+    let (a, av) = endorsement(&holder, &id, 1, 100, 1_000, vec![]);
+    let (b, bv) = endorsement(&holder, &id, 1, 500, 1_000, vec![]);
+    let used_payload = serde_json::json!({
+        "eep_id": "eep_1",
+        "version": 2,
+        "prior": "rec_v1",
+        "status": "live",
+        "issuer_did": id,
+        "holder_did": "did:key:zBob",
+        "issuer_address": "did:key:zIssuerObl",
+        "currency": "INR",
+        "face_value_minor": 100,
+        "expires_at_secs": 6_000,
+        "transferable": true,
+        "home_exchange": null,
+        "cause": { "kind": "transferred", "endorsement": av.record_id },
+    });
+    let (wrong_text, wrong_v) =
+        holder.sign(crate::record::RECORD_EEP, &used_payload, 600, Some(6_000));
+    assert_eq!(
+        double_spend(&signed(&a, &av), &signed(&b, &bv), &[], Some(&signed(&wrong_text, &wrong_v))),
+        Err(DoubleSpendError::NotOneVersion)
+    );
+    let mut wrong_version = used_payload;
+    wrong_version["version"] = serde_json::json!(3);
+    let (v_text, v_v) = issuer.sign(crate::record::RECORD_EEP, &wrong_version, 600, Some(6_000));
+    assert_eq!(
+        double_spend(&signed(&a, &av), &signed(&b, &bv), &[], Some(&signed(&v_text, &v_v))),
+        Err(DoubleSpendError::NotOneVersion)
     );
 }
 

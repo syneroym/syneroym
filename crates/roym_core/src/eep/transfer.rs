@@ -4,10 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    eep::{EepError, EepPayload, check_payload, parse_payload},
+    eep::{Cause, EepError, EepPayload, EepStatus, check_payload, parse_payload},
     money, person,
     record::{
-        RECORD_EEP_ENDORSEMENT, RECORD_EEP_REISSUE_REFUSAL, RECORD_EEP_REISSUE_REQUEST,
+        Envelope, RECORD_EEP_ENDORSEMENT, RECORD_EEP_REISSUE_REFUSAL, RECORD_EEP_REISSUE_REQUEST,
         VerifiedRecord,
     },
 };
@@ -150,6 +150,9 @@ pub fn check_endorsement(
     if !person::is_did_key(&p.from_did) || !person::is_did_key(&p.to_did) {
         return Err(EepError::EndorsementShape("from_did and to_did must be did:key".to_string()));
     }
+    if ver.status != EepStatus::Live {
+        return Err(EepError::EndorsementShape("the version is not live".to_string()));
+    }
     if p.from_did != ver.holder_did || p.from_did != env.issuer {
         return Err(EepError::EndorsementShape(
             "from_did must be the version holder and the signer".to_string(),
@@ -244,6 +247,56 @@ pub fn check_reissue_request(
     Ok(())
 }
 
+/// Checks that a new version is the one that answers `endorsement`.
+pub fn version_matches_endorsement(
+    p: &EepPayload,
+    endorsement: &EepEndorsementPayload,
+    endorsement_id: &str,
+) -> Result<(), EepError> {
+    if p.eep_id != endorsement.eep_id
+        || p.version != endorsement.version.saturating_add(1)
+        || p.prior.as_deref() != Some(endorsement.eep_record.as_str())
+        || p.issuer_did != endorsement.issuer_did
+    {
+        return Err(EepError::EndorsementShape(
+            "the new version does not link to the endorsement's version".to_string(),
+        ));
+    }
+    match endorsement.part_minor {
+        None => {
+            if !matches!(
+                &p.cause,
+                Cause::Transferred { endorsement: id } if id == endorsement_id
+            ) || p.holder_did != endorsement.to_did
+            {
+                return Err(EepError::EndorsementShape(
+                    "the new version is not a whole transfer to the new holder".to_string(),
+                ));
+            }
+        }
+        Some(part) => {
+            let Cause::Split { parts, endorsement: Some(id), .. } = &p.cause else {
+                return Err(EepError::EndorsementShape(
+                    "a partial transfer needs a split closing version".to_string(),
+                ));
+            };
+            if id != endorsement_id
+                || parts.len() != 2
+                || p.holder_did != endorsement.from_did
+                || parts[0].holder_did != endorsement.to_did
+                || parts[0].face_value_minor != part
+                || parts[1].holder_did != endorsement.from_did
+                || parts[1].face_value_minor != p.face_value_minor.saturating_sub(part)
+            {
+                return Err(EepError::EndorsementShape(
+                    "the closing version's parts do not match the endorsement".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Checks the field rules of a refusal. Which reason needs which `used_by`
 /// and which `endorsement` is fixed by the reason table.
 pub fn check_refusal(p: &EepReissueRefusalPayload, env: &VerifiedRecord) -> Result<(), EepError> {
@@ -269,7 +322,16 @@ pub fn check_refusal(p: &EepReissueRefusalPayload, env: &VerifiedRecord) -> Resu
     let version_refusal = p.endorsement.is_none();
     match p.reason {
         RefusalReason::DoubleSpend => {
-            if !version_refusal || !matches!(p.used_by, Some(UsedBy::Endorsement { .. })) {
+            let Some(UsedBy::Endorsement { envelope, refusals, reissue }) = &p.used_by else {
+                return Err(EepError::RefusalShape(
+                    "double-spend is for the version and names the winner".to_string(),
+                ));
+            };
+            if !version_refusal
+                || envelope.is_empty()
+                || reissue.is_empty()
+                || refusals.iter().any(String::is_empty)
+            {
                 return Err(EepError::RefusalShape(
                     "double-spend is for the version and names the winner".to_string(),
                 ));
@@ -326,7 +388,7 @@ pub fn refusal_answers(refusal: &EepReissueRefusalPayload, endorsement_id: &str)
 }
 
 fn record_id_of(envelope: &str) -> Option<String> {
-    crate::record::Envelope::from_json(envelope).ok()?.record_id().ok()
+    Envelope::from_json(envelope).ok()?.record_id().ok()
 }
 
 /// The one end date both parties compute: the earlier of 30 days after the

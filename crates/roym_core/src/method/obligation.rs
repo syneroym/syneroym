@@ -325,6 +325,9 @@ pub struct DriveOutput {
     /// false, so a failing row does not cause a rerun loop.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub cleanup_errors: u32,
+    /// Transfer rows that failed to process in this pass.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub transfer_errors: u32,
     /// True when a per-run bound stopped the pass early.
     pub again: bool,
 }

@@ -282,7 +282,7 @@ fn derive_demands(facts: &LogFacts<'_>, now_secs: u64, entries: &mut Vec<EepLogE
 }
 
 /// Builds one transfer log entry from the service's facts.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "a log entry carries its record and role fields")]
 #[must_use]
 pub fn transfer_entry(
     event: EepLogEvent,
