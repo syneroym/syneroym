@@ -230,6 +230,7 @@ pub(crate) async fn set_at<H: AppHost>(
         DealRole::QuoteAuthor,
         &owner,
         counterparty_did,
+        None,
     ))
     .await?;
     let demand_meta = target.demand_record_id.as_ref().map(|_| DemandAnswerMeta {

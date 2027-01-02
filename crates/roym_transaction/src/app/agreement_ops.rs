@@ -170,6 +170,10 @@ pub(crate) async fn accept_at<H: AppHost>(
     }
 
     let viewed = viewed(&input, &held.terms)?;
+    if let Err(e) = held.terms.check_parties(&quote_author_did, &held.signed.counterparty_did) {
+        return Err(Response::invalid_params(e.to_string())
+            .with_data(serde_json::json!({ "code": e.code() })));
+    }
 
     let mut row = load_or_init_agreement_row(
         host,
@@ -202,6 +206,7 @@ pub(crate) async fn accept_at<H: AppHost>(
         role,
         &row.quote_author_did,
         &row.counterparty_did,
+        Some((&row.quote_record_id, row.terms.quote_expires_at_secs)),
     ))
     .await?;
     reserve_counterparty_slots(host, &row).await?;
@@ -511,7 +516,9 @@ pub(crate) async fn get_at<H: AppHost>(
 
     if let Ok(owner) = signing::owner_did(host).await {
         if owner == agr.quote_author_did {
-            let _ = progress_ops::tick_agreement_at(host, agr, now).await;
+            if !super::eep_transfer::has_open_transfer(agr) {
+                let _ = progress_ops::tick_agreement_at(host, agr, now).await;
+            }
         } else if owner == agr.counterparty_did
             && agr.quote_author.is_none()
             && now >= agr.terms.quote_expires_at_secs

@@ -19,6 +19,11 @@ const taxonomyFiles = import.meta.glob<string>("./taxonomy/*.ftl", {
   import: "default",
   eager: true,
 });
+const transferFiles = import.meta.glob<string>("./transfer/*.ftl", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
 const sources = import.meta.glob<string>("../**/*.ts", {
   query: "?raw",
   import: "default",
@@ -37,9 +42,18 @@ const reputationByTag = Object.fromEntries(
     text,
   ]),
 );
-/// Every text of a language: the main file and the one that loads later.
+const transferByTag = Object.fromEntries(
+  Object.entries(transferFiles).map(([path, text]) => [
+    path.slice("./transfer/".length, -".ftl".length),
+    text,
+  ]),
+);
+/// Every text of a language: the main file and the ones that load later.
 const byTag = Object.fromEntries(
-  Object.entries(mainByTag).map(([tag, text]) => [tag, `${text}\n${reputationByTag[tag] ?? ""}`]),
+  Object.entries(mainByTag).map(([tag, text]) => [
+    tag,
+    `${text}\n${reputationByTag[tag] ?? ""}\n${transferByTag[tag] ?? ""}`,
+  ]),
 );
 const taxonomyByTag = Object.fromEntries(
   Object.entries(taxonomyFiles).map(([path, text]) => [path.slice("./taxonomy/".length, -".ftl".length), text]),
@@ -93,9 +107,11 @@ describe("the string catalog files", () => {
   it("keep each id in the same file in every language", () => {
     const ids = (text: string) => [...variablesById(text).keys()].sort();
     expect(Object.keys(reputationByTag).sort()).toEqual(Object.keys(mainByTag).sort());
+    expect(Object.keys(transferByTag).sort()).toEqual(Object.keys(mainByTag).sort());
     expect(ids(reputationByTag["hi"])).toEqual(ids(reputationByTag["en"]));
+    expect(ids(transferByTag["hi"])).toEqual(ids(transferByTag["en"]));
     for (const tag of Object.keys(mainByTag)) {
-      const later = new Set(ids(reputationByTag[tag]));
+      const later = new Set([...ids(reputationByTag[tag]), ...ids(transferByTag[tag])]);
       expect(ids(mainByTag[tag]).filter((id) => later.has(id)), tag).toEqual([]);
     }
   });

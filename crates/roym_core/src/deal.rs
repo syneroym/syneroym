@@ -109,13 +109,16 @@ pub enum CommitmentKind {
     /// A promise to close or reinstate one EEP version the issuer already
     /// signed.
     EepReturn,
+    /// A promise to pass one EEP version to another holder; the issuer
+    /// reissues the version in the new holder's name.
+    EepTransfer,
 }
 
 impl CommitmentKind {
     /// Whether a commitment of this kind carries the `eep` field.
     #[must_use]
     pub const fn carries_eep(self) -> bool {
-        matches!(self, Self::EepIssue | Self::EepReturn)
+        matches!(self, Self::EepIssue | Self::EepReturn | Self::EepTransfer)
     }
 }
 
@@ -278,6 +281,10 @@ pub enum DealError {
     Location(String),
     #[error("selective disclosure shape invalid: {0}")]
     SdShape(String),
+    #[error("an eep-issue or eep-return commitment may not name an eep-transfer in after: {0}")]
+    AfterNotSupported(String),
+    #[error("a party of an eep-transfer cannot be its issuer")]
+    EepTransferParty,
 }
 
 impl DealError {
@@ -309,6 +316,8 @@ impl DealError {
             Self::Window(_) => "window",
             Self::Location(_) => "location",
             Self::SdShape(_) => "sd-shape",
+            Self::AfterNotSupported(_) => "after-not-supported",
+            Self::EepTransferParty => "eep-transfer-party",
         }
     }
 }
@@ -396,6 +405,7 @@ impl DealTerms {
         }
 
         validate_after_graph(&self.commitments)?;
+        validate_after_transfer_kinds(&self.commitments)?;
         validate_terms_texts(self)?;
         Ok(())
     }
@@ -452,6 +462,48 @@ fn validate_eep_commitment(c: &Commitment) -> Result<(), DealError> {
         CommitmentEep::Return(terms) => {
             eep::check_return_terms(&terms, c.declared_value_minor).map_err(|_| DealError::EepField)
         }
+        CommitmentEep::Transfer(terms) => eep::check_transfer_terms(&terms, c.declared_value_minor)
+            .map_err(|_| DealError::EepField),
+    }
+}
+
+fn validate_after_transfer_kinds(commitments: &[Commitment]) -> Result<(), DealError> {
+    let by_id: HashMap<&str, &Commitment> =
+        commitments.iter().map(|c| (c.commitment_id.as_str(), c)).collect();
+    for c in commitments {
+        if matches!(c.kind, CommitmentKind::EepIssue | CommitmentKind::EepReturn) {
+            for target in &c.after {
+                if by_id.get(target.as_str()).is_some_and(|t| t.kind == CommitmentKind::EepTransfer)
+                {
+                    return Err(DealError::AfterNotSupported(target.clone()));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+impl DealTerms {
+    /// Checks the rules that need the two parties' DIDs.
+    pub fn check_parties(
+        &self,
+        quote_author_did: &str,
+        counterparty_did: &str,
+    ) -> Result<(), DealError> {
+        for c in &self.commitments {
+            if c.kind != CommitmentKind::EepTransfer {
+                continue;
+            }
+            let Some(value) = c.eep.as_ref() else { continue };
+            let Ok(CommitmentEep::Transfer(terms)) = eep::parse_commitment_eep(c.kind, value)
+            else {
+                continue;
+            };
+            if quote_author_did == terms.issuer_did || counterparty_did == terms.issuer_did {
+                return Err(DealError::EepTransferParty);
+            }
+        }
+        Ok(())
     }
 }
 

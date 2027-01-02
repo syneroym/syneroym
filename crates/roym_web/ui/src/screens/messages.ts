@@ -1076,6 +1076,39 @@ function renderCounterpartyQuoteActions(
 
   const acceptBtn = text("button", t("messages-accept-button"), "button accept-quote-button") as HTMLButtonElement;
   const acceptErr = text("p", "", "accept-quote-error");
+  const transferChecks = (
+    card.data?.checks as
+      | { transfers?: Array<{ commitment_id: string; result: string }> }
+      | undefined
+  )?.transfers ?? [];
+  const blocked = transferChecks.some((c) => c.result !== "good");
+  if (blocked) {
+    acceptBtn.disabled = true;
+    const notChecked = transferChecks.some((c) => c.result === "not-checked");
+    if (notChecked) {
+      const checkAgain = text(
+        "button",
+        t("transfer-check-not-checked"),
+        "button quote-check-again-button",
+      ) as HTMLButtonElement;
+      checkAgain.onclick = async () => {
+        checkAgain.disabled = true;
+        try {
+          await call("transaction.sync", { conversation: card.conversation });
+          await refresh();
+        } catch (err) {
+          acceptErr.textContent = errText(err);
+          checkAgain.disabled = false;
+        }
+      };
+      actionsDiv.appendChild(checkAgain);
+    } else {
+      const refused = transferChecks.find((c) => c.result !== "good");
+      if (refused) {
+        acceptErr.textContent = t("transfer-check-refused", { reason: refused.result });
+      }
+    }
+  }
 
   const sendAccept = async () => {
     acceptBtn.disabled = true;

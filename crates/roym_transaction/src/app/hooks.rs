@@ -6,6 +6,7 @@
 //! reserve hook is never reserved.
 
 mod claim;
+mod lock;
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -13,19 +14,19 @@ use syneroym_roym_core::{
     deal::{
         Commitment, CommitmentKind, DealTerms, Details, ExtensionRef, transition::CommitmentState,
     },
-    eep,
+    eep::{self, CommitmentEep},
     envelope::{Response, RpcError},
     extension::{self, Manifest},
     method::{
         SiblingError, call_sibling,
-        obligation::ReleaseWhy,
+        obligation::{ForDeal, HeldCheckInput, HeldCheckOutput, ReleaseWhy},
         scheduling::{
             PrepareInput, PrepareOutput, ReleaseOutput, ReservationKey, ReservationView,
             ReserveInput,
         },
     },
     progress::{AgreementState, CommitmentProgress},
-    services::Service,
+    services::{self, Service},
     transaction::{DealRole, TimeWindow},
 };
 
@@ -176,6 +177,9 @@ impl Reservations for ExtensionHooks {
         deal: &HoldDeal<'_>,
         commitment: &Commitment,
     ) -> Result<ReserveOutcome, String> {
+        if commitment.kind == CommitmentKind::EepTransfer {
+            return lock::reserve(host, deal, commitment).await;
+        }
         if commitment.kind == CommitmentKind::EepReturn {
             return claim::reserve(host, deal, commitment).await;
         }
@@ -205,6 +209,9 @@ impl Reservations for ExtensionHooks {
         deal: &HoldDeal<'_>,
         commitment: &Commitment,
     ) -> Result<ConfirmOutcome, String> {
+        if commitment.kind == CommitmentKind::EepTransfer {
+            return lock::confirm(host, deal, commitment).await;
+        }
         if commitment.kind == CommitmentKind::EepReturn {
             return claim::confirm(host, deal, commitment).await;
         }
@@ -228,6 +235,9 @@ impl Reservations for ExtensionHooks {
         commitment: &Commitment,
         why: ReleaseWhy,
     ) -> Result<(), String> {
+        if commitment.kind == CommitmentKind::EepTransfer {
+            return lock::release(host, deal, commitment, why).await;
+        }
         if commitment.kind == CommitmentKind::EepReturn {
             return claim::release(host, deal, commitment, why).await;
         }
@@ -255,6 +265,57 @@ pub(crate) enum Stop {
 pub(crate) struct Reserved {
     pub(crate) held: Vec<Commitment>,
     pub(crate) stopped: Option<Stop>,
+}
+
+/// Marks the unfinished return on the holder's node for the commitments
+/// `role` gives in a deal, so a transfer lock on the same version stops.
+/// Answers `Some(reason)` when the holder no longer holds the version.
+pub(crate) async fn mark_returns<H: AppHost>(
+    host: &H,
+    deal: &HoldDeal<'_>,
+    role: DealRole,
+) -> Result<Option<String>, String> {
+    for c in deal
+        .terms
+        .commitments
+        .iter()
+        .filter(|c| c.giver == role && c.kind == CommitmentKind::EepReturn)
+    {
+        let value =
+            c.eep.as_ref().ok_or_else(|| "eep-return commitment has no eep terms".to_string())?;
+        let CommitmentEep::Return(terms) = eep::parse_commitment_eep(c.kind, value)? else {
+            return Err("eep-return commitment has wrong eep terms".to_string());
+        };
+        let input = HeldCheckInput {
+            eep_id: terms.eep_id,
+            version: terms.version,
+            eep_record: terms.eep_record,
+            issuer_did: deal.party_did(role.other()).to_string(),
+            for_deal: Some(ForDeal {
+                agreement: deal.agreement.to_string(),
+                commitment_id: c.commitment_id.clone(),
+                quote_expires_at_secs: deal.terms.quote_expires_at_secs,
+            }),
+        };
+        match call_sibling::<_, HeldCheckInput, HeldCheckOutput>(
+            host,
+            services::OBLIGATION,
+            "obligation.held-check",
+            &input,
+        )
+        .await
+        {
+            Ok(out) if out.held => {}
+            Ok(_) => return Ok(Some("eep-not-held".to_string())),
+            Err(SiblingError::Refused(err))
+                if err.code == -32602 && is_reason_code(&err.message) =>
+            {
+                return Ok(Some(err.message));
+            }
+            Err(other) => return Err(other.to_string()),
+        }
+    }
+    Ok(None)
 }
 
 /// Reserves every commitment in `commitments`, in order. It stops at the
@@ -402,7 +463,7 @@ async fn release_seats_after_quote_expiry<H: AppHost, R: Reservations>(
     now: u64,
 ) {
     let seats: Vec<&Commitment> = reserved_by(&agreement.terms, DealRole::Counterparty)
-        .filter(|c| c.kind != CommitmentKind::EepReturn)
+        .filter(|c| !matches!(c.kind, CommitmentKind::EepReturn | CommitmentKind::EepTransfer))
         .collect();
     if seats.is_empty() {
         return;
@@ -442,7 +503,7 @@ async fn release_claims_after_quote_expiry<H: AppHost, R: Reservations>(
         return;
     }
     for c in reserved_by(&agreement.terms, DealRole::Counterparty)
-        .filter(|c| c.kind == CommitmentKind::EepReturn)
+        .filter(|c| matches!(c.kind, CommitmentKind::EepReturn | CommitmentKind::EepTransfer))
     {
         let _ = release_marked(host, hooks, agreement, c, ReleaseWhy::DealEnded, now).await;
     }

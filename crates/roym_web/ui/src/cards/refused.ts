@@ -4,6 +4,7 @@ import { t } from "../i18n/i18n";
 function ownWords(reason?: string): string | undefined {
   // A card of a contact question cannot be checked again after an import.
   if (reason === "contact-card-from-backup") return t("card-from-backup");
+  if (reason === "transfer-card-from-backup") return t("card-from-backup");
   if (reason === "signer-not-sender") return t("card-signer-not-sender");
   return undefined;
 }

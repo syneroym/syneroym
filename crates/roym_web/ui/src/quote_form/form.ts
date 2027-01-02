@@ -207,6 +207,16 @@ function buildMoreTermsSection(
   optBefore.textContent = t("quote-timing-before");
   timingSelect.append(optAfter, optBefore);
   timingSelect.value = initialValues.timing;
+  const orderHint = document.createElement("p");
+  orderHint.className = "quote-eep-order-hint";
+  const setOrderHint = () => {
+    orderHint.textContent =
+      timingSelect.value === "before-work"
+        ? t("transfer-order-pay-first")
+        : t("transfer-order-eep-first");
+  };
+  timingSelect.onchange = setOrderHint;
+  setOrderHint();
 
   const cancInput = document.createElement("input");
   cancInput.placeholder = t("quote-cancellation-placeholder");
@@ -256,6 +266,7 @@ function buildMoreTermsSection(
 
   moreTerms.append(
     timingSelect,
+    orderHint,
     cancInput,
     refInput,
     dispInput,
@@ -594,7 +605,9 @@ function setupRowList(
       const isAuthor = c.giver === "quote-author";
       const isMoney = c.kind === "currency" || c.resource_kind === "currency";
       const isEepReturn = c.kind === "eep-return";
-      const isEep = !isEepReturn && (c.kind === "eep-issue" || c.resource_kind === "eep");
+      const isEepTransfer = c.kind === "eep-transfer";
+      const isEep =
+        !isEepReturn && !isEepTransfer && (c.kind === "eep-issue" || c.resource_kind === "eep");
       const eepTerms = c.eep as
         | { eep_id?: string; version?: number; eep_record?: string; face_value_minor?: number }
         | undefined;
@@ -617,13 +630,15 @@ function setupRowList(
           giver: isAuthor ? "quote-author" : "counterparty",
           kind: isEepReturn
             ? "eep-return"
-            : isEep
-              ? "eep"
-              : isMoney
-                ? "money"
-                : c.resource_kind === "goods"
-                  ? "goods"
-                  : "service",
+            : isEepTransfer
+              ? "eep-transfer"
+              : isEep
+                ? "eep"
+                : isMoney
+                  ? "money"
+                  : c.resource_kind === "goods"
+                    ? "goods"
+                    : "service",
           description: desc,
           declaredValueMinor: Number(c.declared_value_minor ?? 0),
           where: loc?.where,
@@ -647,6 +662,30 @@ function setupRowList(
                   version: eepTerms.version ?? 1,
                   eep_record: eepTerms.eep_record,
                   face_value_minor: eepTerms.face_value_minor ?? Number(c.declared_value_minor ?? 0),
+                }
+              : undefined,
+          eepTransfer:
+            isEepTransfer && eepTerms?.eep_id && eepTerms.eep_record
+              ? {
+                  eep_id: eepTerms.eep_id,
+                  version: eepTerms.version ?? 1,
+                  eep_record: eepTerms.eep_record,
+                  issuer_did: String(
+                    (c.eep as { issuer_did?: unknown } | undefined)?.issuer_did ?? "",
+                  ),
+                  face_value_minor: Number(
+                    (c.eep as { face_value_minor?: unknown } | undefined)?.face_value_minor ??
+                      c.declared_value_minor ??
+                      0,
+                  ),
+                  version_envelope: String(
+                    (c.eep as { version_envelope?: unknown } | undefined)?.version_envelope ?? "",
+                  ),
+                  refusals: Array.isArray(
+                    (c.eep as { refusals?: unknown } | undefined)?.refusals,
+                  )
+                    ? ((c.eep as { refusals?: string[] }).refusals ?? [])
+                    : [],
                 }
               : undefined,
         },
@@ -713,6 +752,7 @@ interface EepListItemLike {
   currency: string;
   face_value_minor: number;
   expires_at_secs: number;
+  transferable?: boolean;
 }
 
 /// Loads the wallet once and offers each live EEP on the matching giver's
@@ -746,12 +786,32 @@ async function loadEepReturns(
     };
     for (const item of list.issued ?? []) {
       if (item.state === "live" && item.holder_did === peerDid) {
-        eepReturns.push(toOption(item, "counterparty"));
+        eepReturns.push({ ...toOption(item, "counterparty"), optionKind: "return" });
       }
     }
     for (const item of list.held ?? []) {
-      if (item.state === "live" && item.issuer_did === peerDid) {
-        eepReturns.push(toOption(item, "quote-author"));
+      if (item.state !== "live") continue;
+      if (item.issuer_did === peerDid) {
+        eepReturns.push({ ...toOption(item, "quote-author"), optionKind: "return" });
+      } else if (item.transferable) {
+        try {
+          const got = await call<{
+            latest?: { envelope?: string };
+            versions?: Array<{ envelope?: string }>;
+          }>("eep.get", { eep_id: item.eep_id });
+          const envelope = got.latest?.envelope ?? got.versions?.[0]?.envelope ?? "";
+          if (envelope) {
+            eepReturns.push({
+              ...toOption(item, "quote-author"),
+              optionKind: "transfer",
+              issuer_did: item.issuer_did,
+              version_envelope: envelope,
+              refusals: [],
+            });
+          }
+        } catch {
+          // Without the signed version the transfer line cannot be offered.
+        }
       }
     }
     for (const handle of rowHandles) handle.setEepReturns([...eepReturns]);

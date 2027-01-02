@@ -7,7 +7,7 @@ use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     conversation::Direction,
-    deal::sd::reveal_terms_strict,
+    deal::{DealTerms, sd::reveal_terms_strict},
     record::RECORD_QUOTE,
     transaction::{self, Answers, QuotePayload, RecordVerdict},
 };
@@ -127,6 +127,11 @@ pub(super) async fn file_quote_card<H: AppHost>(
     if let Err(e) = plain_terms.validate() {
         return refuse_card(host, row, e.to_string()).await;
     }
+    if let Err(e) = plain_terms
+        .check_parties(v.issuer.as_deref().unwrap_or_default(), &payload.counterparty_did)
+    {
+        return refuse_card(host, row, e.code().to_string()).await;
+    }
 
     match &payload.answers {
         transaction::Answers::Enquiry { record_id } => {
@@ -186,7 +191,7 @@ pub(super) async fn file_quote_card<H: AppHost>(
         },
     )
     .await?;
-    finish_quote_filing(host, row, &payload.answers, now).await
+    finish_quote_filing(host, row, &payload.answers, now, owner).await
 }
 
 /// Stores a filed quote card and runs the enquiry's as-listed tap when one is
@@ -196,10 +201,25 @@ pub(super) async fn finish_quote_filing<H: AppHost>(
     row: CardRow,
     answers: &Answers,
     now: u64,
+    owner: &str,
 ) -> Result<FileCardResult, String> {
     if !row.verified {
         // persist_verified_quote already stored a refusal card on store error
         return Ok(refused());
+    }
+    if let Some(data) = &row.data
+        && let (Some(terms_val), Some(quote_id), Some(cp)) = (
+            data.get("terms"),
+            data.get("quote_id").and_then(Value::as_str),
+            data.get("counterparty_did").and_then(Value::as_str),
+        )
+        && let Ok(terms) = serde_json::from_value::<DealTerms>(terms_val.clone())
+        && let Some(author) = row.issuer.as_deref()
+    {
+        let checks =
+            crate::app::eep_transfer::quote_transfer_checks(host, &terms, author, cp, owner, now)
+                .await;
+        let _ = crate::app::eep_transfer::merge_transfer_checks(host, quote_id, checks).await;
     }
     app_cards::store_verified_card(host, &row).await?;
     let rid = row.record_id.as_deref().unwrap_or_default();

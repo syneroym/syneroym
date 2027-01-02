@@ -69,7 +69,9 @@ pub fn hold_owner(
     giver: DealRole,
     extension: Option<&ExtensionRef>,
 ) -> Option<DealRole> {
-    if kind == CommitmentKind::EepReturn {
+    if kind == CommitmentKind::EepTransfer {
+        Some(giver)
+    } else if kind == CommitmentKind::EepReturn {
         Some(giver.other())
     } else if extension
         .and_then(|e| extension::registry().workflow(e))
@@ -88,6 +90,9 @@ pub fn failure_rule(
     giver: DealRole,
     extension: Option<&ExtensionRef>,
 ) -> Option<(DealRole, FailureReason)> {
+    if kind == CommitmentKind::EepTransfer {
+        return None;
+    }
     let signer = hold_owner(kind, giver, extension)?;
     let reason = if kind == CommitmentKind::EepReturn {
         FailureReason::EepClaimed

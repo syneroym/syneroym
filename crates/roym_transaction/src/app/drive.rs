@@ -58,6 +58,12 @@ pub(crate) struct DriveState {
     /// Where the next run goes on in the ended deals.
     #[serde(default)]
     pub(crate) ended_cursor: usize,
+    /// Total running time of this node, capped at five minutes per run.
+    #[serde(default)]
+    pub(crate) ran_secs: u64,
+    /// The time of the previous drive run.
+    #[serde(default)]
+    pub(crate) last_run_secs: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +105,12 @@ pub(crate) async fn drive_at<H: AppHost>(
         Err(e) => return Err(Response::internal_error(e)),
     };
     let mut warnings = Vec::new();
+
+    let elapsed = state.last_run_secs.map_or(300, |last| now.saturating_sub(last).min(300));
+    state.ran_secs = state.ran_secs.saturating_add(elapsed);
+    state.last_run_secs = Some(now);
+    // Written before the sync so the transfer pass sees the running clock.
+    put_row(host, DRIVE_STATE, "drive", &state).await.map_err(Response::internal_error)?;
 
     poll_events(host, &mut state, now, &mut warnings).await?;
     rescan_conversations(host, &mut state, now, &mut warnings).await?;
@@ -222,11 +234,34 @@ async fn collect_candidates<H: AppHost>(
 
     let agreements: Vec<AgreementRow> =
         paging::query_all(host, AGREEMENTS, None).await.unwrap_or_default();
-    let mut unfinalized_convs: Vec<String> = agreements
-        .iter()
-        .filter(|a| a.state.as_ref().is_none_or(|s| !s.is_terminal()))
-        .map(|a| a.conversation.clone())
-        .collect();
+    let mut unfinalized_convs: Vec<String> = Vec::new();
+    for a in &agreements {
+        let terminal = a.state.as_ref().is_some_and(|s| s.is_terminal());
+        if !terminal {
+            unfinalized_convs.push(a.conversation.clone());
+            continue;
+        }
+        let mut open_transfer = false;
+        for c in a
+            .terms
+            .commitments
+            .iter()
+            .filter(|c| c.kind == syneroym_roym_core::deal::CommitmentKind::EepTransfer)
+        {
+            let id = super::eep_transfer::transfer_ledger_id(&a.quote_record_id, &c.commitment_id);
+            if get_row::<super::ledger::LedgerRow, _>(host, super::LEDGER, &id)
+                .await
+                .map_err(Response::internal_error)?
+                .is_none()
+            {
+                open_transfer = true;
+                break;
+            }
+        }
+        if open_transfer {
+            unfinalized_convs.push(a.conversation.clone());
+        }
+    }
     unfinalized_convs.sort_unstable();
     unfinalized_convs.dedup();
 

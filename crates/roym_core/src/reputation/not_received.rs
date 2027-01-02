@@ -114,12 +114,20 @@ fn state_allows(
     match commitment.state {
         Some(CommitmentState::Claimed | CommitmentState::EndedUnconfirmed) => true,
         Some(
-            CommitmentState::Fulfilled | CommitmentState::Acknowledged | CommitmentState::Issued,
+            CommitmentState::Fulfilled
+            | CommitmentState::Acknowledged
+            | CommitmentState::Issued
+            | CommitmentState::Reissued,
         ) => !publisher_is_writer && !signed_version_of(input, &commitment.id, subject),
-        Some(CommitmentState::Cancelled | CommitmentState::Failed) => !publisher_is_writer,
-        Some(CommitmentState::Promised | CommitmentState::PaymentRequested) | None => {
-            has_giver_half(input.view, &commitment.id, subject) || is_overdue(input)
+        Some(CommitmentState::Cancelled | CommitmentState::Failed | CommitmentState::Refused) => {
+            !publisher_is_writer
         }
+        Some(
+            CommitmentState::Promised
+            | CommitmentState::PaymentRequested
+            | CommitmentState::Endorsed,
+        )
+        | None => has_giver_half(input.view, &commitment.id, subject) || is_overdue(input),
         Some(CommitmentState::Closed | CommitmentState::Reinstated) => false,
     }
 }

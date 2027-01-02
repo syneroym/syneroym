@@ -20,6 +20,9 @@ export interface CommitmentProgressData {
     | "issued"
     | "closed"
     | "reinstated"
+    | "endorsed"
+    | "reissued"
+    | "refused"
     | "ended-unconfirmed"
     | "failed"
     | "cancelled";
@@ -65,6 +68,9 @@ export const COMMITMENT_STATE_WORDS = new Map<string, string>([
   ["issued", messageId("commitment-state-issued")],
   ["closed", messageId("commitment-state-closed")],
   ["reinstated", messageId("commitment-state-reinstated")],
+  ["endorsed", messageId("commitment-state-endorsed")],
+  ["reissued", messageId("commitment-state-reissued")],
+  ["refused", messageId("commitment-state-refused")],
   ["ended-unconfirmed", messageId("commitment-state-ended-unconfirmed")],
   ["failed", messageId("commitment-state-failed")],
   ["cancelled", messageId("commitment-state-cancelled")],
@@ -74,6 +80,15 @@ export const COMMITMENT_REASON_WORDS = new Map<string, string>([
   ["reservation-lost", messageId("commitment-reason-reservation-lost")],
   ["other-commitment-failed", messageId("commitment-reason-other-commitment-failed")],
   ["eep-claimed", messageId("commitment-reason-eep-claimed")],
+  ["not-endorsed", messageId("commitment-reason-not-endorsed")],
+  ["no-answer-seen", messageId("commitment-reason-no-answer-seen")],
+  ["awaited-not-settled", messageId("commitment-reason-awaited-not-settled")],
+  ["transfer-not-done", messageId("commitment-reason-transfer-not-done")],
+  ["double-spend", messageId("commitment-reason-double-spend")],
+  ["eep-expired", messageId("commitment-reason-eep-expired")],
+  ["eep-not-transferable", messageId("commitment-reason-eep-not-transferable")],
+  ["endorsement-ended", messageId("commitment-reason-endorsement-ended")],
+  ["version-unknown", messageId("commitment-reason-version-unknown")],
 ]);
 
 const CONFLICT_SENTENCES = new Map<string, string>([

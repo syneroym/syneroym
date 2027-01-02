@@ -24,7 +24,9 @@ export function button(label: string, className: string, onClick: () => void): H
 /// Whether a record of the deal can carry an EEP. An EEP version has no hidden
 /// field, so a record that holds one shows its amount and its holder.
 export function hasPromise(commitments: OutcomeCommitment[]): boolean {
-  return commitments.some((c) => c.kind === "eep-issue" || c.kind === "eep-return");
+  return commitments.some(
+    (c) => c.kind === "eep-issue" || c.kind === "eep-return" || c.kind === "eep-transfer",
+  );
 }
 
 export interface SendButtons<T> {

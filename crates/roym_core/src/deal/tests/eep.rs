@@ -167,8 +167,20 @@ fn return_terms() -> Value {
     })
 }
 
+fn transfer_terms() -> Value {
+    json!({
+        "eep_id": "eep_1",
+        "version": 1,
+        "eep_record": "rec_1",
+        "issuer_did": "did:key:zIssuer",
+        "face_value_minor": 20_000,
+        "version_envelope": "{}",
+        "refusals": [],
+    })
+}
+
 #[test]
-fn an_eep_return_passes_validation_and_eep_transfer_is_refused() {
+fn an_eep_return_and_an_eep_transfer_pass_validation() {
     let c = commitment(CommitmentKind::EepReturn, ResourceKind::Eep, return_terms());
     terms(c).validate().expect("a valid eep-return commitment");
 
@@ -177,14 +189,31 @@ fn an_eep_return_passes_validation_and_eep_transfer_is_refused() {
     let c_bad = commitment(CommitmentKind::EepReturn, ResourceKind::Eep, bad_value);
     assert_eq!(code_of(terms(c_bad).validate().unwrap_err()), "eep-field");
 
-    let mut transfer_json = serde_json::to_value(commitment(
-        CommitmentKind::EepReturn,
-        ResourceKind::Eep,
-        return_terms(),
-    ))
-    .expect("serialize commitment");
-    transfer_json["kind"] = json!("eep-transfer");
-    assert!(serde_json::from_value::<Commitment>(transfer_json).is_err());
+    let c = commitment(CommitmentKind::EepTransfer, ResourceKind::Eep, transfer_terms());
+    let terms_ok = terms(c);
+    terms_ok.validate().expect("a valid eep-transfer commitment");
+    terms_ok.check_parties("did:key:zAlice", "did:key:zBob").expect("neither party is the issuer");
+    assert_eq!(
+        code_of(terms_ok.check_parties("did:key:zIssuer", "did:key:zBob").unwrap_err()),
+        "eep-transfer-party"
+    );
+
+    let mut bad = transfer_terms();
+    bad["face_value_minor"] = json!(19_999);
+    let c_bad = commitment(CommitmentKind::EepTransfer, ResourceKind::Eep, bad);
+    assert_eq!(code_of(terms(c_bad).validate().unwrap_err()), "eep-field");
+}
+
+#[test]
+fn an_eep_issue_or_return_may_not_name_a_transfer_in_after() {
+    let mut c = commitment(CommitmentKind::EepIssue, ResourceKind::Eep, good_issue());
+    c.after = vec!["c2".to_string()];
+    let transfer = commitment(CommitmentKind::EepTransfer, ResourceKind::Eep, transfer_terms());
+    let mut list = terms(c);
+    let mut transfer = transfer;
+    transfer.commitment_id = "c2".to_string();
+    list.commitments.push(transfer);
+    assert_eq!(code_of(list.validate().unwrap_err()), "after-not-supported");
 }
 
 #[test]

@@ -25,6 +25,12 @@ pub(crate) enum LedgerKind {
     EepIssue,
     /// The resolve pass has finished with one `eep-return` commitment.
     EepReturn,
+    /// The transfer pass has finished with one `eep-transfer` commitment.
+    EepTransfer,
+    /// The transfer pass sent the issuer's answer to the new holder.
+    EepTransferCard,
+    /// The running-time mark of a late transfer endorsement.
+    TransferLate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

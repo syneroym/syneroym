@@ -14,6 +14,7 @@ pub mod drive;
 pub(crate) mod eep_cards;
 pub(crate) mod eep_issue;
 pub(crate) mod eep_return;
+pub(crate) mod eep_transfer;
 pub mod enquiry_ops;
 pub mod eventlog_ops;
 mod extension_rules;

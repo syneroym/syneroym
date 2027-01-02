@@ -54,6 +54,7 @@ pub(crate) async fn drive<H: AppHost>(host: &H, _: NoParams) -> Reply<DriveOutpu
 pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutput> {
     store::ensure_eeps(host).await.map_err(Response::internal_error)?;
     store::ensure_held(host).await.map_err(Response::internal_error)?;
+    store::ensure_settings(host).await.map_err(Response::internal_error)?;
     store::ensure_open_claims(host).await.map_err(Response::internal_error)?;
     store::ensure_outbox(host).await.map_err(Response::internal_error)?;
     let held = read_held(host).await?;

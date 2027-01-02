@@ -188,7 +188,7 @@ async fn sign_one_commitment<H: AppHost>(
                 state: res.state,
             }))
         }
-        CommitmentKind::EepIssue | CommitmentKind::EepReturn => {
+        CommitmentKind::EepIssue | CommitmentKind::EepReturn | CommitmentKind::EepTransfer => {
             // An EEP commitment settles on its version, not on a settlement
             // record this path signs.
             Ok(SignOutcome::Skipped(CloseSkipped {

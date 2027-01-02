@@ -10,6 +10,7 @@ import { categoryLabel } from "../../taxonomy/taxonomy";
 export interface QuoteChecks {
   home_exchange?: { kind?: string; address?: string; issuing?: string };
   category?: { expected?: string };
+  transfers?: Array<{ commitment_id: string; result: string; warnings?: string[] }>;
 }
 
 export function appendQuoteChecks(

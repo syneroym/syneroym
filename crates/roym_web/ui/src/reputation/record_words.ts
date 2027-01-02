@@ -232,6 +232,8 @@ const FINAL_STATES = new Set([
   "issued",
   "closed",
   "reinstated",
+  "reissued",
+  "refused",
   "ended-unconfirmed",
   "failed",
   "cancelled",
@@ -310,6 +312,7 @@ function disputedLines(
 export function kindWords(c: { kind: string; resource_kind: string }): string {
   if (c.kind === "eep-issue") return t("record-kind-eep-issue");
   if (c.kind === "eep-return") return t("deal-kind-eep-back");
+  if (c.kind === "eep-transfer") return t("record-kind-eep-transfer");
   if (c.resource_kind === "currency") return t("deal-kind-money");
   if (c.resource_kind === "service-in-slot") return t("deal-kind-service");
   return t("statement-kind-goods-or-service");

@@ -9,7 +9,7 @@ use crate::{
         CommitmentKind, DealTerms, SettlementRole,
         transition::{
             CommitmentEvent, CommitmentState, EepOutcome, Step, commitment_track_end, is_final,
-            step,
+            is_settled, leads_to_transfer, step,
         },
     },
     intent, person,
@@ -201,6 +201,17 @@ pub enum AgreementEvent {
         outcome: EepOutcome,
         record_id: String,
     },
+    /// The old holder signed the endorsement of a transfer commitment.
+    Endorsement {
+        commitment_id: String,
+        record_id: String,
+    },
+    /// The issuer signed a refusal of an endorsement with this reason.
+    Refusal {
+        commitment_id: String,
+        reason: &'static str,
+        record_id: String,
+    },
 }
 
 /// The first snapshot, seq 1: `agreed`, or `not-formed` with its reason.
@@ -277,6 +288,15 @@ pub fn apply(
         AgreementEvent::EepVersion { commitment_id, outcome, record_id } => {
             apply_eep_version(&mut n, terms, commitment_id, *outcome, record_id)?;
         }
+        AgreementEvent::Endorsement { commitment_id, record_id } => {
+            apply_endorsement(&mut n, terms, commitment_id, record_id)?;
+        }
+        AgreementEvent::Refusal { commitment_id, reason, record_id } => {
+            apply_refusal(&mut n, terms, commitment_id, reason, record_id)?;
+        }
+    }
+    if n.state != AgreementState::Cancelled {
+        settle_waiting(&mut n, terms, agreed_at_secs);
     }
     if n.state == AgreementState::Agreed && n.commitments.iter().all(|c| is_final(c.state)) {
         n.state = AgreementState::Closed;
@@ -382,6 +402,129 @@ fn apply_eep_version(
         c.halves.push(record_id.to_string());
     }
     Ok(())
+}
+
+fn apply_endorsement(
+    n: &mut AgreementProgressPayload,
+    terms: &DealTerms,
+    commitment_id: &str,
+    record_id: &str,
+) -> Result<(), TransitionError> {
+    let c = find_progress_mut(&mut n.commitments, commitment_id)?;
+    let kind = find_kind(terms, commitment_id)?;
+    match step(kind, c.state, CommitmentEvent::Endorsement) {
+        Step::To { state, reason, claimed } => {
+            c.state = state;
+            c.reason = reason.map(ToString::to_string);
+            c.claimed = claimed;
+        }
+        Step::NoChange => {}
+        Step::Refused => return Err(TransitionError::Refused(commitment_id.to_string())),
+    }
+    if !c.halves.iter().any(|h| h == record_id) {
+        c.halves.push(record_id.to_string());
+    }
+    Ok(())
+}
+
+fn apply_refusal(
+    n: &mut AgreementProgressPayload,
+    terms: &DealTerms,
+    commitment_id: &str,
+    reason: &'static str,
+    record_id: &str,
+) -> Result<(), TransitionError> {
+    let c = find_progress_mut(&mut n.commitments, commitment_id)?;
+    let kind = find_kind(terms, commitment_id)?;
+    match step(kind, c.state, CommitmentEvent::Refusal { reason }) {
+        Step::To { state, reason, claimed } => {
+            c.state = state;
+            c.reason = reason.map(ToString::to_string);
+            c.claimed = claimed;
+        }
+        Step::NoChange => {}
+        Step::Refused => return Err(TransitionError::Refused(commitment_id.to_string())),
+    }
+    if !c.halves.iter().any(|h| h == record_id) {
+        c.halves.push(record_id.to_string());
+    }
+    Ok(())
+}
+
+/// Applies the waiting rules of `after` until nothing changes, so one
+/// snapshot shows an end and every commitment that follows from it.
+fn settle_waiting(n: &mut AgreementProgressPayload, terms: &DealTerms, _agreed_at_secs: u64) {
+    loop {
+        let mut changed = false;
+        let snapshot = n.commitments.clone();
+        for c in &mut n.commitments {
+            if is_final(c.state) {
+                continue;
+            }
+            let Some(term) = terms.commitments.iter().find(|t| t.commitment_id == c.commitment_id)
+            else {
+                continue;
+            };
+            let after: Vec<(&crate::deal::Commitment, &CommitmentProgress)> = term
+                .after
+                .iter()
+                .filter_map(|id| {
+                    let t = terms.commitments.iter().find(|t| &t.commitment_id == id)?;
+                    let p = snapshot.iter().find(|p| &p.commitment_id == id)?;
+                    Some((t, p))
+                })
+                .collect();
+            let event = waiting_event(term.kind, term, terms, &after);
+            let Some(event) = event else { continue };
+            if let Step::To { state, reason, claimed } = step(term.kind, c.state, event) {
+                c.state = state;
+                c.reason = reason.map(ToString::to_string);
+                c.claimed = claimed;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+fn waiting_event(
+    kind: CommitmentKind,
+    term: &crate::deal::Commitment,
+    terms: &DealTerms,
+    after: &[(&crate::deal::Commitment, &CommitmentProgress)],
+) -> Option<CommitmentEvent> {
+    if kind == CommitmentKind::EepTransfer {
+        if after.iter().any(|(t, p)| is_final(p.state) && !is_settled(t.kind, p.state)) {
+            return Some(CommitmentEvent::AwaitedEnded);
+        }
+        return None;
+    }
+    if !matches!(kind, CommitmentKind::Currency | CommitmentKind::Fulfilment)
+        || term.after.is_empty()
+    {
+        return None;
+    }
+    let named_transfers: Vec<_> = after
+        .iter()
+        .filter(|(t, _)| t.kind == CommitmentKind::EepTransfer && t.giver != term.giver)
+        .collect();
+    if !named_transfers.is_empty() {
+        let all_final = named_transfers.iter().all(|(_, p)| is_final(p.state));
+        let none_reissued =
+            named_transfers.iter().all(|(_, p)| !is_settled(CommitmentKind::EepTransfer, p.state));
+        if all_final && none_reissued {
+            return Some(CommitmentEvent::TransfersEnded);
+        }
+        return None;
+    }
+    if leads_to_transfer(terms, term)
+        && after.iter().any(|(t, p)| is_final(p.state) && !is_settled(t.kind, p.state))
+    {
+        return Some(CommitmentEvent::AwaitedEnded);
+    }
+    None
 }
 
 fn apply_failure(

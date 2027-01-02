@@ -1601,6 +1601,8 @@ Steps 1 to 2 and 5 follow story 80 (`crates/substrate/tests/e2e/demo/80-roym-eep
    **Expect:** Bob's **Wallet** shows the sent request under `.wallet-demand-sent`. After Alice answers, Bob's conversation shows the quote marked `"Answers your request"` with the `.quote-price-check` line, and one line about the exchange of the quote (`.quote-exchange-check`). In story 81 that line says that the quote names the same exchange as the deal in which Bob got the promise.
 5. **Redeem inside a conversation and close (story 80):** Bob sends an enquiry on Alice's offering, Alice quotes with an `eep-return` row, Alice closes from her agreement panel (giver), and Bob closes from his (receiver).
    **Expect:** Both conversations show the closing `.card-eep` (`Returned`), and both wallets show the promise `Closed` (`Returned in a deal` on Alice's side).
+6. **Give a promise to another person (story 82, `crates/substrate/tests/e2e/demo/82-roym-eep-transfer.spec.ts`):** Carol issues Alice an EEP of `₹300`. Carol's node stops. Alice opens **Wallet**, clicks **Give to someone**, and opens Bob's chat; Bob asks for the promise and Alice quotes with an `eep-transfer` line. Bob opens **What is known about Carol**, then accepts. Carol's node starts again and its drive signs the new version.
+   **Expect:** Alice's agreement panel shows the promise on its way to Bob (`.transfer-state-endorsed`), and Bob's wallet shows version 2 under `.wallet-held` with the transferred cause after Carol's node comes back.
 
 ---
 

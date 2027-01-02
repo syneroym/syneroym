@@ -17,6 +17,11 @@ export interface EepReturnOption {
   giver: "quote-author" | "counterparty";
   currency: string;
   label: string;
+  /// Return is the default; transfer is an EEP this node gives away.
+  optionKind?: "return" | "transfer";
+  issuer_did?: string;
+  version_envelope?: string;
+  refusals?: string[];
 }
 
 export interface RowHandles {
@@ -138,6 +143,17 @@ function buildEepSection(initial: Partial<CommitmentRowFields>, onChanged: () =>
 
 /// The EEP an "EEP back" line gives. The face value fills the declared value
 /// and cannot be edited.
+function buildEepTransferSection(onChanged: () => void) {
+  const wrap = document.createElement("div");
+  wrap.className = "quote-row-eep-transfer-wrap";
+  wrap.style.display = "none";
+  const select = document.createElement("select");
+  select.className = "quote-row-eep-transfer-select";
+  select.onchange = onChanged;
+  wrap.appendChild(select);
+  return { eepTransferWrap: wrap, eepTransferSelect: select };
+}
+
 function buildEepReturnSection(onChanged: () => void) {
   const eepReturnWrap = document.createElement("div");
   eepReturnWrap.className = "quote-row-eep-return-wrap";
@@ -237,11 +253,18 @@ function readRowData(
   lifeSelect: HTMLSelectElement,
   transferableInput: HTMLInputElement,
   eepReturnSelect: HTMLSelectElement,
+  eepTransferSelect: HTMLSelectElement,
   eepOptions: () => EepReturnOption[],
   getCurrency: () => string,
 ): CommitmentRowFields {
   const giver = giverSelect.value as "quote-author" | "counterparty";
-  const kind = kindSelect.value as "service" | "goods" | "money" | "eep" | "eep-return";
+  const kind = kindSelect.value as
+    | "service"
+    | "goods"
+    | "money"
+    | "eep"
+    | "eep-return"
+    | "eep-transfer";
   const exp = currencyMinorExponent(getCurrency()) ?? 2;
 
   let declaredValueMinor = 0;
@@ -276,6 +299,37 @@ function readRowData(
     res.eepTransferable = transferableInput.checked;
   }
 
+  if (kind === "eep-transfer") {
+    const selected = eepTransferSelect.selectedOptions[0]?.value;
+    const currency = getCurrency().trim().toUpperCase();
+    const option = eepOptions().find(
+      (o) =>
+        `${o.eep_id}:${o.version}:${o.eep_record}` === selected &&
+        o.giver === giver &&
+        (o.optionKind ?? "return") === "transfer" &&
+        o.currency.toUpperCase() === currency,
+    );
+    if (option) {
+      res.eepTransfer = {
+        eep_id: option.eep_id,
+        version: option.version,
+        eep_record: option.eep_record,
+        issuer_did: option.issuer_did ?? "",
+        face_value_minor: option.face_value_minor,
+        version_envelope: option.version_envelope ?? "",
+        refusals: option.refusals ?? [],
+      };
+      if (!declaredValueMinor || declaredValueMinor <= 0) {
+        res.declaredValueMinor = option.face_value_minor;
+      }
+      if (res.declaredValueMinor > option.face_value_minor) {
+        res.error = res.error ?? t("quote-eep-return-required");
+      }
+    } else if (!res.error) {
+      res.error = t("quote-eep-return-required");
+    }
+  }
+
   if (kind === "eep-return") {
     const selected = eepReturnSelect.selectedOptions[0]?.value;
     const currency = getCurrency().trim().toUpperCase();
@@ -283,6 +337,7 @@ function readRowData(
       (o) =>
         `${o.eep_id}:${o.version}:${o.eep_record}` === selected &&
         o.giver === giver &&
+        (o.optionKind ?? "return") === "return" &&
         o.currency.toUpperCase() === currency,
     );
     if (option) {
@@ -419,12 +474,24 @@ function applyRowVisibility(
   moneyWrap: HTMLElement,
   eepWrap: HTMLElement,
   eepReturnWrap: HTMLElement,
+  eepTransferWrap: HTMLElement,
   payeeInput: HTMLElement,
   whereSelect: HTMLElement,
   updateValueHint: () => void,
 ) {
   eepWrap.style.display = kind === "eep" ? "block" : "none";
   eepReturnWrap.style.display = kind === "eep-return" ? "block" : "none";
+  eepTransferWrap.style.display = kind === "eep-transfer" ? "block" : "none";
+  if (kind === "eep-transfer") {
+    descInput.style.display = "none";
+    valueHint.style.display = "none";
+    valueWrap.style.display = "block";
+    moneyWrap.style.display = "none";
+    locationWrap.remove();
+    windowWrap.style.display = "none";
+    payeeInput.classList.remove("quote-payee-input");
+    return;
+  }
   if (kind === "eep-return") {
     descInput.style.display = "none";
     valueHint.style.display = "none";
@@ -474,6 +541,7 @@ function wireRowEvents(
   moneyWrap: HTMLElement,
   eepWrap: HTMLElement,
   eepReturnWrap: HTMLElement,
+  eepTransferWrap: HTMLElement,
   payeeInput: HTMLInputElement,
   whereSelect: HTMLSelectElement,
   addressInput: HTMLInputElement,
@@ -493,6 +561,7 @@ function wireRowEvents(
       moneyWrap,
       eepWrap,
       eepReturnWrap,
+      eepTransferWrap,
       payeeInput,
       whereSelect,
       updateValueHint,
@@ -528,6 +597,7 @@ function makeRowReader(
   lifeSelect: HTMLSelectElement,
   transferableInput: HTMLInputElement,
   eepReturnSelect: HTMLSelectElement,
+  eepTransferSelect: HTMLSelectElement,
   eepOptions: () => EepReturnOption[],
   getCurrency: () => string,
 ): () => CommitmentRowFields {
@@ -547,6 +617,7 @@ function makeRowReader(
       lifeSelect,
       transferableInput,
       eepReturnSelect,
+      eepTransferSelect,
       eepOptions,
       getCurrency,
     );
@@ -585,6 +656,7 @@ export function createCommitmentRow(
   const { windowWrap, fromInput, toInput } = buildWindowSection(initial, onChanged);
   const { eepWrap, lifeSelect, transferableInput } = buildEepSection(initial, onChanged);
   const { eepReturnWrap, eepReturnSelect } = buildEepReturnSection(onChanged);
+  const { eepTransferWrap, eepTransferSelect } = buildEepTransferSection(onChanged);
   const { moneyWrap, payeeInput, taxInput, feesInput } = buildMoneySection(
     initial,
     isFirstMoney,
@@ -600,6 +672,18 @@ export function createCommitmentRow(
       (o) =>
         `${o.eep_id}:${o.version}:${o.eep_record}` === value &&
         o.giver === giverSelect.value &&
+        (o.optionKind ?? "return") === "return" &&
+        o.currency.toUpperCase() === currency,
+    );
+  };
+  const selectedEepTransfer = () => {
+    const value = eepTransferSelect.selectedOptions[0]?.value;
+    const currency = getCurrency().trim().toUpperCase();
+    return eepOptions.find(
+      (o) =>
+        `${o.eep_id}:${o.version}:${o.eep_record}` === value &&
+        o.giver === giverSelect.value &&
+        o.optionKind === "transfer" &&
         o.currency.toUpperCase() === currency,
     );
   };
@@ -617,8 +701,48 @@ export function createCommitmentRow(
     const previous = eepReturnSelect.value;
     const currency = getCurrency().trim().toUpperCase();
     const forGiver = eepOptions.filter(
-      (o) => o.giver === giverSelect.value && o.currency.toUpperCase() === currency,
+      (o) =>
+        o.giver === giverSelect.value &&
+        (o.optionKind ?? "return") === "return" &&
+        o.currency.toUpperCase() === currency,
     );
+    const forTransfer = eepOptions.filter(
+      (o) =>
+        o.giver === giverSelect.value &&
+        o.optionKind === "transfer" &&
+        o.currency.toUpperCase() === currency,
+    );
+    const previousTransfer = eepTransferSelect.value;
+    eepTransferSelect.replaceChildren();
+    for (const option of forTransfer) {
+      const el = document.createElement("option");
+      el.value = `${option.eep_id}:${option.version}:${option.eep_record}`;
+      el.textContent = option.label;
+      eepTransferSelect.appendChild(el);
+    }
+    if (
+      previousTransfer &&
+      forTransfer.some((o) => `${o.eep_id}:${o.version}:${o.eep_record}` === previousTransfer)
+    ) {
+      eepTransferSelect.value = previousTransfer;
+    }
+    const existingTransfer = kindSelect.querySelector<HTMLOptionElement>('option[value="eep-transfer"]');
+    if (forTransfer.length > 0 && !existingTransfer) {
+      const el = document.createElement("option");
+      el.value = "eep-transfer";
+      el.textContent = t("deal-kind-eep-transfer");
+      kindSelect.appendChild(el);
+    } else if (forTransfer.length === 0 && existingTransfer) {
+      existingTransfer.remove();
+      if (kindSelect.value === "eep-transfer") kindSelect.value = "goods";
+    }
+    if (initial.kind === "eep-transfer" && forTransfer.length > 0) {
+      kindSelect.value = "eep-transfer";
+      const wanted = selectedEepTransfer();
+      if (wanted) {
+        eepTransferSelect.value = `${wanted.eep_id}:${wanted.version}:${wanted.eep_record}`;
+      }
+    }
     eepReturnSelect.replaceChildren();
     for (const option of forGiver) {
       const el = document.createElement("option");
@@ -663,6 +787,7 @@ export function createCommitmentRow(
     moneyWrap,
     eepWrap,
     eepReturnWrap,
+    eepTransferWrap,
     removeBtn,
   );
 
@@ -678,6 +803,7 @@ export function createCommitmentRow(
     moneyWrap,
     eepWrap,
     eepReturnWrap,
+    eepTransferWrap,
     payeeInput,
     whereSelect,
     addressInput,
@@ -692,6 +818,13 @@ export function createCommitmentRow(
   kindSelect.addEventListener("change", () => {
     valueInput.readOnly = kindSelect.value === "eep-return";
     syncEepReturnValue();
+    if (kindSelect.value === "eep-transfer") {
+      const option = selectedEepTransfer();
+      if (option) {
+        const exp = currencyMinorExponent(getCurrency()) ?? 2;
+        valueInput.value = minorToDecimal(option.face_value_minor, exp);
+      }
+    }
   });
   eepReturnSelect.addEventListener("change", syncEepReturnValue);
 
@@ -712,6 +845,7 @@ export function createCommitmentRow(
       lifeSelect,
       transferableInput,
       eepReturnSelect,
+      eepTransferSelect,
       () => eepOptions,
       getCurrency,
     ),

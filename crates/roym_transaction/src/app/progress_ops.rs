@@ -215,6 +215,30 @@ pub(crate) async fn transition_at<H: AppHost>(
     Err(Response::internal_error("busy"))
 }
 
+/// Whether the counterparty gives an `eep-transfer` whose `after` gate is
+/// already satisfied, so its endorsement may already be on its way.
+fn transfer_started(agr: &AgreementRow, owner: &str) -> bool {
+    let role =
+        if owner == agr.quote_author_did { DealRole::QuoteAuthor } else { DealRole::Counterparty };
+    agr.terms
+        .commitments
+        .iter()
+        .filter(|c| c.kind == syneroym_roym_core::deal::CommitmentKind::EepTransfer)
+        .filter(|c| c.giver != role)
+        .any(|c| {
+            c.after.iter().all(|id| {
+                let Some(term) = agr.terms.commitments.iter().find(|t| &t.commitment_id == id)
+                else {
+                    return false;
+                };
+                let Some(prog) = agr.commitments.iter().find(|p| &p.commitment_id == id) else {
+                    return false;
+                };
+                syneroym_roym_core::deal::transition::is_settled(term.kind, prog.state)
+            })
+        })
+}
+
 pub(crate) async fn cancel<H: AppHost>(
     host: &H,
     input: AgreementCancelInput,
@@ -242,6 +266,9 @@ pub(crate) async fn cancel_at<H: AppHost>(
     }
     if deal::counterparty_closes_at_once(&agr.terms) {
         return Err(Response::invalid_params("eep-return-to-counterparty"));
+    }
+    if transfer_started(&agr, &owner) {
+        return Err(Response::invalid_params("eep-transfer-started"));
     }
 
     let updated =
@@ -275,7 +302,9 @@ pub(crate) async fn progress_at<H: AppHost>(
     };
 
     if owner == agr.quote_author_did {
-        let _ = tick_agreement_at(host, &mut agr, now).await;
+        if !super::eep_transfer::has_open_transfer(&agr) {
+            let _ = tick_agreement_at(host, &mut agr, now).await;
+        }
     } else if owner != agr.counterparty_did {
         return Err(Response::invalid_params("not-a-party"));
     }

@@ -95,7 +95,7 @@ pub(crate) async fn file_want_quote<H: AppHost>(
         let found = QuoteChecks { category, ..QuoteChecks::default() };
         demand::store_results(host, &payload.quote_id, None, Some(found)).await?;
     }
-    super::finish_quote_filing(host, persisted, &payload.answers, now).await
+    super::finish_quote_filing(host, persisted, &payload.answers, now, owner).await
 }
 
 pub(crate) async fn check_bid<H: AppHost>(

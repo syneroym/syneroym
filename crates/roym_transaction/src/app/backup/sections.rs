@@ -45,6 +45,9 @@ type ValidatedProgress = (Vec<(String, SnapshotRow)>, Vec<HistoryEntry>);
 pub(crate) enum ValidatedLedgerRow {
     EepIssue(LedgerRow),
     EepReturn(LedgerRow),
+    EepTransfer(LedgerRow),
+    EepTransferCard(LedgerRow),
+    TransferLate(LedgerRow),
     Decision(DecisionRow),
     Countersign(CountersignRow),
     Fence(LedgerRow),
@@ -606,6 +609,12 @@ fn validate_ledger_entry(
         eep::validate_eep_issue_entry(id, rest, payload, agreements_map).map(Some)
     } else if let Some(rest) = id.strip_prefix("eep-resolved:") {
         eep::validate_eep_return_entry(id, rest, payload, agreements_map).map(Some)
+    } else if let Some(rest) = id.strip_prefix("eep-transfer:") {
+        eep::validate_eep_transfer_entry(id, rest, payload, agreements_map).map(Some)
+    } else if let Some(rest) = id.strip_prefix("transfer-card:") {
+        eep::validate_transfer_card_entry(id, rest, payload, agreements_map).map(Some)
+    } else if let Some(rest) = id.strip_prefix("transfer-late:") {
+        eep::validate_transfer_late_entry(id, rest, payload, agreements_map).map(Some)
     } else if id.starts_with("refused:") {
         validate_refused_entry(id, payload, quotes_by_record_id, agreements_map).map(Some)
     } else if id.starts_with("payreq:") || id.starts_with("ack:") || id.starts_with("fulfil:") {

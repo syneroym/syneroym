@@ -1,4 +1,5 @@
 mod track_end;
+mod transfer;
 
 use crate::{
     deal::{
@@ -479,7 +480,7 @@ fn cancel_needs_every_commitment_open() {
 
 /// Every state and every event, so a new variant cannot land without a
 /// decision in both EEP tables.
-fn every_state() -> [CommitmentState; 11] {
+fn every_state() -> [CommitmentState; 14] {
     [
         CommitmentState::Promised,
         CommitmentState::PaymentRequested,
@@ -489,13 +490,16 @@ fn every_state() -> [CommitmentState; 11] {
         CommitmentState::Issued,
         CommitmentState::Closed,
         CommitmentState::Reinstated,
+        CommitmentState::Endorsed,
+        CommitmentState::Reissued,
+        CommitmentState::Refused,
         CommitmentState::EndedUnconfirmed,
         CommitmentState::Failed,
         CommitmentState::Cancelled,
     ]
 }
 
-fn every_event() -> [CommitmentEvent; 10] {
+fn every_event() -> [CommitmentEvent; 15] {
     [
         CommitmentEvent::GiverHalf,
         CommitmentEvent::ReceiverHalf,
@@ -507,6 +511,11 @@ fn every_event() -> [CommitmentEvent; 10] {
         CommitmentEvent::EepVersion(EepOutcome::Issued),
         CommitmentEvent::EepVersion(EepOutcome::Closed),
         CommitmentEvent::EepVersion(EepOutcome::Reinstated),
+        CommitmentEvent::EepVersion(EepOutcome::Reissued),
+        CommitmentEvent::Endorsement,
+        CommitmentEvent::Refusal { reason: "eep-claimed" },
+        CommitmentEvent::AwaitedEnded,
+        CommitmentEvent::TransfersEnded,
     ]
 }
 
@@ -542,6 +551,11 @@ fn eep_issue_table_covers_every_state_and_event() {
         CommitmentEvent::Failure,
         CommitmentEvent::EepVersion(EepOutcome::Closed),
         CommitmentEvent::EepVersion(EepOutcome::Reinstated),
+        CommitmentEvent::EepVersion(EepOutcome::Reissued),
+        CommitmentEvent::Endorsement,
+        CommitmentEvent::Refusal { reason: "eep-claimed" },
+        CommitmentEvent::AwaitedEnded,
+        CommitmentEvent::TransfersEnded,
     ] {
         assert_eq!(step(k, p, refused), Step::Refused, "{refused:?}");
     }
@@ -553,7 +567,8 @@ fn eep_issue_table_covers_every_state_and_event() {
             let expected = match (is_final(state), event) {
                 (true, CommitmentEvent::EepVersion(_))
                 | (true, CommitmentEvent::Tick)
-                | (true, CommitmentEvent::OtherFailed) => Step::NoChange,
+                | (true, CommitmentEvent::OtherFailed)
+                | (true, CommitmentEvent::TransfersEnded) => Step::NoChange,
                 _ => Step::Refused,
             };
             assert_eq!(step(k, state, event), expected, "{state:?} {event:?}");
@@ -600,6 +615,11 @@ fn eep_return_table_covers_every_state_and_event() {
         CommitmentEvent::ReceiverHalf,
         CommitmentEvent::PaymentRequest,
         CommitmentEvent::EepVersion(EepOutcome::Issued),
+        CommitmentEvent::EepVersion(EepOutcome::Reissued),
+        CommitmentEvent::Endorsement,
+        CommitmentEvent::Refusal { reason: "eep-claimed" },
+        CommitmentEvent::AwaitedEnded,
+        CommitmentEvent::TransfersEnded,
     ] {
         assert_eq!(step(k, p, refused), Step::Refused, "{refused:?}");
     }
@@ -611,7 +631,8 @@ fn eep_return_table_covers_every_state_and_event() {
             let expected = match (is_final(state), event) {
                 (true, CommitmentEvent::EepVersion(_))
                 | (true, CommitmentEvent::Tick)
-                | (true, CommitmentEvent::OtherFailed) => Step::NoChange,
+                | (true, CommitmentEvent::OtherFailed)
+                | (true, CommitmentEvent::TransfersEnded) => Step::NoChange,
                 _ => Step::Refused,
             };
             assert_eq!(step(k, state, event), expected, "{state:?} {event:?}");
@@ -623,7 +644,12 @@ fn eep_return_table_covers_every_state_and_event() {
 fn the_old_tables_refuse_an_eep_version() {
     for kind in [CommitmentKind::Fulfilment, CommitmentKind::Currency] {
         for state in every_state() {
-            for outcome in [EepOutcome::Issued, EepOutcome::Closed, EepOutcome::Reinstated] {
+            for outcome in [
+                EepOutcome::Issued,
+                EepOutcome::Closed,
+                EepOutcome::Reinstated,
+                EepOutcome::Reissued,
+            ] {
                 assert_eq!(
                     step(kind, state, CommitmentEvent::EepVersion(outcome)),
                     Step::Refused,

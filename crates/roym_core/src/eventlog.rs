@@ -241,7 +241,8 @@ fn derive_commitments(
             CommitmentState::Fulfilled
             | CommitmentState::Acknowledged
             | CommitmentState::Issued
-            | CommitmentState::Closed => {
+            | CommitmentState::Closed
+            | CommitmentState::Reissued => {
                 if !formed_ok {
                     all_complete = false;
                     continue;
@@ -265,6 +266,7 @@ fn derive_commitments(
             }
             CommitmentState::Failed
             | CommitmentState::Reinstated
+            | CommitmentState::Refused
             | CommitmentState::EndedUnconfirmed
             | CommitmentState::Cancelled => {
                 let Some(event) = failure_event(progress.state) else {
@@ -296,7 +298,8 @@ fn derive_commitments(
             }
             CommitmentState::Promised
             | CommitmentState::PaymentRequested
-            | CommitmentState::Claimed => {}
+            | CommitmentState::Claimed
+            | CommitmentState::Endorsed => {}
         }
     }
     all_complete
@@ -337,7 +340,9 @@ fn derive_terminal(input: &DeriveInput<'_>, entries: &mut Vec<EventLogEntry>) ->
 
 fn failure_event(state: CommitmentState) -> Option<LogEvent> {
     match state {
-        CommitmentState::Failed | CommitmentState::Reinstated => Some(LogEvent::CommitmentFailed),
+        CommitmentState::Failed | CommitmentState::Reinstated | CommitmentState::Refused => {
+            Some(LogEvent::CommitmentFailed)
+        }
         CommitmentState::EndedUnconfirmed => Some(LogEvent::CommitmentEndedUnconfirmed),
         CommitmentState::Cancelled => Some(LogEvent::CommitmentCancelled),
         _ => None,

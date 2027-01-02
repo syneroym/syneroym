@@ -432,6 +432,9 @@ pub(crate) async fn reserve_author_holds<H: AppHost, R: Reservations>(
     reservations: &R,
 ) -> Result<(Vec<Commitment>, Option<String>), String> {
     let deal = HoldDeal::of(row);
+    if let Some(reason) = hooks::mark_returns(host, &deal, DealRole::QuoteAuthor).await? {
+        return Ok((Vec::new(), Some(reason)));
+    }
     let reserved = hooks::reserve_each(
         host,
         reservations,

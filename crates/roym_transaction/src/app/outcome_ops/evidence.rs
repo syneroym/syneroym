@@ -118,7 +118,15 @@ pub(super) async fn may_list<H: AppHost>(
     chosen.extend(eeps::evidence_groups(host, deal, now, &mut Vec::new()).await?);
     let payload = payload_of(deal, deal.require_home()?, &chosen, &theirs);
     Ok(match ids_that_pass(deal, &payload, now) {
-        Ok(ids) => MayList::Ids(ids),
+        Ok(mut ids) => {
+            let mut kept = Vec::new();
+            for id in ids.drain(..) {
+                if !own_receipt_shows(host, deal, &id, now).await {
+                    kept.push(id);
+                }
+            }
+            MayList::Ids(kept)
+        }
         Err(e) => MayList::Refused(e.code()),
     })
 }
@@ -143,6 +151,34 @@ fn ids_that_pass(
         .filter(|id| not_received::check_not_received(&input, id).is_ok())
         .cloned()
         .collect())
+}
+
+/// True when this node's own rows show that it already got a transfer's new
+/// EEP version, so its node does not offer "not received" for it.
+async fn own_receipt_shows<H: AppHost>(
+    host: &H,
+    deal: &Deal,
+    commitment_id: &str,
+    now: u64,
+) -> bool {
+    let Some(commitment) =
+        deal.row.terms.commitments.iter().find(|c| c.commitment_id == commitment_id)
+    else {
+        return false;
+    };
+    if commitment.kind != syneroym_roym_core::deal::CommitmentKind::EepTransfer {
+        return false;
+    }
+    let Ok(state) =
+        crate::app::eep_transfer::transfer_state(host, &deal.agreement, commitment_id).await
+    else {
+        return false;
+    };
+    let _ = now;
+    matches!(
+        state.answer,
+        Some(syneroym_roym_core::method::obligation::TransferAnswer::Reissued { .. })
+    )
 }
 
 /// The record as the exchange would open it, before it is signed.

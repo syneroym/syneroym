@@ -90,7 +90,8 @@ pub(super) async fn file_demand_quote<H: AppHost>(
     )
     .await?;
     if !row.verified {
-        return super::finish_quote_filing(host, row, &card.payload.answers, card.now).await;
+        return super::finish_quote_filing(host, row, &card.payload.answers, card.now, card.owner)
+            .await;
     }
 
     let checks = if demand.role == "holder" {
@@ -130,7 +131,7 @@ pub(super) async fn file_demand_quote<H: AppHost>(
     };
 
     store_results(host, &card.payload.quote_id, price_check, checks).await?;
-    super::finish_quote_filing(host, row, &card.payload.answers, card.now).await
+    super::finish_quote_filing(host, row, &card.payload.answers, card.now, card.owner).await
 }
 
 /// What this node's own records say about a quote that answers its demand.
@@ -159,6 +160,7 @@ async fn holder_checks<H: AppHost>(
             let expected = category::deal_category(&asked.categories);
             checks::category(expected, terms.category.as_deref())
         }),
+        ..QuoteChecks::default()
     })
 }
 

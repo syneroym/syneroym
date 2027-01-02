@@ -10,6 +10,7 @@ pub(crate) mod settle_receipts;
 pub(crate) mod steps;
 #[cfg(test)]
 mod tests;
+pub(crate) mod transfer_cards;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -32,7 +33,7 @@ use syneroym_roym_core::{
 use self::cards::{file_enquiry_card, file_quote_card};
 use super::{
     AGREEMENTS, AgreementRow, CARDS, CardRow, LEDGER, SYNC_STATE, SyncStateRow, as_listed_ops,
-    cards as app_cards, contact_ops, decide, disclosures, eep_issue, eep_return,
+    cards as app_cards, contact_ops, decide, disclosures, eep_issue, eep_return, eep_transfer,
     ensure_collections, eventlog_ops, get_row,
     hooks::ExtensionHooks,
     progress_ops, put_row,
@@ -170,7 +171,10 @@ pub(crate) async fn sync_direct<H: AppHost>(
         confirm::confirm_own_reservations(host, &ExtensionHooks, conversation, &owner, now).await;
     Box::pin(eep_issue::run(host, conversation, &owner, now)).await;
     Box::pin(eep_return::run(host, conversation, &owner, now)).await;
+    Box::pin(eep_transfer::run_before(host, conversation, &owner, now)).await;
     let _ = progress_ops::tick_conversation_at(host, conversation, now).await;
+    Box::pin(eep_transfer::run_after(host, conversation, &owner, now)).await;
+    eep_transfer::recheck_quotes(host, conversation, &owner, now).await;
     let _ = eventlog_ops::derive_conversation(host, conversation, now).await;
 
     let more = stats.scanned == SYNC_WINDOW && new_last_seq > sync_state.last_seq;
@@ -446,6 +450,13 @@ async fn dispatch_later_card<H: AppHost>(
             .await
         }
         "eep" => eep::file_eep_card(host, row, &card.envelope, conversation, now, owner).await,
+        "eep-endorsement" => {
+            transfer_cards::file_endorsement(host, row, &card.envelope, conversation, now, owner)
+                .await
+        }
+        "eep-reissue-refusal" => {
+            transfer_cards::file_refusal(host, row, &card.envelope, conversation, now).await
+        }
         "commitment-failure" => {
             failure::file_commitment_failure_card(
                 host,

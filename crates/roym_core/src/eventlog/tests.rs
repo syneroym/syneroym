@@ -781,3 +781,5 @@ fn page_keeps_the_eventlog_cursor_rules() {
     assert_eq!(p2.iter().map(|r| r.0).collect::<Vec<_>>(), vec!["b", "d"]);
     assert_eq!(next2, None);
 }
+
+mod eep_transfer;

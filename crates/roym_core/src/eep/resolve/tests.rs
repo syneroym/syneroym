@@ -18,7 +18,7 @@ fn commitment(id: &str, kind: CommitmentKind) -> Commitment {
         CommitmentKind::Fulfilment => (ResourceKind::GoodsOrService, 100),
         CommitmentKind::Currency => (ResourceKind::Currency, 100),
         CommitmentKind::EepIssue => (ResourceKind::Eep, 100),
-        CommitmentKind::EepReturn => (ResourceKind::Eep, 100),
+        CommitmentKind::EepReturn | CommitmentKind::EepTransfer => (ResourceKind::Eep, 100),
     };
     Commitment {
         commitment_id: id.to_string(),
@@ -36,14 +36,28 @@ fn commitment(id: &str, kind: CommitmentKind) -> Commitment {
         payment_methods: None,
         tax_minor: None,
         fees_minor: None,
-        eep: (kind == CommitmentKind::EepReturn).then(|| {
-            serde_json::json!({
-                "eep_id": "eep_1",
-                "version": 1,
-                "eep_record": "rec_1",
-                "face_value_minor": 100,
+        eep: (kind == CommitmentKind::EepReturn)
+            .then(|| {
+                serde_json::json!({
+                    "eep_id": "eep_1",
+                    "version": 1,
+                    "eep_record": "rec_1",
+                    "face_value_minor": 100,
+                })
             })
-        }),
+            .or_else(|| {
+                (kind == CommitmentKind::EepTransfer).then(|| {
+                    serde_json::json!({
+                        "eep_id": "eep_1",
+                        "version": 1,
+                        "eep_record": "rec_1",
+                        "issuer_did": "did:key:zI",
+                        "face_value_minor": 100,
+                        "version_envelope": "{}",
+                        "refusals": [],
+                    })
+                })
+            }),
     }
 }
 
@@ -235,5 +249,58 @@ fn resolve_closes_a_pure_set_off() {
     assert_eq!(
         eep::resolve::resolve(&terms, DealRole::QuoteAuthor, &[], true, |_| false),
         Resolution::Close
+    );
+}
+
+#[test]
+fn a_return_beside_a_transfer_follows_its_end() {
+    let terms = |_state: CommitmentState| {
+        deal(vec![
+            commitment("c0", CommitmentKind::EepReturn),
+            commitment("c1", CommitmentKind::EepTransfer),
+        ])
+    };
+    let progress_for =
+        |state| vec![progress("c0", CommitmentState::Promised, None), progress("c1", state, None)];
+    let t = terms(CommitmentState::Promised);
+    assert_eq!(
+        super::resolve(
+            &t,
+            DealRole::QuoteAuthor,
+            &progress_for(CommitmentState::Reissued),
+            false,
+            |_| false
+        ),
+        Resolution::Close
+    );
+    assert_eq!(
+        super::resolve(
+            &t,
+            DealRole::QuoteAuthor,
+            &progress_for(CommitmentState::Refused),
+            false,
+            |_| false
+        ),
+        Resolution::NotReached
+    );
+    assert_eq!(
+        super::resolve(
+            &t,
+            DealRole::QuoteAuthor,
+            &progress_for(CommitmentState::EndedUnconfirmed),
+            false,
+            |_| false
+        ),
+        Resolution::Reinstate
+    );
+    assert_eq!(
+        super::resolve(
+            &t,
+            DealRole::QuoteAuthor,
+            &progress_for(CommitmentState::Cancelled),
+            false,
+            |_| false
+        ),
+        Resolution::NotReached
     );
 }
