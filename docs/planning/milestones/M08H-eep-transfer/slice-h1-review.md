@@ -313,3 +313,391 @@ B is the writer, and its node is off past the track end. Its first drive can run
 ### Open questions
 
 No question is open. My view of Q1 to Q4 is the same as before: I agree with (a) for all four. The owner has still to see the new `RP-12` rule before step B10.
+
+## Code review round 1 — Claude Opus 5.6, 2027-01-02
+
+Reviewed at `c8d620fc`. The base is `main` at `68a65786`. This is [PR #481](https://github.com/syneroym/syneroym/pull/481), part 1 of H1: the records, and the work of `obligation`. Line numbers are at `c8d620fc`.
+
+*A* gives the EEP, *B* gets it, *I* is the issuer. *v* is the version that A holds.
+
+**Counts: 2 blockers, 12 major, 13 minor. 27 open.**
+
+The base design is there and the normal path works. The problems are in two places: what happens when one party is not honest (R1 to R4, R7), and what happens after a restore, a long wait or a second drive (R5, R6, R8, R10, R12).
+
+### What was checked and found correct
+
+- **The wire method.** `obligation.reissue` is `VerifiedOnly`. The six local methods of `transaction` cannot be called from outside. `transfer.ask-again` has its own route.
+- **Only the drive signs.** The wire handler stores facts. A signed record is stored by `create`. `done:` lets only one of "reissued" and "ended" win.
+- **The order of the answers.** `decide` follows the table of the OB doc. "Send again" comes before `double-spend`. The one missing row is R1.
+- **A's lock.** Two `endorse` calls give one record. A lock and a return write first and then read, so one of them stops.
+- **Who holds what.** `is_mine` is used by the list, the get, the newest version and the log. The positions of a statement follow the holder, for a whole and for a partial transfer. Nobody acknowledges a version that names another person.
+- **The records.** `home_exchange` stays the same along a chain. The two reserved split fields are gone. A record that has expired can still be verified for a proof.
+- **Forks.** A demand and a split request with another text of the same version record the fork and get a signed `version-unknown`.
+- **Limits.** The sixth reissue of a day gets `retry-later`. The per-issuer limit counts an EEP that is on its way in.
+- **Backup.** The export has the new rows, and the import builds the index rows of `pendreissue:` and `anssend:` again.
+- **Crash tests.** A whole reissue and a partial one are stopped after each write in `eeps`, and both end with one answer.
+- **Changed functions.** In `demand`, `split`, `holdings` and `transaction` I compared the bodies with `main`. I found no changed order of checks and no new error that the plan does not name.
+- **Deviations.** The nine rows of plan section 2.3 are in the OB doc, with the same meaning. The backlog rows of section 8 are there.
+- **Sizes of files.** No Rust file of the diff is over 800 lines.
+
+### Tests and CI
+
+- `gh pr checks 481`: all checks passed on `c8d620fc` (the six Rust test jobs, lints and licenses, Playwright E2E, CLA). Benchmarks and Coverage did not run. I did not run the full suite.
+- `status.md` gives no test counts, so there was nothing to compare.
+- The proofs below come from temporary tests in `roym_obligation`, which I deleted. A finding with no *Proof* comes from reading the code.
+
+### New findings
+
+#### R1 — blocker — A closed EEP can be reissued and is live again
+
+*Where:* [transfer.rs:124-192](../../../../crates/roym_core/src/eep/transfer.rs#L124) (`check_endorsement`), [decide.rs:50-110](../../../../crates/roym_obligation/src/app/reissue/decide.rs#L50) (`decide`), [chain.rs:9-55](../../../../crates/roym_core/src/eep/chain.rs#L9) (`check_chain_step`).
+
+*Problem.* Nothing on I's side checks that version v is `live`. `check_endorsement` compares ids, holder and times, but not the status. `decide` has no fact for it. `check_chain_step` does not refuse a next version after a closed one. Only A's own node checks `live`, and A can use a changed node.
+
+*Failure case.* I honours A's EEP. Version 2 has the status `closed`. A signs an endorsement of version 2 for Carol, and Carol sends the request. I's drive signs version 3: `live`, full value, holder Carol. I now owes the same promise a second time.
+
+*Proof.* A temporary service test closed the EEP, then sent the request. The answer was `{}` and the drive signed version 3 with `live`.
+
+*Fix.* Refuse a version that is not `live` in `check_endorsement` and in `check_chain_step` (for every cause that continues an EEP, except `reinstated` if the design needs it). In `reissue.rs`, also read the status of I's stored version, not only of the sent text. Answer `eep-invalid` and store nothing, as for other bad requests. Add a core test for each place and a service test with a redeemed EEP and with a split one.
+
+*Status:* Open.
+
+#### R2 — blocker — A new holder can lengthen an EEP with a deposit proof from its own mailbox
+
+*Where:* [reissue.rs:255-274](../../../../crates/roym_obligation/src/app/reissue.rs#L255) (`verify_the_rest`), [reissue.rs:441-444](../../../../crates/roym_obligation/src/app/reissue.rs#L441) (`finish_admission`).
+
+*Problem.* `first_deposit` decides the arrival time, and the waiting days are added to the expiry (OB-83). The host checks that the proof is correct for the `destination` that the proof names. It does not know which destination is right. The caller must compare it, as [evidence.rs:111](../../../../crates/roym_core/src/eep/evidence.rs#L111) does. `reissue.rs` never reads `checked.destination`. It also does not compare the stored time with the time of the endorsement. The OB doc says that the mailbox must be the one that I's own service record named.
+
+*Failure case.* B runs a service and a mailbox of its own. B's mailbox signs a `stored` receipt for B's request with a time 20 days ago. I takes this as the arrival. I also takes a request after the expiry as in time. A and B can do this again with each transfer, so the EEP never ends.
+
+*Proof.* A temporary service test used a proof with another destination, stored 20 days before the endorsement was signed. Version 2 ended 38 days from now. Without the old time it ended in 18 days.
+
+*Fix.* Use the proof only when `checked.destination` is this service's own id, and when the stored time is not before the signing time of the endorsement and of the request (with the normal clock difference). Otherwise ignore the proof, as the OB doc says. Do the same check in `records.rs` (`push_endorsement_counters`). Tests: another destination, and a stored time before the endorsement. In both, the expiry stays the same.
+
+*Status:* Open.
+
+#### R3 — major — Any old deposit proof saves an endorsement signed with a compromised key
+
+*Where:* [reissue.rs:261-269](../../../../crates/roym_obligation/src/app/reissue.rs#L261).
+
+*Problem.* The stored time of `first_deposit` is added as a countersign of the endorsement before `proof_matches` is called (line 270). So the proof does not have to contain this endorsement. [records.rs:223-235](../../../../crates/roym_obligation/src/app/records.rs#L223) does it in the right order.
+
+*Failure case.* A thief has A's delegated key. A marks the key as compromised. After that, the thief signs an endorsement to itself with an earlier date. It sends any real deposit proof from before the revocation, for example of an old demand. I accepts the endorsement and gives the EEP to the thief.
+
+*Proof.* A temporary service test: with no proof the answer is `eep-invalid`. With a proof of an `obligation.demand` call the request is accepted and an `answer:` row exists.
+
+*Fix.* Build the countersign only inside the `if proof_matches(…)` block, and after the checks of R2. Add a test with a proof of another call.
+
+*Status:* Open.
+
+#### R4 — major — The double-spend rule does not check who signed the records
+
+*Where:* [double_spend.rs:85-91](../../../../crates/roym_core/src/eep/double_spend.rs#L85) (`endorsement`), [double_spend.rs:93-128](../../../../crates/roym_core/src/eep/double_spend.rs#L93) (`check_named_refusals`), [double_spend.rs:130-146](../../../../crates/roym_core/src/eep/double_spend.rs#L130) (`check_used`).
+
+*Problem.* The rule compares the payloads of the two endorsements. It does not check that the signer of each endorsement is its `from_did`. It does not check that a refusal is signed by `issuer_did`, or that it names the same EEP, version and `eep_record`. It does not check that the `used` version is signed by the issuer and is the version after v of this EEP.
+
+*Failure case.* (1) Mallory signs two endorsements with Alice's DID in `from_did`. `eep.double-spend-proof` answers `proof: true` against Alice. (2) A cheating A signs a refusal itself and names it, so a real proof against A answers `answered-before`. (3) A made-up `used` version removes the time rule. H3 will publish these proofs, so this is the rule that decides who cheated.
+
+*Proof.* A temporary test with two endorsements signed by another person got `proof: true`.
+
+*Fix.* Check `record.issuer == from_did` for both endorsements. Check signer, `eep_id`, `version` and `eep_record` for each refusal. Check signer, `eep_id`, `version == v + 1` and `prior == eep_record` for `used`. One core test for each case. The test `different_versions_and_signers_are_refused` uses two honest holders, so it does not cover this.
+
+*Status:* Open.
+
+#### R5 — major — After a restore, one answer from I clears every version of the holdings request
+
+*Where:* [transfer.rs:541-559](../../../../crates/roym_obligation/src/app/receive/transfer.rs#L541) (`mark_asked_entries`).
+
+*Problem.* One holdings request names up to 64 versions. When one entry of the answer is accepted, the function writes `asked:` rows for all versions of the request. D-H1-14 and OB-118 say that each entry is taken on its own.
+
+*Failure case.* A restores an old backup. A's node still shows two EEPs, but A gave the second one away after the backup. I answers in several calls. After the first one arrives, `transfer-check` also accepts the second EEP. A, who is honest, signs a second endorsement of it. This is a double spend, and the proof names A.
+
+*Proof.* A temporary test with two EEPs and one answer: both `asked:` rows exist, and the check of the other EEP succeeds.
+
+*Fix.* Mark only the version that the accepted record answers: the same version, the version before the one that arrived, or the `eep_id` and `version` of the decline. A part of a split marks the closed version only together with the closing version. Test: two versions, one answer; the other one still gives `ask-issuer-first`.
+
+*Status:* Open.
+
+#### R6 — major — When an endorsement ends by date with no answer, A can never pass the EEP again
+
+*Where:* [transfer.rs:487-514](../../../../crates/roym_obligation/src/app/receive/transfer.rs#L487), [transfer.rs:87-99](../../../../crates/roym_obligation/src/app/drive/transfer.rs#L87), [sends.rs:141](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L141), [ask.rs:168-251](../../../../crates/roym_obligation/src/app/transfer/ask.rs#L168).
+
+*Problem.* Three things come together. (1) The drive writes `lockfree:` when the date passes. Later the signed refusal arrives. `lockanswer:` and `lockfree:` are made in one `create`, so the old `lockfree:` stops both, and the result is ignored (`let _ =`). The refusal is lost. (2) A's own calls stop at `valid_until_secs`. (3) After the end, `transfer.ask-again` queues a call with a "retry until" that is already in the past, so the outbox ends it without a send.
+
+*Failure case.* A passes an EEP to B. I is offline for 35 days. Then I signs `endorsement-ended`, and it arrives at A. A still gets `ask-issuer-first`, also when the new terms name this refusal. Each new "Ask again" changes nothing. A must redeem the EEP or lose it. OB-78 and OB-115 say that A can pass it again.
+
+*Proof.* A temporary test on the real clock delivered the refusal twice. No `lockanswer:` row was made, and both checks gave `ask-issuer-first`. The queued call had its end 2 073 701 seconds in the past.
+
+*Fix.* Store `lockanswer:` in its own `create`, and make `lockfree:` only if it is missing. Do not ignore the result. For a request after the end date, use a fixed time from now (for example 30 days) as "retry until". Let A's own sends go on after the end while no answer exists. Test with a moved clock: freed by date, then the refusal, then a new lock that names it.
+
+*Status:* Open.
+
+#### R7 — major — A and B accept a reissue to the wrong person or with the wrong value
+
+*Where:* [transfer.rs:89-142](../../../../crates/roym_obligation/src/app/receive/transfer.rs#L89) (`accept_for_take`), [transfer.rs:145-203](../../../../crates/roym_obligation/src/app/receive/transfer.rs#L145) (`accept_for_lock`).
+
+*Problem.* Both functions check the link to v and the endorsement id in `cause`. They do not compare the new version with the endorsement: `holder_did` with `to_did`, or the parts of a split with `part_minor`.
+
+*Failure case.* I signs version v+1 with Carol as the holder, and puts the endorsement for B in `cause`. B's node stores the answer `reissued`, and so does A's. In part 2 the commitment becomes `reissued` and B pays, but B holds nothing.
+
+*Proof.* A temporary test delivered a version for another person. Both `take:` and `lockanswer:` got `reissued`.
+
+*Fix.* Before anything is stored, check: for a whole transfer, `holder_did == to_did` and no `part_minor`; for a partial one, part 1 has `to_did` and `part_minor`, and part 2 has A and the rest. A version that fails is not taken. Put the rule in `roym_core`, so that `check_used` (R4) can use it too.
+
+*Status:* Open.
+
+#### R8 — major — Two drives in the same second lose the answer
+
+*Where:* [rows.rs:44-105](../../../../crates/roym_obligation/src/app/reissue/rows.rs#L44) (`prepare_deliveries`, `queue_deliver_with`), [reissue.rs:78-79](../../../../crates/roym_obligation/src/app/drive/transfer/reissue.rs#L78), [refusals.rs:224-225](../../../../crates/roym_obligation/src/app/drive/transfer/refusals.rs#L224).
+
+*Problem.* The index rows in `outbox` have a key made of the request id, the second, the address and the chunk. Two runs in the same second write the same keys. The loser of the `create` then deletes its index rows, and these are also the rows of the winner. The send code finds work only through these rows.
+
+*Failure case.* A timer and a wake start two drives in the same second. Run 1 signs version v+1 and its `out:` rows. Run 2 loses and deletes the index. The answer stays in `out:` and is never sent. A and B hear nothing until B's next call, 7 days later.
+
+*Proof.* A temporary test stopped run 1 after its `create` and let run 2 finish. `out:` was there, and no index row was left.
+
+*Fix.* After a clash, delete an index row only if the `out:` row it points to does not exist. The drive already drops an index row that points to nothing (D-H1-8), so it is also safe to delete nothing. Add the "two drives at one time" test of T7. [split.rs:439](../../../../crates/roym_obligation/src/app/split.rs#L439) has the same pattern on `main`; fix it here or add a backlog row.
+
+*Status:* Open.
+
+#### R9 — major — A refusal of a version reaches only one of several waiting endorsements
+
+*Where:* [transfer.rs:464-478](../../../../crates/roym_obligation/src/app/receive/transfer.rs#L464).
+
+*Problem.* A refusal for the version (`endorsement: null`) answers every endorsement of v. The loop returns after the first `take:` row. It also writes over an answer that is already there, also over `reissued`. The same function stores only one round for A.
+
+*Failure case.* A offers the same EEP to B in two deals. I refuses the version. Only one of B's two deals gets the answer. The other one waits until its end date, and B cannot prove the refusal there.
+
+*Proof.* A temporary test with two `take:` rows: one has the answer, the other has none.
+
+*Fix.* Store the refusal in every row that it answers and that has no answer. Never change an existing `reissued`. Do the same for the rounds of A's lock.
+
+*Status:* Open.
+
+#### R10 — major — One bad row stops all work of the drive
+
+*Where:* [transfer.rs:20-31](../../../../crates/roym_obligation/src/app/drive/transfer.rs#L20), [reissue.rs:29-97](../../../../crates/roym_obligation/src/app/drive/transfer/reissue.rs#L29), `transfer::process(host, now).await?` in [drive.rs](../../../../crates/roym_obligation/src/app/drive.rs).
+
+*Problem.* Every step and every row uses `?`. An error in one row ends the whole drive. The steps after it, the sends and the cleanup do not run. The next drive reads the same row first and stops again. D-H1-9 also asks for a limit of rows in each step, and there is none.
+
+*Failure case.* One `pendreissue:` row cannot be read, or the signing of one row fails each time. From then on, this node signs no reissue and no refusal for anybody, and it cleans nothing.
+
+*Proof.* A temporary test with one broken pending row and one good one: the drive answers `-32603`, and the good one is not signed.
+
+*Fix.* Handle the error of each row: log it, count it, go on with the next row. Keep `?` only for errors of the store itself. Give each step a limit of rows, and return `again: true` when rows are left.
+
+*Status:* Open.
+
+#### R11 — major — A pending transfer still looks like a redemption
+
+*Where:* [wire_request.rs:302-325](../../../../crates/roym_obligation/src/app/wire_request.rs#L302) (`coded_version_check`), [ledger.rs:144-150](../../../../crates/roym_obligation/src/app/ledger.rs#L144), [views.rs:80-82](../../../../crates/roym_obligation/src/app/views.rs#L80).
+
+*Problem.* D-H1-7 names two readers of claim rounds that must check `purpose`. Neither does. The Deviations do not name this.
+
+*Failure case.* (1) A demand or a split request arrives while a reissue waits for the drive. I signs the decline `eep-claimed`. The right answer is `retry-later`. The signed reason is false, and the holder does not try again. (2) I's wallet says `claimed` for an EEP that is being passed.
+
+*Proof.* Two temporary tests: `coded_version_check` gives `EepClaimed`, and `eep.list` gives the state `claimed`.
+
+*Fix.* In `coded_version_check`, answer `retry-later` when the active round is `Transfer`. In `ledger.rs` and `views.rs`, keep the two purposes apart and give a transfer its own state. Add the two checks of T6.
+
+*Status:* Open.
+
+#### R12 — major — After a restore, I signs a double-spend refusal with an empty proof
+
+*Where:* [rows.rs:482-538](../../../../crates/roym_obligation/src/app/reissue/rows.rs#L482) (`build_used_by`).
+
+*Problem.* `build_used_by` reads the winning endorsement from the `answer:` row. When this row is gone, it uses an empty text. Missing refusals are left out with no error, and the id of the version is used in the place of its text.
+
+*Failure case.* I restores a backup and learns version v+1 through catch-up. The loser asks. I signs `double-spend` with `endorsement_envelope: ""`. This refusal is stored once for all later losers (`refsig:`). A loser can never prove the double spend with it (OB-80, OB-125).
+
+*Proof.* A temporary test removed the `answer:` row. The signed refusal has the reason `double-spend` and an empty endorsement.
+
+*Fix.* Never sign `double-spend` without both texts. When the winning endorsement is missing, use the answer that the OB doc gives for this case, and record it in the OB doc if the table has no row for it. Make `check_refusal` in `roym_core` refuse an empty envelope. Test: remove the `answer:` row, then send the losing request.
+
+*Status:* Open.
+
+#### R13 — major — `obligation` is 310 737 bytes over the stop that the owner set
+
+*Where:* [status.md](status.md), [the plan](slice-h1-implementation-plan.md), section 7.4 and Q2.
+
+*Problem.* The stop is 2 600 000 bytes. The component has 2 910 737. Part 1 added 771 437 bytes. The plan expected 280 000 to 400 000. The plan says to stop and ask. The developer wrote the number down in three places and went on. This is honest, but the decision is still missing. H2 and H3 also add to this component.
+
+*Failure case.* The PR is merged with no decision. Then the size at the end of H1 becomes the accepted size without a yes from the owner.
+
+*Fix.* The owner decides before the merge. First look for the cause: [eeplog.rs:1](../../../../crates/roym_obligation/src/app/eeplog.rs#L1) has many parse helpers that do the same thing, and each call of `paging::filter_map` makes its own copy of the code. My view: measure again after the fixes and after this cleanup, then ask with the real number.
+
+*Status:* Open.
+
+#### R14 — major — Tests of the plan are missing, and two tests prove nothing
+
+*Where:* [tests.rs:166](../../../../crates/roym_obligation/src/app/transfer/tests.rs#L166), [tests.rs:288-293](../../../../crates/roym_obligation/src/app/transfer/tests.rs#L288), [OB doc](../../changes/roym-obligations/change.md), "Tests not built for every listed case".
+
+*Problem.* (1) `double_spend_proof_rejects_a_lone_endorsement` has no assertion. (2) Line 166 has `assert!(… || true)`, which is always true. (3) T5 (one case for each rule of OB-74, no row and no record after each) is not there. (4) The list in the OB doc names nine missing cases. It does not name "two drives at one time" of T7, a demand during a pending reissue of T6, or T5. No backlog row exists for any of them. (5) The list ends with "The code paths exist for each". R8 and R12 show that two of these paths are wrong.
+
+*Failure case.* R1, R4, R8, R11 and R12 are all inside cases that the plan asked for. CI is green with all of them.
+
+*Fix.* Write the missing tests of T5, T6 and T7, and a test for each finding here. For a test that is really not needed, give the reason in the Deviations and add a backlog row. Give the two empty tests a real assertion or delete them.
+
+*Status:* Open.
+
+#### R15 — minor — A request can get no answer and no error
+
+*Where:* [rows.rs:155-160](../../../../crates/roym_obligation/src/app/reissue/rows.rs#L155), [rows.rs:435-480](../../../../crates/roym_obligation/src/app/reissue/rows.rs#L435).
+
+*Problem.* D-H1-8 says that a clash never ends with silence. When an answer row exists and is not ready, or when the `create` of a refusal clashes, the handler returns `{}` and queues nothing for this request.
+
+*Failure case.* A's own request arrives first and waits for the drive. B's request arrives one second later. The answer goes only to the addresses of the first request. B hears it after its next call, 7 days later.
+
+*Fix.* After a clash, read the facts and decide again, at most three times, then answer `retry-later`. For a repeat of a pending answer, answer `retry-later` too, or add this request's address to the row.
+
+*Status:* Open.
+
+#### R16 — minor — A repeated partial transfer sends A's part to B
+
+*Where:* [rows.rs:166-168](../../../../crates/roym_obligation/src/app/reissue/rows.rs#L166) (`send_answer_again`).
+
+*Problem.* The first answer sends each person the right records (D-H1-12). A repeat sends all stored records to both addresses.
+
+*Failure case.* B asks again and gets three records: the closing version, its own part and A's part. B's node also stores A's part in `held`. B then knows the id of A's EEP. `is_mine` hides the row, so no wrong balance is shown.
+
+*Proof.* A temporary test: the repeat to B has 3 records, and B's `held` has two parts.
+
+*Fix.* Choose the records for each address in the same way as `sign_partial` does. In `accept_part`, B takes only the part that names B.
+
+*Status:* Open.
+
+#### R17 — minor — The new rows are never deleted
+
+*Where:* [drive/cleanup.rs](../../../../crates/roym_obligation/src/app/drive/cleanup.rs).
+
+*Problem.* The OB doc says that refusal rows are kept for 30 days after the expiry, and at least 30 days after the end of the endorsement, and are then deleted. D-H1-9 asks for this rule. There is no rule for `answer:`, `refusal:`, `refsig:`, `done:`, `late:`, `refusalwait:` and `anssend:`. The Deviations do not say so.
+
+*Failure case.* A holder can make I store up to 5 signed refusals a day for each version. They stay for ever, and each drive reads them all.
+
+*Fix.* Add the keep rule, with a test on a moved clock. Or add a deviation and a backlog row.
+
+*Status:* Open.
+
+#### R18 — minor — The limit of 5 refusals a day counts only `version-unknown`
+
+*Where:* [reissue.rs:107-121](../../../../crates/roym_obligation/src/app/reissue.rs#L107).
+
+*Problem.* The OB doc and D-H1-7 limit every refusal of one endorsement to 5 a day for one version. The code counts only the reason `version-unknown`.
+
+*Failure case.* A signs 1 000 endorsements that have already ended. I signs 1 000 `endorsement-ended` records on one day.
+
+*Fix.* Count every `RefuseEndorsement`, and also the `eep-expired` refusals of `late:` rows. Test the sixth one.
+
+*Status:* Open.
+
+#### R19 — minor — The holdings recovery waits 7 days after a good answer
+
+*Where:* [holdings_loop.rs:59-76](../../../../crates/roym_obligation/src/app/drive/transfer/holdings_loop.rs#L59).
+
+*Problem.* The next request waits 7 days after every `delivered` call, also when I has answered. The plan allows one request an hour.
+
+*Failure case.* A restores a backup with 65 live EEPs of I. The first request names 64. The last EEP stays blocked with `ask-issuer-first` for 7 days.
+
+*Fix.* When the last request has its answers, wait only one hour. Build the test with 65 versions from the plan.
+
+*Status:* Open.
+
+#### R20 — minor — A node asks again although it has the answer
+
+*Where:* [sends.rs:177-235](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L177) (`next_own_sends`), [ask.rs:168-251](../../../../crates/roym_obligation/src/app/transfer/ask.rs#L168).
+
+*Problem.* Neither place checks for `lockanswer:`.
+
+*Failure case.* A has the refusal or the new version. A's node still sends up to five calls.
+
+*Fix.* Stop when `lockanswer:` exists. `next_own_sends` also has code that can never run (lines 226-233); delete it.
+
+*Status:* Open.
+
+#### R21 — minor — After a crash, A's open demand gets no decline
+
+*Where:* [reissue.rs:99-133](../../../../crates/roym_obligation/src/app/drive/transfer/reissue.rs#L99) (`recover_done`), [reissue.rs:205-213](../../../../crates/roym_obligation/src/app/drive/transfer/reissue.rs#L205).
+
+*Problem.* `recover_done` stops when the answer is already `reissued`. A crash after `update_answer` and before `decline_open_demands` is then never repaired. Also, when the daily limit of declines is reached, the demand is marked `declined` with no signed decline.
+
+*Failure case.* A's demand for v ends as "no answer" against I. OB-87 says that it gets `version-superseded`.
+
+*Fix.* Run `decline_open_demands` also when the answer is already `reissued`. On `decline-cap`, leave the demand open and try again on the next day.
+
+*Status:* Open.
+
+#### R22 — minor — Two writes of a `take:` row can lose data
+
+*Where:* [sends.rs:88-91](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L88) (`next_take_sends`).
+
+*Problem.* The new call number and the `out:` row are written with two `put` calls. The whole `take:` row is written from a copy that was read earlier.
+
+*Failure case.* An answer arrives between the read and the write, and the old copy without the answer replaces it. Or the node stops between the two writes, and the call is never sent.
+
+*Fix.* Read the row again just before the write and keep its answer. Write the `out:` row first.
+
+*Status:* Open.
+
+#### R23 — minor — The lock call cannot be repeated, and rounds sort as text
+
+*Where:* [lock.rs:128-198](../../../../crates/roym_obligation/src/app/transfer/lock.rs#L128), [endorse.rs:32](../../../../crates/roym_obligation/src/app/transfer/endorse.rs#L32), [state.rs:32](../../../../crates/roym_obligation/src/app/transfer/state.rs#L32).
+
+*Problem.* A second `transfer-lock` with the same agreement and commitment answers `eep-being-passed`, not the existing round. Two places take the newest round with `.last()` on keys that sort as text.
+
+*Failure case.* (1) `transaction` stops after the lock and before it stores the result. Its next run gets an error for its own lock. (2) In round 10, "10" sorts before "2", so `endorse` and `transfer-state` read an old round.
+
+*Proof.* A temporary test called the lock twice: the second call gives `eep-being-passed`.
+
+*Fix.* Return the existing round for the same agreement, commitment and terms. Take the maximum of the round as a number. Test both.
+
+*Status:* Open.
+
+#### R24 — minor — `transfer-check` misses cases on both sides
+
+*Where:* [transfer.rs:135-168](../../../../crates/roym_obligation/src/app/transfer.rs#L135) (`in_use`), [transfer.rs:242-259](../../../../crates/roym_obligation/src/app/transfer.rs#L242), [transfer.rs:271-315](../../../../crates/roym_obligation/src/app/transfer.rs#L271).
+
+*Problem.* (1) A split request with no answer blocks the EEP for ever, while a demand stops to block at `answer_by_secs`. (2) The giver side does not check the part value or the currency; the lock finds a bad part later. (3) The receiver side does not check that B is not A and not I (`eep-transfer-party`).
+
+*Failure case.* I never answers a split request. A can never pass this EEP.
+
+*Fix.* Give the split the same kind of end. Do the same checks in `transfer-check` and in `transfer-lock`, in one shared function.
+
+*Status:* Open.
+
+#### R25 — minor — The acknowledgement of a holdings decline has no address
+
+*Where:* [decline.rs:68-82](../../../../crates/roym_obligation/src/app/receive/decline.rs#L68).
+
+*Problem.* When A no longer has the version, `issuer_address` becomes an empty text. The node then signs an acknowledgement and sends a call to the address "".
+
+*Failure case.* The call fails in the outbox, and I never learns that A has the decline.
+
+*Proof.* A temporary test shows an `obligation.acknowledge` call with an empty target.
+
+*Fix.* Use the issuer address of the holdings request. The row is already loaded (`DeclineTargetRow::Holdings`).
+
+*Status:* Open.
+
+#### R26 — minor — The docs are not complete
+
+*Where:* [OB doc](../../changes/roym-obligations/change.md), [ADR-0033](../../../decisions/0033-eep-transfer-and-reissue.md), [task.md](task.md).
+
+*Problem.* (1) The Test column of OB-74 to OB-125 names no test for part 1. The VX and AG docs do. (2) The row `refusalwait:` is in no document. (3) The ADR says that the component "grows past the limit" and that "the plan records this as an open size question". This is a state of today, and Q2 is decided. An ADR is permanent. (4) The plan (line 654) wants the ADR to say what each record shows to each person. It does not. (5) `task.md` lists a component `directory`, which no longer exists.
+
+*Failure case.* A later reader cannot find the proof of a criterion, and the ADR will be wrong after the size decision.
+
+*Fix.* Add test names for the criteria that part 1 meets. Add `refusalwait:` to the Deviations and the developer guide. Remove the size sentence from the ADR and add the four disclosures. Delete the stale size.
+
+*Status:* Open.
+
+#### R27 — minor — Code rules of AGENTS.md
+
+*Where:* [records.rs:1](../../../../crates/roym_obligation/src/app/records.rs#L1), [eeplog.rs:1](../../../../crates/roym_obligation/src/app/eeplog.rs#L1), [lock.rs:195-196](../../../../crates/roym_obligation/src/app/transfer/lock.rs#L195), [rows.rs:133](../../../../crates/roym_obligation/src/app/reissue/rows.rs#L133), [chain.rs:6-8](../../../../crates/roym_core/src/eep/chain.rs#L6).
+
+*Problem.* (1) About 15 lines like `let _ = take_key;` hide values that nobody uses. (2) Many paths inside the code have more than one `::`. The import pass was not done. (3) Five functions use `#[allow(clippy::too_many_arguments)]`; the others use `#[expect]` with a reason. (4) `eeplog.rs` has parse helpers twice (`v_face` and `parse_face`, `v_envelope_currency` and `parse_currency`). (5) The comment of `check_chain_step` says "unchanged … holder". This is now false. (6) D-H1-12 says that the split and the partial transfer share `build_split_rows`. `sign_partial` builds its own rows, and the Deviations do not say so.
+
+*Failure case.* An unused value that is hidden is often a check that was forgotten.
+
+*Fix.* Delete the hidden values and the parameters behind them. Do the import pass. Merge the helpers, which also makes the component smaller (R13). Correct the comment. Use `build_split_rows`, or write a deviation.
+
+*Status:* Open.
