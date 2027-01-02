@@ -873,3 +873,366 @@ If the node stops just after it stores a reissue, and the decline limit of this 
 
 - I ran the tests of the two crates: `roym-core` 1114 passed, `roym-obligation` 195 passed. These are the author's numbers.
 - CI passed on `79461fd6`, which has the fixes of R1 to R33. For `05e507d3`, with the fix of R34, CLA and "Lints, licenses & checks" pass, and the test jobs were not finished. Read `gh pr checks 481` again before the merge.
+
+## Code review round 5 — Claude Opus 5.6, 2027-01-02
+
+Reviewed at `78451672`, [PR #482](https://github.com/syneroym/syneroym/pull/482), against `origin/main`. This round reads part 2, stages B1 to B10.
+
+**Counts: 2 blockers, 13 major, 9 minor. 24 open** (R35 to R58). R1 to R34 stay closed. Round 4 left nothing open, so no earlier fix had to be checked again.
+
+The happy path works: one whole transfer, all nodes on, no stop, no refusal. The findings are about what happens when something goes wrong: a stop, a refusal, a restore, a long deal, a partial transfer. No service test covers these cases (R48).
+
+### What was checked and found correct
+
+- **The state table** of `eep-transfer` in [transfer.rs](../../../../crates/roym_core/src/deal/transition/transfer.rs) is the table of the OB doc. Deals with no transfer keep their track ends.
+- **The lock as a hold.** `confirm` makes no call, and `failure_rule` is `None` for a transfer. So a transfer never signs a `commitment-failure` (D-H1-17).
+- **The parties.** The issuer cannot be a party of the transfer. The check runs at quote, at accept and at filing. `after-not-supported` is refused.
+- **Cancel** answers `eep-transfer-started` when the counterparty gives a transfer whose `after` is empty or settled.
+- **The running clock** adds at most 300 seconds a run and is written before the sync. After a restore the mark moves down, in A's favour.
+- **Access.** There is no new wire method. All new calls between services are local. `obligation.take` now sends to the issuer's address from the version, which fixes a real error of part 1.
+- **The backup** checks the three new ledger kinds.
+- **`not_received`** follows Q5. The publisher's node hides the box only when its own rows show the new version.
+- **A part amount** in the quote form reaches the record: the declared value and `face_value_minor` are always equal.
+
+### Tests and CI
+
+- CI is **not finished** for `78451672`. "Lints, licenses & checks" and CLA pass. "Playwright E2E" and "Test 1/6" to "Test 6/6" are pending. Read `gh pr checks 482` again before the merge.
+- I ran the tests of the three crates: `roym-core`, `roym-obligation` and `roym-transaction` 1874 passed. The Hub's unit tests: 1693 passed. Both are the numbers of `status.md`. The Hub number is the same as before part 2, so part 2 added no Hub test.
+- The sizes in `status.md` are **not** the sizes of this checkout. See R49.
+- R36, R37 and R39 were proven with temporary tests in `roym-core`, which I deleted. The others come from reading the code. I say so where a finding needs a test to be sure.
+
+### New findings: blockers
+
+#### R35 — blocker — A lost endorsement card is never sent again, and the EEP can be lost
+
+*Where:* [eep_transfer.rs:310](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L310) and [:358](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L358) (`giver_before`).
+
+*Problem.* `obligation.endorse` stores the endorsement first. Then the card is sent. The result of the send is dropped (`let _ = send_card_and_file(…)`). In the next pass, `state.endorsement.is_some()` is true, so `giver_before` returns before the code that looks for the card (`has_outgoing_card`) and sends it. D-H1-18 wants the opposite: a stop before the card is sent must send the same card again.
+
+*Failure case.* A's node stops between the two writes, or `conversation` answers an error once. B never gets the card, so B's node has no `take:` row. After 7 days A's node asks I by itself, and I reissues to B. A's wallet no longer has the EEP. B's node refuses the new version: with no `take:` row, `check_held_chain` ([receive.rs:150](../../../../crates/roym_obligation/src/app/receive.rs#L150)) answers `eep-terms-mismatch`, because B never held version v. So nobody can use the EEP. When B is the writer, the deal also ends `not-endorsed`, which blames A.
+
+*Fix.* Split the two steps. When an endorsement exists, skip `endorse`, but still run the card step: if there is no outgoing card with this record id, send the envelope from `state.endorsement`. Do it also when the commitment is already final and B may have no take row. Test: the send fails once, and the next pass sends the same record id. Also let B's node take the endorsement later: a card that arrives after I's version must still end with B holding it.
+
+*Status:* Open
+
+#### R36 — blocker — A return beside a refused transfer stays locked for ever
+
+*Where:* [resolve.rs:49-56](../../../../crates/roym_core/src/eep/resolve.rs#L49); the same rule is fixed as correct in [resolve/tests.rs](../../../../crates/roym_core/src/eep/resolve/tests.rs) (`a_return_beside_a_transfer_follows_its_end`).
+
+*Problem.* `resolve` answers `NotReached` for `Refused`. D-H1-19, and the OB doc's own Deviations, say that `refused` counts as **not given**, so the returned EEP goes back to its holder (`Reinstate`). `NotReached` means "the claim is released by the failure of the deal". That is true for `failed`, because then `other-failed` also cancels the return. But a refusal does not send `other-failed`. In `transaction`, `outcome_of(NotReached)` is `None` ([eep_return.rs:211](../../../../crates/roym_transaction/src/app/eep_return.rs#L211)), so nothing is signed. And `lapse_claims` skips a confirmed claim ([drive.rs:689-705](../../../../crates/roym_obligation/src/app/drive.rs#L689)).
+
+*Failure case.* B holds an EEP of A. They agree: B gives it back, and A passes an EEP of Carol to B. Carol's node refuses. B's return stays `promised`, then ends `ended-unconfirmed`. A signs no version. A's node keeps the claim on the version for ever. B got nothing and can never use the EEP again.
+
+*Proof.* A temporary test applied the refusal to such a deal: the return is `Promised`, `resolve` answers `NotReached`, and a tick 400 days later gives `EndedUnconfirmed`.
+
+*Fix.* Treat `Refused` as not claimed, so `resolve` answers `Reinstate`, as for `EndedUnconfirmed`. Change the test. Check `Cancelled` too: a commitment that `settle_waiting` cancels (`awaited-not-settled`, `transfer-not-done`) also sends no `other-failed`, so a return beside it is stuck in the same way. Reinstate there, or send the event. Add one service test that ends with B's reinstated version.
+
+*Status:* Open
+
+### New findings: major
+
+#### R37 — major — A second try after a refusal never counts
+
+*Where:* [eep/transfer.rs:53-59](../../../../crates/roym_core/src/eep/transfer.rs#L53) (`endorsement_counts`).
+
+*Problem.* The function compares `terms.refusals` with `after_refusals`. The first list holds whole signed **envelopes**. The second holds **record ids** ([endorse.rs:62](../../../../crates/roym_obligation/src/app/transfer/endorse.rs#L62)). They are equal only when both are empty.
+
+*Failure case.* I refused once, for example because of an open claim. A passes the same EEP again and names the refusal, as the rules want. The endorsement does not count. The commitment stays `promised`. If I refuses again, the writer ignores it. If I is silent, the deal ends `not-endorsed`, which blames A. And when A is the writer, A can still cancel after it endorsed.
+
+*Proof.* A temporary test with a correct endorsement: with no refusal it counts, with one refusal it does not.
+
+*Fix.* Turn each envelope into its record id before the compare. An envelope that does not parse means "does not count". Test with one and with two refusals, in another order, and with one missing.
+
+*Status:* Open
+
+#### R38 — major — After a restore, A signs a second endorsement
+
+*Where:* [backup.rs:679-683](../../../../crates/roym_transaction/src/app/backup.rs#L679), [sync.rs:289-295](../../../../crates/roym_transaction/src/app/sync.rs#L289), [eep_cards.rs:55-60](../../../../crates/roym_transaction/src/app/eep_cards.rs#L55).
+
+*Problem.* An imported endorsement or refusal card gets `verified: false`. The sync skips every message that already has a card row, so the card is never checked again. `matching_card_envelopes` skips every card with `verified: false`. So the lookup that exists for a restore never finds a restored card.
+
+*Failure case.* A restores a backup whose `obligation` part was made before the endorsement, and whose card is in the `transaction` part. The lock is `held`. `existing` is `None`, so A's node signs a new endorsement with a new time and a new id. This breaks `OB-98`. For B, a restored endorsement card is never taken, and a restored answer card is never used.
+
+*Fix.* Keep `verified: false` on the row, as the plan wants. In the lookup, do not trust the flag for these two card types: take the envelope from the message and check its signature there. Or let the sync file such a row again. Service test: import, then sync, and the record id of the endorsement is the same.
+
+*Status:* Open
+
+#### R39 — major — A refused transfer cancels A's own other duty
+
+*Where:* [progress.rs:509-526](../../../../crates/roym_core/src/progress.rs#L509) (`waiting_event`).
+
+*Problem.* When the giver of the waiting commitment is also the giver of the transfer, `named_transfers` is empty. The code then goes on to the `leads_to_transfer` branch and sends `AwaitedEnded`. `OB-104` and "Bundles" say that this commitment is not touched: "A still owes that other thing". The OB doc also has no `awaited-ended` for `currency` and `fulfilment` at all. The chain test (`settle_waiting_cascades_a_chain_of_three`) uses this extra rule, and no Deviation names it.
+
+*Failure case.* A passes an EEP and then gives a lesson, with the lesson after the transfer. B paid. The issuer refuses. The lesson becomes `cancelled`, `awaited-not-settled`. B paid and A owes nothing more.
+
+*Proof.* A temporary test with such a deal gives `Cancelled`, `awaited-not-settled` for A's own work.
+
+*Fix.* Return `None` when the waiting commitment names a transfer of its own giver. For the chain "EEP, payment, lesson", where the payment was cancelled, the rule is useful. Keep it only for that case, and write it in the OB doc's table and in the Deviations; or remove it. Ask the owner which one.
+
+*Status:* Open
+
+#### R40 — major — The lock of a formed deal ends 30 days after the quote's end
+
+*Where:* [drive/transfer.rs:101-106](../../../../crates/roym_obligation/src/app/drive/transfer.rs#L101) (`ExpireQuote`), [eep_transfer.rs:310](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L310) and [:571](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L571).
+
+*Problem.* The drive of `obligation` frees every lock with no endorsement 30 days after the quote's end. It does not know that the deal was formed. Until part 2 no deal used the lock, so this did no harm. Now `giver_before` needs `LockWord::Held`. The list "Every lock has an end" in the OB doc has no such end for a formed deal.
+
+*Failure case.* The transfer waits in `after` for work with a window in two months, or for a payment that is confirmed on day 32. On that day the lock is `freed`. A's node never endorses. B has worked or paid, gets no EEP, and the deal ends `not-endorsed`.
+
+*Fix.* Tell `obligation` that the deal is formed, for example with the track end on the lock row, and let the drive free the lock only after that. A's node must also end the lock by its own clock when it is not the writer and gets no snapshot: today `after_one` returns when the commitment is not final. Service test with a moved clock: a payment settled on day 40, and then an endorsement.
+
+*Status:* Open
+
+#### R41 — major — The mark of an unfinished return is not removed when the deal ends
+
+*Where:* [receive.rs:107](../../../../crates/roym_obligation/src/app/receive.rs#L107) writes `returning:`; [hooks.rs:544](../../../../crates/roym_transaction/src/app/hooks.rs#L544) (`release_ended`).
+
+*Problem.* D-H1-4 says that the row ends when the deal ends with no newer version, by `obligation.transfer-unlock` with the same agreement. `transaction` calls this method only for `eep-transfer` ([hooks/lock.rs:88](../../../../crates/roym_transaction/src/app/hooks/lock.rs#L88), [eep_transfer.rs:589](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L589)). For an `eep-return`, the hold belongs to the issuer, so the holder's node releases nothing.
+
+*Failure case.* A accepts a deal in which A returns an EEP. The author declines it, or cancels it. A still holds the EEP, but every transfer is refused with `eep-in-use` until 30 days after the quote's end.
+
+*Fix.* When a deal with an `eep-return` that this node gives ends `not-formed`, `declined` or `cancelled`, or the return ends `cancelled`, call `transfer-unlock` once. Service test: cancel, and then `transfer-check` answers good.
+
+*Status:* Open
+
+#### R42 — major — A sends the issuer's answer to B only after the commitment is final
+
+*Where:* [eep_transfer.rs:571-596](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L571) (`after_one`).
+
+*Problem.* `if !final_now { return }` comes before `send_answer`. D-H1-18 has no such condition: an answer to A's own request is sent to B once.
+
+*Failure case.* This is `OB-116`. B is the writer, and the issuer's answer to B was lost. A asks and gets the new version. On A's node the commitment is `endorsed`, because only B can move it, and B does not know the answer. So A never sends it. The commitment becomes final only at the track end, with `no-answer-seen`. Then A sends the card. The deal has a wrong end, and B waits up to 37 days for an EEP that is already in B's name.
+
+*Fix.* Send the answer before the test for "final". Send it only when A asked by itself (`asked_at_secs` of A's own request), as the plan says; today A sends the card in every transfer. Service test with B as the writer and no answer on B's node.
+
+*Status:* Open
+
+#### R43 — major — In a partial transfer, half of the answer counts as the whole answer
+
+*Where:* [receive/transfer.rs:120-131](../../../../crates/roym_obligation/src/app/receive/transfer.rs#L120) and [:211-226](../../../../crates/roym_obligation/src/app/receive/transfer.rs#L211); [eep_transfer.rs:210](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L210), [:395](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L395), [:671-733](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L671).
+
+*Problem.* The answer is stored as `reissued` as soon as the closing version arrives. B's part comes later. Three places read this as complete:
+
+- The writer moves the commitment to `reissued`. The OB doc says that the writer must hold the closing version **and** B's part.
+- `send_answer` sends only the closing version and writes the "sent" mark. B's part is then never sent.
+- `receive_answer_cards` runs only while there is no answer. When the two cards come in two syncs, the card with B's part is never read.
+
+*Failure case.* A gives ₹200 of a ₹300 EEP and sends the answer as two cards. The second card comes one sync later. B's deal says `reissued`, but B's wallet has no EEP.
+
+*Fix.* Add to the answer whether it is complete: for a split, the part that names B is there. Use this in the writer's step, in `send_answer`, and in the test before `receive_answer_cards`. Service test: a sync between the two cards, on both nodes.
+
+*Status:* Open
+
+#### R44 — major — The Hub can never pass an EEP again after a refusal
+
+*Where:* [form.ts:809](../../../../crates/roym_web/ui/src/quote_form/form.ts#L809) (`loadEepReturns`).
+
+*Problem.* The form always sends `refusals: []`. A's node knows the earlier refusals and answers `quote-misses-refusal`. No screen can fill them in.
+
+*Failure case.* The issuer had an open claim and refused once. The claim ends. A may pass the EEP again, but every quote from the Hub is refused, and A sees the raw code.
+
+*Fix.* Give the known refusals of a version to the Hub, for example in `eep.get`, and put them into the line. Or let `quote.set` add them on A's own node. Hub test with one refusal. Fix R37 in the same step.
+
+*Status:* Open
+
+#### R45 — major — The agreement panel shows wrong names, wrong dates and wrong buttons
+
+*Where:* [panel.ts:123-175](../../../../crates/roym_web/ui/src/transfer/panel.ts#L123), [agreement_panel.ts:153-183](../../../../crates/roym_web/ui/src/deals/agreement_panel.ts#L153).
+
+*Problem.* These are all in the same few lines:
+
+- "Passed to … on *date*" shows **today's** date (`Date.now()`), so the date changes each day.
+- `other` is the wrong person when the counterparty gives the EEP: each viewer sees their own DID. When the author gives it, B sees "Passed to A". The names are raw DIDs.
+- `role` is given but not used. B sees A's words, for example "You still hold this EEP" for an EEP that B never had.
+- `promised` says "Waiting for the issuer". The issuer was not asked yet. A transfer that is `cancelled` with `awaited-not-settled` says the same, for ever.
+- `no-answer-seen` says "You still hold this EEP". Nobody knows this: the issuer may have reissued it.
+- While the transfer is open, the row has the button **I delivered** or **I received**, because `isFinal` is now false for a transfer. It calls `fulfilment.sign`, which refuses this kind.
+- "Ask again" shows at once, also in `promised`, when there is nothing to ask about.
+
+*Failure case.* Alice passes an EEP to Bob. Bob's panel says "Passed to did:key:…Alice… on" today's date.
+
+*Fix.* Write one function from (role, state, reason) to words, with one test for each pair. Take the date from the record. Use the contact's name. Show no settle button for the three EEP kinds. Show "Ask again" only in `endorsed`, and only when an answer is late.
+
+*Status:* Open
+
+#### R46 — major — The wallet does not show the states of a transfer
+
+*Where:* [wallet.ts:121-122](../../../../crates/roym_web/ui/src/screens/wallet.ts#L121), [:147-152](../../../../crates/roym_web/ui/src/screens/wallet.ts#L147).
+
+*Problem.* The plan's section "How this is shown to an end user", `OB-99` and D-H1-22 promise "On its way to Bob", "Passed to Bob" with the day, and "You got this from Alice". The wallet has one new line: "Passed on", for every version with the cause `transferred`.
+
+*Failure case.* Bob gets the EEP. His wallet says **"Passed on"** on an EEP that he holds. That says the opposite of the truth. Story 82 even checks for these words on Bob's page. Alice's wallet names nobody and no day, shows no refusal, and has no "Ask again".
+
+*Fix.* Give the wallet the other person, the time and the state, and show the words of the plan for A and for B. Change story 82. Hub tests for each state.
+
+*Status:* Open
+
+#### R47 — major — The view of the issuer opens at one place, not at three
+
+*Where:* [panel.ts:113-120](../../../../crates/roym_web/ui/src/transfer/panel.ts#L113) is the only new use of `viewSlot`.
+
+*Problem.* `OB-100`, the criterion of this PR, asks for the quote card, the agreement panel and a held EEP. The last two are missing. The Deviations of the OB doc say that the agreement panel has the issuer view. That is not true. `OB-100` names `view_places.test.ts` as its proof, and part 2 changes no Hub test except the one of the text catalog.
+
+*Failure case.* Bob holds an EEP of Carol, whom he does not know. His wallet gives him no way to look her up.
+
+*Fix.* Add the slot at the two places, with no `foundAt`, and add the three places to the test.
+
+*Status:* Open
+
+#### R48 — major — Most tests of part 2 do not exist, and the owner did not decide this
+
+*Where:* the backlog row "H1 part 2 tests deferred", and the last Deviation of the OB doc.
+
+*Problem.* T20, T21, T22, T23, T25 and T26, and most of T24, are put off with the target "TBD". The new pass, its checks and the filing of its cards are about 1 100 lines, and they have no service test at all. This is the code that decides whether an EEP is lost. R35, R38, R40, R41, R42 and R43 would each fail one of these tests. The Hub has no new test, and R44 to R47 are the result. Parity has no deal with a transfer. Round 1 had the same finding for part 1 (R14).
+
+*Failure case.* `OB-82`, `OB-90` to `OB-92`, `OB-99`, `OB-100`, `OB-115` and `OB-116` belong to this PR, and nothing proves their deal part. `OB-72` also wants `reissued` on **B's** node. [roym_eep_transfer_e2e.rs:220-234](../../../../crates/substrate/tests/roym_eep_transfer_e2e.rs#L220) checks only A's.
+
+*Fix.* Write T20, T21, T22, T23 and T26 in this PR, and the check on B's node in the e2e test. If some runs of T24 and T25 must wait, ask the owner, and give the row a real target.
+
+*Status:* Open
+
+#### R49 — major — `transaction` is 4 200 bytes under the stop, and the documents give other numbers
+
+*Where:* [status.md](status.md), and the size row in [deferred-backlog.md](../../deferred-backlog.md).
+
+*Problem.* `mise run build:roym` in the main checkout gives:
+
+| Component | This checkout | The documents | Stop |
+| --- | --- | --- | --- |
+| `transaction` | **4 695 800** | 4 549 252 | 4 700 000 |
+| `exchange` | 4 205 987 | 4 075 284 | 4 400 000 |
+| `obligation` | 2 988 844 | 2 909 122 | 3 200 000 |
+
+The documents give sizes of another build setup, 2% to 3% smaller. `obligation` there is smaller than after part 1, although it only grew. This is the error of R13 again.
+
+*Failure case.* The fixes of this round need more than 4 200 bytes in `transaction`. So the stop of Q1 will be passed, and the author does not expect it.
+
+*Fix.* Write the sizes of this checkout in both documents. Ask the owner about the stop **before** the fixes start.
+
+*Status:* Open
+
+### New findings: minor
+
+#### R50 — minor — A good endorsement can stop counting later
+
+*Where:* [eep_transfer.rs:374-378](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L374), [:408](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L408); [eep/transfer.rs:70](../../../../crates/roym_core/src/eep/transfer.rs#L70).
+
+*Problem.* The writer judges "too late" again in each pass, with the time of today, also when the state is already `endorsed`. The late mark is never removed.
+
+*Failure case.* The endorsement came on day 9, and the commitment was overdue. It counted, because 28 days were left. The refusal comes when fewer than 7 days are left. Now `counts` is false, the refusal is ignored, and the deal ends `no-answer-seen`.
+
+*Fix.* Judge lateness only in `promised`. In `endorsed`, compare only the record id with the one in `halves`. Test both times.
+
+*Status:* Open
+
+#### R51 — minor — Two documents say different things about a refusal with no allowed reason
+
+*Where:* [eep_transfer.rs:409](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L409), [:428-446](../../../../crates/roym_transaction/src/app/eep_transfer.rs#L428).
+
+*Problem.* For `endorsement-ended` and `version-unknown`, AG-26 (b) says that the commitment does not end `refused`. `OB-82` says "a known reason", and the OB table "What a reader sees for each end" has a line for both as `refused`. The code follows AG-26, and no Deviation says so. The two functions also repeat `RefusalReason::as_str` and `is_allowed`.
+
+*Failure case.* The issuer answers `version-unknown`. The deal ends `no-answer-seen`, "about nobody". The OB doc wants a line about the issuer.
+
+*Fix.* Ask the owner, then correct one document. Parse the reason into `RefusalReason` and use its own functions.
+
+*Status:* Open
+
+#### R52 — minor — Cards get the mark "verified" without a check against the deal
+
+*Where:* [transfer_cards.rs:122-156](../../../../crates/roym_transaction/src/app/sync/transfer_cards.rs#L122) (`file_refusal`), [sync/eep.rs:280-329](../../../../crates/roym_transaction/src/app/sync/eep.rs#L280) (`find_transfer_agreement`).
+
+*Problem.* A refusal card is stored as verified when its signature fits its own `issuer_did`. Nothing ties it to a deal of this conversation. A version card is matched by id, number and prior, but not by the issuer, and it is stored as verified also when `obligation.receive` refuses it. The search takes the first agreement that matches, also when it is not formed and a later one is.
+
+*Failure case.* B sends A a "refusal" that B signed with B's own key as issuer. A's chat shows a verified refusal card. No EEP moves, because `obligation` checks the chain.
+
+*Fix.* Find the deal for a refusal too, compare the issuer with the terms, and prefer a formed agreement. Otherwise refuse the card. Test both.
+
+*Status:* Open
+
+#### R53 — minor — Each sync checks old quotes again
+
+*Where:* [checks.rs:141-165](../../../../crates/roym_transaction/src/app/eep_transfer/checks.rs#L141), called at [sync.rs:177](../../../../crates/roym_transaction/src/app/sync.rs#L177).
+
+*Problem.* For each received quote with no stored checks or with a result that is not `good`, every sync reads and checks the whole signed quote. This includes quotes that are expired or already used, and quotes with no transfer at all. It never stops, because a quote with no transfer stores nothing.
+
+*Failure case.* A chat with 200 old quotes costs 200 signature checks in each drive, under a 5-second limit for the call.
+
+*Fix.* Skip quotes that are expired or have an agreement, and quotes with no `eep-transfer` line. Re-check only `not-checked` in the background, and the coded refusals only on **Check again**.
+
+*Status:* Open
+
+#### R54 — minor — The quote card shows raw codes, and two warnings do not work
+
+*Where:* [messages.ts:1078-1110](../../../../crates/roym_web/ui/src/screens/messages.ts#L1078), [panel.ts:17-34](../../../../crates/roym_web/ui/src/transfer/panel.ts#L17).
+
+*Problem.*
+
+- `messages.ts` shows the code itself (`refused.result`). `reasonWord` has no words for `quote-misses-refusal`, `eep-terms-mismatch`, `eep-in-use`, `eep-being-passed`, `ask-issuer-first`, `version-superseded` and `eep-not-held`. T23 wants words for every code in both languages.
+- The warning `issuer-not-contact` has words, but no code ever makes it. The experience spec ([line 1013](../../../roym-integrated-experience-spec.md)) says that the card shows it.
+- When the stored quote has no check row, `transferChecks` is empty and **Accept** is on. D-H1-21 wants it on only when every result is `good`. The node checks again at accept, so nothing wrong is signed.
+- With `not-checked` there are two **Check again** buttons. The one in the panel does not refresh the card, because `quote.ts` passes no `onRefresh`.
+- The two new card templates show raw DIDs and the raw reason.
+
+*Fix.* One word list for all codes, used by every place. Count the transfer lines and compare them with the results. Keep one button. Hub tests.
+
+*Status:* Open
+
+#### R55 — minor — The quote form and "Give to someone" are confusing
+
+*Where:* [form.ts:210-219](../../../../crates/roym_web/ui/src/quote_form/form.ts#L210), [panel.ts:177-225](../../../../crates/roym_web/ui/src/transfer/panel.ts#L177), [rows.ts:144-146](../../../../crates/roym_web/ui/src/quote_form/rows.ts#L144), [:326-329](../../../../crates/roym_web/ui/src/quote_form/rows.ts#L326).
+
+*Problem.*
+
+- "You give first. They pay after they hold it." shows in **every** quote form, also for a haircut with no EEP.
+- "Give to someone" asks for a person's DID. It has a field for a part amount that does nothing (`void item`). The backlog row says "does not yet carry", but the person sees a field and types into it.
+- The value is filled only when the kind changes. When the person picks another EEP of the list, the old value stays.
+- The error text of a transfer line is the one for a return. The comment of `buildEepReturnSection` now stands above the transfer function.
+
+*Fix.* Show the hint only when a line is a transfer. Choose the person from the contacts, and remove the amount field until it works. Fill the value when the EEP changes.
+
+*Status:* Open
+
+#### R56 — minor — Documents say things that are not true
+
+*Where and what:*
+
+- `transfer-not-done` is named as an end of an `eep-transfer` in [system-architecture.md:1206](../../../system-architecture.md), [TERMINOLOGY.md:343](../../../TERMINOLOGY.md), [developer-guide.md:2004](../../../developer-guide.md) and the AG doc (lines 677 and 1614). It is an end of the **other party's** payment or work. A transfer never has it.
+- The developer guide calls `not-endorsed` and `no-answer-seen` "cancellation refusals". They are reasons of `ended-unconfirmed`. It also names `eep_transfer.rs` of `transaction` as a place of tests. It has none.
+- The OB doc's Deviations say that `run_before` sends the issuer's answer. `run_after` does it.
+- The OB doc's Deviations say that `refused` gives the returned EEP back. The code does not (R36).
+
+*Fix.* Correct each line in the same commit as the code.
+
+*Status:* Open
+
+#### R57 — minor — Code rules
+
+*Where:* mainly [eep_transfer.rs](../../../../crates/roym_transaction/src/app/eep_transfer.rs), [transfer_cards.rs](../../../../crates/roym_transaction/src/app/sync/transfer_cards.rs), [sync/eep.rs](../../../../crates/roym_transaction/src/app/sync/eep.rs), [outcome_ops/evidence.rs](../../../../crates/roym_transaction/src/app/outcome_ops/evidence.rs) and [progress.rs](../../../../crates/roym_core/src/progress.rs).
+
+*Problem.*
+
+- Unused values are kept and hidden: `let _ = now`, `let _ = owner`, `let _ = record_id`, `let _ = (envelope, now)`, `let _ = (&found.agr, &found.commitment)`, and the parameters `_agreed_at_secs` and `_conversation`.
+- Long paths are written in the code, for example `syneroym_roym_core::transaction::PairState::Complete`. AGENTS.md wants `use`. `checks.rs` has a `use` inside a function.
+- 7 days, 30 days and 24 hours are written as numbers, although constants exist (`LATE_REQUEST_WAIT_SECS`, `ENDORSEMENT_GRACE_SECS`).
+- `mod checks;` stands at the end of `eep_transfer.rs`.
+- Most results of the pass are dropped with `let _ =` and no log line. R35 was hidden by this.
+
+*Fix.* Remove the unused values, add the imports, use the constants, and log each error that the pass does not return.
+
+*Status:* Open
+
+#### R58 — minor — The table test does not test the table
+
+*Where:* [transition/tests/transfer.rs:72-79](../../../../crates/roym_core/src/deal/transition/tests/transfer.rs#L72).
+
+*Problem.* `eep_transfer_table_covers_every_state_and_event` loops over every state and event and drops each result (`let _ = …`). It proves only that there is no panic. The name and `OB-82` say more. No step out of a final state is checked.
+
+*Failure case.* A change that lets `refused` go back to `reissued` passes all tests.
+
+*Fix.* Write the expected step for each pair, as the older tests of the other kinds do, and compare.
+
+*Status:* Open
+
+### For the owner
+
+Three answers are needed before the fixes: the size stop of `transaction` (R49), the meaning of a refusal with no allowed reason (R51), and the extra rule for a chain after a cancelled payment (R39).
