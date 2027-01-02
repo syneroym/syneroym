@@ -360,7 +360,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Refuse a version that is not `live` in `check_endorsement` and in `check_chain_step` (for every cause that continues an EEP, except `reinstated` if the design needs it). In `reissue.rs`, also read the status of I's stored version, not only of the sent text. Answer `eep-invalid` and store nothing, as for other bad requests. Add a core test for each place and a service test with a redeemed EEP and with a split one.
 
-*Status:* Fixed (5e606b53). Proof: reverting the live-status check in core failed `a_closed_version_cannot_be_endorsed_or_extended_except_by_reinstatement`; reverting the stored-status check failed `a_closed_stored_version_and_a_split_closing_version_are_not_reissued`.
+*Status:* Fixed (5e606b53). Proof: reverting the live-status check in core failed `a_closed_version_cannot_be_endorsed_or_extended_except_by_reinstatement`; reverting the stored-status check failed `a_closed_stored_version_and_a_split_closing_version_are_not_reissued`. Confirmed in round 2.
 
 #### R2 — blocker — A new holder can lengthen an EEP with a deposit proof from its own mailbox
 
@@ -374,7 +374,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Use the proof only when `checked.destination` is this service's own id, and when the stored time is not before the signing time of the endorsement and of the request (with the normal clock difference). Otherwise ignore the proof, as the OB doc says. Do the same check in `records.rs` (`push_endorsement_counters`). Tests: another destination, and a stored time before the endorsement. In both, the expiry stays the same.
 
-*Status:* Fixed (5e606b53). Proof: disabling the destination/time checks in reissue failed `a_proof_for_another_destination_or_before_the_endorsement_is_ignored`; disabling them in records failed `a_proof_with_another_destination_or_before_the_endorsement_is_not_a_countersign`.
+*Status:* Fixed (5e606b53). Proof: disabling the destination/time checks in reissue failed `a_proof_for_another_destination_or_before_the_endorsement_is_ignored`; disabling them in records failed `a_proof_with_another_destination_or_before_the_endorsement_is_not_a_countersign`. Confirmed in round 2.
 
 #### R3 — major — Any old deposit proof saves an endorsement signed with a compromised key
 
@@ -388,7 +388,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Build the countersign only inside the `if proof_matches(…)` block, and after the checks of R2. Add a test with a proof of another call.
 
-*Status:* Rejected: part 1 has no `eep-transfer` commitment kind, so no transfer deal reaches `check_not_received`; `names` already rejects `Cause::Transferred`, and Q5 plus the node's list are part 2 (B2, B6).
+*Status:* Rejected: part 1 has no `eep-transfer` commitment kind, so no transfer deal reaches `check_not_received`; `names` already rejects `Cause::Transferred`, and Q5 plus the node's list are part 2 (B2, B6). **Round 2:** confirmed as fixed. This note was wrong: it speaks about another function. The code now checks the proof before it is used as a countersign, and `a_proof_of_another_call_does_not_save_a_compromised_endorsement` tests it.
 
 #### R4 — major — The double-spend rule does not check who signed the records
 
@@ -402,7 +402,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Check `record.issuer == from_did` for both endorsements. Check signer, `eep_id`, `version` and `eep_record` for each refusal. Check signer, `eep_id`, `version == v + 1` and `prior == eep_record` for `used`. One core test for each case. The test `different_versions_and_signers_are_refused` uses two honest holders, so it does not cover this.
 
-*Status:* Fixed (2431e378). Proof: disabling each signer check failed `endorsements_signed_by_another_key_are_not_endorsements`, `a_named_refusal_must_be_signed_by_the_issuer_and_name_the_version`, and `a_used_version_must_be_signed_by_the_issuer_and_follow_the_endorsement`.
+*Status:* Fixed (2431e378). Proof: disabling each signer check failed `endorsements_signed_by_another_key_are_not_endorsements`, `a_named_refusal_must_be_signed_by_the_issuer_and_name_the_version`, and `a_used_version_must_be_signed_by_the_issuer_and_follow_the_endorsement`. Confirmed in round 2.
 
 #### R5 — major — After a restore, one answer from I clears every version of the holdings request
 
@@ -416,7 +416,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Mark only the version that the accepted record answers: the same version, the version before the one that arrived, or the `eep_id` and `version` of the decline. A part of a split marks the closed version only together with the closing version. Test: two versions, one answer; the other one still gives `ask-issuer-first`.
 
-*Status:* Fixed (5e606b53). Proof: marking every requested version failed `a_holdings_answer_marks_each_entry_on_its_own` after the first answer.
+*Status:* Fixed (5e606b53). Proof: marking every requested version failed `a_holdings_answer_marks_each_entry_on_its_own` after the first answer. **Round 2:** the failure case is fixed, but the fix made a new problem, R29.
 
 #### R6 — major — When an endorsement ends by date with no answer, A can never pass the EEP again
 
@@ -430,7 +430,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Store `lockanswer:` in its own `create`, and make `lockfree:` only if it is missing. Do not ignore the result. For a request after the end date, use a fixed time from now (for example 30 days) as "retry until". Let A's own sends go on after the end while no answer exists. Test with a moved clock: freed by date, then the refusal, then a new lock that names it.
 
-*Status:* Fixed (5e606b53). Proof: skipping a lock round when `lockfree:` exists failed `a_refusal_after_the_end_date_is_stored_and_a_new_lock_names_it`.
+*Status:* Fixed (5e606b53). Proof: skipping a lock round when `lockfree:` exists failed `a_refusal_after_the_end_date_is_stored_and_a_new_lock_names_it`. Confirmed in round 2.
 
 #### R7 — major — A and B accept a reissue to the wrong person or with the wrong value
 
@@ -444,7 +444,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Before anything is stored, check: for a whole transfer, `holder_did == to_did` and no `part_minor`; for a partial one, part 1 has `to_did` and `part_minor`, and part 2 has A and the rest. A version that fails is not taken. Put the rule in `roym_core`, so that `check_used` (R4) can use it too.
 
-*Status:* Fixed (5e606b53). Proof: dropping `version_matches_endorsement` from acceptance failed `a_version_for_another_holder_is_not_taken_by_a_take_or_a_lock`.
+*Status:* Fixed (5e606b53). Proof: dropping `version_matches_endorsement` from acceptance failed `a_version_for_another_holder_is_not_taken_by_a_take_or_a_lock`. Confirmed in round 2.
 
 #### R8 — major — Two drives in the same second lose the answer
 
@@ -458,7 +458,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* After a clash, delete an index row only if the `out:` row it points to does not exist. The drive already drops an index row that points to nothing (D-H1-8), so it is also safe to delete nothing. Add the "two drives at one time" test of T7. [split.rs:439](../../../../crates/roym_obligation/src/app/split.rs#L439) has the same pattern on `main`; fix it here or add a backlog row.
 
-*Status:* Fixed (5e606b53). Proof: deleting the pending index unconditionally failed `deleting_an_outbox_index_keeps_the_row_that_has_its_out_row`.
+*Status:* Fixed (5e606b53). Proof: deleting the pending index unconditionally failed `deleting_an_outbox_index_keeps_the_row_that_has_its_out_row`. Confirmed in round 2.
 
 #### R9 — major — A refusal of a version reaches only one of several waiting endorsements
 
@@ -472,7 +472,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Store the refusal in every row that it answers and that has no answer. Never change an existing `reissued`. Do the same for the rounds of A's lock.
 
-*Status:* Fixed (5e606b53). Proof: stopping take answers after the first failed `a_version_refusal_answers_every_waiting_take_and_every_lock_round`.
+*Status:* Fixed (5e606b53). Proof: stopping take answers after the first failed `a_version_refusal_answers_every_waiting_take_and_every_lock_round`. Confirmed in round 2.
 
 #### R10 — major — One bad row stops all work of the drive
 
@@ -486,7 +486,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Handle the error of each row: log it, count it, go on with the next row. Keep `?` only for errors of the store itself. Give each step a limit of rows, and return `again: true` when rows are left.
 
-*Status:* Fixed (5e606b53). Proof: propagating the bad row's parse error failed `a_bad_reissue_row_does_not_stop_a_good_one`.
+*Status:* Fixed (5e606b53). Proof: propagating the bad row's parse error failed `a_bad_reissue_row_does_not_stop_a_good_one`. **Round 2:** the failure case is fixed, but the new limit made a new problem, R28.
 
 #### R11 — major — A pending transfer still looks like a redemption
 
@@ -500,7 +500,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* In `coded_version_check`, answer `retry-later` when the active round is `Transfer`. In `ledger.rs` and `views.rs`, keep the two purposes apart and give a transfer its own state. Add the two checks of T6.
 
-*Status:* Fixed (5e606b53). Proof: removing the transfer retry-later branch or the `passing` state failed `the_wallet_shows_a_pending_reissue_as_passing_and_a_split_gets_retry_later`.
+*Status:* Fixed (5e606b53). Proof: removing the transfer retry-later branch or the `passing` state failed `the_wallet_shows_a_pending_reissue_as_passing_and_a_split_gets_retry_later`. Confirmed in round 2.
 
 #### R12 — major — After a restore, I signs a double-spend refusal with an empty proof
 
@@ -514,7 +514,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Never sign `double-spend` without both texts. When the winning endorsement is missing, use the answer that the OB doc gives for this case, and record it in the OB doc if the table has no row for it. Make `check_refusal` in `roym_core` refuse an empty envelope. Test: remove the `answer:` row, then send the losing request.
 
-*Status:* Fixed (5e606b53). Proof: removing the fallback failed `a_missing_winner_answer_falls_back_to_eep_claimed_with_the_next_version`.
+*Status:* Fixed (5e606b53). Proof: removing the fallback failed `a_missing_winner_answer_falls_back_to_eep_claimed_with_the_next_version`. Confirmed in round 2.
 
 #### R13 — major — `obligation` is 310 737 bytes over the stop that the owner set
 
@@ -526,7 +526,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* The owner decides before the merge. First look for the cause: [eeplog.rs:1](../../../../crates/roym_obligation/src/app/eeplog.rs#L1) has many parse helpers that do the same thing, and each call of `paging::filter_map` makes its own copy of the code. My view: measure again after the fixes and after this cleanup, then ask with the real number.
 
-*Status:* Fixed (5e606b53): cleanup done and component measured at 2 875 612 bytes after the fixes (from 2 910 737); still over the 2 600 000 stop. Owner decision on the limit remains open before merge.
+*Status:* Fixed (5e606b53): cleanup done and component measured at 2 875 612 bytes after the fixes (from 2 910 737); still over the 2 600 000 stop. Owner decision on the limit remains open before merge. **Round 2:** open, for the owner. In this checkout the size is 2 954 883 bytes (see round 2).
 
 #### R14 — major — Tests of the plan are missing, and two tests prove nothing
 
@@ -538,7 +538,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Write the missing tests of T5, T6 and T7, and a test for each finding here. For a test that is really not needed, give the reason in the Deviations and add a backlog row. Give the two empty tests a real assertion or delete them.
 
-*Status:* Fixed (5e606b53): T5, T6/T7 and the finding tests are added; the remaining deferred service and real-queue cases are in the backlog and OB Deviations.
+*Status:* Fixed (5e606b53): T5, T6/T7 and the finding tests are added; the remaining deferred service and real-queue cases are in the backlog and OB Deviations. Confirmed in round 2.
 
 #### R15 — minor — A request can get no answer and no error
 
@@ -550,7 +550,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* After a clash, read the facts and decide again, at most three times, then answer `retry-later`. For a repeat of a pending answer, answer `retry-later` too, or add this request's address to the row.
 
-*Status:* Fixed (5e606b53). Proof: returning `{}` for a pending answer failed `a_repeat_of_a_pending_answer_is_retry_later_and_queues_nothing`.
+*Status:* Fixed (5e606b53). Proof: returning `{}` for a pending answer failed `a_repeat_of_a_pending_answer_is_retry_later_and_queues_nothing`. Confirmed in round 2.
 
 #### R16 — minor — A repeated partial transfer sends A's part to B
 
@@ -564,7 +564,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Choose the records for each address in the same way as `sign_partial` does. In `accept_part`, B takes only the part that names B.
 
-*Status:* Fixed (5e606b53). Proof: sending all stored envelopes to both addresses failed `a_repeated_partial_answer_sends_b_only_its_part_and_b_takes_only_that_part`.
+*Status:* Fixed (5e606b53). Proof: sending all stored envelopes to both addresses failed `a_repeated_partial_answer_sends_b_only_its_part_and_b_takes_only_that_part`. Confirmed in round 2.
 
 #### R17 — minor — The new rows are never deleted
 
@@ -576,7 +576,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Add the keep rule, with a test on a moved clock. Or add a deviation and a backlog row.
 
-*Status:* Fixed (5e606b53). Proof: skipping transfer-row cleanup failed `transfer_rows_are_kept_until_thirty_days_past_expiry_and_end_then_deleted`.
+*Status:* Fixed (5e606b53). Proof: skipping transfer-row cleanup failed `transfer_rows_are_kept_until_thirty_days_past_expiry_and_end_then_deleted`. Confirmed in round 2.
 
 #### R18 — minor — The limit of 5 refusals a day counts only `version-unknown`
 
@@ -588,7 +588,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Count every `RefuseEndorsement`, and also the `eep-expired` refusals of `late:` rows. Test the sixth one.
 
-*Status:* Fixed (5e606b53). Proof: counting only `version-unknown` failed `every_endorsement_refusal_counts_against_the_daily_limit`.
+*Status:* Fixed (5e606b53). Proof: counting only `version-unknown` failed `every_endorsement_refusal_counts_against_the_daily_limit`. Confirmed in round 2.
 
 #### R19 — minor — The holdings recovery waits 7 days after a good answer
 
@@ -600,7 +600,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* When the last request has its answers, wait only one hour. Build the test with 65 versions from the plan.
 
-*Status:* Fixed (5e606b53). Proof: always waiting 7 days failed `sixty_five_live_versions_take_two_holdings_requests_one_hour_apart`.
+*Status:* Fixed (5e606b53). Proof: always waiting 7 days failed `sixty_five_live_versions_take_two_holdings_requests_one_hour_apart`. Confirmed in round 2.
 
 #### R20 — minor — A node asks again although it has the answer
 
@@ -612,7 +612,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Stop when `lockanswer:` exists. `next_own_sends` also has code that can never run (lines 226-233); delete it.
 
-*Status:* Fixed (5e606b53). Proof: ignoring `lockanswer:` in `lock_answered` failed `an_own_request_stops_when_the_answer_is_here`.
+*Status:* Fixed (5e606b53). Proof: ignoring `lockanswer:` in `lock_answered` failed `an_own_request_stops_when_the_answer_is_here`. Confirmed in round 2.
 
 #### R21 — minor — After a crash, A's open demand gets no decline
 
@@ -624,7 +624,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Run `decline_open_demands` also when the answer is already `reissued`. On `decline-cap`, leave the demand open and try again on the next day.
 
-*Status:* Fixed (5e606b53). Proof: marking a demand declined on `decline-cap` failed `a_decline_cap_leaves_the_demand_open_and_it_is_declined_the_next_day`.
+*Status:* Fixed (5e606b53). Proof: marking a demand declined on `decline-cap` failed `a_decline_cap_leaves_the_demand_open_and_it_is_declined_the_next_day`. Confirmed in round 2.
 
 #### R22 — minor — Two writes of a `take:` row can lose data
 
@@ -636,7 +636,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Read the row again just before the write and keep its answer. Write the `out:` row first.
 
-*Status:* Fixed (5e606b53).
+*Status:* Fixed (5e606b53). **Round 2:** open again. `take:` is fixed, `ask:` is not (see round 2).
 
 #### R23 — minor — The lock call cannot be repeated, and rounds sort as text
 
@@ -650,7 +650,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Return the existing round for the same agreement, commitment and terms. Take the maximum of the round as a number. Test both.
 
-*Status:* Fixed (5e606b53). Proof: skipping the existing-round match failed `a_second_lock_with_the_same_terms_returns_the_existing_round_and_newest_round_is_numeric`.
+*Status:* Fixed (5e606b53). Proof: skipping the existing-round match failed `a_second_lock_with_the_same_terms_returns_the_existing_round_and_newest_round_is_numeric`. **Round 2:** the failure case is fixed, but the repeat also returns a freed round, R30.
 
 #### R24 — minor — `transfer-check` misses cases on both sides
 
@@ -662,7 +662,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Give the split the same kind of end. Do the same checks in `transfer-check` and in `transfer-lock`, in one shared function.
 
-*Status:* Fixed (5e606b53). Proof: removing the split end-time check failed `a_split_with_no_answer_stops_blocking_after_seven_days`; bypassing the shared term check failed `giver_check_and_lock_share_the_part_and_currency_checks_and_receiver_rejects_self`.
+*Status:* Fixed (5e606b53). Proof: removing the split end-time check failed `a_split_with_no_answer_stops_blocking_after_seven_days`; bypassing the shared term check failed `giver_check_and_lock_share_the_part_and_currency_checks_and_receiver_rejects_self`. Confirmed in round 2.
 
 #### R25 — minor — The acknowledgement of a holdings decline has no address
 
@@ -676,7 +676,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Use the issuer address of the holdings request. The row is already loaded (`DeclineTargetRow::Holdings`).
 
-*Status:* Fixed (5e606b53). Proof: dropping the holdings issuer address failed `a_holdings_decline_acknowledgement_uses_the_issuer_address`.
+*Status:* Fixed (5e606b53). Proof: dropping the holdings issuer address failed `a_holdings_decline_acknowledgement_uses_the_issuer_address`. Confirmed in round 2.
 
 #### R26 — minor — The docs are not complete
 
@@ -688,7 +688,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Add test names for the criteria that part 1 meets. Add `refusalwait:` to the Deviations and the developer guide. Remove the size sentence from the ADR and add the four disclosures. Delete the stale size.
 
-*Status:* Fixed (81dea2fe). ADR disclosures added; OB test columns, deviations, backlog and developer guide updated; planning-reference and change-doc checks pass.
+*Status:* Fixed (81dea2fe). ADR disclosures added; OB test columns, deviations, backlog and developer guide updated; planning-reference and change-doc checks pass. Confirmed in round 2.
 
 #### R27 — minor — Code rules of AGENTS.md
 
@@ -700,4 +700,101 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* Delete the hidden values and the parameters behind them. Do the import pass. Merge the helpers, which also makes the component smaller (R13). Correct the comment. Use `build_split_rows`, or write a deviation.
 
-*Status:* Fixed (5e606b53). Hidden values and duplicate helpers removed, imports cleaned, suppressions use `expect`, chain comment fixed, and the partial-transfer deviation recorded in 81dea2fe.
+*Status:* Fixed (5e606b53). Hidden values and duplicate helpers removed, imports cleaned, suppressions use `expect`, chain comment fixed, and the partial-transfer deviation recorded in 81dea2fe. Confirmed in round 2.
+
+## Code review round 2 — Claude Opus 5.6, 2027-01-02
+
+Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code that the fixes changed. Line numbers are at `5c969dae`.
+
+**Counts: 0 blockers, 3 major, 4 minor. 7 open.**
+
+- Major: R13 (owner decision), R28, R29.
+- Minor: R22 (open again), R30, R31, R32.
+
+### What was checked and found correct
+
+- **Both blockers are fixed.** R1: `check_endorsement`, `check_chain_step` and the stored status all refuse a version that is not `live`. R2: a deposit proof counts only when its destination is the issuer's address, its time fits the endorsement and the request, and it carries the same request.
+- **R3 is fixed, not rejected.** The author's note is about `check_not_received`, which is another function. The finding was about the countersign, and that code is right now.
+- **The other fixed findings:** R4, R6 to R9, R11, R12, R14 to R21, R24 to R27. The code does what each *Fix* asks. I read each change and the name and aim of its test.
+- **R5, R10 and R23:** the failure case of round 1 is gone. Each fix made a new problem: R29, R28 and R30.
+- **`anssend:` rows** keep their `kind` and their creation time when the drive writes a new send state, so the cleanup finds them.
+
+### Tests and CI
+
+- CI is **not finished** for `5c969dae`. CLA and "Lints, licenses & checks" pass. The six Rust test jobs and Playwright E2E were still waiting when this was written. Read `gh pr checks 481` again before the merge.
+- I ran the tests of the two crates: `roym-obligation` 180 passed, `roym-core` 1114 passed. `status.md` said 1108 for core (R32).
+- The proofs below come from temporary tests in `roym_obligation`, which I deleted.
+
+### Open from round 1
+
+**R13 — major — size of `obligation`.** The author wrote 2 875 612 bytes. A build in this checkout gives **2 954 883** bytes, which is 354 883 over the stop of 2 600 000. In this checkout the components with no change, for example `catalog` (1 679 767), have the same size as in round 1. In the author's numbers they are all 2% to 3% smaller. So the author measured with another build setup, and the two numbers cannot be compared. With one setup, the fixes made `obligation` 44 146 bytes larger (2 910 737 before). The owner decides with the larger number.
+
+**R22 — minor — the `ask:` row is still written before its `out:` row.** *Where:* [sends.rs:239](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L239) (`next_own_sends`). `next_take_sends` is right now. In `next_own_sends`, a stop between the two writes leaves a counted call that is never sent. *Fix.* Write the `out:` row first, as for `take:`. *Status:* Open.
+
+### New findings
+
+#### R28 — major — After 50 finished rows, the drive never reaches new rows
+
+*Where:* `MAX_STEP_ROWS` in [drive/transfer.rs:21](../../../../crates/roym_obligation/src/app/drive/transfer.rs#L21), used at [drive/transfer.rs:63](../../../../crates/roym_obligation/src/app/drive/transfer.rs#L63), [refusals.rs:36](../../../../crates/roym_obligation/src/app/drive/transfer/refusals.rs#L36), [refusals.rs:102](../../../../crates/roym_obligation/src/app/drive/transfer/refusals.rs#L102), [refusals.rs:168](../../../../crates/roym_obligation/src/app/drive/transfer/refusals.rs#L168), [refusals.rs:270](../../../../crates/roym_obligation/src/app/drive/transfer/refusals.rs#L270), [sends.rs:55](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L55), [sends.rs:137](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L137), [sends.rs:213](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L213), [holdings_loop.rs:65](../../../../crates/roym_obligation/src/app/drive/transfer/holdings_loop.rs#L65), [reissue.rs:43](../../../../crates/roym_obligation/src/app/drive/transfer/reissue.rs#L43).
+
+*Problem.* Each step reads all its rows, takes the first 50, and then skips the rows that need no work. Many of these rows stay in the store after they are finished: a signed `refusal:`, a freed `lock:`, an answered `take:`, an answered `ask:`. Others only wait: `late:`, `refusalwait:`, or a pending row with an error. The order is the order of the ids, and it does not change. So the same 50 rows are taken in every run. `more` is also true in every run, so the drive answers `again: true` for ever. The wake worker then calls the drive about once a second and not once a minute.
+
+*Failure case.* (1) A passes more than 50 EEPs over the years. No rule deletes `lock:` rows. A new lock that sorts after the first 50 is never freed by date, and A's own request after 7 days is never made. A cannot use that EEP. (2) I has signed 50 refusals. The next refusal is never signed, so an honest B gets no answer until old rows are deleted. (3) B has 50 answered `take:` rows. The second call for a new one is never made.
+
+*Proof.* Two temporary tests. With 60 `refusal:` rows, 50 were signed in run 1 and still 50 after run 5, with `again: true` each time. With 50 freed locks and 10 locks whose quote ended long ago, none of the 10 was freed in 4 runs, also with `again: true`.
+
+*Fix.* First remove the rows that need no work, then take 50. The step already reads the whole collection, so it can collect the ids of `refsig:`, `lockuse:`, `lockfree:` and `lockanswer:` in one read. Set `more` only when a row with work is left. A row that waits for a time or had an error is not "more". Test each step with 51 finished rows and one new row, and check that `again` is false at the end.
+
+*Status:* Open.
+
+#### R29 — major — After a restore, A can never pass a part of a split
+
+*Where:* [receive/transfer.rs:626](../../../../crates/roym_obligation/src/app/receive/transfer.rs#L626) (`mark_asked_for_version`).
+
+*Problem.* The fix of R5 returns at once for every version with the cause `split-part`. This is right for the closed parent. But a part is also an EEP of its own, and A's holdings request names it. When I answers with this part, no `asked:` row is written for it.
+
+*Failure case.* A passes a part of an EEP and keeps the rest. Later A restores a backup. A's node asks I, and I answers with A's part. `transfer-check` still gives `ask-issuer-first`. Each later answer has the same result, so A can never pass this EEP, and A's node asks I again every hour. OB-118 says that A can pass it after I's answer. The same happens for a part of a plain split.
+
+*Proof.* A temporary test with a partial transfer, a restore, one holdings request and its answer. The request named both EEPs. Only the parent got an `asked:` row. The check of A's part gave `ask-issuer-first`.
+
+*Fix.* Mark the exact `eep_id` and version that arrived, for every cause. `mark_asked_entries` already ignores an entry that the request does not name. Do not mark the parent because of a part. Test: a part that A holds is asked about and answered, and then `transfer-check` accepts it.
+
+*Status:* Open.
+
+#### R30 — minor — A repeated lock returns a round that is already freed
+
+*Where:* [lock.rs:160](../../../../crates/roym_obligation/src/app/transfer/lock.rs#L160) (`transfer_lock`).
+
+*Problem.* The fix of R23 returns the existing round when the terms are the same. It does not check if this round is freed.
+
+*Failure case.* `transaction` locks, unlocks, and locks again with the same terms, for example when a stopped run is repeated. The second lock answers `round: 1` as a success, but no lock holds. A can redeem the EEP at the same time. Later `endorse` refuses with `eep-being-passed`, and the deal cannot go on. There is no double spend.
+
+*Proof.* A temporary test: lock, unlock, lock. The last call answered `round: 1`, `lock::holds` was false, and `endorse` gave `eep-being-passed`.
+
+*Fix.* Return the existing round only when it has no `lockuse:` row with `Freed` and no `lockfree:` row. If it is freed, go on with the normal checks and make the next round.
+
+*Status:* Open.
+
+#### R31 — minor — The new state `passing` is not in the docs and has no words in the Hub
+
+*Where:* [views.rs:251](../../../../crates/roym_obligation/src/app/views.rs#L251), [wallet.ts:52](../../../../crates/roym_web/ui/src/screens/wallet.ts#L52).
+
+*Problem.* `eep.list` and `eep.get` can now answer the state `passing`. The plan, the OB doc and the developer guide do not name it. The comment of `issuer_state_word` lists the states without it. `STATE_WORDS` in the Hub has no entry for it.
+
+*Failure case.* The wallet of the issuer shows the code word `passing`, also in a Hub that is not in English.
+
+*Fix.* Add the state to the Deviations of the OB doc and to the developer guide. Add a message for it in each language, or write in the Deviations that part 2 adds it.
+
+*Status:* Open.
+
+#### R32 — minor — Some written results are not right
+
+*Where:* [status.md](status.md), [task.md](task.md), [deferred-backlog.md](../../deferred-backlog.md), [the OB doc](../../changes/roym-obligations/change.md), and two test files.
+
+*Problem.* (1) The sizes in `status.md`, `task.md` and the backlog come from another build setup (see R13). The OB doc still has the size from before the fixes. (2) `status.md` said 1108 tests for core; it is 1114. (3) Five lines that hide an unused value are left in tests: [core transfer/tests.rs:194](../../../../crates/roym_core/src/eep/transfer/tests.rs#L194) and line 317, and [extra.rs:61](../../../../crates/roym_obligation/src/app/transfer/tests/extra.rs#L61) and lines 241 and 502.
+
+*Failure case.* The owner decides about the size with a number that is too small.
+
+*Fix.* Measure all components again after the fixes, with `mise run build:roym` in the main checkout, and use these numbers in all four documents. Delete the five lines.
+
+*Status:* Open.
