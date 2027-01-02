@@ -29,6 +29,12 @@ const REPUTATION_LOADERS = Object.fromEntries(
   ).map(([path, load]) => [path.slice("./reputation/".length, -".ftl".length), load]),
 );
 
+const TRANSFER_LOADERS = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>(["./transfer/*.ftl"], { query: "?raw", import: "default" }),
+  ).map(([path, load]) => [path.slice("./transfer/".length, -".ftl".length), load]),
+);
+
 const STRING_LOADERS = Object.fromEntries(
   Object.entries(
     import.meta.glob<string>(["./*.ftl", "!./en.ftl"], { query: "?raw", import: "default" }),
@@ -41,7 +47,9 @@ const LOADERS: Loaders = Object.fromEntries(
   Object.entries(STRING_LOADERS).map(([tag, loadCatalog]) => [
     tag,
     async () => {
-      const more = [TAXONOMY_LOADERS[tag], REPUTATION_LOADERS[tag]].filter((load) => load);
+      const more = [TAXONOMY_LOADERS[tag], REPUTATION_LOADERS[tag], TRANSFER_LOADERS[tag]].filter(
+        (load) => load,
+      );
       const parts = await Promise.all([loadCatalog(), ...more.map((load) => load())]);
       return parts.join("\n");
     },
@@ -139,6 +147,23 @@ export function loadReputationTexts(): Promise<void> {
     throw error;
   });
   return reputationTexts;
+}
+
+let transferTexts: Promise<void> | undefined;
+
+async function addTransferEnglish(): Promise<void> {
+  const source = await TRANSFER_LOADERS[FALLBACK_LANGUAGE]();
+  englishSource = `${englishSource}\n${source}`;
+  state.english.addResource(new FluentResource(source));
+}
+
+/// The transfer words load in their own chunk, like the reputation words.
+export function loadTransferTexts(): Promise<void> {
+  transferTexts ??= addTransferEnglish().catch((error: unknown) => {
+    transferTexts = undefined;
+    throw error;
+  });
+  return transferTexts;
 }
 
 function readStored(): string | null {

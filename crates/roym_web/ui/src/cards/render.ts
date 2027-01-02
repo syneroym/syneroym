@@ -7,6 +7,8 @@ import { FulfilmentReceiptData, renderFulfilmentReceipt } from "./templates/fulf
 import { CommitmentFailureData, renderCommitmentFailure } from "./templates/commitment_failure";
 import { DealDeclineData, renderDealDecline } from "./templates/deal_decline";
 import { EepData, renderEep } from "./templates/eep";
+import { EepEndorsementData, renderEepEndorsement } from "./templates/eep_endorsement";
+import { EepReissueRefusalData, renderEepReissueRefusal } from "./templates/eep_reissue_refusal";
 import { PaymentAcknowledgementData, renderPaymentAcknowledgement } from "./templates/payment_acknowledgement";
 import { PaymentRequestData, renderPaymentRequest } from "./templates/payment_request";
 import { QuoteData, renderQuote } from "./templates/quote";
@@ -59,6 +61,10 @@ export function renderCard(card: CardObject): HTMLElement {
       return renderCommitmentFailure(card.data as CommitmentFailureData | undefined);
     case "eep":
       return renderEep(card.data as EepData | undefined);
+    case "eep-endorsement":
+      return renderEepEndorsement(card.data as EepEndorsementData | undefined);
+    case "eep-reissue-refusal":
+      return renderEepReissueRefusal(card.data as EepReissueRefusalData | undefined);
     case "reputation-question":
       return renderReputationQuestion(card.data as ReputationQuestionData | undefined);
     case "reputation-answer":

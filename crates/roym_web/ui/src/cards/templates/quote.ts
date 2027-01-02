@@ -29,6 +29,7 @@ import { renderLink } from "../link";
 import { appendQuoteChecks, type QuoteChecks } from "./quote_checks";
 import { dealTotals, renderDealTotalsBlock, type Commitment as TotalCommitment } from "../../deals/deal_totals";
 import { call } from "../../rpc";
+import { transferQuoteSlot } from "../../transfer/slot";
 
 export interface QuoteTranslationData {
   lang: string;
@@ -318,6 +319,36 @@ export function renderQuote(data?: QuoteData): HTMLElement {
             version: eep.version ?? 1,
           });
           nodes.push(returnP);
+        }
+
+        if (c.kind === "eep-transfer") {
+          const eep = (c.eep ?? {}) as {
+            issuer_did?: string;
+            version?: number;
+            face_value_minor?: number;
+            refusals?: string[];
+          };
+          const check = data?.checks?.transfers?.find(
+            (item) => item.commitment_id === c.commitment_id,
+          );
+          if (eep.issuer_did) {
+            nodes.push(
+              transferQuoteSlot({
+                conversation: data?.conversation ?? "",
+                commitmentId: String(c.commitment_id ?? ""),
+                issuer: eep.issuer_did,
+                amountMinor:
+                  typeof c.declared_value_minor === "number"
+                    ? c.declared_value_minor
+                    : (eep.face_value_minor ?? 0),
+                currency: terms.currency ?? "",
+                version: eep.version ?? 1,
+                result: check?.result,
+                warnings: check?.warnings ?? [],
+                hasRefusals: Array.isArray(eep.refusals) && eep.refusals.length > 0,
+              }),
+            );
+          }
         }
 
         if (c.kind === "eep-issue") {

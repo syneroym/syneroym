@@ -5,6 +5,7 @@ import { bestVersion } from "../records/record_text";
 import { formatMinor } from "../money";
 import { outcomeSlot } from "../reputation/outcome_slot";
 import { viewSlot } from "../reputation/view_slot";
+import { transferAgreementSlot } from "../transfer/slot";
 import { call } from "../rpc";
 import {
   COMMITMENT_REASON_WORDS,
@@ -105,11 +106,13 @@ function renderCommitmentRow(
   const p = view.commitments?.find((item) => item.commitment_id === c.commitment_id);
   const state = p?.state ?? "promised";
   const isEep = c.kind === "eep-issue" || c.kind === "eep-return";
-  const isFinal =
-    isEep ||
-    ["fulfilled", "acknowledged", "issued", "closed", "reinstated", "ended-unconfirmed", "failed", "cancelled"].includes(
-      state,
-    );
+  const isTransfer = c.kind === "eep-transfer";
+  const isFinal = isTransfer
+    ? ["reissued", "refused", "cancelled", "ended-unconfirmed"].includes(state)
+    : isEep ||
+      ["fulfilled", "acknowledged", "issued", "closed", "reinstated", "ended-unconfirmed", "failed", "cancelled"].includes(
+        state,
+      );
 
   const giverSpan = document.createElement("span");
   giverSpan.className = "agreement-commitment-giver";
@@ -164,6 +167,21 @@ function renderCommitmentRow(
     }
   }
 
+  if (isTransfer) {
+    const other = isViewerGiver ? view.counterparty_did : view.quote_author_did;
+    row.appendChild(
+      transferAgreementSlot({
+        agreement: view.quote_record_id,
+        commitmentId: c.commitment_id,
+        state,
+        reason: p?.reason,
+        role: myRole,
+        otherDid: other ?? "",
+        canAskAgain: state === "promised" || state === "endorsed",
+        onRefresh: refresh,
+      }),
+    );
+  }
   row.appendChild(actionBox);
   return row;
 }

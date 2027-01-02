@@ -79,7 +79,13 @@ export function closeList(
 
   for (const comm of view.terms?.commitments || []) {
     // EEP commitments settle through `obligation`, never `agreement.close`.
-    if (comm.kind === "eep-issue" || comm.kind === "eep-return") continue;
+    if (
+      comm.kind === "eep-issue" ||
+      comm.kind === "eep-return" ||
+      comm.kind === "eep-transfer"
+    ) {
+      continue;
+    }
 
     // Check if commitment belongs to requested side
     if (isGivingSide) {

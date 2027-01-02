@@ -5,6 +5,7 @@ import { timeElement } from "../i18n/format";
 import { codeWord, messageId, t } from "../i18n/i18n";
 import { formatMinor } from "../money";
 import { call } from "../rpc";
+import { transferGiveButton } from "../transfer/slot";
 import { renderDemandSections } from "./wallet/demands";
 import { renderLimits, renderStatedTotal } from "./wallet/limits";
 import { type IssuerChoice, holdingsPanel, splitPanel } from "./wallet/requests";
@@ -117,6 +118,8 @@ function renderItem(item: EepListItem): HTMLElement {
         "wallet-eep-cause",
       ),
     );
+  } else if (item.cause === "transferred") {
+    row.appendChild(text("p", t("transfer-wallet-passed"), "wallet-eep-cause"));
   } else if (item.cause === "returned") {
     row.appendChild(text("p", t("wallet-eep-cause-returned"), "wallet-eep-cause"));
   } else if (item.cause === "split") {
@@ -144,6 +147,9 @@ function renderItem(item: EepListItem): HTMLElement {
   if (item.role === "holder") {
     row.appendChild(text("p", t("demand-hint-open-offering"), "wallet-eep-redeem-hint"));
     if (item.state === "live") splitPanel(item, row);
+    if (item.state === "live") {
+      transferGiveButton(row, item);
+    }
   }
 
   const open = text("button", t("eep-wallet-open"), "button wallet-eep-open") as HTMLButtonElement;

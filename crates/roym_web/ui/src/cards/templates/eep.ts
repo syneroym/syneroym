@@ -41,6 +41,8 @@ function causeSentence(kind: string | undefined): string {
       return t("eep-cause-split");
     case "split-part":
       return t("eep-cause-split-part");
+    case "transferred":
+      return t("eep-cause-transferred");
     default:
       return "";
   }

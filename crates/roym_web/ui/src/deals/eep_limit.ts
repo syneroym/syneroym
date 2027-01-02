@@ -39,6 +39,24 @@ function collectGroups(card: CardRow, myDid: string): LimitGroup[] {
 
   const groups = new Map<string, LimitGroup>();
   for (const c of commitments) {
+    if (c.kind === "eep-transfer" && typeof c.giver === "string") {
+      const giverDid = partyDid(c.giver, authorDid, cpDid);
+      const receiverDid = giverDid === authorDid ? cpDid : authorDid;
+      if (receiverDid !== myDid) continue;
+      const eep = c.eep as { issuer_did?: unknown; face_value_minor?: unknown } | undefined;
+      const issuerDid = typeof eep?.issuer_did === "string" ? eep.issuer_did : "";
+      if (!issuerDid) continue;
+      const face = Number(eep?.face_value_minor ?? c.declared_value_minor ?? 0);
+      const existing = groups.get(issuerDid) ?? {
+        issuerDid,
+        currency,
+        addMinor: 0,
+        returning: [],
+      };
+      existing.addMinor += face;
+      groups.set(issuerDid, existing);
+      continue;
+    }
     if (c.kind !== "eep-issue" || typeof c.giver !== "string") continue;
     const giverDid = partyDid(c.giver, authorDid, cpDid);
     const receiverDid = giverDid === authorDid ? cpDid : authorDid;
