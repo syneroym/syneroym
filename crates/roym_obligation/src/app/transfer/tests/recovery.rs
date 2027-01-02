@@ -644,3 +644,40 @@ async fn a_holdings_decline_acknowledgement_uses_the_issuer_address() {
         .expect("pending acknowledgement");
     assert_eq!(ack.issuer_address, issuer.address());
 }
+
+#[tokio::test]
+async fn a_repeated_lock_after_unlock_makes_the_next_round() {
+    let now = clock_now() + 100;
+    let issuer = person();
+    let alice = person();
+    let bob = person();
+    trust_all(&[&issuer, &alice, &bob], now);
+    let v1 = issue_to_alice(&issuer, &alice, now).await;
+    let p1 =
+        syneroym_roym_core::eep::parse_payload(&Envelope::from_json(&v1).unwrap().payload).unwrap();
+    let input = TransferLockInput {
+        agreement: "rec_lock_unlock".into(),
+        commitment_id: "c1".into(),
+        terms: terms(&v1, 20_000),
+        to_did: bob.master_did.clone(),
+        quote_expires_at_secs: now + DAY,
+    };
+    alice.host.set_now(now);
+    let first =
+        crate::app::transfer::lock::transfer_lock(&alice.host, input.clone()).await.unwrap();
+    assert_eq!(first.round, 1);
+    crate::app::transfer::lock::transfer_unlock(
+        &alice.host,
+        syneroym_roym_core::method::obligation::TransferUnlockInput {
+            agreement: "rec_lock_unlock".into(),
+            commitment_id: "c1".into(),
+            why: "cancelled".into(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!crate::app::transfer::lock::holds(&alice.host, &p1.eep_id, 1).await.unwrap());
+    let second = crate::app::transfer::lock::transfer_lock(&alice.host, input).await.unwrap();
+    assert_eq!(second.round, 2);
+    assert!(crate::app::transfer::lock::holds(&alice.host, &p1.eep_id, 1).await.unwrap());
+}

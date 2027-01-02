@@ -538,3 +538,82 @@ async fn the_sixth_reissue_of_one_eep_in_a_day_gets_retry_later() {
     let resp = invoke_verified(&issuer.host, "obligation.reissue", params).await;
     assert_eq!(error_code(&resp), "retry-later");
 }
+
+#[tokio::test]
+async fn after_a_restore_an_answered_split_part_is_accepted_for_passing() {
+    let now = clock_now().saturating_sub(300);
+    let issuer = crate::app::tests::person_cert_at(now);
+    let alice = crate::app::tests::person_cert_at(now);
+    let bob = crate::app::tests::person_cert_at(now);
+    trust_all(&[&issuer, &alice, &bob], now);
+    let v1 = issue_to_alice(&issuer, &alice, now).await;
+    let t = terms(&v1, 8_000);
+    let e = lock_and_endorse(&alice, &bob, &v1, t, "rec_deal", "c1", now).await;
+    let (_req, params) = take_and_request(&bob, &e, &v1, "rec_deal", "c1", now).await;
+    let resp = invoke_verified(&issuer.host, "obligation.reissue", params).await;
+    assert!(resp.error.is_none(), "reissue: {resp:?}");
+    drive_issuer(&issuer, now).await;
+    wait_before_deliver(&issuer, now).await;
+    deliver_all(&issuer, &[&alice, &bob], now).await;
+    let p1 =
+        syneroym_roym_core::eep::parse_payload(&Envelope::from_json(&v1).unwrap().payload).unwrap();
+    let closing: HeldRow =
+        store::get_row(&alice.host, HELD, &store::held_key(&p1.eep_id, 2)).await.unwrap().unwrap();
+    let closing_payload = syneroym_roym_core::eep::parse_payload(
+        &Envelope::from_json(&closing.envelope).unwrap().payload,
+    )
+    .unwrap();
+    let Cause::Split { parts, .. } = closing_payload.cause else { panic!() };
+    let part2_id = parts[1].eep_id.clone();
+    let part2: HeldRow =
+        store::get_row(&alice.host, HELD, &store::held_key(&part2_id, 1)).await.unwrap().unwrap();
+    let restore_now = clock_now();
+    alice.host.set_storage_row(
+        store::SETTINGS,
+        store::RESTORE_LATEST_ID,
+        &store::RestoreRow {
+            backup_at_secs: now + 100,
+            restored_at_secs: restore_now.saturating_sub(5),
+        },
+    );
+    alice.host.set_now(restore_now);
+    drive::drive_at(&alice.host, restore_now).await.unwrap();
+    let row = alice
+        .host
+        .stored_rows(HELD)
+        .into_iter()
+        .find_map(|(id, bytes)| {
+            id.starts_with("holdings:")
+                .then(|| serde_json::from_slice::<store::HolderHoldingsRow>(&bytes).ok())
+                .flatten()
+        })
+        .expect("holdings request");
+    issuer.host.set_now(restore_now);
+    let res = crate::app::holdings::receive_holdings(
+        &issuer.host,
+        syneroym_roym_core::method::obligation::HoldingsInput { request: row.envelope },
+    )
+    .await;
+    assert!(res.is_ok(), "holdings: {res:?}");
+    deliver_all(&issuer, &[&alice], restore_now).await;
+    let asked =
+        store::get_row::<_, store::AskedRow>(&alice.host, HELD, &store::asked_key(&part2_id, 1))
+            .await
+            .unwrap();
+    assert!(asked.is_some(), "the part's own asked row was written");
+    let payload = syneroym_roym_core::eep::parse_payload(
+        &Envelope::from_json(&part2.envelope).unwrap().payload,
+    )
+    .unwrap();
+    let check = crate::app::transfer::transfer_check(
+        &alice.host,
+        TransferCheckInput {
+            side: TransferSide::Giver,
+            terms: terms(&part2.envelope, payload.face_value_minor),
+            currency: "INR".into(),
+            giver_did: alice.master_did.clone(),
+        },
+    )
+    .await;
+    assert!(check.is_ok(), "the answered part can be passed: {check:?}");
+}

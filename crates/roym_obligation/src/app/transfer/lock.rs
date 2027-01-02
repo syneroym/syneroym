@@ -124,6 +124,44 @@ pub(crate) async fn refusals_for_version<H: AppHost>(
     Ok(rows.into_iter().filter(|row| row.kind == "refusal").map(|row| row.record_id).collect())
 }
 
+async fn reusable_round<H: AppHost>(
+    host: &H,
+    input: &TransferLockInput,
+    part_minor: Option<i64>,
+) -> Reply<Option<u32>> {
+    for (eep_id, version, round, row) in
+        locks_for_commitment(host, &input.agreement, &input.commitment_id).await?
+    {
+        if eep_id != input.terms.eep_id
+            || version != input.terms.version
+            || row.to_did != input.to_did
+            || row.part_minor != part_minor
+            || row.refusals != input.terms.refusals
+            || row.quote_expires_at_secs != input.quote_expires_at_secs
+        {
+            continue;
+        }
+        let freed_use = matches!(
+            store::get_row::<H, LockUse>(host, HELD, &lockuse_key(&eep_id, version, round))
+                .await
+                .map_err(Response::internal_error)?,
+            Some(LockUse::Freed { .. })
+        );
+        let free_exists = store::get_row::<H, LockFreeRow>(
+            host,
+            HELD,
+            &store::lockfree_key(&eep_id, version, round),
+        )
+        .await
+        .map_err(Response::internal_error)?
+        .is_some();
+        if !freed_use && !free_exists {
+            return Ok(Some(round));
+        }
+    }
+    Ok(None)
+}
+
 /// `obligation.transfer-lock`: checks the shared rule and writes the next
 /// lock round.
 pub(crate) async fn transfer_lock<H: AppHost>(
@@ -147,18 +185,8 @@ pub(crate) async fn transfer_lock<H: AppHost>(
     let terms_payload = eep::parse_payload(&terms_env.payload).map_err(EepError::into_response)?;
     let part_minor = (input.terms.face_value_minor != terms_payload.face_value_minor)
         .then_some(input.terms.face_value_minor);
-    for (eep_id, version, round, row) in
-        locks_for_commitment(host, &input.agreement, &input.commitment_id).await?
-    {
-        if eep_id == input.terms.eep_id
-            && version == input.terms.version
-            && row.to_did == input.to_did
-            && row.part_minor == part_minor
-            && row.refusals == input.terms.refusals
-            && row.quote_expires_at_secs == input.quote_expires_at_secs
-        {
-            return Ok(TransferLockOutput { round });
-        }
+    if let Some(round) = reusable_round(host, &input, part_minor).await? {
+        return Ok(TransferLockOutput { round });
     }
     let want = TransferWant {
         eep_id: &input.terms.eep_id,

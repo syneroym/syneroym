@@ -623,9 +623,6 @@ pub(crate) async fn mark_asked_for_version<H: AppHost>(
     payload: &EepPayload,
     now: u64,
 ) -> Reply<()> {
-    if matches!(payload.cause, Cause::SplitPart { .. }) {
-        return Ok(());
-    }
     let mut answered = vec![(payload.eep_id.as_str(), payload.version)];
     if payload.version > 1 {
         answered.push((payload.eep_id.as_str(), payload.version - 1));
