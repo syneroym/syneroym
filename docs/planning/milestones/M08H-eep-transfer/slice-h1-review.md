@@ -526,7 +526,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* The owner decides before the merge. First look for the cause: [eeplog.rs:1](../../../../crates/roym_obligation/src/app/eeplog.rs#L1) has many parse helpers that do the same thing, and each call of `paging::filter_map` makes its own copy of the code. My view: measure again after the fixes and after this cleanup, then ask with the real number.
 
-*Status:* Open.
+*Status:* Open. **Owner, 2027-01-02:** the limit is decided after the fixes of this round. The author of the fixes measures the component again and reports the new size. The PR is not merged before the decision.
 
 #### R14 — major — Tests of the plan are missing, and two tests prove nothing
 
