@@ -3258,3 +3258,357 @@ session. I checked the facts behind the P81 fix in the code:
 **One note for the H1 plan (not a finding):** "The lock step checks the same
 again" must mean the whole `transfer-check`, also `ask-issuer-first`. The last
 sentence of that rule depends on it.
+
+## Doc review round 14 — Claude Sonnet 5.6, 2027-01-02
+
+Checked commit `ca49f1e5` on `feat/m08h-h1-eep-transfer`. It changes the H3
+design: EEPs also match by trade (category) and area. The owner decided that,
+so this round does not ask it again. "change.md:N" is a line of that version. I
+read the commit, [change.md](change.md), slice H3 of the M08H `task.md`, and the
+code that H3 builds on. `cargo xtask check-change-docs` passes. I ran no test
+and no node.
+
+**Summary:** 0 blockers, 4 major, 9 minor. **13 items are open.**
+
+- **Major:** P82 (`eep` cannot be added to the taxonomy), P83 (the `eep` block
+  has no stored columns), P84 (a swap quote cannot get the other person's EEP),
+  P85 (privacy of issuer lists).
+- **Minor:** P86 to P94.
+
+### What was checked and found correct
+
+- **The direction of the category rule.** "The want's category is the same as,
+  or under, the offering's" is the rule for goods today
+  ([in_return.rs:93](../../../../crates/roym_core/src/browse/in_return.rs#L93)).
+  The filter of an offering query adds the group of each code, and the filter of
+  a want query adds the children
+  ([in_return.rs:66](../../../../crates/roym_core/src/browse/in_return.rs#L66)).
+  So the same method gives one answer in SQL and in the evaluator for a group
+  and its child, in both directions.
+- **Entry cases.** "Only issuers" and "only categories" do not fit, in SQL and
+  in the evaluator. Both lists mean "either one". A stored entry with two empty
+  lists is found by the "any" token. A query entry with two empty lists has one
+  problem, see P86.
+- **Matching reuses one rule.** `query_for_want` copies the want's `gives` into
+  `in_return`
+  ([matching.rs:28](../../../../crates/roym_core/src/matching.rs#L28)), so the
+  entry rule reaches search and both match jobs.
+- **A want for a service.** A want that does not name `eep` never matches an
+  offering whose only category is `eep`: the category test is on the intent's
+  own categories
+  ([eval.rs:106](../../../../crates/roym_core/src/browse/eval.rs#L106)). Browse
+  and search with no category do list EEP offerings beside services. That is
+  right for browse. The two holes are in P89 and in the fix of P82.
+- **The area rule.** A want has one area. Its query sets `include_remote`
+  ([matching.rs:41](../../../../crates/roym_core/src/matching.rs#L41)), so a
+  remote offering of an EEP also matches. The one hole is P91.
+- **Sizes.** 16 DIDs per list pair stay far under the 64 KiB signed payload.
+  The filters stay under the depth limit of 10
+  ([filter.rs:20](../../../../crates/data_db/src/filter.rs#L20)). The limits of
+  the query do have a problem, see P87.
+- **Agree as listed.** It needs a currency entry with a payee today
+  ([as_listed.rs](../../../../crates/roym_core/src/intent/as_listed.rs)). So an
+  offering that accepts only EEPs is refused already. OB-111 covers the others.
+- **Redemption by a holder who never talked to the issuer.** The button exists:
+  it shows when the node holds a live EEP of the offering's owner
+  ([demand_form.ts:109](../../../../crates/roym_web/ui/src/shop/demand_form.ts#L109)).
+  A search hit has **Open shop**
+  ([hit_card.ts:104](../../../../crates/roym_web/ui/src/exchanges/hit_card.ts#L104)).
+  Steps 6 and 7 of story 84 follow from M08E.
+- **The swap order.** The second person's node endorses by itself after the
+  first reissue (change.md:1753). Step 4 of the story agrees.
+- **The first matches.** `find-for-want` does not need the offering's `notify`,
+  so step 3 works right after Asha publishes.
+- **Backlog.** The two new rows agree with "Known limits".
+
+### P82 — major — `eep` cannot be added to the taxonomy as the design says
+
+**Where:** change.md:1797 ("the new base category `eep`"), OB-110.
+
+**Problem:** The base taxonomy has two levels. A category with no parent is a
+group, and a group must have a child
+([taxonomy.rs:159](../../../../crates/roym_core/src/taxonomy.rs#L159),
+[taxonomy.rs:191](../../../../crates/roym_core/src/taxonomy.rs#L191)). A new
+top-level `eep` is refused with `GroupWithoutChildren`.
+
+**Failure case:** H3 adds `{ "code": "eep" }` to `base.json`. The file does not
+load, `taxonomy::base()` returns nothing, and `exchange.search` answers "the
+base taxonomy did not load".
+
+**Fix:** Say where the code goes. For example: a new group `promise` with one
+child `eep`. No other code goes into this group, so no service want can reach
+`eep` through a group. Add both codes to the Hub labels. (Or change the group
+rule, and say so.)
+
+**Status:** Open.
+
+### P83 — major — The `eep` block has no stored columns, so the caps lose matches
+
+**Where:** change.md:1805 ("so that browse, search and want matching use one
+rule"), 1814.
+
+**Problem:** The design gives tokens for the `eep` **entry** only. It gives no
+stored column and no SQL clause for the `eep` **block**. The stored columns have
+no place for it
+([columns.rs:23](../../../../crates/roym_core/src/browse/columns.rs#L23)). All
+EEP intents have the one category `eep`, and the read limits apply before the
+evaluator:
+
+- search reads a limited number of rows and then evaluates them
+  ([browse_ops.rs:257](../../../../crates/roym_exchange/src/app/browse_ops.rs#L257)),
+  200 offerings;
+- the offering job picks standing wants by category only
+  ([offering.rs:266](../../../../crates/roym_exchange/src/app/matching_jobs/offering.rs#L266)),
+  at most 500
+  ([matching_jobs.rs:41](../../../../crates/roym_exchange/src/app/matching_jobs.rs#L41));
+- friends' wants are picked the same way
+  ([forwarded.rs:166](../../../../crates/roym_exchange/src/app/matching_jobs/forwarded.rs#L166)).
+
+Today the category of a want for a plumber narrows these reads. For EEPs, every
+trade is in one group of rows.
+
+**Failure case:** An exchange holds 300 offerings of EEPs of many trades.
+Binod's is not among the rows that Asha's search reads. She does not find it.
+The same for the other direction: with 500 open wants for EEPs, Binod's new
+offering may never reach Asha's want.
+
+**Fix:** Add the block to the stored columns, for offerings and wants: issuer
+and category tokens (with their own prefixes), currency, face value and expiry.
+The read clauses (results, facets, other currency) filter on them. The offering
+job and the friends' job select wants by these tokens. `query_for_want` copies
+the block, and the browse item carries it. The table test of OB-109 also
+compares SQL and evaluator for the block.
+
+**Status:** Open.
+
+### P84 — major — A swap quote cannot get the other person's EEP
+
+**Where:** change.md:1595 (`version_envelope`), 1883 ("Give an EEP I hold"),
+2725 (step 4 of story 84). OB-92, OB-105.
+
+**Problem:** A quote needs the version envelope of every EEP that it passes. In
+a swap, one person writes the quote, so that person needs the other person's
+version. No rule and no screen brings it there before the quote. Today the only
+`eep` card goes from the issuer to the holder
+([eep_issue.rs:345](../../../../crates/roym_transaction/src/app/eep_issue.rs#L345)).
+The design adds one from A to B (OB-116), but that is the new version, after the
+reissue. A person cannot forward an `eep` record
+([record_forward.rs:21](../../../../crates/roym_core/src/record_forward.rs#L21)).
+The quote form offers only EEPs that its own node holds. OB-92 and the H1 plan
+test "B as the author of a quote where A gives", but B has no way to make that
+quote.
+
+**Failure case:** Story 84, step 4. Binod writes the quote. He can add Pavan's
+EEP. He cannot add the line for Tara's EEP that Asha holds. The same for Asha.
+No swap can be formed in the Hub.
+
+**Fix:** Add a screen and a rule, in H1 PR 2 or H2: a holder sends a held
+version to one person in a chat ("Show this EEP"). The receiving node checks
+I's signature, keys, and that the holder is the sender. The quote form then
+offers "An EEP that <name> showed me". The card passes nothing. Write the steps
+of story 84 step 4: Asha asks from the offering, shows her EEP, Binod writes
+the quote, Asha accepts. Also say that Tara and Pavan publish at the same
+exchange as Binod, or step 3 cannot find Pavan's offering.
+
+**Status:** Open.
+
+### P85 — major — Issuer lists publish who holds whose EEP, and the table does not say it
+
+**Where:** change.md:1782 ("the Hub asks a person who gives an EEP to name
+both"), 1937 (privacy table).
+
+**Problem:** The table has one row for H3 listings, about readers of an
+offering. Two cases are not there:
+
+- A want with `gives: eep { issuers }`, or an offering with `accepts: eep
+  { issuers }`, is public. A want also has an area, and it can go to friend
+  exchanges. Readers learn that this person can give an EEP of that issuer.
+  The design tells the Hub to ask for the issuer.
+- The issuer is a third person. The offering names the issuer, with a trade and
+  an area that the seller chose. Nobody asks the issuer, and the issuer cannot
+  remove it. Any person can publish a false one.
+
+**Failure case:** Asha only wants a plumber's EEP. Her want also says that she
+can give an EEP of Tara. Every reader of the exchange learns that a person near
+this place holds a promise of that teacher.
+
+**Fix:** Add a row for readers of a want and of an `accepts` list, and one for
+the named issuer. The Hub fills in the trade, leaves the issuer out unless the
+person adds it, and says before publishing what readers learn when it is
+added. An entry with only categories does not fit an entry with only issuers,
+and the Hub says that too. Record the issuer's case as a known limit (the
+exchange owner can hide an offering).
+
+**Status:** Open.
+
+### P86 — minor — A query entry with two empty lists needs the plain `eep` token
+
+**Where:** change.md:1782 ("an entry with two empty lists adds a token for
+'any'").
+
+**Problem:** A query entry with two empty lists fits every stored `eep` entry.
+The design names a token for each issuer, each category and "any". It does not
+say that every stored `eep` entry also keeps the token `eep`
+([in_return.rs:25](../../../../crates/roym_core/src/browse/in_return.rs#L25)).
+Without it, the filter cannot ask for "any `eep` entry".
+
+**Failure case:** A person browses with "I give an EEP" and names nothing. The
+evaluator fits an offering that accepts only `tuition`. The SQL filter does not
+return it.
+
+**Fix:** State the token list: every `eep` entry stores `eep`; each issuer and
+category adds one token; an entry with two empty lists adds "any". A query entry
+with no lists asks for `eep`. A query entry with lists asks for "any", its
+issuers and its categories.
+
+**Status:** Open.
+
+### P87 — minor — The 8 category limit of a query can refuse a valid want
+
+**Where:** change.md:1772, 1789, 1805.
+
+**Problem:** A query counts the category codes of all its `in_return` entries
+together, at most 8
+([browse.rs:387](../../../../crates/roym_core/src/browse.rs#L387)). A want can
+have 8 codes in its goods entry and 8 in its `eep` entry, and its `gives`
+become `in_return`. The design does not say if the new codes count, and it gives
+no limit for the lists of a query or of the block filter.
+
+**Failure case:** H3 adds the `eep` codes to the same count. A valid want with 6
+goods codes and 3 trades is refused by the exchange when its owner looks for
+matches.
+
+**Fix:** Say that each `eep` entry has its own limit of 8 issuers and 8
+categories, that `BrowseQuery.check` tests these and the block filter, and that
+the shared count of 8 stays for goods only.
+
+**Status:** Open.
+
+### P88 — minor — A DID is a safe token only with a strict check
+
+**Where:** change.md:1771, 1788.
+
+**Problem:** A real `did:key` uses letters and digits only, so it is safe in a
+token string. But the check today accepts any text after `did:key:`
+([person.rs:120](../../../../crates/roym_core/src/person.rs#L120)), with no
+length limit. Tokens are split by `|`, and the filter is a `LIKE` pattern with
+no escape
+([filter.rs:379](../../../../crates/data_db/src/filter.rs#L379)). `LIKE` also
+ignores letter case. The evaluator runs after SQL, so no wrong result is
+shown. But SQL and the evaluator disagree, and false rows use the read limits.
+
+**Failure case:** An offering names the "issuer" `did:key:x|eep`. SQL returns
+it for a query where the evaluator refuses it.
+
+**Fix:** Each issuer in an entry, a block and a query is `did:key:z` and base58
+characters only, at most the address limit. Say that the SQL filter may return
+more rows than the evaluator (letter case), and never fewer.
+
+**Status:** Open.
+
+### P89 — minor — `eep` without a block, or beside other categories, is not refused
+
+**Where:** change.md:1797 ("Such an intent has exactly one category"), OB-110.
+
+**Problem:** The rule is about an intent that has the block. No rule refuses the
+category `eep` on an intent with no block, or `eep` in a goods-or-service entry.
+A want matches any one of its categories.
+
+**Failure case:** A want has the categories `plumbing` and `eep` and no block.
+It matches offerings of EEPs of every trade. So "a want for a service never
+matches an offering of an EEP" is not true for it.
+
+**Fix:** `eep` is a category of an intent if and only if the intent has the
+block, and then it is the only one. Refuse `eep` in goods-or-service entries. A
+block filter refuses an item with no block.
+
+**Status:** Open.
+
+### P90 — minor — The block filter has no rule for a want query
+
+**Where:** change.md:1805.
+
+**Problem:** "The browse query gets the same block as an optional filter." The
+matching rule is only for offerings. A query can also ask for wants. For a want,
+the stored block has a face value range and an earliest expiry, so the
+comparison goes the other way, and the design does not give it.
+
+**Failure case:** A builder uses the offering comparison for a want query. A
+holder of a ₹300 EEP searches wants and gets wrong results or none.
+
+**Fix:** Either say how a want query compares (the asked face value is inside
+the want's range, and so on), or refuse the block filter on a want query.
+
+**Status:** Open.
+
+### P91 — minor — An offering of an EEP can have no area
+
+**Where:** change.md:1799.
+
+**Problem:** "No field is added." An offering's location is optional. A want
+query always has an area, and an offering with no area and no remote flag never
+matches it
+([eval.rs:20](../../../../crates/roym_core/src/browse/eval.rs#L20)).
+
+**Failure case:** Binod publishes without an area. His offering is listed, but
+Asha's want never finds it. The card also says "in this area" with no area.
+
+**Fix:** An offering with the block needs a location with at least one area, or
+`remote`. The intent check refuses it otherwise.
+
+**Status:** Open.
+
+### P92 — minor — An offering of an expired EEP stays listed
+
+**Where:** change.md:1795, 1801 to 1803, 1811.
+
+**Problem:** The Hub offers to withdraw when the EEP is passed or returned, not
+when it expires. Browse without the block, and a want with an old
+`expires_after_secs`, both accept an expired EEP.
+
+**Failure case:** A year later, readers still see the offering. A buyer gets a
+quote, and the check then refuses it (`not expired`).
+
+**Fix:** An offering of an EEP whose expiry is past never matches and is not in
+a browse answer. State it in the rule and in the table test.
+
+**Status:** Open.
+
+### P93 — minor — A match does not check the currency of the EEP given in return
+
+**Where:** change.md:1818 ("Known limits").
+
+**Problem:** The `eep` entry has no currency. A swap needs both EEPs in the
+currency of the agreement (change.md:1748). The known limits name the area and
+the face values, not the currency.
+
+**Failure case:** The match says that the two fit. The other EEP is in another
+currency, so no single agreement can hold both lines.
+
+**Fix:** Add it to the known limits and to the backlog row about swaps, and let
+the Hub show the currency problem in the quote form.
+
+**Status:** Open.
+
+### P94 — minor — Two places still describe the old `eep` entry
+
+**Where:** change.md:528; [roym-value-exchange](../roym-value-exchange/change.md)
+line 290.
+
+**Problem:** change.md:528 says that the entry "is about issue only". With H3,
+"I take EEPs of these people" also covers an EEP that the buyer holds and
+passes. The paragraph also does not say if the quote form offers an
+`eep-issue` line when the buyer is not in the lists. The overview says "a want
+for EEPs of one issuer".
+
+**Failure case:** A builder follows line 528 and offers only an `eep-issue` line
+for an offering that accepts the EEPs of plumbers.
+
+**Fix:** Say in that section that from H3 the entry covers issue and transfer,
+and when the quote form offers each line. In the overview, write "of one issuer,
+or of a trade in an area". H3 already edits roym-intents and
+roym-intent-matching; the sentence about the exact issuer
+([roym-intent-matching](../roym-intent-matching/change.md), line 121) changes
+there too.
+
+**Status:** Open.
