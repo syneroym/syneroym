@@ -242,6 +242,10 @@ pub(crate) fn validate_eep_field_partial(
             Some(value) => eep::check_return_terms(&t, value),
             None => eep::check_return_terms_shape(&t),
         },
+        CommitmentEep::Transfer(t) => match declared {
+            Some(value) => eep::check_transfer_terms(&t, value),
+            None => eep::check_transfer_terms_shape(&t),
+        },
     };
     checked.map_err(|e| PresentationError::FieldInvalid(field.clone(), e))
 }

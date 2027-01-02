@@ -354,7 +354,9 @@ fn commitment(author: &Party, id: String, giver: DealRole, kind: CommitmentKind)
     let resource_kind = match kind {
         CommitmentKind::Currency => ResourceKind::Currency,
         CommitmentKind::Fulfilment => ResourceKind::GoodsOrService,
-        CommitmentKind::EepIssue | CommitmentKind::EepReturn => ResourceKind::Eep,
+        CommitmentKind::EepIssue | CommitmentKind::EepReturn | CommitmentKind::EepTransfer => {
+            ResourceKind::Eep
+        }
     };
     let eep = match kind {
         CommitmentKind::EepIssue => Some(json!({
@@ -367,6 +369,15 @@ fn commitment(author: &Party, id: String, giver: DealRole, kind: CommitmentKind)
             "version": 1,
             "eep_record": "rec_returned",
             "face_value_minor": FACE_VALUE_MINOR,
+        })),
+        CommitmentKind::EepTransfer => Some(json!({
+            "eep_id": "eep_transferred",
+            "version": 1,
+            "eep_record": "rec_transferred",
+            "issuer_did": author.did.clone(),
+            "face_value_minor": FACE_VALUE_MINOR,
+            "version_envelope": "{}",
+            "refusals": [],
         })),
         CommitmentKind::Fulfilment | CommitmentKind::Currency => None,
     };

@@ -19,14 +19,17 @@ use crate::{
     },
 };
 
-const ALL_STATES: [State; 10] = [
+const ALL_STATES: [State; 13] = [
     State::Promised,
     State::PaymentRequested,
     State::Claimed,
+    State::Endorsed,
     State::EndedUnconfirmed,
     State::Fulfilled,
     State::Acknowledged,
     State::Issued,
+    State::Reissued,
+    State::Refused,
     State::Cancelled,
     State::Failed,
     State::Closed,
@@ -59,10 +62,14 @@ fn expected(state: Option<State>, publisher_is_writer: bool, giver_half: bool, l
             State::Fulfilled
             | State::Acknowledged
             | State::Issued
+            | State::Reissued
             | State::Cancelled
-            | State::Failed,
+            | State::Failed
+            | State::Refused,
         ) => !publisher_is_writer,
-        Some(State::Promised | State::PaymentRequested) | None => giver_half || late,
+        Some(State::Promised | State::PaymentRequested | State::Endorsed) | None => {
+            giver_half || late
+        }
         Some(State::Closed | State::Reinstated) => false,
     }
 }
@@ -178,7 +185,10 @@ fn a_version_of_the_other_party_blocks_only_a_settled_state() {
     let theirs = [issued(AUTHOR, AGREEMENT, "c1")];
     for state in ALL_STATES.iter().copied() {
         let view = view_with_snapshot(state);
-        let settled = matches!(state, State::Fulfilled | State::Acknowledged | State::Issued);
+        let settled = matches!(
+            state,
+            State::Fulfilled | State::Acknowledged | State::Issued | State::Reissued
+        );
         let without = check(&view, &[], COUNTERPARTY, OVERDUE, "c1");
         let with = check(&view, &theirs, COUNTERPARTY, OVERDUE, "c1");
         if settled {

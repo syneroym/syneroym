@@ -1,6 +1,7 @@
 //! Unit tests for the transfer records and their time rules.
 
 use super::*;
+use crate::method::obligation::EndorsementView;
 
 #[test]
 fn refusal_reasons_split_into_allowed_and_not() {
@@ -525,4 +526,90 @@ fn a_partial_transfer_chain_keeps_the_holder_and_has_two_parts() {
         Some(next.expires_at_secs),
     );
     assert!(check_chain_step(&v1, &v_bad).is_err());
+}
+
+fn signing_parts() -> (Signer, Signer, Signer, EepTransferTerms, u64) {
+    let issuer = Signer::new();
+    let alice = Signer::new();
+    let bob = Signer::new();
+    let valid_until = 10_000u64 + MAX_ENDORSEMENT_LIFE_SECS;
+    let (version_text, version) = signed_version(&issuer, &alice.did, 1, 100_000, 10_000);
+    let terms = EepTransferTerms {
+        eep_id: version_eep_id(&issuer),
+        version: 1,
+        eep_record: version.record_id.clone(),
+        issuer_did: issuer.did.clone(),
+        face_value_minor: 20_000,
+        version_envelope: version_text,
+        refusals: vec![],
+    };
+    (issuer, alice, bob, terms, valid_until)
+}
+
+fn endorsement_view(
+    issuer: &Signer,
+    alice: &Signer,
+    bob: &Signer,
+    terms: &EepTransferTerms,
+    valid_until: u64,
+    issued_at: u64,
+) -> EndorsementView {
+    let payload = serde_json::json!({
+        "eep_id": terms.eep_id,
+        "version": terms.version,
+        "eep_record": terms.eep_record,
+        "issuer_did": issuer.did,
+        "from_did": alice.did,
+        "to_did": bob.did,
+        "part_minor": null,
+        "agreement": "rec_agr",
+        "commitment_id": "c1",
+        "valid_until_secs": valid_until,
+        "after_refusals": [],
+        "reply_to": "did:key:zAliceObl",
+    });
+    let (text, verified) = alice.sign(
+        crate::record::RECORD_EEP_ENDORSEMENT,
+        terms.eep_id.as_str(),
+        &payload,
+        issued_at,
+        Some(100_000u64.max(valid_until)),
+    );
+    EndorsementView {
+        envelope: text,
+        record_id: verified.record_id,
+        issued_at_secs: issued_at,
+        valid_until_secs: valid_until,
+        after_refusals: vec![],
+        part_minor: None,
+    }
+}
+
+#[test]
+fn endorsement_counts_checks_end_before_agreement_and_overdue() {
+    let (issuer, alice, bob, terms, end) = signing_parts();
+    let view = endorsement_view(&issuer, &alice, &bob, &terms, end, 10_000);
+    let base = TransferTimes {
+        agreed_at_secs: 9_000,
+        track_end_secs: end + 7 * 86_400,
+        overdue: false,
+        now: 20_000,
+    };
+    assert!(endorsement_counts(&view, &terms, &base));
+    // A 60-second difference in the end date is allowed; 61 is not.
+    let shifted = endorsement_view(&issuer, &alice, &bob, &terms, end + 60, 10_000);
+    assert!(endorsement_counts(&shifted, &terms, &base));
+    let shifted = endorsement_view(&issuer, &alice, &bob, &terms, end + 61, 10_000);
+    assert!(!endorsement_counts(&shifted, &terms, &base));
+    // Signed before the deal.
+    let mut times = base;
+    times.agreed_at_secs = view.issued_at_secs + 1;
+    assert!(!endorsement_counts(&view, &terms, &times));
+    // Overdue with less than seven days left is too late.
+    let mut overdue = base;
+    overdue.overdue = true;
+    overdue.now = view.valid_until_secs - 6 * 86_400;
+    assert!(!endorsement_counts(&view, &terms, &overdue));
+    overdue.now = view.valid_until_secs - 8 * 86_400;
+    assert!(endorsement_counts(&view, &terms, &overdue));
 }

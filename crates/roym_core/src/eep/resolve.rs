@@ -46,8 +46,12 @@ pub fn resolve(
     {
         let found = progress.iter().find(|p| p.commitment_id == c.commitment_id);
         let state = found.map(|p| p.state);
-        if state.is_some_and(|s| matches!(s, CommitmentState::Failed | CommitmentState::Cancelled))
-        {
+        if state.is_some_and(|s| {
+            matches!(
+                s,
+                CommitmentState::Failed | CommitmentState::Cancelled | CommitmentState::Refused
+            )
+        }) {
             return Resolution::NotReached;
         }
         let final_now = state.is_some_and(transition::is_final);
@@ -83,7 +87,7 @@ fn is_not_claimed(
             return false;
         }
         return match kind {
-            CommitmentKind::EepIssue => true,
+            CommitmentKind::EepIssue | CommitmentKind::EepTransfer => true,
             CommitmentKind::Fulfilment | CommitmentKind::Currency => {
                 !own_half_signed(commitment_id)
             }
@@ -94,7 +98,7 @@ fn is_not_claimed(
         return false;
     }
     match kind {
-        CommitmentKind::EepIssue => true,
+        CommitmentKind::EepIssue | CommitmentKind::EepTransfer => true,
         CommitmentKind::Fulfilment | CommitmentKind::Currency => {
             progress.and_then(|p| p.claimed) == Some(false)
         }

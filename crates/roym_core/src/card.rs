@@ -20,6 +20,8 @@ pub const CARD_TYPES: &[(&str, u32)] = &[
     ("step", 1),
     ("commitment-failure", 1),
     ("eep", 1),
+    ("eep-endorsement", 1),
+    ("eep-reissue-refusal", 1),
     ("reputation-question", 1),
     ("reputation-answer", 1),
     ("shown-deal", 1),

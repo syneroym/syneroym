@@ -46,18 +46,22 @@ fn check_kind_pair(resource_kind: ResourceKind, kind: CommitmentKind) -> Result<
         | (ResourceKind::GoodsOrService, CommitmentKind::Fulfilment)
         | (ResourceKind::Currency, CommitmentKind::Currency)
         | (ResourceKind::Eep, CommitmentKind::EepIssue)
-        | (ResourceKind::Eep, CommitmentKind::EepReturn) => Ok(()),
+        | (ResourceKind::Eep, CommitmentKind::EepReturn)
+        | (ResourceKind::Eep, CommitmentKind::EepTransfer) => Ok(()),
         // Every other pair is refused, listed so a new kind asks for a
         // decision here.
         (ResourceKind::ServiceInSlot, CommitmentKind::Currency)
         | (ResourceKind::ServiceInSlot, CommitmentKind::EepIssue)
         | (ResourceKind::ServiceInSlot, CommitmentKind::EepReturn)
+        | (ResourceKind::ServiceInSlot, CommitmentKind::EepTransfer)
         | (ResourceKind::GoodsOrService, CommitmentKind::Currency)
         | (ResourceKind::GoodsOrService, CommitmentKind::EepIssue)
         | (ResourceKind::GoodsOrService, CommitmentKind::EepReturn)
+        | (ResourceKind::GoodsOrService, CommitmentKind::EepTransfer)
         | (ResourceKind::Currency, CommitmentKind::Fulfilment)
         | (ResourceKind::Currency, CommitmentKind::EepIssue)
         | (ResourceKind::Currency, CommitmentKind::EepReturn)
+        | (ResourceKind::Currency, CommitmentKind::EepTransfer)
         | (ResourceKind::Eep, CommitmentKind::Fulfilment)
         | (ResourceKind::Eep, CommitmentKind::Currency) => {
             Err(DealError::KindMismatch(resource_kind, kind))

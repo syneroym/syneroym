@@ -12,6 +12,67 @@ use crate::{
     },
 };
 
+/// What the writer needs from its clock to judge an endorsement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransferTimes {
+    pub agreed_at_secs: u64,
+    pub track_end_secs: u64,
+    pub overdue: bool,
+    pub now: u64,
+}
+
+/// Whether an endorsement counts for a transfer commitment. The fields must
+/// match the commitment, it must not have been signed before the agreement,
+/// its end date must follow the rule with the usual clock allowance, and a
+/// late endorsement does not count while the commitment is overdue.
+#[must_use]
+pub fn endorsement_counts(
+    e: &crate::method::obligation::EndorsementView,
+    terms: &EepTransferTerms,
+    t: &TransferTimes,
+) -> bool {
+    let Ok(env) = Envelope::from_json(&e.envelope) else { return false };
+    let Ok(p) = serde_json::from_value::<EepEndorsementPayload>(env.payload.clone()) else {
+        return false;
+    };
+    let Ok(version_env) = Envelope::from_json(&terms.version_envelope) else { return false };
+    let Ok(version) = parse_payload(&version_env.payload) else { return false };
+    let expected_part =
+        (terms.face_value_minor != version.face_value_minor).then_some(terms.face_value_minor);
+    if p.eep_id != terms.eep_id
+        || p.version != terms.version
+        || p.eep_record != terms.eep_record
+        || p.issuer_did != terms.issuer_did
+        || p.part_minor != expected_part
+        || p.agreement.is_empty()
+        || p.valid_until_secs != e.valid_until_secs
+        || e.record_id != env.record_id().unwrap_or_default()
+    {
+        return false;
+    }
+    let mut quoted = terms.refusals.clone();
+    quoted.sort();
+    let mut named = p.after_refusals.clone();
+    named.sort();
+    if quoted != named || e.after_refusals != p.after_refusals {
+        return false;
+    }
+    if e.issued_at_secs < t.agreed_at_secs {
+        return false;
+    }
+    let Some(expected_end) = endorsement_end(e.issued_at_secs, t.track_end_secs) else {
+        return false;
+    };
+    let difference = e.valid_until_secs.abs_diff(expected_end);
+    if difference > 60 {
+        return false;
+    }
+    if t.overdue && e.valid_until_secs <= t.now.saturating_add(7 * 24 * 60 * 60) {
+        return false;
+    }
+    true
+}
+
 pub const EEP_ENDORSEMENT_VERSION: u32 = 1;
 pub const EEP_REISSUE_REQUEST_VERSION: u32 = 1;
 pub const EEP_REISSUE_REFUSAL_VERSION: u32 = 1;

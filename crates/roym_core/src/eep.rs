@@ -566,6 +566,7 @@ pub struct EepReturnTerms {
 pub enum CommitmentEep {
     Issue(EepIssueTerms),
     Return(EepReturnTerms),
+    Transfer(crate::eep::transfer::EepTransferTerms),
 }
 
 /// Parses the `eep` field of a commitment of `kind`. The commitment's own
@@ -579,6 +580,9 @@ pub fn parse_commitment_eep(kind: CommitmentKind, value: &Value) -> Result<Commi
         CommitmentKind::EepReturn => serde_json::from_value(value.clone())
             .map(CommitmentEep::Return)
             .map_err(|e| format!("eep-return terms: {e}")),
+        CommitmentKind::EepTransfer => serde_json::from_value(value.clone())
+            .map(CommitmentEep::Transfer)
+            .map_err(|e| format!("eep-transfer terms: {e}")),
         CommitmentKind::Fulfilment | CommitmentKind::Currency => {
             Err("this commitment kind carries no eep field".to_string())
         }
@@ -615,6 +619,36 @@ fn check_issue_life(terms: &EepIssueTerms) -> Result<(), String> {
 /// a face value inside the range, and that value equals its declared value.
 pub fn check_return_terms(terms: &EepReturnTerms, declared_value_minor: i64) -> Result<(), String> {
     check_terms_value(terms.face_value_minor, declared_value_minor)
+}
+
+/// The rules an `eep-transfer` commitment must meet: a face value inside the
+/// range that equals its declared value, and well-formed version and refusal
+/// references.
+pub fn check_transfer_terms(
+    terms: &transfer::EepTransferTerms,
+    declared_value_minor: i64,
+) -> Result<(), String> {
+    check_terms_value(terms.face_value_minor, declared_value_minor)?;
+    check_transfer_terms_shape(terms)
+}
+
+/// The range alone, for a transfer whose declared value is hidden.
+pub fn check_transfer_terms_shape(terms: &transfer::EepTransferTerms) -> Result<(), String> {
+    check_terms_range(terms.face_value_minor)?;
+    if terms.eep_id.is_empty()
+        || terms.version == 0
+        || !terms.eep_record.starts_with("rec_")
+        || terms.version_envelope.trim().is_empty()
+        || !person::is_did_key(&terms.issuer_did)
+    {
+        return Err("eep-transfer terms have an invalid version or issuer".to_string());
+    }
+    if terms.refusals.len() > transfer::MAX_AFTER_REFUSALS
+        || terms.refusals.iter().any(|r| r.trim().is_empty())
+    {
+        return Err("eep-transfer terms have too many or empty refusals".to_string());
+    }
+    Ok(())
 }
 
 /// The range alone, for a return whose declared value is hidden.
