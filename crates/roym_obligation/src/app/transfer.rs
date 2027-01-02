@@ -65,6 +65,7 @@ pub(crate) async fn usable_for_transfer<H: AppHost>(
     now: u64,
 ) -> Reply<Usable> {
     store::ensure_held(host).await.map_err(Response::internal_error)?;
+    store::ensure_settings(host).await.map_err(Response::internal_error)?;
     let row = store::get_row::<H, HeldRow>(host, HELD, &held_key(want.eep_id, want.version))
         .await
         .map_err(Response::internal_error)?
@@ -288,6 +289,7 @@ async fn check_receiver_side<H: AppHost>(
     input: &TransferCheckInput,
     now: u64,
 ) -> Reply<TransferCheckOutput> {
+    store::ensure_held(host).await.map_err(Response::internal_error)?;
     let (verified, payload) = records::verify_eep(host, &input.terms.version_envelope, now).await?;
     if payload.version != input.terms.version
         || payload.eep_id != input.terms.eep_id

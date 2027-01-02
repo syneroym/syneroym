@@ -57,7 +57,8 @@ pub(crate) async fn take<H: AppHost>(host: &H, input: TakeInput) -> Reply<TakeOu
     {
         return Ok(TakeOutput { request_record_id: row.request_record_id });
     }
-    let (version_verified, _) = records::verify_eep(host, &input.version, now).await?;
+    let (version_verified, version_payload) =
+        records::verify_eep(host, &input.version, now).await?;
     check_endorsement(&endorsement_payload, &endorsement_verified, &version_verified)
         .map_err(eep::EepError::into_response)?;
     if endorsement_payload.to_did != me {
@@ -86,8 +87,15 @@ pub(crate) async fn take<H: AppHost>(host: &H, input: TakeInput) -> Reply<TakeOu
         return Err(refused("eep-invalid"));
     }
 
-    let request_record_id =
-        store_take(host, &input, &endorsement_payload, &endorsement_id, now).await?;
+    let request_record_id = store_take(
+        host,
+        &input,
+        &endorsement_payload,
+        &version_payload.issuer_address,
+        &endorsement_id,
+        now,
+    )
+    .await?;
     Ok(TakeOutput { request_record_id })
 }
 
@@ -95,6 +103,7 @@ async fn store_take<H: AppHost>(
     host: &H,
     input: &TakeInput,
     endorsement_payload: &EepEndorsementPayload,
+    issuer_address: &str,
     endorsement_id: &str,
     now: u64,
 ) -> Reply<String> {
@@ -118,7 +127,7 @@ async fn store_take<H: AppHost>(
         &input.endorsement,
         &input.refusals,
         None,
-        &verify_signed(&input.endorsement)?.issuer,
+        issuer_address,
         retry_until,
     );
     let send = SendState::new(format!("{request_record_id}:1"));
