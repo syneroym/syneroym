@@ -700,6 +700,7 @@ async fn a_returning_row_blocks_a_lock_until_the_deal_unlocks() {
 }
 
 mod admission;
+mod bounds;
 mod countersign;
 mod crash;
 mod extra;

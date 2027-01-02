@@ -30,6 +30,12 @@ use crate::app::{
     wire_request::send_coded_decline,
 };
 
+enum PendingWork {
+    Done(String, PendingReissueRow, DoneRow),
+    Ended(String, PendingReissueRow),
+    Reissue(String, PendingReissueRow, EndorsementInfo),
+}
+
 pub(super) async fn process_pending<H: AppHost>(host: &H, now: u64) -> Reply<StepOutcome> {
     let filter = Some(json!({ "kind": "pendreissue" }).to_string());
     let rows: Vec<(String, PendingReissueRow)> = paging::filter_map(host, EEPS, filter, |r| {
@@ -40,19 +46,15 @@ pub(super) async fn process_pending<H: AppHost>(host: &H, now: u64) -> Reply<Ste
     })
     .await
     .map_err(Response::internal_error)?;
-    let more = rows.len() > MAX_STEP_ROWS;
     let mut errors = 0u32;
-    for (row_id, row) in rows.into_iter().take(MAX_STEP_ROWS) {
-        let ans_key = answer_key(&row.endorsement_id);
+    let mut work = Vec::new();
+    for (row_id, row) in rows {
         let d_key = done_key(&row.endorsement_id);
         if let Some(done) = store::get_row::<H, DoneRow>(host, EEPS, &d_key)
             .await
             .map_err(Response::internal_error)?
         {
-            let settled = recover_done(host, &row, &ans_key, &done, now).await?;
-            if settled {
-                delete_pending(host, &row_id, &row.endorsement_id).await?;
-            }
+            work.push(PendingWork::Done(row_id, row, done));
             continue;
         }
         let Ok(endorsement) = parse_endorsement(&row.endorsement_envelope) else {
@@ -60,52 +62,84 @@ pub(super) async fn process_pending<H: AppHost>(host: &H, now: u64) -> Reply<Ste
             continue;
         };
         if now > endorsement.valid_until_secs {
-            finish_ended(host, &row, &ans_key, &d_key, now).await?;
-            continue;
+            work.push(PendingWork::Ended(row_id, row));
+        } else {
+            work.push(PendingWork::Reissue(row_id, row, endorsement));
         }
-        let Ok(signed) = sign_reissue(host, &row, &endorsement, now).await else {
-            errors += 1;
-            continue;
-        };
-        let envelopes = signed.envelopes.clone();
-        let (deliveries, pending_keys) =
-            prepare_deliveries(host, &row.request_record_id, &signed.targets, now).await?;
-        let mut rows_to_write = signed.rows;
-        rows_to_write.extend(deliveries);
-        rows_to_write.push((
-            d_key.clone(),
-            row_bytes(&DoneRow {
-                kind: "reissued".to_string(),
-                at_secs: now,
-                record_id: signed.record_id.clone(),
-                envelopes: envelopes.clone(),
-            })
-            .map_err(Response::internal_error)?,
-        ));
-        let clash = store::create_rows(host, EEPS, rows_to_write)
-            .await
-            .map_err(Response::internal_error)?;
-        if clash.is_some() {
-            delete_pending_keys(host, &pending_keys).await;
-            if let Some(done) = store::get_row::<H, DoneRow>(host, EEPS, &d_key)
-                .await
-                .map_err(Response::internal_error)?
-            {
+    }
+    let more = work.len() > MAX_STEP_ROWS;
+    for item in work.into_iter().take(MAX_STEP_ROWS) {
+        match item {
+            PendingWork::Done(row_id, row, done) => {
+                let ans_key = answer_key(&row.endorsement_id);
                 let settled = recover_done(host, &row, &ans_key, &done, now).await?;
                 if settled {
                     delete_pending(host, &row_id, &row.endorsement_id).await?;
                 }
             }
-            continue;
-        }
-        update_answer(host, &ans_key, "reissued", &signed.record_id, None, envelopes.clone())
-            .await?;
-        let settled = decline_open_demands(host, &row, &endorsement.from_did, now).await?;
-        if settled {
-            delete_pending(host, &row_id, &row.endorsement_id).await?;
+            PendingWork::Ended(_row_id, row) => {
+                let ans_key = answer_key(&row.endorsement_id);
+                let d_key = done_key(&row.endorsement_id);
+                finish_ended(host, &row, &ans_key, &d_key, now).await?;
+            }
+            PendingWork::Reissue(row_id, row, endorsement) => {
+                if process_reissue(host, &row_id, &row, &endorsement, now).await? {
+                    errors += 1;
+                }
+            }
         }
     }
     Ok(StepOutcome { more, errors })
+}
+
+async fn process_reissue<H: AppHost>(
+    host: &H,
+    row_id: &str,
+    row: &PendingReissueRow,
+    endorsement: &EndorsementInfo,
+    now: u64,
+) -> Reply<bool> {
+    let ans_key = answer_key(&row.endorsement_id);
+    let d_key = done_key(&row.endorsement_id);
+    let Ok(signed) = sign_reissue(host, row, endorsement, now).await else {
+        return Ok(true);
+    };
+    let envelopes = signed.envelopes.clone();
+    let (deliveries, pending_keys) =
+        prepare_deliveries(host, &row.request_record_id, &signed.targets, now).await?;
+    let mut rows_to_write = signed.rows;
+    rows_to_write.extend(deliveries);
+    rows_to_write.push((
+        d_key.clone(),
+        row_bytes(&DoneRow {
+            kind: "reissued".to_string(),
+            at_secs: now,
+            record_id: signed.record_id.clone(),
+            envelopes: envelopes.clone(),
+        })
+        .map_err(Response::internal_error)?,
+    ));
+    let clash =
+        store::create_rows(host, EEPS, rows_to_write).await.map_err(Response::internal_error)?;
+    if clash.is_some() {
+        delete_pending_keys(host, &pending_keys).await;
+        if let Some(done) = store::get_row::<H, DoneRow>(host, EEPS, &d_key)
+            .await
+            .map_err(Response::internal_error)?
+        {
+            let settled = recover_done(host, row, &ans_key, &done, now).await?;
+            if settled {
+                delete_pending(host, row_id, &row.endorsement_id).await?;
+            }
+        }
+        return Ok(false);
+    }
+    update_answer(host, &ans_key, "reissued", &signed.record_id, None, envelopes.clone()).await?;
+    let settled = decline_open_demands(host, row, &endorsement.from_did, now).await?;
+    if settled {
+        delete_pending(host, row_id, &row.endorsement_id).await?;
+    }
+    Ok(false)
 }
 
 async fn recover_done<H: AppHost>(

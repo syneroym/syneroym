@@ -62,47 +62,11 @@ pub(crate) async fn process_holdings<H: AppHost>(host: &H, now: u64) -> Reply<St
             .1
             .push((row.eep_id.clone(), row.version, asked));
     }
-    let more = by_issuer.len() > MAX_STEP_ROWS;
     let mut errors = 0u32;
-    for (issuer_did, (issuer_address, mut versions)) in by_issuer.into_iter().take(MAX_STEP_ROWS) {
-        let previous = latest_holdings(host, &issuer_did).await?;
-        if let Some((envelope_issued, send, requested)) = previous {
-            if now < envelope_issued.saturating_add(HOUR_SECS) {
-                continue;
-            }
-            if !super::super::is_final(&send.state) {
-                continue;
-            }
-            let mut all_answered = !requested.is_empty();
-            for v in &requested {
-                let Some(asked) = store::get_row::<H, store::AskedRow>(
-                    host,
-                    HELD,
-                    &asked_key(&v.eep_id, v.version),
-                )
-                .await
-                .map_err(Response::internal_error)?
-                else {
-                    all_answered = false;
-                    break;
-                };
-                if asked.at_secs < envelope_issued {
-                    all_answered = false;
-                    break;
-                }
-            }
-            if !all_answered {
-                let wait_ready = match send.state.as_str() {
-                    "given-up" | "status-lost" => true,
-                    _ => {
-                        let from = send.final_at_secs.unwrap_or(send.last_read_at_secs);
-                        now >= from.saturating_add(WAIT_AFTER_REACHED_SECS)
-                    }
-                };
-                if !wait_ready {
-                    continue;
-                }
-            }
+    let mut work = Vec::new();
+    for (issuer_did, (issuer_address, mut versions)) in by_issuer {
+        if previous_request_waits(host, &issuer_did, now).await? {
+            continue;
         }
         versions.sort_by(|a, b| {
             let ka = (a.2.is_some(), a.2.unwrap_or(0), &a.0, a.1);
@@ -117,6 +81,10 @@ pub(crate) async fn process_holdings<H: AppHost>(host: &H, now: u64) -> Reply<St
         if refs.is_empty() || issuer_address.is_empty() {
             continue;
         }
+        work.push((issuer_did, issuer_address, refs));
+    }
+    let more = work.len() > MAX_STEP_ROWS;
+    for (issuer_did, issuer_address, refs) in work.into_iter().take(MAX_STEP_ROWS) {
         if holdings::request_for_versions(host, issuer_did, issuer_address, refs, now)
             .await
             .is_err()
@@ -125,6 +93,44 @@ pub(crate) async fn process_holdings<H: AppHost>(host: &H, now: u64) -> Reply<St
         }
     }
     Ok(StepOutcome { more, errors })
+}
+
+async fn previous_request_waits<H: AppHost>(host: &H, issuer_did: &str, now: u64) -> Reply<bool> {
+    let Some((envelope_issued, send, requested)) = latest_holdings(host, issuer_did).await? else {
+        return Ok(false);
+    };
+    if now < envelope_issued.saturating_add(HOUR_SECS) {
+        return Ok(true);
+    }
+    if !super::super::is_final(&send.state) {
+        return Ok(true);
+    }
+    let mut all_answered = !requested.is_empty();
+    for v in &requested {
+        let Some(asked) =
+            store::get_row::<H, store::AskedRow>(host, HELD, &asked_key(&v.eep_id, v.version))
+                .await
+                .map_err(Response::internal_error)?
+        else {
+            all_answered = false;
+            break;
+        };
+        if asked.at_secs < envelope_issued {
+            all_answered = false;
+            break;
+        }
+    }
+    if all_answered {
+        return Ok(false);
+    }
+    let wait_ready = match send.state.as_str() {
+        "given-up" | "status-lost" => true,
+        _ => {
+            let from = send.final_at_secs.unwrap_or(send.last_read_at_secs);
+            now >= from.saturating_add(WAIT_AFTER_REACHED_SECS)
+        }
+    };
+    Ok(!wait_ready)
 }
 
 /// The most recent holdings request this node sent to `issuer_did`, with its
