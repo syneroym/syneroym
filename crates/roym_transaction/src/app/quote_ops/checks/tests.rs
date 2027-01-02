@@ -48,6 +48,7 @@ fn the_stored_form_names_each_result() {
     let checks = QuoteChecks {
         home_exchange: Some(HomeExchangeCheck::NotChecked),
         category: Some(CategoryDiffers { expected: None }),
+        ..QuoteChecks::default()
     };
 
     let written = serde_json::to_value(&checks).unwrap();

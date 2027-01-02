@@ -16,6 +16,18 @@ pub(crate) struct QuoteChecks {
     /// Present only when the category differs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) category: Option<CategoryDiffers>,
+    /// The receiver-side check of each `eep-transfer` line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) transfers: Vec<TransferCheck>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TransferCheck {
+    pub(crate) commitment_id: String,
+    /// `good`, a refusal code, or `not-checked`.
+    pub(crate) result: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

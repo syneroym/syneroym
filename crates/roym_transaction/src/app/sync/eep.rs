@@ -9,7 +9,7 @@ use serde_json::Value;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     conversation::Direction,
-    deal::{Commitment, transition::EepOutcome},
+    deal::{Commitment, CommitmentKind, transition::EepOutcome},
     eep,
     method::{
         SiblingError, call_sibling,
@@ -36,7 +36,10 @@ pub(super) async fn file_eep_card<H: AppHost>(
     now: u64,
     owner: &str,
 ) -> Result<FileCardResult, String> {
-    let outcome = record::verify_json(envelope, &VerifyOptions::new(now).allowing_expired());
+    let outcome = {
+        let opts = VerifyOptions::new(now).allowing_expired();
+        record::verify_json(envelope, &opts)
+    };
     let verified = match outcome {
         Ok(v) => v,
         Err(e) => return refuse_card(host, row, e.to_string()).await,
@@ -52,6 +55,12 @@ pub(super) async fn file_eep_card<H: AppHost>(
         return refuse_card(host, row, e.code().to_string()).await;
     }
     let Some((cause, agreement, commitment_id)) = eep_issue::deal_cause(&payload) else {
+        if let Some(found) = find_transfer_agreement(host, conversation, &payload).await? {
+            return file_transfer_eep_card(
+                host, row, envelope, &verified, &payload, found, now, owner,
+            )
+            .await;
+        }
         return refuse_card(host, row, "not a version issued, returned or reinstated in a deal")
             .await;
     };
@@ -262,4 +271,97 @@ async fn apply_return<H: AppHost>(
         now,
     )
     .await;
+}
+
+struct TransferMatch {
+    agr: AgreementRow,
+    commitment: Commitment,
+    waiting: Option<&'static str>,
+}
+
+async fn find_transfer_agreement<H: AppHost>(
+    host: &H,
+    conversation: &str,
+    payload: &eep::EepPayload,
+) -> Result<Option<TransferMatch>, String> {
+    let filter = serde_json::json!({ "conversation": conversation }).to_string();
+    let rows: Vec<AgreementRow> =
+        syneroym_roym_core::paging::query_all(host, AGREEMENTS, Some(filter))
+            .await
+            .map_err(|e| e.to_string())?;
+    for agr in rows {
+        let formed = syneroym_roym_core::transaction::pair_state(
+            agr.counterparty.as_ref(),
+            agr.quote_author.as_ref(),
+        ) == syneroym_roym_core::transaction::PairState::Complete;
+        let mut found: Option<Commitment> = None;
+        for commitment in
+            agr.terms.commitments.iter().filter(|c| c.kind == CommitmentKind::EepTransfer)
+        {
+            let Some(value) = commitment.eep.as_ref() else { continue };
+            let Ok(eep::CommitmentEep::Transfer(terms)) =
+                eep::parse_commitment_eep(commitment.kind, value)
+            else {
+                continue;
+            };
+            let matches = match &payload.cause {
+                eep::Cause::Transferred { .. } | eep::Cause::Split { endorsement: Some(_), .. } => {
+                    payload.eep_id == terms.eep_id
+                        && payload.prior.as_deref() == Some(terms.eep_record.as_str())
+                        && payload.version == terms.version.saturating_add(1)
+                }
+                eep::Cause::SplitPart { parent, parent_version, .. } => {
+                    payload.eep_id != terms.eep_id
+                        && parent == &terms.eep_id
+                        && *parent_version == terms.version
+                }
+                _ => false,
+            };
+            if matches {
+                found = Some(commitment.clone());
+                break;
+            }
+        }
+        if let Some(commitment) = found {
+            let waiting = (!formed).then_some("the agreement is not formed on this node");
+            return Ok(Some(TransferMatch { agr, commitment, waiting }));
+        }
+    }
+    Ok(None)
+}
+
+async fn file_transfer_eep_card<H: AppHost>(
+    host: &H,
+    mut row: CardRow,
+    envelope: &str,
+    verified: &VerifiedRecord,
+    payload: &eep::EepPayload,
+    found: TransferMatch,
+    now: u64,
+    owner: &str,
+) -> Result<FileCardResult, String> {
+    if let Some(reason) = found.waiting {
+        return defer_or_refuse(host, row, envelope, now, reason).await;
+    }
+    row.verified = true;
+    row.data = Some(serde_json::to_value(payload).unwrap_or(Value::Null));
+    row.issuer = verified.issuer.clone().into();
+    row.record_id = Some(verified.record_id.clone());
+    put_bytes(host, EEP_HISTORY, &verified.record_id, envelope.as_bytes()).await?;
+    if row.direction == Direction::Incoming {
+        match receive(host, envelope).await {
+            Err(SiblingError::Transport(_) | SiblingError::BadReply(_)) => {
+                app_cards::store_verified_card(host, &row).await?;
+                return Ok(filed());
+            }
+            Err(SiblingError::Refused(_)) | Ok(false) => {
+                app_cards::store_verified_card(host, &row).await?;
+                return Ok(filed());
+            }
+            Ok(true) => {}
+        }
+    }
+    let _ = (owner, &found.agr, &found.commitment);
+    app_cards::store_verified_card(host, &row).await?;
+    Ok(filed())
 }

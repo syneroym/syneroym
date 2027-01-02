@@ -9,9 +9,7 @@ use syneroym_roym_core::{
         call_sibling,
         conversation::{ChangesInput, ChangesOutput},
     },
-    paging,
-    record::RECORD_EEP,
-    services,
+    paging, services,
 };
 
 use super::{CARDS, CardRow};
@@ -29,27 +27,66 @@ pub(crate) struct CardMatch<'a> {
     pub(crate) causes: &'a [&'a str],
 }
 
-/// Looks for a filed `eep` card that matches `matcher`, and answers its
-/// envelope. A card row keeps no envelope, so the envelope comes from the
+/// Looks for a filed card of `card_type` whose payload matches, and answers
+/// its envelope. A card row keeps no envelope, so the envelope comes from the
 /// conversation message the row names.
 pub(crate) async fn find_card_envelope<H: AppHost>(
     host: &H,
     conversation: &str,
-    matcher: CardMatch<'_>,
+    card_type: &str,
+    matches: impl Fn(&Value) -> bool,
 ) -> Result<Option<String>, String> {
+    let envelopes = matching_card_envelopes(host, conversation, card_type, matches).await?;
+    Ok(envelopes.into_iter().next())
+}
+
+/// Every filed card of `card_type` whose payload matches, in row order.
+pub(crate) async fn matching_card_envelopes<H: AppHost>(
+    host: &H,
+    conversation: &str,
+    card_type: &str,
+    matches: impl Fn(&Value) -> bool,
+) -> Result<Vec<String>, String> {
     let filter = json!({ "conversation": conversation }).to_string();
     let cards: Vec<CardRow> =
         paging::query_all(host, CARDS, Some(filter)).await.map_err(|e| format!("cards: {e}"))?;
-    let Some(card) = cards
-        .into_iter()
-        .find(|c| c.card_type == RECORD_EEP && c.verified && card_is_for(&c.data, &matcher))
-    else {
-        return Ok(None);
-    };
-    if card.message_id.is_empty() {
-        return Ok(None);
+    let mut out = Vec::new();
+    for card in cards {
+        if card.card_type != card_type
+            || !card.verified
+            || card.message_id.is_empty()
+            || !card.data.as_ref().is_some_and(|data| matches(data))
+        {
+            continue;
+        }
+        if let Some(env) = find_message_envelope(host, conversation, &card.message_id).await? {
+            out.push(env);
+        }
     }
-    find_message_envelope(host, conversation, &card.message_id).await
+    Ok(out)
+}
+
+/// True when this node already filed its own outgoing card of `card_type`
+/// with this record id.
+pub(crate) async fn has_outgoing_card<H: AppHost>(
+    host: &H,
+    conversation: &str,
+    card_type: &str,
+    record_id: &str,
+) -> Result<bool, String> {
+    let filter = json!({ "conversation": conversation }).to_string();
+    let cards: Vec<CardRow> =
+        paging::query_all(host, CARDS, Some(filter)).await.map_err(|e| format!("cards: {e}"))?;
+    Ok(cards.iter().any(|c| {
+        c.card_type == card_type
+            && c.record_id.as_deref() == Some(record_id)
+            && c.direction == syneroym_roym_core::conversation::Direction::Outgoing
+    }))
+}
+
+/// The matcher for a filed `eep` card of a deal cause.
+pub(crate) fn eep_card_matches(data: &Value, matcher: &CardMatch<'_>) -> bool {
+    card_is_for(&Some(data.clone()), matcher)
 }
 
 /// True when the card's payload names this version, issuer, cause kind,

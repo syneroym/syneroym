@@ -44,6 +44,10 @@ pub(crate) async fn issue_quote<H: AppHost>(
     host: &H,
     quote: IssueQuote<'_>,
 ) -> Reply<QuoteSetOutput> {
+    if let Err(e) = quote.terms.check_parties(quote.owner, quote.counterparty_did) {
+        return Err(Response::invalid_params(e.to_string())
+            .with_data(serde_json::json!({ "code": e.code() })));
+    }
     let concealed = validate_and_conceal_terms(host, &quote.terms).await?;
     let payload = QuotePayload {
         quote_id: quote.quote_id.to_string(),

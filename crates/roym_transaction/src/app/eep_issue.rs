@@ -20,7 +20,8 @@ use syneroym_roym_core::{
         SiblingError, call_sibling,
         obligation::{
             CanIssueInput, CanIssueOutput, HeldCheckInput, HeldCheckOutput, IssueInput,
-            IssueOutput, ReceiveInput, ReceiveOutput,
+            IssueOutput, ReceiveInput, ReceiveOutput, TransferCheckInput, TransferCheckOutput,
+            TransferSide,
         },
     },
     paging,
@@ -267,16 +268,18 @@ async fn obtain_version<H: AppHost>(
     host: &H,
     target: &IssueTarget<'_>,
 ) -> Result<Option<String>, String> {
+    let matcher = eep_cards::CardMatch {
+        agreement: &target.agreement.quote_record_id,
+        commitment_id: &target.commitment.commitment_id,
+        version: 1,
+        issuer_did: &target.issuer_did(),
+        causes: &["issued"],
+    };
     let found_card = eep_cards::find_card_envelope(
         host,
         &target.agreement.conversation,
-        eep_cards::CardMatch {
-            agreement: &target.agreement.quote_record_id,
-            commitment_id: &target.commitment.commitment_id,
-            version: 1,
-            issuer_did: &target.issuer_did(),
-            causes: &["issued"],
-        },
+        syneroym_roym_core::record::RECORD_EEP,
+        |data| eep_cards::eep_card_matches(data, &matcher),
     )
     .await?;
     if target.gives() {
@@ -472,7 +475,48 @@ pub(crate) async fn require_eep_gates<H: AppHost>(
     {
         held_check(host, c, receiver_did).await?;
     }
+    for c in terms.commitments.iter().filter(|c| c.kind == CommitmentKind::EepTransfer) {
+        transfer_check(host, c, role, terms, quote_author_did, counterparty_did).await?;
+    }
     Ok(())
+}
+
+async fn transfer_check<H: AppHost>(
+    host: &H,
+    commitment: &Commitment,
+    role: DealRole,
+    terms: &DealTerms,
+    quote_author_did: &str,
+    counterparty_did: &str,
+) -> Result<(), Response> {
+    let value = commitment.eep.as_ref().ok_or_else(|| Response::invalid_params("eep-field"))?;
+    let CommitmentEep::Transfer(transfer) = eep::parse_commitment_eep(commitment.kind, value)
+        .map_err(|_| Response::invalid_params("eep-field"))?
+    else {
+        return Err(Response::invalid_params("eep-field"));
+    };
+    let giver_did = match commitment.giver {
+        DealRole::QuoteAuthor => quote_author_did,
+        DealRole::Counterparty => counterparty_did,
+    };
+    let side = if commitment.giver == role { TransferSide::Giver } else { TransferSide::Receiver };
+    let input = TransferCheckInput {
+        side,
+        terms: transfer,
+        currency: terms.currency.clone(),
+        giver_did: giver_did.to_string(),
+    };
+    match call_sibling::<_, TransferCheckInput, TransferCheckOutput>(
+        host,
+        services::OBLIGATION,
+        "obligation.transfer-check",
+        &input,
+    )
+    .await
+    {
+        Ok(_) => Ok(()),
+        Err(err) => Err(map_refusal_error(err)),
+    }
 }
 
 /// Reads a commitment's `eep-issue` terms from a stored agreement. Used by

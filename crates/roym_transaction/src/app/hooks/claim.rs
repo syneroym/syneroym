@@ -8,7 +8,10 @@ use syneroym_roym_core::{
     envelope::RpcError,
     method::{
         SiblingError, call_sibling,
-        obligation::{ClaimInput, ClaimOutput, ClaimReleaseInput, ReleaseWhy, WireOk},
+        obligation::{
+            ClaimInput, ClaimOutput, ClaimReleaseInput, ForDeal, HeldCheckInput, HeldCheckOutput,
+            ReleaseWhy, WireOk,
+        },
     },
     services,
 };
@@ -51,6 +54,35 @@ pub(crate) async fn reserve<H: AppHost>(
     commitment: &Commitment,
 ) -> Result<ReserveOutcome, String> {
     let input = claim_input(deal, commitment)?;
+    // Mark the unfinished return so a transfer lock on the same version stops.
+    let mark = HeldCheckInput {
+        eep_id: input.eep_id.clone(),
+        version: input.version,
+        eep_record: input.eep_record.clone(),
+        issuer_did: deal.party_did(commitment.giver.other()).to_string(),
+        for_deal: Some(ForDeal {
+            agreement: deal.agreement.to_string(),
+            commitment_id: commitment.commitment_id.clone(),
+            quote_expires_at_secs: deal.terms.quote_expires_at_secs,
+        }),
+    };
+    match call_sibling::<_, _, HeldCheckOutput>(
+        host,
+        services::OBLIGATION,
+        "obligation.held-check",
+        &mark,
+    )
+    .await
+    {
+        Ok(out) if out.held => {}
+        Ok(_) => {
+            return Ok(ReserveOutcome::Refused { reason: "eep-not-held".to_string() });
+        }
+        Err(SiblingError::Refused(e)) => {
+            return claim_refusal_reason(&e).map(|reason| ReserveOutcome::Refused { reason });
+        }
+        Err(other) => return Err(other.to_string()),
+    }
     match call_sibling::<_, _, ClaimOutput>(host, services::OBLIGATION, "obligation.claim", &input)
         .await
     {

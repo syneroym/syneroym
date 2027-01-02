@@ -6,6 +6,7 @@
 //! reserve hook is never reserved.
 
 mod claim;
+mod lock;
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
@@ -176,6 +177,9 @@ impl Reservations for ExtensionHooks {
         deal: &HoldDeal<'_>,
         commitment: &Commitment,
     ) -> Result<ReserveOutcome, String> {
+        if commitment.kind == CommitmentKind::EepTransfer {
+            return lock::reserve(host, deal, commitment).await;
+        }
         if commitment.kind == CommitmentKind::EepReturn {
             return claim::reserve(host, deal, commitment).await;
         }
@@ -205,6 +209,9 @@ impl Reservations for ExtensionHooks {
         deal: &HoldDeal<'_>,
         commitment: &Commitment,
     ) -> Result<ConfirmOutcome, String> {
+        if commitment.kind == CommitmentKind::EepTransfer {
+            return lock::confirm(host, deal, commitment).await;
+        }
         if commitment.kind == CommitmentKind::EepReturn {
             return claim::confirm(host, deal, commitment).await;
         }
@@ -228,6 +235,9 @@ impl Reservations for ExtensionHooks {
         commitment: &Commitment,
         why: ReleaseWhy,
     ) -> Result<(), String> {
+        if commitment.kind == CommitmentKind::EepTransfer {
+            return lock::release(host, deal, commitment, why).await;
+        }
         if commitment.kind == CommitmentKind::EepReturn {
             return claim::release(host, deal, commitment, why).await;
         }
@@ -402,7 +412,7 @@ async fn release_seats_after_quote_expiry<H: AppHost, R: Reservations>(
     now: u64,
 ) {
     let seats: Vec<&Commitment> = reserved_by(&agreement.terms, DealRole::Counterparty)
-        .filter(|c| c.kind != CommitmentKind::EepReturn)
+        .filter(|c| !matches!(c.kind, CommitmentKind::EepReturn | CommitmentKind::EepTransfer))
         .collect();
     if seats.is_empty() {
         return;
@@ -442,7 +452,7 @@ async fn release_claims_after_quote_expiry<H: AppHost, R: Reservations>(
         return;
     }
     for c in reserved_by(&agreement.terms, DealRole::Counterparty)
-        .filter(|c| c.kind == CommitmentKind::EepReturn)
+        .filter(|c| matches!(c.kind, CommitmentKind::EepReturn | CommitmentKind::EepTransfer))
     {
         let _ = release_marked(host, hooks, agreement, c, ReleaseWhy::DealEnded, now).await;
     }

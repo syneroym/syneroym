@@ -128,7 +128,7 @@ async fn load_settling_items<H: AppHost>(
             CommitmentKind::Fulfilment => {
                 load_fulfilment_settling(host, row, comm, receiver_role).await?
             }
-            CommitmentKind::EepIssue | CommitmentKind::EepReturn => {
+            CommitmentKind::EepIssue | CommitmentKind::EepReturn | CommitmentKind::EepTransfer => {
                 eep_settling(row, comm, progress, snapshots)
             }
         };

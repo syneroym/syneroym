@@ -677,6 +677,10 @@ pub(crate) async fn write_imported_cards<H: AppHost>(
             // No history holds these cards, so nothing can check them again.
             row.verified = false;
             row.reason.get_or_insert_with(|| "contact-card-from-backup".to_string());
+        } else if row.card_type == "eep-endorsement" || row.card_type == "eep-reissue-refusal" {
+            // Transaction keeps no history of transfer records.
+            row.verified = false;
+            row.reason.get_or_insert_with(|| "transfer-card-from-backup".to_string());
         } else if let Some(ref rec_id) = row.record_id {
             if let Some((kind, env)) = imported_history.get(rec_id) {
                 let is_verified = match kind.as_str() {

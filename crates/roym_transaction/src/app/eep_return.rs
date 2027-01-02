@@ -267,7 +267,7 @@ async fn sign_and_send<H: AppHost>(
         match checked {
             EepOutcome::Closed => "closed",
             EepOutcome::Reinstated => "reinstated",
-            EepOutcome::Issued => return Ok(()),
+            EepOutcome::Issued | EepOutcome::Reissued => return Ok(()),
         }
     };
     write_outcome(host, agreement, commitment_id, ledger_state, now).await
@@ -420,16 +420,18 @@ async fn find_return_card<H: AppHost>(
     let Some(version) = target.terms.version.checked_add(1) else {
         return Ok(None);
     };
+    let matcher = CardMatch {
+        agreement: &target.agreement.quote_record_id,
+        commitment_id: &target.commitment.commitment_id,
+        version,
+        issuer_did: &facts.issuer_did,
+        causes: &["returned", "reinstated"],
+    };
     eep_cards::find_card_envelope(
         host,
         &target.agreement.conversation,
-        CardMatch {
-            agreement: &target.agreement.quote_record_id,
-            commitment_id: &target.commitment.commitment_id,
-            version,
-            issuer_did: &facts.issuer_did,
-            causes: &["returned", "reinstated"],
-        },
+        syneroym_roym_core::record::RECORD_EEP,
+        |data| eep_cards::eep_card_matches(data, &matcher),
     )
     .await
 }
@@ -466,7 +468,7 @@ async fn signed_own_halves<H: AppHost>(
                     signed.insert(c.commitment_id.clone());
                 }
             }
-            CommitmentKind::EepIssue | CommitmentKind::EepReturn => {}
+            CommitmentKind::EepIssue | CommitmentKind::EepReturn | CommitmentKind::EepTransfer => {}
         }
     }
     Ok(signed)
