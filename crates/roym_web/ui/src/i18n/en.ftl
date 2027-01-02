@@ -1714,3 +1714,7 @@ deal-kind-eep-transfer = Give an EEP I hold
 record-kind-eep-transfer = EEP transfer
 eep-cause-transferred = Passed to a new holder
 transfer-wallet-passed = Passed on
+transfer-check-not-checked = Check again
+transfer-check-refused = The issuer check refused this EEP: { $reason }
+transfer-order-eep-first = You give first. They pay after they hold it.
+transfer-order-pay-first = They pay first. You give after they pay.

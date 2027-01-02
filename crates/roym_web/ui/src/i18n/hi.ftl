@@ -1684,3 +1684,7 @@ deal-kind-eep-transfer = मेरे पास रखा ईईपी दें
 record-kind-eep-transfer = ईईपी हस्तांतरण
 eep-cause-transferred = नए धारक को दिया गया
 transfer-wallet-passed = आगे दिया गया
+transfer-check-not-checked = फिर से जाँचें
+transfer-check-refused = जारी करने वाले की जाँच ने यह ईईपी अस्वीकार किया: { $reason }
+transfer-order-eep-first = आप पहले देते हैं। वे मिलने के बाद भुगतान करते हैं।
+transfer-order-pay-first = वे पहले भुगतान करते हैं। आप भुगतान के बाद देते हैं।
