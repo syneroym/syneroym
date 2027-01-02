@@ -706,10 +706,10 @@ The base design is there and the normal path works. The problems are in two plac
 
 Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code that the fixes changed. Line numbers are at `5c969dae`.
 
-**Counts: 0 blockers, 3 major, 4 minor. 7 open.**
+**Counts: 0 blockers, 3 major, 5 minor. 8 open.**
 
 - Major: R13 (owner decision), R28, R29.
-- Minor: R22 (open again), R30, R31, R32.
+- Minor: R22 (open again), R30, R31, R32, R33.
 
 ### What was checked and found correct
 
@@ -722,6 +722,7 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 ### Tests and CI
 
 - CI is **not finished** for `5c969dae`. CLA and "Lints, licenses & checks" pass. The six Rust test jobs and Playwright E2E were still waiting when this was written. Read `gh pr checks 481` again before the merge.
+- CI **failed** on `6a96adfc`, which changed documents only: one test of this slice is not stable (R33).
 - I ran the tests of the two crates: `roym-obligation` 180 passed, `roym-core` 1114 passed. `status.md` said 1108 for core (R32).
 - The proofs below come from temporary tests in `roym_obligation`, which I deleted.
 
@@ -796,5 +797,19 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 *Failure case.* The owner decides about the size with a number that is too small.
 
 *Fix.* Measure all components again after the fixes, with `mise run build:roym` in the main checkout, and use these numbers in all four documents. Delete the five lines.
+
+*Status:* Open.
+
+#### R33 — minor — A test of this slice fails from time to time
+
+*Where:* [extra.rs:301](../../../../crates/roym_obligation/src/app/transfer/tests/extra.rs#L301), in `a_late_request_waits_seven_days_then_gets_eep_expired`.
+
+*Problem.* The handler of `obligation.reissue` stores the `late:` row with the real clock. The test reads the clock earlier, as `real_now`, and then runs the drive at exactly `real_now + 7 days`. When one second passes between the two reads, the 7 days of the row are not over, and the drive signs nothing.
+
+*Failure case.* CI on a slow machine is red with no code change.
+
+*Proof.* "Test 3/6" on `6a96adfc` failed at the check `refusals.len() == 1` with 0. The same code passed on `c8d620fc`. 40 runs on this machine all passed, so it is rare. The fixes did not change this test.
+
+*Fix.* Run the second drive some time after the limit, for example at `real_now + 7 * DAY + 60`. Look for the same form in the other new tests that use `clock_now()` with a handler.
 
 *Status:* Open.
