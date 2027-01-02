@@ -5,7 +5,7 @@ use syneroym_app_host::types::{
     deposit_proofs::{CheckedDeposit, KeyStatus},
     revocations::{AnchorRevocations, RevocationReason, RevokedKey},
 };
-use syneroym_roym_core::testing::TestHost;
+use syneroym_roym_core::{eep::transfer::EepReissueRequestPayload, testing::TestHost};
 
 use super::*;
 use crate::app::{
@@ -109,4 +109,103 @@ async fn an_endorsement_saved_by_a_request_a_mailbox_or_a_version_counts_after_k
     drive_issuer(&issuer, now).await;
     let by_version = records::verify_with_revocations(&issuer.host, &endorsement, now, &refs).await;
     assert!(by_version.is_ok(), "I's version is a countersign");
+}
+
+#[tokio::test]
+async fn a_proof_of_another_call_does_not_save_a_compromised_endorsement() {
+    let now = clock_now() + 100;
+    let issuer = person();
+    let alice = person();
+    let bob = person();
+    trust_all(&[&issuer, &alice, &bob], now);
+    let v1 = issue_to_alice(&issuer, &alice, now).await;
+    let t = terms(&v1, 20_000);
+    let endorsement = lock_and_endorse(&alice, &bob, &v1, t, "rec_deal", "c1", now).await;
+    let mut params = take_and_request(&bob, &endorsement, &v1, "rec_deal", "c1", now).await.1;
+    // Use A's own request so B's request does not also countersign.
+    let v1_env = Envelope::from_json(&v1).unwrap();
+    let end_env = Envelope::from_json(&endorsement).unwrap();
+    let vp = syneroym_roym_core::eep::parse_payload(&v1_env.payload).unwrap();
+    let own = EepReissueRequestPayload {
+        eep_id: vp.eep_id,
+        version: 1,
+        eep_record: v1_env.record_id().unwrap(),
+        endorsement: end_env.record_id().unwrap(),
+        reply_to: alice.address(),
+    };
+    alice.host.set_now(now);
+    params["request"] = serde_json::json!(
+        crate::app::records::sign_reissue_request(&alice.host, &own).await.unwrap()
+    );
+    let anchor_now = clock_now();
+    let effective = now + 30 * DAY;
+    set_compromised(&issuer.host, &alice, anchor_now, effective);
+    let check = records::verify_with_revocations(
+        &issuer.host,
+        &endorsement,
+        anchor_now,
+        &[&alice.master_did, &bob.master_did, &issuer.master_did],
+    )
+    .await;
+    assert!(check.is_err(), "the compromised endorsement fails without a countersign");
+    let checked = CheckedDeposit {
+        destination: issuer.address(),
+        sender: bob.master_did.clone(),
+        mailbox: "did:key:roym-mailbox-i".to_string(),
+        stored_at_secs: now + 1,
+        sent_at_secs: now,
+        request: serde_json::json!({ "method": "obligation.demand", "params": {} }).to_string(),
+        sender_key_status: KeyStatus::Good,
+        final_receipt: None,
+    };
+    issuer.host.set_deposit_proof_check(move |_, _| Ok(checked.clone()));
+    params["first_deposit"] = serde_json::json!("proof");
+    issuer.host.set_now(now);
+    let resp = invoke_verified(&issuer.host, "obligation.reissue", params).await;
+    assert_eq!(error_code(&resp), "eep-invalid");
+    assert!(
+        !issuer.host.stored_rows(EEPS).iter().any(|(id, _)| id.starts_with("answer:")),
+        "no answer row was stored"
+    );
+}
+
+#[tokio::test]
+async fn a_proof_with_another_destination_or_before_the_endorsement_is_not_a_countersign() {
+    let now = clock_now() + 100;
+    let issuer = person();
+    let alice = person();
+    let bob = person();
+    trust_all(&[&issuer, &alice, &bob], now);
+    let v1 = issue_to_alice(&issuer, &alice, now).await;
+    let t = terms(&v1, 20_000);
+    let endorsement = lock_and_endorse(&alice, &bob, &v1, t, "rec_deal", "c1", now).await;
+    let refs = [alice.master_did.as_str(), bob.master_did.as_str(), issuer.master_did.as_str()];
+    let (req_id, _params) = take_and_request(&bob, &endorsement, &v1, "rec_deal", "c1", now).await;
+    let out: OutRow =
+        get_row(&bob.host, HELD, &store::out_key(&format!("{req_id}:1"))).await.unwrap().unwrap();
+    let effective = now + 30 * DAY;
+    trust_anchors_for_bob(&bob.host, &alice, &bob, &issuer, now, effective);
+    let take_key =
+        store::take_key(&Envelope::from_json(&endorsement).unwrap().record_id().unwrap());
+    let mut take_row: TakeRow = get_row(&bob.host, HELD, &take_key).await.unwrap().unwrap();
+    take_row.first_deposit = Some("proof".to_string());
+    take_row.request_envelope = "not-a-request".to_string();
+    store::put_row(&bob.host, HELD, &take_key, &take_row).await.unwrap();
+    for (destination, stored_at) in
+        [("did:key:roym-obligation-other".to_string(), now + 1), (issuer.address(), now - 20 * DAY)]
+    {
+        let checked = CheckedDeposit {
+            destination,
+            sender: bob.master_did.clone(),
+            mailbox: "did:key:roym-mailbox-i".to_string(),
+            stored_at_secs: stored_at,
+            sent_at_secs: stored_at,
+            request: out.request.clone(),
+            sender_key_status: KeyStatus::Good,
+            final_receipt: None,
+        };
+        bob.host.set_deposit_proof_check(move |_, _| Ok(checked.clone()));
+        let result = records::verify_with_revocations(&bob.host, &endorsement, now, &refs).await;
+        assert!(result.is_err(), "bad proof must not countersign the endorsement");
+    }
 }

@@ -10,6 +10,7 @@ use syneroym_roym_core::{
             EndorsementView, LockWord, TransferAnswer, TransferStateInput, TransferStateOutput,
         },
     },
+    paging,
     record::Envelope,
 };
 
@@ -29,7 +30,8 @@ pub(crate) async fn transfer_state<H: AppHost>(
         return Ok(take_state(&take));
     }
     let locks = locks_for_commitment(host, &input.agreement, &input.commitment_id).await?;
-    let Some((eep_id, version, round, _)) = locks.into_iter().last() else {
+    let Some((eep_id, version, round, _)) = locks.into_iter().max_by_key(|(_, _, round, _)| *round)
+    else {
         return Ok(TransferStateOutput {
             lock: LockWord::None,
             endorsement: None,
@@ -155,7 +157,7 @@ async fn find_take<H: AppHost>(
     agreement: &str,
     commitment_id: &str,
 ) -> Reply<Option<TakeRow>> {
-    let rows: Vec<TakeRow> = syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
+    let rows: Vec<TakeRow> = paging::filter_map(host, HELD, None, |r| {
         if !r.id.starts_with("take:") {
             return None;
         }

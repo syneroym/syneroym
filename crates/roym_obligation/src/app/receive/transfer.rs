@@ -4,11 +4,15 @@
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     eep::{
-        self, Cause, EepPayload,
-        transfer::{EepReissueRefusalPayload, check_refusal, refusal_answers},
+        self, Cause, EepError, EepPayload,
+        requests::EepDeclinePayload,
+        transfer::{
+            EepEndorsementPayload, EepReissueRefusalPayload, check_refusal, refusal_answers,
+        },
     },
     envelope::Response,
     method::Reply,
+    paging,
     record::{self, Envelope, VerifiedRecord},
     signing,
 };
@@ -105,6 +109,14 @@ async fn accept_for_take<H: AppHost>(
     }
     let (prior, _) = verify_eep_any(host, &take.version_envelope, now).await?;
     eep::check_chain_step(&prior, verified).map_err(eep::EepError::into_response)?;
+    let endorsement_env = Envelope::from_json(&take.endorsement_envelope)
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let endorsement_payload: EepEndorsementPayload =
+        serde_json::from_value(endorsement_env.payload).map_err(|_| {
+            EepError::EndorsementShape("invalid endorsement".to_string()).into_response()
+        })?;
+    eep::transfer::version_matches_endorsement(payload, &endorsement_payload, endorsement_id)
+        .map_err(EepError::into_response)?;
     if matches!(payload.cause, Cause::Split { .. }) {
         take.closing_version = Some(text.to_string());
         take.answer = Some(StoredAnswer {
@@ -141,7 +153,6 @@ async fn accept_for_take<H: AppHost>(
     Ok(Some(Accept::Taken { revocation, fork: is_fork }))
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn accept_for_lock<H: AppHost>(
     host: &H,
     verified: &VerifiedRecord,
@@ -168,6 +179,20 @@ async fn accept_for_lock<H: AppHost>(
         return Ok(None);
     }
     eep::check_chain_step(&prior, verified).map_err(eep::EepError::into_response)?;
+    let use_row = store::get_row::<H, LockUse>(host, HELD, &lockuse_key(&eep_id, version, round))
+        .await
+        .map_err(Response::internal_error)?;
+    let Some(LockUse::Endorsed { envelope: endorsement_env, .. }) = use_row else {
+        return Ok(None);
+    };
+    let endorsement_env = Envelope::from_json(&endorsement_env)
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let endorsement_payload: EepEndorsementPayload =
+        serde_json::from_value(endorsement_env.payload).map_err(|_| {
+            EepError::EndorsementShape("invalid endorsement".to_string()).into_response()
+        })?;
+    eep::transfer::version_matches_endorsement(payload, &endorsement_payload, endorsement_id)
+        .map_err(EepError::into_response)?;
     let is_closing = matches!(payload.cause, Cause::Split { .. });
     let (revocation, is_fork) = if is_closing {
         store_quiet(host, verified, payload, text, now).await?;
@@ -202,7 +227,10 @@ async fn accept_for_lock<H: AppHost>(
     Ok(Some(Accept::Taken { revocation, fork: is_fork }))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "acceptance reads the part, closing row and store fields"
+)]
 async fn accept_part<H: AppHost>(
     host: &H,
     verified: &VerifiedRecord,
@@ -254,28 +282,47 @@ async fn accept_part<H: AppHost>(
             return Ok(Some(Accept::Taken { revocation, fork: is_fork }));
         }
     }
-    // B's node: the closing version is on the take row.
-    if let Some((id, mut take)) = find_take_by_closing(host, parent, closing_version).await? {
-        let Some(closing_text) = take.closing_version.clone() else { return Ok(None) };
-        let closing_env = Envelope::from_json(&closing_text)
-            .map_err(|e| Response::internal_error(e.to_string()))?;
-        let closing_payload =
-            eep::parse_payload(&closing_env.payload).map_err(eep::EepError::into_response)?;
-        if let Cause::Split { parts: ref list, endorsement: Some(_), .. } = closing_payload.cause
-            && part_matches(list, *part, *parts, payload)
+    accept_part_on_take(host, verified, payload, text, now, local, parent).await
+}
+
+async fn accept_part_on_take<H: AppHost>(
+    host: &H,
+    verified: &VerifiedRecord,
+    payload: &EepPayload,
+    text: &str,
+    now: u64,
+    local: bool,
+    parent: &str,
+) -> Reply<Option<Accept>> {
+    let Cause::SplitPart { part, parts, parent_version, .. } = &payload.cause else {
+        return Ok(None);
+    };
+    let closing_version = parent_version.saturating_add(1);
+    let Some((id, mut take)) = find_take_by_closing(host, parent, closing_version).await? else {
+        return Ok(None);
+    };
+    let Some(closing_text) = take.closing_version.clone() else { return Ok(None) };
+    let closing_env =
+        Envelope::from_json(&closing_text).map_err(|e| Response::internal_error(e.to_string()))?;
+    let closing_payload =
+        eep::parse_payload(&closing_env.payload).map_err(eep::EepError::into_response)?;
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    if payload.holder_did != me {
+        return Ok(None);
+    }
+    if let Cause::Split { parts: ref list, endorsement: Some(_), .. } = closing_payload.cause
+        && part_matches(list, *part, *parts, payload)
+    {
+        let (revocation, is_fork) = store_part(host, verified, payload, text, now, local).await?;
+        if let Some(answer) = take.answer.as_mut()
+            && !answer.envelopes.contains(&text.to_string())
         {
-            let (revocation, is_fork) =
-                store_part(host, verified, payload, text, now, local).await?;
-            if let Some(answer) = take.answer.as_mut()
-                && !answer.envelopes.contains(&text.to_string())
-            {
-                answer.envelopes.push(text.to_string());
-            }
-            store::put_row(host, HELD, &take_key(&id), &take)
-                .await
-                .map_err(Response::internal_error)?;
-            return Ok(Some(Accept::Taken { revocation, fork: is_fork }));
+            answer.envelopes.push(text.to_string());
         }
+        store::put_row(host, HELD, &take_key(&id), &take)
+            .await
+            .map_err(Response::internal_error)?;
+        return Ok(Some(Accept::Taken { revocation, fork: is_fork }));
     }
     Ok(None)
 }
@@ -380,15 +427,14 @@ async fn find_take_by_closing<H: AppHost>(
     eep_id: &str,
     parent_version: u32,
 ) -> Reply<Option<(String, TakeRow)>> {
-    let rows: Vec<(String, TakeRow)> =
-        syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
-            let id = r.id.strip_prefix("take:")?;
-            let row: TakeRow = serde_json::from_slice(&r.payload).ok()?;
-            row.closing_version.as_ref()?;
-            Some((id.to_string(), row))
-        })
-        .await
-        .map_err(Response::internal_error)?;
+    let rows: Vec<(String, TakeRow)> = paging::filter_map(host, HELD, None, |r| {
+        let id = r.id.strip_prefix("take:")?;
+        let row: TakeRow = serde_json::from_slice(&r.payload).ok()?;
+        row.closing_version.as_ref()?;
+        Some((id.to_string(), row))
+    })
+    .await
+    .map_err(Response::internal_error)?;
     for (id, row) in rows {
         if let Some(text) = &row.closing_version
             && let Ok(env) = Envelope::from_json(text)
@@ -406,7 +452,7 @@ async fn find_lockuse<H: AppHost>(
     host: &H,
     endorsement_id: &str,
 ) -> Reply<Option<(u32, String, u32, String)>> {
-    let rows = syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
+    let rows = paging::filter_map(host, HELD, None, |r| {
         let rest = r.id.strip_prefix("lockuse:")?;
         let mut parts = rest.rsplitn(3, ':');
         let round = parts.next()?.parse::<u32>().ok()?;
@@ -449,20 +495,34 @@ pub(crate) async fn accept_refusal<H: AppHost>(
     if verified.issuer != payload.issuer_did {
         return Err(DeliveryDrop::Invalid);
     }
-    // B's take row.
-    let takes: Vec<(String, TakeRow)> =
-        syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
-            let id = r.id.strip_prefix("take:")?;
-            let row: TakeRow = serde_json::from_slice(&r.payload).ok()?;
-            (row.eep_id == payload.eep_id
-                && row.version == payload.version
-                && refusal_answers(&payload, &row.endorsement_id))
-            .then(|| (id.to_string(), row))
-        })
-        .await
-        .map_err(|e| DeliveryDrop::Internal(e.to_string()))?;
+    let takes_matched = answer_takes(host, &payload, &verified, text).await?;
+    let answered_round = answer_lock_rounds(host, &payload, &verified, text, now).await?;
+    if takes_matched || answered_round { Ok(()) } else { Err(DeliveryDrop::Invalid) }
+}
+
+async fn answer_takes<H: AppHost>(
+    host: &H,
+    payload: &EepReissueRefusalPayload,
+    verified: &VerifiedRecord,
+    text: &str,
+) -> Result<bool, DeliveryDrop> {
+    let takes: Vec<(String, TakeRow)> = paging::filter_map(host, HELD, None, |r| {
+        let id = r.id.strip_prefix("take:")?;
+        let row: TakeRow = serde_json::from_slice(&r.payload).ok()?;
+        (row.eep_id == payload.eep_id
+            && row.version == payload.version
+            && refusal_answers(payload, &row.endorsement_id))
+        .then(|| (id.to_string(), row))
+    })
+    .await
+    .map_err(|e| DeliveryDrop::Internal(e.to_string()))?;
+    let mut matched = false;
     for (id, mut take) in takes {
         if payload.issuer_did != take.issuer_did {
+            continue;
+        }
+        matched = true;
+        if take.answer.is_some() {
             continue;
         }
         take.answer = Some(StoredAnswer {
@@ -474,9 +534,18 @@ pub(crate) async fn accept_refusal<H: AppHost>(
         store::put_row(host, HELD, &take_key(&id), &take)
             .await
             .map_err(|e| DeliveryDrop::Internal(e.to_string()))?;
-        return Ok(());
     }
-    // A's lockuse row.
+    Ok(matched)
+}
+
+async fn answer_lock_rounds<H: AppHost>(
+    host: &H,
+    payload: &EepReissueRefusalPayload,
+    verified: &VerifiedRecord,
+    text: &str,
+    now: u64,
+) -> Result<bool, DeliveryDrop> {
+    let mut answered = false;
     for round in 1..=u32::MAX {
         let key = lockuse_key(&payload.eep_id, payload.version, round);
         match store::get_row::<H, LockUse>(host, HELD, &key)
@@ -484,14 +553,14 @@ pub(crate) async fn accept_refusal<H: AppHost>(
             .map_err(DeliveryDrop::Internal)?
         {
             None => break,
-            Some(LockUse::Endorsed { record_id, .. }) if refusal_answers(&payload, &record_id) => {
+            Some(LockUse::Endorsed { record_id, .. }) if refusal_answers(payload, &record_id) => {
                 let answer_key = lockanswer_key(&payload.eep_id, payload.version, round);
-                if store::get_row::<H, LockAnswerRow>(host, HELD, &answer_key)
+                let existing = store::get_row::<H, LockAnswerRow>(host, HELD, &answer_key)
                     .await
-                    .map_err(DeliveryDrop::Internal)?
-                    .is_some()
-                {
-                    return Ok(());
+                    .map_err(DeliveryDrop::Internal)?;
+                if existing.is_some() {
+                    answered = true;
+                    continue;
                 }
                 let answer = LockAnswerRow {
                     kind: "refusal".to_string(),
@@ -500,23 +569,33 @@ pub(crate) async fn accept_refusal<H: AppHost>(
                     envelopes: vec![text.to_string()],
                     reason: Some(payload.reason.as_str().to_string()),
                 };
-                let free = LockFreeRow { why: "refusal".to_string(), at_secs: now };
-                let rows = vec![
-                    (answer_key, store::row_bytes(&answer).map_err(DeliveryDrop::Internal)?),
-                    (
-                        lockfree_key(&payload.eep_id, payload.version, round),
-                        store::row_bytes(&free).map_err(DeliveryDrop::Internal)?,
-                    ),
-                ];
-                let _ =
-                    store::create_rows(host, HELD, rows).await.map_err(DeliveryDrop::Internal)?;
-                return Ok(());
+                let answer_bytes = store::row_bytes(&answer).map_err(DeliveryDrop::Internal)?;
+                let clash = store::create_rows(host, HELD, vec![(answer_key, answer_bytes)])
+                    .await
+                    .map_err(DeliveryDrop::Internal)?;
+                if clash.is_none() {
+                    answered = true;
+                }
+                let free_key = lockfree_key(&payload.eep_id, payload.version, round);
+                if store::get_row::<H, LockFreeRow>(host, HELD, &free_key)
+                    .await
+                    .map_err(DeliveryDrop::Internal)?
+                    .is_none()
+                {
+                    let free = LockFreeRow { why: "refusal".to_string(), at_secs: now };
+                    store::create_rows(
+                        host,
+                        HELD,
+                        vec![(free_key, store::row_bytes(&free).map_err(DeliveryDrop::Internal)?)],
+                    )
+                    .await
+                    .map_err(DeliveryDrop::Internal)?;
+                }
             }
-            Some(LockUse::Endorsed { .. }) => continue,
-            Some(LockUse::Freed { .. }) => continue,
+            Some(LockUse::Endorsed { .. }) | Some(LockUse::Freed { .. }) => continue,
         }
     }
-    Err(DeliveryDrop::Invalid)
+    Ok(answered)
 }
 
 fn records_word(verified: &VerifiedRecord) -> String {
@@ -538,9 +617,35 @@ async fn verify_eep_any<H: AppHost>(
     super::super::records::verify_eep(host, text, now).await
 }
 
-pub(crate) async fn mark_asked_entries<H: AppHost>(
+pub(crate) async fn mark_asked_for_version<H: AppHost>(
     host: &H,
     request_envelope: &str,
+    payload: &EepPayload,
+    now: u64,
+) -> Reply<()> {
+    if matches!(payload.cause, Cause::SplitPart { .. }) {
+        return Ok(());
+    }
+    let mut answered = vec![(payload.eep_id.as_str(), payload.version)];
+    if payload.version > 1 {
+        answered.push((payload.eep_id.as_str(), payload.version - 1));
+    }
+    mark_asked_entries(host, request_envelope, &answered, now).await
+}
+
+pub(crate) async fn mark_asked_for_decline<H: AppHost>(
+    host: &H,
+    request_envelope: &str,
+    payload: &EepDeclinePayload,
+    now: u64,
+) -> Reply<()> {
+    mark_asked_entries(host, request_envelope, &[(&payload.eep_id, payload.version)], now).await
+}
+
+async fn mark_asked_entries<H: AppHost>(
+    host: &H,
+    request_envelope: &str,
+    answered: &[(&str, u32)],
     now: u64,
 ) -> Reply<()> {
     let Ok(env) = Envelope::from_json(request_envelope) else { return Ok(()) };
@@ -549,9 +654,12 @@ pub(crate) async fn mark_asked_entries<H: AppHost>(
     else {
         return Ok(());
     };
-    for v in payload.versions {
+    for (eep_id, version) in answered {
+        if !payload.versions.iter().any(|v| v.eep_id == *eep_id && v.version == *version) {
+            continue;
+        }
         let row = store::AskedRow { at_secs: now };
-        store::put_row(host, HELD, &store::asked_key(&v.eep_id, v.version), &row)
+        store::put_row(host, HELD, &store::asked_key(eep_id, *version), &row)
             .await
             .map_err(Response::internal_error)?;
     }

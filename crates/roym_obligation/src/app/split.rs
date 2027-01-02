@@ -435,9 +435,7 @@ pub(crate) async fn process_pending_split<H: AppHost>(
     let rows = build_split_rows(&ctx, row.round, &signed, &chunks, now)?;
     let clash = store::create_rows(host, EEPS, rows).await.map_err(Response::internal_error)?;
     if clash.is_some() {
-        for p_key in &pending_keys {
-            let _ = store::delete_row(host, OUTBOX, p_key).await;
-        }
+        crate::app::reissue::rows::delete_pending_keys(host, &pending_keys).await;
     }
     delete_pending_split(host, pending_id, row).await
 }

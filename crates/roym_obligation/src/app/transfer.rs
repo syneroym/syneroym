@@ -10,12 +10,20 @@ pub(crate) mod take;
 use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
+    clock,
     eep::{
         self, EepPayload,
+        double_spend::{Signed, double_spend},
         transfer::{EepEndorsementPayload, check_endorsement},
     },
     envelope::Response,
-    method::{Reply, obligation::TransferCheckInput},
+    method::{
+        Reply,
+        obligation::{
+            DoubleSpendProofInput, DoubleSpendProofOutput, TransferCheckInput, TransferCheckOutput,
+        },
+    },
+    money, paging, person,
     record::{self, Envelope, VerifiedRecord, VerifyOptions},
     signing,
 };
@@ -33,8 +41,6 @@ use super::{
 pub(crate) struct Usable {
     pub(crate) held: HeldRow,
     pub(crate) payload: EepPayload,
-    pub(crate) record_id: String,
-    pub(crate) refusal_ids: Vec<String>,
 }
 
 /// The fields a transfer check, lock or endorsement tests against A's state.
@@ -45,6 +51,8 @@ pub(crate) struct TransferWant<'a> {
     pub(crate) issuer_did: &'a str,
     pub(crate) to_did: Option<&'a str>,
     pub(crate) refusals: &'a [String],
+    pub(crate) currency: Option<&'a str>,
+    pub(crate) face_value_minor: i64,
 }
 
 /// The shared rule of `transfer-check` and `transfer-lock`: A still holds
@@ -93,13 +101,14 @@ pub(crate) async fn usable_for_transfer<H: AppHost>(
         return Err(refused("eep-not-transferable"));
     }
     if let Some(to_did) = want.to_did
-        && (!syneroym_roym_core::person::is_did_key(to_did)
+        && (!person::is_did_key(to_did)
             || to_did == me
             || to_did == payload.issuer_did
             || to_did == payload.holder_did)
     {
         return Err(refused("eep-transfer-party"));
     }
+    check_transfer_terms(&payload, want.currency, want.face_value_minor)?;
     if lock::holds(host, want.eep_id, want.version).await? {
         return Err(refused("eep-being-passed"));
     }
@@ -127,22 +136,21 @@ pub(crate) async fn usable_for_transfer<H: AppHost>(
     if quote_sorted != known_sorted {
         return Err(refused("quote-misses-refusal"));
     }
-    Ok(Usable { held: row, payload, record_id, refusal_ids })
+    Ok(Usable { held: row, payload })
 }
 
 /// True while an open demand, open split request or unfinished return uses
 /// this version.
 async fn in_use<H: AppHost>(host: &H, eep_id: &str, version: u32, now: u64) -> Reply<bool> {
     let filter = Some(json!({ "eep_id": eep_id }).to_string());
-    let demands: Vec<HolderDemandRow> =
-        syneroym_roym_core::paging::filter_map(host, HELD, filter.clone(), |r| {
-            if !r.id.starts_with("demand:") {
-                return None;
-            }
-            serde_json::from_slice(&r.payload).ok()
-        })
-        .await
-        .map_err(Response::internal_error)?;
+    let demands: Vec<HolderDemandRow> = paging::filter_map(host, HELD, filter.clone(), |r| {
+        if !r.id.starts_with("demand:") {
+            return None;
+        }
+        serde_json::from_slice(&r.payload).ok()
+    })
+    .await
+    .map_err(Response::internal_error)?;
     if demands.into_iter().any(|d| {
         d.version == version
             && d.answer.is_none()
@@ -151,16 +159,21 @@ async fn in_use<H: AppHost>(host: &H, eep_id: &str, version: u32, now: u64) -> R
     }) {
         return Ok(true);
     }
-    let splits: Vec<HolderSplitRow> =
-        syneroym_roym_core::paging::filter_map(host, HELD, filter, |r| {
-            if !r.id.starts_with("split:") {
-                return None;
-            }
-            serde_json::from_slice(&r.payload).ok()
-        })
-        .await
-        .map_err(Response::internal_error)?;
-    if splits.into_iter().any(|s| s.version == version && s.answer.is_none()) {
+    let splits: Vec<HolderSplitRow> = paging::filter_map(host, HELD, filter, |r| {
+        if !r.id.starts_with("split:") {
+            return None;
+        }
+        serde_json::from_slice(&r.payload).ok()
+    })
+    .await
+    .map_err(Response::internal_error)?;
+    if splits.into_iter().any(|s| {
+        s.version == version
+            && s.answer.is_none()
+            && Envelope::from_json(&s.envelope).is_ok_and(|env| {
+                now < env.issued_at_secs.saturating_add(eep::requests::REDEMPTION_NOTICE_SECS)
+            })
+    }) {
         return Ok(true);
     }
     let returning = returning_rows_for(host, eep_id, version).await?;
@@ -173,7 +186,7 @@ pub(crate) async fn returning_rows_for<H: AppHost>(
     version: u32,
 ) -> Reply<Vec<(String, ReturningRow)>> {
     let prefix = format!("returning:{eep_id}:{version}:");
-    syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
+    paging::filter_map(host, HELD, None, |r| {
         if !r.id.starts_with(&prefix) {
             return None;
         }
@@ -235,9 +248,9 @@ async fn ask_issuer_first<H: AppHost>(
 pub(crate) async fn transfer_check<H: AppHost>(
     host: &H,
     input: TransferCheckInput,
-) -> Reply<syneroym_roym_core::method::obligation::TransferCheckOutput> {
+) -> Reply<TransferCheckOutput> {
     use syneroym_roym_core::method::obligation::TransferSide;
-    let now = syneroym_roym_core::clock::now_secs();
+    let now = clock::now_secs();
     match input.side {
         TransferSide::Giver => {
             let want = TransferWant {
@@ -247,10 +260,12 @@ pub(crate) async fn transfer_check<H: AppHost>(
                 issuer_did: &input.terms.issuer_did,
                 to_did: None,
                 refusals: &input.terms.refusals,
+                currency: Some(&input.currency),
+                face_value_minor: input.terms.face_value_minor,
             };
             let usable = usable_for_transfer(host, &want, now).await?;
             let mailbox = mailbox_of(host, &input.terms.issuer_did).await?;
-            Ok(syneroym_roym_core::method::obligation::TransferCheckOutput {
+            Ok(TransferCheckOutput {
                 issuer_mailbox: mailbox,
                 expires_at_secs: usable.held.expires_at_secs,
                 home_exchange: usable.payload.home_exchange,
@@ -272,7 +287,7 @@ async fn check_receiver_side<H: AppHost>(
     host: &H,
     input: &TransferCheckInput,
     now: u64,
-) -> Reply<syneroym_roym_core::method::obligation::TransferCheckOutput> {
+) -> Reply<TransferCheckOutput> {
     let (verified, payload) = records::verify_eep(host, &input.terms.version_envelope, now).await?;
     if payload.version != input.terms.version
         || payload.eep_id != input.terms.eep_id
@@ -282,13 +297,15 @@ async fn check_receiver_side<H: AppHost>(
     }
     if payload.issuer_did != input.terms.issuer_did
         || payload.holder_did != input.giver_did
-        || payload.currency != input.currency
-        || input.terms.face_value_minor <= 0
-        || input.terms.face_value_minor > payload.face_value_minor
+        || !person::is_did_key(&input.giver_did)
     {
         return Err(refused("eep-terms-mismatch"));
     }
-    check_part(&payload, input.terms.face_value_minor)?;
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
+    if !person::is_did_key(&me) || me == input.giver_did || me == input.terms.issuer_did {
+        return Err(refused("eep-transfer-party"));
+    }
+    check_transfer_terms(&payload, Some(&input.currency), input.terms.face_value_minor)?;
     if payload.expires_at_secs <= now {
         return Err(refused("eep-expired"));
     }
@@ -306,7 +323,7 @@ async fn check_receiver_side<H: AppHost>(
     )
     .await?;
     let mailbox = mailbox_of(host, &input.terms.issuer_did).await?;
-    Ok(syneroym_roym_core::method::obligation::TransferCheckOutput {
+    Ok(TransferCheckOutput {
         issuer_mailbox: mailbox,
         expires_at_secs: payload.expires_at_secs,
         home_exchange: payload.home_exchange,
@@ -314,13 +331,27 @@ async fn check_receiver_side<H: AppHost>(
     })
 }
 
+/// Checks a requested transfer value and currency against the EEP version.
+pub(crate) fn check_transfer_terms(
+    payload: &EepPayload,
+    currency: Option<&str>,
+    face_value_minor: i64,
+) -> Reply<()> {
+    if currency.is_some_and(|c| c != payload.currency)
+        || face_value_minor <= 0
+        || face_value_minor > payload.face_value_minor
+    {
+        return Err(refused("eep-terms-mismatch"));
+    }
+    check_part(payload, face_value_minor)
+}
+
 /// A partial transfer leaves both parts at least one major unit.
 pub(crate) fn check_part(payload: &EepPayload, face_value_minor: i64) -> Reply<()> {
     if face_value_minor == payload.face_value_minor {
         return Ok(());
     }
-    let Some(exponent) = syneroym_roym_core::money::currency_minor_exponent(&payload.currency)
-    else {
+    let Some(exponent) = money::currency_minor_exponent(&payload.currency) else {
         return Err(refused("eep-invalid"));
     };
     let one_major = 10_i64.pow(exponent);
@@ -414,9 +445,9 @@ pub(crate) fn verify_signed(text: &str) -> Reply<VerifiedRecord> {
 /// checks the proof.
 pub(crate) async fn proof<H: AppHost>(
     host: &H,
-    input: syneroym_roym_core::method::obligation::DoubleSpendProofInput,
-) -> Reply<syneroym_roym_core::method::obligation::DoubleSpendProofOutput> {
-    let now = syneroym_roym_core::clock::now_secs();
+    input: DoubleSpendProofInput,
+) -> Reply<DoubleSpendProofOutput> {
+    let now = clock::now_secs();
     let a = verify_any(host, &input.a, now).await?;
     let b = verify_any(host, &input.b, now).await?;
     let mut refusals = Vec::new();
@@ -427,32 +458,14 @@ pub(crate) async fn proof<H: AppHost>(
         Some(text) => Some((text.as_str(), verify_any(host, text, now).await?)),
         None => None,
     };
-    let signed_a = syneroym_roym_core::eep::double_spend::Signed { envelope: &input.a, record: &a };
-    let signed_b = syneroym_roym_core::eep::double_spend::Signed { envelope: &input.b, record: &b };
-    let refusal_refs: Vec<syneroym_roym_core::eep::double_spend::Signed<'_>> = refusals
-        .iter()
-        .map(|(text, record)| syneroym_roym_core::eep::double_spend::Signed {
-            envelope: text,
-            record,
-        })
-        .collect();
-    let used_ref = used.as_ref().map(|(text, record)| {
-        syneroym_roym_core::eep::double_spend::Signed { envelope: text, record }
-    });
-    match syneroym_roym_core::eep::double_spend::double_spend(
-        &signed_a,
-        &signed_b,
-        &refusal_refs,
-        used_ref.as_ref(),
-    ) {
-        Ok(()) => Ok(syneroym_roym_core::method::obligation::DoubleSpendProofOutput {
-            proof: true,
-            code: None,
-        }),
-        Err(e) => Ok(syneroym_roym_core::method::obligation::DoubleSpendProofOutput {
-            proof: false,
-            code: Some(e.code().to_string()),
-        }),
+    let signed_a = Signed { envelope: &input.a, record: &a };
+    let signed_b = Signed { envelope: &input.b, record: &b };
+    let refusal_refs: Vec<Signed<'_>> =
+        refusals.iter().map(|(text, record)| Signed { envelope: text, record }).collect();
+    let used_ref = used.as_ref().map(|(text, record)| Signed { envelope: text, record });
+    match double_spend(&signed_a, &signed_b, &refusal_refs, used_ref.as_ref()) {
+        Ok(()) => Ok(DoubleSpendProofOutput { proof: true, code: None }),
+        Err(e) => Ok(DoubleSpendProofOutput { proof: false, code: Some(e.code().to_string()) }),
     }
 }
 

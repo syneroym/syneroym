@@ -10,53 +10,63 @@ use syneroym_roym_core::{
     },
     envelope::Response,
     method::Reply,
+    paging,
     record::{Envelope, VerifiedRecord},
 };
 
-use super::{EndorsementInfo, parse_endorsement};
+use super::{EndorsementInfo, MAX_STEP_ROWS, StepOutcome, parse_endorsement};
 use crate::app::{
     demand::decline::DeclineTarget,
     issue, limits, records,
-    reissue::rows::{Target, delete_pending_keys, prepare_deliveries, two_addresses},
+    reissue::rows::{
+        Target, delete_pending_keys, partial_targets, prepare_deliveries, two_addresses,
+    },
     store::{
         self, AnswerOutcome, AnswerRow, DoneRow, EEPS, FreeRow, FreeWhy, OUTBOX, PendingReissueRow,
         VersionRow, answer_key, confirmed_key, done_key, free_key, pending_reissue_key,
         pending_reissue_row_key, row_bytes, version_key,
     },
+    transfer::verify_signed,
     wire_request::send_coded_decline,
 };
 
-pub(super) async fn process_pending<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
+pub(super) async fn process_pending<H: AppHost>(host: &H, now: u64) -> Reply<StepOutcome> {
     let filter = Some(json!({ "kind": "pendreissue" }).to_string());
-    let rows: Vec<(String, PendingReissueRow)> =
-        syneroym_roym_core::paging::filter_map(host, EEPS, filter, |r| {
-            if !r.id.starts_with("pendreissue:") {
-                return None;
-            }
-            Some((r.id, serde_json::from_slice(&r.payload).ok()?))
-        })
-        .await
-        .map_err(Response::internal_error)?;
-    let mut changed = false;
-    for (row_id, row) in rows {
+    let rows: Vec<(String, PendingReissueRow)> = paging::filter_map(host, EEPS, filter, |r| {
+        if !r.id.starts_with("pendreissue:") {
+            return None;
+        }
+        Some((r.id, serde_json::from_slice(&r.payload).ok()?))
+    })
+    .await
+    .map_err(Response::internal_error)?;
+    let more = rows.len() > MAX_STEP_ROWS;
+    let mut errors = 0u32;
+    for (row_id, row) in rows.into_iter().take(MAX_STEP_ROWS) {
         let ans_key = answer_key(&row.endorsement_id);
         let d_key = done_key(&row.endorsement_id);
         if let Some(done) = store::get_row::<H, DoneRow>(host, EEPS, &d_key)
             .await
             .map_err(Response::internal_error)?
         {
-            recover_done(host, &row, &ans_key, &done, now).await?;
-            delete_pending(host, &row_id, &row.endorsement_id).await?;
-            changed = true;
+            let settled = recover_done(host, &row, &ans_key, &done, now).await?;
+            if settled {
+                delete_pending(host, &row_id, &row.endorsement_id).await?;
+            }
             continue;
         }
-        let endorsement = parse_endorsement(&row.endorsement_envelope)?;
+        let Ok(endorsement) = parse_endorsement(&row.endorsement_envelope) else {
+            errors += 1;
+            continue;
+        };
         if now > endorsement.valid_until_secs {
             finish_ended(host, &row, &ans_key, &d_key, now).await?;
-            changed = true;
             continue;
         }
-        let signed = sign_reissue(host, &row, &endorsement, now).await?;
+        let Ok(signed) = sign_reissue(host, &row, &endorsement, now).await else {
+            errors += 1;
+            continue;
+        };
         let envelopes = signed.envelopes.clone();
         let (deliveries, pending_keys) =
             prepare_deliveries(host, &row.request_record_id, &signed.targets, now).await?;
@@ -81,19 +91,21 @@ pub(super) async fn process_pending<H: AppHost>(host: &H, now: u64) -> Reply<boo
                 .await
                 .map_err(Response::internal_error)?
             {
-                recover_done(host, &row, &ans_key, &done, now).await?;
-                delete_pending(host, &row_id, &row.endorsement_id).await?;
+                let settled = recover_done(host, &row, &ans_key, &done, now).await?;
+                if settled {
+                    delete_pending(host, &row_id, &row.endorsement_id).await?;
+                }
             }
-            changed = true;
             continue;
         }
         update_answer(host, &ans_key, "reissued", &signed.record_id, None, envelopes.clone())
             .await?;
-        decline_open_demands(host, &row, &endorsement.from_did, now).await?;
-        delete_pending(host, &row_id, &row.endorsement_id).await?;
-        changed = true;
+        let settled = decline_open_demands(host, &row, &endorsement.from_did, now).await?;
+        if settled {
+            delete_pending(host, &row_id, &row.endorsement_id).await?;
+        }
     }
-    Ok(changed)
+    Ok(StepOutcome { more, errors })
 }
 
 async fn recover_done<H: AppHost>(
@@ -102,34 +114,37 @@ async fn recover_done<H: AppHost>(
     ans_key: &str,
     done: &DoneRow,
     now: u64,
-) -> Reply<()> {
-    let Some(mut answer) = store::get_row::<H, AnswerRow>(host, EEPS, ans_key)
+) -> Reply<bool> {
+    if let Some(mut answer) = store::get_row::<H, AnswerRow>(host, EEPS, ans_key)
         .await
         .map_err(Response::internal_error)?
-    else {
-        return Ok(());
-    };
-    let kind = answer.outcome.as_ref().map(|o| o.kind.as_str()).unwrap_or("");
-    if done.kind == "reissued" && kind != "reissued" {
-        answer.outcome = Some(AnswerOutcome {
-            kind: "reissued".to_string(),
-            record_id: done.record_id.clone(),
-            reason: None,
-            envelopes: done.envelopes.clone(),
-        });
-        store::put_row(host, EEPS, ans_key, &answer).await.map_err(Response::internal_error)?;
-        let endorsement = parse_endorsement(&row.endorsement_envelope)?;
-        decline_open_demands(host, row, &endorsement.from_did, now).await?;
-    } else if done.kind == "ended" && (kind.is_empty() || kind == "pending-reissue") {
-        answer.outcome = Some(AnswerOutcome {
-            kind: "pending-refusal".to_string(),
-            record_id: String::new(),
-            reason: Some(RefusalReason::EndorsementEnded.as_str().to_string()),
-            envelopes: Vec::new(),
-        });
-        store::put_row(host, EEPS, ans_key, &answer).await.map_err(Response::internal_error)?;
+    {
+        let kind = answer.outcome.as_ref().map(|o| o.kind.as_str()).unwrap_or("");
+        if done.kind == "reissued" && kind != "reissued" {
+            answer.outcome = Some(AnswerOutcome {
+                kind: "reissued".to_string(),
+                record_id: done.record_id.clone(),
+                reason: None,
+                envelopes: done.envelopes.clone(),
+            });
+            store::put_row(host, EEPS, ans_key, &answer).await.map_err(Response::internal_error)?;
+        } else if done.kind == "ended" && (kind.is_empty() || kind == "pending-reissue") {
+            answer.outcome = Some(AnswerOutcome {
+                kind: "pending-refusal".to_string(),
+                record_id: String::new(),
+                reason: Some(RefusalReason::EndorsementEnded.as_str().to_string()),
+                envelopes: Vec::new(),
+            });
+            store::put_row(host, EEPS, ans_key, &answer).await.map_err(Response::internal_error)?;
+        }
     }
-    Ok(())
+    if done.kind != "reissued" {
+        return Ok(true);
+    }
+    let Ok(endorsement) = parse_endorsement(&row.endorsement_envelope) else {
+        return Ok(true);
+    };
+    decline_open_demands(host, row, &endorsement.from_did, now).await
 }
 
 async fn finish_ended<H: AppHost>(
@@ -178,17 +193,17 @@ async fn decline_open_demands<H: AppHost>(
     row: &PendingReissueRow,
     holder_did: &str,
     now: u64,
-) -> Reply<()> {
+) -> Reply<bool> {
     let filter = Some(json!({ "eep_id": row.eep_id }).to_string());
-    let rows: Vec<(String, store::IssuerDemandRow)> =
-        syneroym_roym_core::paging::filter_map(host, EEPS, filter, |r| {
-            if !r.id.starts_with("dmd:") {
-                return None;
-            }
-            Some((r.id, serde_json::from_slice(&r.payload).ok()?))
-        })
-        .await
-        .map_err(Response::internal_error)?;
+    let rows: Vec<(String, store::IssuerDemandRow)> = paging::filter_map(host, EEPS, filter, |r| {
+        if !r.id.starts_with("dmd:") {
+            return None;
+        }
+        Some((r.id, serde_json::from_slice(&r.payload).ok()?))
+    })
+    .await
+    .map_err(Response::internal_error)?;
+    let mut settled = true;
     for (id, mut dmd) in rows {
         if dmd.version != row.version || dmd.holder_did != holder_did || dmd.state != "received" {
             continue;
@@ -202,17 +217,19 @@ async fn decline_open_demands<H: AppHost>(
             reply_to: &dmd.reply_to,
             answer_by_secs: dmd.answer_by_secs,
         };
-        if let Err(resp) =
-            send_coded_decline(host, target, DeclineCode::VersionSuperseded, now).await
-            && resp.error.as_ref().is_none_or(|e| e.message != "decline-cap")
-        {
-            return Err(resp);
+        match send_coded_decline(host, target, DeclineCode::VersionSuperseded, now).await {
+            Ok(()) => {}
+            Err(resp) if resp.error.as_ref().is_some_and(|e| e.message == "decline-cap") => {
+                settled = false;
+                continue;
+            }
+            Err(resp) => return Err(resp),
         }
         dmd.state = "declined".to_string();
         dmd.answered_at_secs = Some(now);
         store::put_row(host, EEPS, &id, &dmd).await.map_err(Response::internal_error)?;
     }
-    Ok(())
+    Ok(settled)
 }
 
 async fn delete_pending<H: AppHost>(host: &H, row_id: &str, endorsement_id: &str) -> Reply<()> {
@@ -259,7 +276,7 @@ async fn sign_reissue<H: AppHost>(
     endorsement: &EndorsementInfo,
     now: u64,
 ) -> Reply<SignedReissue> {
-    let version_v = crate::app::transfer::verify_signed(&row.version_envelope)?;
+    let version_v = verify_signed(&row.version_envelope)?;
     let version: EepPayload =
         eep::parse_payload(&version_v.payload).map_err(eep::EepError::into_response)?;
     let expires = reissued_expiry(version.expires_at_secs, row.arrived_at_secs, now);
@@ -296,7 +313,7 @@ async fn sign_reissue<H: AppHost>(
             cause: Cause::Transferred { endorsement: row.endorsement_id.clone() },
         };
         let envelope = records::sign_eep_payload(host, &payload).await?;
-        let verified = crate::app::transfer::verify_signed(&envelope)?;
+        let verified = verify_signed(&envelope)?;
         eep::check_chain_step(&version_v, &verified).map_err(eep::EepError::into_response)?;
         let mut vrow = issue::build_row(&envelope, &verified)?;
         vrow.revocation = "good".to_string();
@@ -328,7 +345,10 @@ async fn sign_reissue<H: AppHost>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a partial reissue signs from its request, version and endorsement"
+)]
 async fn sign_partial<H: AppHost>(
     host: &H,
     row: &PendingReissueRow,
@@ -370,7 +390,7 @@ async fn sign_partial<H: AppHost>(
         expires,
     )
     .await?;
-    let closing_v = crate::app::transfer::verify_signed(&closing_env)?;
+    let closing_v = verify_signed(&closing_env)?;
     eep::check_chain_step(version_v, &closing_v).map_err(eep::EepError::into_response)?;
     let mut closing_row = issue::build_row(&closing_env, &closing_v)?;
     closing_row.revocation = "good".to_string();
@@ -400,8 +420,7 @@ async fn sign_partial<H: AppHost>(
     let part2 = part_envs[1].clone();
     let mut envelopes = vec![closing_env.clone()];
     envelopes.extend(part_envs);
-    let targets = crate::app::reissue::rows::partial_targets(
-        host,
+    let targets = partial_targets(
         &row.reply_to_request,
         &row.reply_to_endorsement,
         request_signer,
@@ -409,8 +428,7 @@ async fn sign_partial<H: AppHost>(
         &closing_env,
         &part1,
         &part2,
-    )
-    .await?;
+    );
     Ok(SignedReissue { rows, envelopes, record_id: closing_v.record_id, targets })
 }
 
@@ -452,7 +470,7 @@ async fn sign_part_row<H: AppHost>(
         },
     };
     let env = records::sign_eep_payload(host, &payload).await?;
-    let v = crate::app::transfer::verify_signed(&env)?;
+    let v = verify_signed(&env)?;
     eep::check_payload(&payload, &v).map_err(eep::EepError::into_response)?;
     let mut row = issue::build_row(&env, &v)?;
     row.revocation = "good".to_string();

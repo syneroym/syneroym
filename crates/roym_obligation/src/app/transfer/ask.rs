@@ -4,13 +4,14 @@ use serde_json::json;
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     admit, clock,
-    eep::transfer::EepReissueRequestPayload,
+    eep::transfer::{EepEndorsementPayload, EepReissueRequestPayload},
     envelope::Response,
     method::{
         Reply,
         obligation::{AskAgainInput, WireOk},
     },
-    record::Envelope,
+    paging,
+    record::{self, Envelope, VerifiedRecord},
     signing,
 };
 
@@ -18,8 +19,8 @@ use super::{
     super::{
         limits, records, refused,
         store::{
-            self, HELD, LockUse, OwnRequestRow, SendState, TakeRow, ask_key, lockuse_key, out_key,
-            take_key,
+            self, HELD, LockAnswerRow, LockUse, OwnRequestRow, SendState, TakeRow, ask_key,
+            lockanswer_key, lockuse_key, out_key, take_key,
         },
     },
     lock::locks_for_commitment,
@@ -28,7 +29,7 @@ use super::{
 
 /// Signs and queues A's own request for an endorsement that has had no
 /// answer for 7 days, once. A repeat returns the stored row.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "a request is built from its lock and version")]
 pub(crate) async fn create_own_request<H: AppHost>(
     host: &H,
     agreement: &str,
@@ -61,7 +62,7 @@ pub(crate) async fn create_own_request<H: AppHost>(
     let request_envelope = records::sign_reissue_request(host, &payload).await?;
     let verified = verify_signed(&request_envelope)?;
     let record_id = verified.record_id.clone();
-    let retry_until = super::take::take_end(valid_until_secs, now);
+    let retry_until = super::take::own_end(valid_until_secs, now);
     let out = super::take::build_out(
         &request_envelope,
         version_envelope,
@@ -178,7 +179,6 @@ async fn ask_again_own<H: AppHost>(
             envelope: endorsement_env,
             record_id: endorsement_id,
             valid_until_secs,
-            after_refusals,
             ..
         }) = store::get_row::<H, LockUse>(host, HELD, &lockuse_key(&eep_id, version, round))
             .await
@@ -186,6 +186,13 @@ async fn ask_again_own<H: AppHost>(
         else {
             continue;
         };
+        if store::get_row::<H, LockAnswerRow>(host, HELD, &lockanswer_key(&eep_id, version, round))
+            .await
+            .map_err(Response::internal_error)?
+            .is_some()
+        {
+            return Err(refused("already-answered"));
+        }
         hourly_ask_limit(host, &endorsement_id, me, now).await?;
         let held =
             store::get_row::<H, store::HeldRow>(host, HELD, &store::held_key(&eep_id, version))
@@ -215,7 +222,7 @@ async fn ask_again_own<H: AppHost>(
             &lock.refusals,
             None,
             &endorsement.issuer,
-            super::take::take_end(valid_until_secs, now),
+            super::take::own_end(valid_until_secs, now),
         );
         let existing = store::get_row::<H, OwnRequestRow>(host, HELD, &ask_key(&endorsement_id))
             .await
@@ -238,7 +245,6 @@ async fn ask_again_own<H: AppHost>(
             valid_until_secs,
             first_deposit: existing.as_ref().and_then(|r| r.first_deposit.clone()),
         };
-        let _ = after_refusals;
         store::put_row(host, HELD, &out_key(&send.idempotency_key), &out)
             .await
             .map_err(Response::internal_error)?;
@@ -256,7 +262,7 @@ async fn hourly_ask_limit<H: AppHost>(
     me: &str,
     now: u64,
 ) -> Reply<()> {
-    let hash = syneroym_roym_core::record::content_digest("ask_", &json!({ "did": me }))
+    let hash = record::content_digest("ask_", &json!({ "did": me }))
         .map(|s| s.chars().take(16).collect::<String>())
         .unwrap_or_default();
     limits::bump(
@@ -269,8 +275,8 @@ async fn hourly_ask_limit<H: AppHost>(
     .await
 }
 
-fn endorsement_valid_until(verified: &syneroym_roym_core::record::VerifiedRecord) -> Reply<u64> {
-    let p: syneroym_roym_core::eep::transfer::EepEndorsementPayload =
+fn endorsement_valid_until(verified: &VerifiedRecord) -> Reply<u64> {
+    let p: EepEndorsementPayload =
         serde_json::from_value(verified.payload.clone()).map_err(|_| refused("eep-invalid"))?;
     Ok(p.valid_until_secs)
 }
@@ -280,14 +286,13 @@ async fn find_take<H: AppHost>(
     agreement: &str,
     commitment_id: &str,
 ) -> Reply<Option<(String, TakeRow)>> {
-    let rows: Vec<(String, TakeRow)> =
-        syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
-            let id = r.id.strip_prefix("take:")?;
-            let row: TakeRow = serde_json::from_slice(&r.payload).ok()?;
-            (row.agreement == agreement && row.commitment_id == commitment_id)
-                .then(|| (id.to_string(), row))
-        })
-        .await
-        .map_err(Response::internal_error)?;
+    let rows: Vec<(String, TakeRow)> = paging::filter_map(host, HELD, None, |r| {
+        let id = r.id.strip_prefix("take:")?;
+        let row: TakeRow = serde_json::from_slice(&r.payload).ok()?;
+        (row.agreement == agreement && row.commitment_id == commitment_id)
+            .then(|| (id.to_string(), row))
+    })
+    .await
+    .map_err(Response::internal_error)?;
     Ok(rows.into_iter().next())
 }

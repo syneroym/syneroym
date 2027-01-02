@@ -19,19 +19,20 @@ use syneroym_roym_core::{
             EepEndorsementPayload, EepReissueRefusalPayload, EepReissueRequestPayload,
         },
     },
-    envelope::Response,
-    paging,
+    envelope::{Request, Response},
+    image, paging,
     record::{
-        self, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE, RECORD_EEP_DEMAND,
-        RECORD_EEP_ENDORSEMENT, RECORD_EEP_HOLDINGS_REQUEST, RECORD_EEP_REISSUE_REFUSAL,
-        RECORD_EEP_REISSUE_REQUEST, RECORD_EEP_SPLIT_REQUEST, VerifiedRecord, VerifyOptions,
+        self, Envelope, RECORD_EEP, RECORD_EEP_ACKNOWLEDGEMENT, RECORD_EEP_DECLINE,
+        RECORD_EEP_DEMAND, RECORD_EEP_ENDORSEMENT, RECORD_EEP_HOLDINGS_REQUEST,
+        RECORD_EEP_REISSUE_REFUSAL, RECORD_EEP_REISSUE_REQUEST, RECORD_EEP_SPLIT_REQUEST,
+        VerifiedRecord, VerifyOptions,
     },
-    revocations, signing,
+    revocations, services, signing,
 };
 
 use crate::app::{
-    refused,
-    store::{self, AckRow, EEPS, HELD, ReceivedAckRow, RefSigRow, TakeRow, ack_key, take_key},
+    ledger, refused,
+    store::{self, AckRow, EEPS, HELD, ReceivedAckRow, RefSigRow, TakeRow, ack_key},
 };
 
 /// Verifies one envelope with the issuer's and the holder's revocations and
@@ -211,32 +212,21 @@ async fn push_endorsement_counters<H: AppHost>(
             if take.endorsement_id != record_id {
                 continue;
             }
-            {
+            let req_v = {
                 let opts = VerifyOptions::new(now).allowing_expired().with_revocations(set);
-                if let Ok(req_v) = record::verify_json(&take.request_envelope, &opts)
-                    && req_v.issuer != end.from_did
-                    && let Some(counter) = record::Countersign::from_verified(&req_v, record_id)
-                {
-                    out.push(counter);
-                }
+                record::verify_json(&take.request_envelope, &opts).ok()
+            };
+            if let Some(req_v) = &req_v
+                && req_v.issuer != end.from_did
+                && let Some(counter) = record::Countersign::from_verified(req_v, record_id)
+            {
+                out.push(counter);
             }
-            if let Some(proof) = &take.first_deposit {
-                let interface = syneroym_roym_core::services::OBLIGATION.interface.to_string();
-                if let Ok(checked) = host.check_deposit_proof(proof.clone(), interface).await
-                    && request_proof_matches(&checked.request, record_id)
-                    && let Some(counter) = record::Countersign::from_deposit(
-                        record_id,
-                        &checked.mailbox,
-                        checked.stored_at_secs,
-                        &format!(
-                            "sha256:{}",
-                            syneroym_roym_core::image::sha256_hex(proof.as_bytes())
-                        ),
-                        true,
-                    )
-                {
-                    out.push(counter);
-                }
+            if let Some(proof) = &take.first_deposit
+                && let Some(counter) =
+                    deposit_proof_counter(host, proof, req_v.as_ref(), &take, record_id).await
+            {
+                out.push(counter);
             }
         }
     }
@@ -251,7 +241,7 @@ async fn push_endorsement_counters<H: AppHost>(
     .await
     {
         for ver in rows {
-            let Some(parsed) = crate::app::ledger::parse_version_envelope(&ver.envelope) else {
+            let Some(parsed) = ledger::parse_version_envelope(&ver.envelope) else {
                 continue;
             };
             let names = match &parsed.payload.cause {
@@ -286,12 +276,55 @@ async fn push_endorsement_counters<H: AppHost>(
             }
         }
     }
-    let _ = take_key;
+}
+
+async fn deposit_proof_counter<H: AppHost>(
+    host: &H,
+    proof: &str,
+    req_v: Option<&VerifiedRecord>,
+    take: &TakeRow,
+    record_id: &str,
+) -> Option<record::Countersign> {
+    let interface = services::OBLIGATION.interface.to_string();
+    let issuer_address = Envelope::from_json(&take.version_envelope)
+        .ok()
+        .and_then(|env| eep::parse_payload(&env.payload).ok())
+        .map(|payload| payload.issuer_address);
+    let endorsement_issued =
+        Envelope::from_json(&take.endorsement_envelope).map_or(u64::MAX, |env| env.issued_at_secs);
+    let checked = host.check_deposit_proof(proof.to_string(), interface).await.ok()?;
+    if issuer_address.as_deref() != Some(checked.destination.as_str()) {
+        return None;
+    }
+    let req_issued = req_v
+        .map(|row| row.issued_at_secs)
+        .or_else(|| proof_request_issued_at(&checked.request))
+        .unwrap_or(0);
+    if checked.stored_at_secs.saturating_add(eep::MAX_ISSUE_CLOCK_GAP_SECS)
+        < endorsement_issued.max(req_issued)
+    {
+        return None;
+    }
+    if !request_proof_matches(&checked.request, record_id) {
+        return None;
+    }
+    record::Countersign::from_deposit(
+        record_id,
+        &checked.mailbox,
+        checked.stored_at_secs,
+        &format!("sha256:{}", image::sha256_hex(proof.as_bytes())),
+        true,
+    )
+}
+
+fn proof_request_issued_at(request_json: &str) -> Option<u64> {
+    let request: Request = serde_json::from_str(request_json).ok()?;
+    let text = request.params.get("request")?.as_str()?;
+    Some(Envelope::from_json(text).ok()?.issued_at_secs)
 }
 
 fn request_proof_matches(request_json: &str, endorsement_id: &str) -> bool {
-    let Ok(request) = serde_json::from_str::<syneroym_roym_core::envelope::Request>(request_json)
-    else {
+    let Ok(request) = serde_json::from_str::<Request>(request_json) else {
         return false;
     };
     if request.method != "obligation.reissue" {

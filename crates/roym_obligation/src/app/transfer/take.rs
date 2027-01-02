@@ -32,6 +32,16 @@ pub(crate) fn take_end(valid_until_secs: u64, now: u64) -> u64 {
     valid_until_secs.min(now.saturating_add(7 * 24 * 60 * 60))
 }
 
+/// Retry end for A's own request: after the endorsement's end date the call
+/// still runs for 30 days so the issuer's late answer can return.
+pub(crate) fn own_end(valid_until_secs: u64, now: u64) -> u64 {
+    if now < valid_until_secs {
+        take_end(valid_until_secs, now)
+    } else {
+        now.saturating_add(30 * 24 * 60 * 60)
+    }
+}
+
 pub(crate) async fn take<H: AppHost>(host: &H, input: TakeInput) -> Reply<TakeOutput> {
     let now = clock::now_secs();
     store::ensure_held(host).await.map_err(Response::internal_error)?;

@@ -6,32 +6,35 @@ use syneroym_roym_core::{
     eep::transfer::{EepReissueRefusalPayload, LATE_REQUEST_WAIT_SECS, RefusalReason},
     envelope::Response,
     method::Reply,
-    signing,
+    paging, signing,
 };
 
-use super::parse_endorsement;
+use super::{MAX_STEP_ROWS, StepOutcome, parse_endorsement};
 use crate::app::{
-    records,
-    reissue::rows::{Target, delete_pending_keys, prepare_deliveries, two_addresses},
+    limits, records,
+    reissue::rows::{
+        Target, delete_pending_keys, prepare_deliveries, queue_deliver_with, take_answer_hour,
+        two_addresses,
+    },
     store::{
         self, AnswerOutcome, AnswerRow, EEPS, LateRow, RefSigRow, RefusalRow, RefusalWaitRow,
         answer_key, refsig_key, refusal_key, row_bytes,
     },
+    transfer::verify_signed,
 };
 
-pub(super) async fn process_late<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
+pub(super) async fn process_late<H: AppHost>(host: &H, now: u64) -> Reply<StepOutcome> {
     let filter = Some(json!({ "kind": "late" }).to_string());
-    let lates: Vec<(String, LateRow)> =
-        syneroym_roym_core::paging::filter_map(host, EEPS, filter, |r| {
-            if !r.id.starts_with("late:") {
-                return None;
-            }
-            Some((r.id, serde_json::from_slice(&r.payload).ok()?))
-        })
-        .await
-        .map_err(Response::internal_error)?;
-    let mut changed = false;
-    for (id, late) in lates {
+    let lates: Vec<(String, LateRow)> = paging::filter_map(host, EEPS, filter, |r| {
+        if !r.id.starts_with("late:") {
+            return None;
+        }
+        Some((r.id, serde_json::from_slice(&r.payload).ok()?))
+    })
+    .await
+    .map_err(Response::internal_error)?;
+    let more = lates.len() > MAX_STEP_ROWS;
+    for (id, late) in lates.into_iter().take(MAX_STEP_ROWS) {
         let ans_key = answer_key(&late.endorsement_id);
         if store::get_row::<H, AnswerRow>(host, EEPS, &ans_key)
             .await
@@ -39,10 +42,12 @@ pub(super) async fn process_late<H: AppHost>(host: &H, now: u64) -> Reply<bool> 
             .is_some()
         {
             store::delete_row(host, EEPS, &id).await.map_err(Response::internal_error)?;
-            changed = true;
             continue;
         }
         if now < late.created_at_secs.saturating_add(LATE_REQUEST_WAIT_SECS) {
+            continue;
+        }
+        if limits::take_refusal_day(host, &late.eep_id, late.version, now).await.is_err() {
             continue;
         }
         let answer = AnswerRow {
@@ -66,41 +71,38 @@ pub(super) async fn process_late<H: AppHost>(host: &H, now: u64) -> Reply<bool> 
             endorsement_envelope: late.endorsement_envelope.clone(),
         };
         let bytes = row_bytes(&answer).map_err(Response::internal_error)?;
-        let clash = store::create_rows(host, EEPS, vec![(ans_key, bytes)])
+        store::create_rows(host, EEPS, vec![(ans_key, bytes)])
             .await
             .map_err(Response::internal_error)?;
-        if clash.is_none() {
-            changed = true;
-        }
         store::delete_row(host, EEPS, &id).await.map_err(Response::internal_error)?;
     }
-    Ok(changed)
+    Ok(StepOutcome { more, errors: 0 })
 }
 
-pub(super) async fn process_refusals<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
-    let mut changed = false;
-    changed |= sign_version_refusals(host, now).await?;
-    changed |= sign_answer_refusals(host, now).await?;
-    Ok(changed)
+pub(super) async fn process_refusals<H: AppHost>(host: &H, now: u64) -> Reply<StepOutcome> {
+    let mut total = StepOutcome::default();
+    total.add(sign_version_refusals(host, now).await?);
+    total.add(sign_answer_refusals(host, now).await?);
+    Ok(total)
 }
 
-async fn sign_version_refusals<H: AppHost>(host: &H, _now: u64) -> Reply<bool> {
+async fn sign_version_refusals<H: AppHost>(host: &H, _now: u64) -> Reply<StepOutcome> {
     let filter = Some(json!({ "kind": "refusal" }).to_string());
-    let rows: Vec<(String, RefusalRow)> =
-        syneroym_roym_core::paging::filter_map(host, EEPS, filter, |r| {
-            if !r.id.starts_with("refusal:") {
-                return None;
-            }
-            Some((r.id, serde_json::from_slice(&r.payload).ok()?))
-        })
-        .await
-        .map_err(Response::internal_error)?;
+    let rows: Vec<(String, RefusalRow)> = paging::filter_map(host, EEPS, filter, |r| {
+        if !r.id.starts_with("refusal:") {
+            return None;
+        }
+        Some((r.id, serde_json::from_slice(&r.payload).ok()?))
+    })
+    .await
+    .map_err(Response::internal_error)?;
     if rows.is_empty() {
-        return Ok(false);
+        return Ok(StepOutcome::default());
     }
-    let mut changed = false;
+    let more = rows.len() > MAX_STEP_ROWS;
+    let mut errors = 0u32;
     let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
-    for (id, row) in rows {
+    for (id, row) in rows.into_iter().take(MAX_STEP_ROWS) {
         if store::get_row::<H, RefSigRow>(host, EEPS, &refsig_key(&id))
             .await
             .map_err(Response::internal_error)?
@@ -119,8 +121,14 @@ async fn sign_version_refusals<H: AppHost>(host: &H, _now: u64) -> Reply<bool> {
             reason,
             used_by: row.used_by.clone().and_then(|v| serde_json::from_value(v).ok()),
         };
-        let envelope = records::sign_reissue_refusal(host, &payload).await?;
-        let verified = crate::app::transfer::verify_signed(&envelope)?;
+        let Ok(envelope) = records::sign_reissue_refusal(host, &payload).await else {
+            errors += 1;
+            continue;
+        };
+        let Ok(verified) = verify_signed(&envelope) else {
+            errors += 1;
+            continue;
+        };
         let sig = RefSigRow {
             kind: "refsig".into(),
             envelope: envelope.clone(),
@@ -132,37 +140,35 @@ async fn sign_version_refusals<H: AppHost>(host: &H, _now: u64) -> Reply<bool> {
             holder_did: row.holder_did.clone(),
             endorsement: row.endorsement.clone(),
         };
-        let clash = store::create_rows(
+        store::create_rows(
             host,
             EEPS,
             vec![(refsig_key(&id), row_bytes(&sig).map_err(Response::internal_error)?)],
         )
         .await
         .map_err(Response::internal_error)?;
-        let _ = clash;
-        changed = true;
     }
-    Ok(changed)
+    Ok(StepOutcome { more, errors })
 }
 
-async fn sign_answer_refusals<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
+async fn sign_answer_refusals<H: AppHost>(host: &H, now: u64) -> Reply<StepOutcome> {
     let filter = Some(json!({ "kind": "answer" }).to_string());
-    let answers: Vec<(String, AnswerRow)> =
-        syneroym_roym_core::paging::filter_map(host, EEPS, filter, |r| {
-            if !r.id.starts_with("answer:") {
-                return None;
-            }
-            let row: AnswerRow = serde_json::from_slice(&r.payload).ok()?;
-            row.outcome.as_ref().is_some_and(|o| o.kind == "pending-refusal").then_some((r.id, row))
-        })
-        .await
-        .map_err(Response::internal_error)?;
+    let answers: Vec<(String, AnswerRow)> = paging::filter_map(host, EEPS, filter, |r| {
+        if !r.id.starts_with("answer:") {
+            return None;
+        }
+        let row: AnswerRow = serde_json::from_slice(&r.payload).ok()?;
+        row.outcome.as_ref().is_some_and(|o| o.kind == "pending-refusal").then_some((r.id, row))
+    })
+    .await
+    .map_err(Response::internal_error)?;
     if answers.is_empty() {
-        return Ok(false);
+        return Ok(StepOutcome::default());
     }
-    let mut changed = false;
+    let more = answers.len() > MAX_STEP_ROWS;
+    let mut errors = 0u32;
     let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
-    for (id, row) in answers {
+    for (id, row) in answers.into_iter().take(MAX_STEP_ROWS) {
         if let Some(sig) = store::get_row::<H, RefSigRow>(host, EEPS, &refsig_key(&id))
             .await
             .map_err(Response::internal_error)?
@@ -176,11 +182,13 @@ async fn sign_answer_refusals<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
                     envelopes: vec![sig.envelope.clone()],
                 });
                 store::put_row(host, EEPS, &id, &answer).await.map_err(Response::internal_error)?;
-                changed = true;
             }
             continue;
         }
-        let endorsement = parse_endorsement(&row.endorsement_envelope)?;
+        let Ok(endorsement) = parse_endorsement(&row.endorsement_envelope) else {
+            errors += 1;
+            continue;
+        };
         let outcome = row.outcome.as_ref();
         let reason = parse_reason(outcome.and_then(|o| o.reason.as_deref()).unwrap_or(""));
         let payload = EepReissueRefusalPayload {
@@ -193,8 +201,14 @@ async fn sign_answer_refusals<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
             reason,
             used_by: row.pending_used_by.clone().and_then(|v| serde_json::from_value(v).ok()),
         };
-        let envelope = records::sign_reissue_refusal(host, &payload).await?;
-        let verified = crate::app::transfer::verify_signed(&envelope)?;
+        let Ok(envelope) = records::sign_reissue_refusal(host, &payload).await else {
+            errors += 1;
+            continue;
+        };
+        let Ok(verified) = verify_signed(&envelope) else {
+            errors += 1;
+            continue;
+        };
         let sig = RefSigRow {
             kind: "refsig".into(),
             envelope: envelope.clone(),
@@ -223,7 +237,6 @@ async fn sign_answer_refusals<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
             .map_err(Response::internal_error)?;
         if clash.is_some() {
             delete_pending_keys(host, &pending_keys).await;
-            changed = true;
             continue;
         }
         let mut answer = row;
@@ -234,9 +247,8 @@ async fn sign_answer_refusals<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
             envelopes: vec![envelope],
         });
         store::put_row(host, EEPS, &id, &answer).await.map_err(Response::internal_error)?;
-        changed = true;
     }
-    Ok(changed)
+    Ok(StepOutcome { more, errors })
 }
 
 impl AnswerRow {
@@ -245,19 +257,18 @@ impl AnswerRow {
     }
 }
 
-pub(super) async fn process_waits<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
+pub(super) async fn process_waits<H: AppHost>(host: &H, now: u64) -> Reply<StepOutcome> {
     let filter = Some(json!({ "kind": "refusalwait" }).to_string());
-    let waits: Vec<(String, RefusalWaitRow)> =
-        syneroym_roym_core::paging::filter_map(host, EEPS, filter, |r| {
-            if !r.id.starts_with("refusalwait:") {
-                return None;
-            }
-            Some((r.id, serde_json::from_slice(&r.payload).ok()?))
-        })
-        .await
-        .map_err(Response::internal_error)?;
-    let mut changed = false;
-    for (id, wait) in waits {
+    let waits: Vec<(String, RefusalWaitRow)> = paging::filter_map(host, EEPS, filter, |r| {
+        if !r.id.starts_with("refusalwait:") {
+            return None;
+        }
+        Some((r.id, serde_json::from_slice(&r.payload).ok()?))
+    })
+    .await
+    .map_err(Response::internal_error)?;
+    let more = waits.len() > MAX_STEP_ROWS;
+    for (id, wait) in waits.into_iter().take(MAX_STEP_ROWS) {
         let r_key = refusal_key(&wait.eep_id, wait.version);
         let Some(sig) = store::get_row::<H, RefSigRow>(host, EEPS, &refsig_key(&r_key))
             .await
@@ -267,14 +278,7 @@ pub(super) async fn process_waits<H: AppHost>(host: &H, now: u64) -> Reply<bool>
         };
         let request_id = wait.request_record_id.clone();
         for (number, address) in two_addresses(&wait.reply_to_request, &wait.reply_to_endorsement) {
-            if !crate::app::reissue::rows::take_answer_hour(
-                host,
-                &wait.endorsement_id,
-                address,
-                now,
-            )
-            .await?
-            {
+            if !take_answer_hour(host, &wait.endorsement_id, address, now).await? {
                 continue;
             }
             let target = Target {
@@ -282,13 +286,11 @@ pub(super) async fn process_waits<H: AppHost>(host: &H, now: u64) -> Reply<bool>
                 address: address.to_string(),
                 envelopes: vec![sig.envelope.clone()],
             };
-            crate::app::reissue::rows::queue_deliver_with(host, &request_id, &[target], now)
-                .await?;
+            queue_deliver_with(host, &request_id, &[target], now).await?;
         }
         store::delete_row(host, EEPS, &id).await.map_err(Response::internal_error)?;
-        changed = true;
     }
-    Ok(changed)
+    Ok(StepOutcome { more, errors: 0 })
 }
 
 fn parse_reason(s: &str) -> RefusalReason {

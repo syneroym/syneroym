@@ -6,8 +6,10 @@ use syneroym_app_host::{AppDataLayer, AppHost, types::data_layer::RecordWriteVal
 use syneroym_roym_core::{
     clock,
     eep::{
+        EepPayload,
         log::{DemandAnswerFact, DemandFact, EepLogEntry, ForkFact, LogFacts, VersionFact, derive},
         requests::EepDeclinePayload,
+        transfer::{EepEndorsementPayload, EepReissueRefusalPayload},
     },
     envelope::Response,
     eventlog,
@@ -24,8 +26,8 @@ use syneroym_roym_core::{
 use super::{
     ledger::{self, HolderRows, IssuerRows, ParsedVersion},
     store::{
-        self, DeclineRow, EEP_LOG, HolderDemandRow, IssuerDemandRow, ensure_eep_log, ensure_eeps,
-        ensure_held,
+        self, DeclineRow, EEP_LOG, HolderDemandRow, IssuerDemandRow, LockUse, ensure_eep_log,
+        ensure_eeps, ensure_held,
     },
 };
 
@@ -80,8 +82,8 @@ pub(crate) async fn derive_all<H: AppHost>(host: &H, now: u64) -> Reply<u32> {
     let mut holder_rows = ledger::read_holder_rows(host).await?;
 
     let mut derived = derive_issuer_entries(&issuer_rows, now);
-    derived.extend(derive_issuer_transfer_entries(&issuer_rows, now));
-    derived.extend(derive_holder_transfer_entries(&holder_rows, now));
+    derived.extend(derive_issuer_transfer_entries(&issuer_rows));
+    derived.extend(derive_holder_transfer_entries(&holder_rows));
     holder_rows.versions.retain(|row| row.is_mine(&owner));
     derived.extend(derive_holder_entries(&holder_rows, now));
 
@@ -189,7 +191,7 @@ fn derive_issuer_entries(rows: &IssuerRows, now: u64) -> Vec<EepLogEntry> {
     derive(&facts, now)
 }
 
-fn derive_issuer_transfer_entries(rows: &IssuerRows, now: u64) -> Vec<EepLogEntry> {
+fn derive_issuer_transfer_entries(rows: &IssuerRows) -> Vec<EepLogEntry> {
     use syneroym_roym_core::{
         eep::log::{EepLogEvent, transfer_entry},
         statement::EepRole,
@@ -197,16 +199,14 @@ fn derive_issuer_transfer_entries(rows: &IssuerRows, now: u64) -> Vec<EepLogEntr
     let mut out = Vec::new();
     for sig in &rows.ref_sigs {
         let Ok(env) = Envelope::from_json(&sig.envelope) else { continue };
-        let Ok(p) = serde_json::from_value::<
-            syneroym_roym_core::eep::transfer::EepReissueRefusalPayload,
-        >(env.payload) else {
+        let Ok(p) = serde_json::from_value::<EepReissueRefusalPayload>(env.payload) else {
             continue;
         };
         let (currency, face) = rows
             .versions
             .iter()
             .find(|v| v.eep_id == sig.eep_id && v.version == sig.version)
-            .map(|v| (v_envelope_currency(v), v_face(v)))
+            .map(|v| parse_eep_terms(&v.envelope))
             .unwrap_or_default();
         out.push(transfer_entry(
             EepLogEvent::ReissueRefused,
@@ -222,25 +222,10 @@ fn derive_issuer_transfer_entries(rows: &IssuerRows, now: u64) -> Vec<EepLogEntr
             format!("refsig:{}:issuer:reissue-refused", sig.record_id),
         ));
     }
-    let _ = now;
     out
 }
 
-fn v_envelope_currency(row: &crate::app::store::VersionRow) -> String {
-    let env = Envelope::from_json(&row.envelope).ok();
-    env.and_then(|e| serde_json::from_value::<syneroym_roym_core::eep::EepPayload>(e.payload).ok())
-        .map(|p| p.currency)
-        .unwrap_or_default()
-}
-
-fn v_face(row: &crate::app::store::VersionRow) -> i64 {
-    let env = Envelope::from_json(&row.envelope).ok();
-    env.and_then(|e| serde_json::from_value::<syneroym_roym_core::eep::EepPayload>(e.payload).ok())
-        .map(|p| p.face_value_minor)
-        .unwrap_or(0)
-}
-
-fn derive_holder_transfer_entries(rows: &HolderRows, now: u64) -> Vec<EepLogEntry> {
+fn derive_holder_transfer_entries(rows: &HolderRows) -> Vec<EepLogEntry> {
     use syneroym_roym_core::{
         eep::log::{EepLogEvent, transfer_entry},
         statement::EepRole,
@@ -248,19 +233,12 @@ fn derive_holder_transfer_entries(rows: &HolderRows, now: u64) -> Vec<EepLogEntr
     let mut out = Vec::new();
     let mut terms = BTreeMap::new();
     for v in &rows.versions {
-        terms.insert(
-            (v.eep_id.clone(), v.version),
-            (parse_currency(&v.envelope), parse_face(&v.envelope)),
-        );
+        terms.insert((v.eep_id.clone(), v.version), parse_eep_terms(&v.envelope));
     }
     for (id, use_row) in &rows.lock_uses {
-        if let crate::app::store::LockUse::Endorsed { record_id, envelope, part_minor, .. } =
-            use_row
-        {
+        if let LockUse::Endorsed { record_id, envelope, part_minor, .. } = use_row {
             let Ok(env) = Envelope::from_json(envelope) else { continue };
-            let Ok(p) = serde_json::from_value::<
-                syneroym_roym_core::eep::transfer::EepEndorsementPayload,
-            >(env.payload) else {
+            let Ok(p) = serde_json::from_value::<EepEndorsementPayload>(env.payload) else {
                 continue;
             };
             let (currency, face) =
@@ -283,7 +261,6 @@ fn derive_holder_transfer_entries(rows: &HolderRows, now: u64) -> Vec<EepLogEntr
     }
     append_take_entries(rows, &terms, &mut out);
     append_lockanswer_entries(rows, &terms, &mut out);
-    let _ = now;
     out
 }
 
@@ -298,9 +275,7 @@ fn append_take_entries(
     };
     for take in &rows.takes {
         let Ok(env) = Envelope::from_json(&take.endorsement_envelope) else { continue };
-        let Ok(p) = serde_json::from_value::<
-            syneroym_roym_core::eep::transfer::EepEndorsementPayload,
-        >(env.payload) else {
+        let Ok(p) = serde_json::from_value::<EepEndorsementPayload>(env.payload) else {
             continue;
         };
         let (currency, face) =
@@ -355,7 +330,7 @@ fn append_lockanswer_entries(
             && let Ok(env) = Envelope::from_json(&answer.envelope)
         {
             let (eep_id, version, currency, face, counterparty) = serde_json::from_value::<
-                syneroym_roym_core::eep::transfer::EepReissueRefusalPayload,
+                EepReissueRefusalPayload,
             >(env.payload.clone())
             .map(|p| {
                 let (c, f) = terms.get(&(p.eep_id.clone(), p.version)).cloned().unwrap_or_default();
@@ -379,18 +354,11 @@ fn append_lockanswer_entries(
     }
 }
 
-fn parse_currency(envelope: &str) -> String {
-    let env = Envelope::from_json(envelope).ok();
-    env.and_then(|e| serde_json::from_value::<syneroym_roym_core::eep::EepPayload>(e.payload).ok())
-        .map(|p| p.currency)
-        .unwrap_or_default()
-}
-
-fn parse_face(envelope: &str) -> i64 {
-    let env = Envelope::from_json(envelope).ok();
-    env.and_then(|e| serde_json::from_value::<syneroym_roym_core::eep::EepPayload>(e.payload).ok())
-        .map(|p| p.face_value_minor)
-        .unwrap_or(0)
+fn parse_eep_terms(envelope: &str) -> (String, i64) {
+    Envelope::from_json(envelope)
+        .ok()
+        .and_then(|env| serde_json::from_value::<EepPayload>(env.payload).ok())
+        .map_or_else(|| (String::new(), 0), |p| (p.currency, p.face_value_minor))
 }
 
 fn derive_holder_entries(rows: &HolderRows, now: u64) -> Vec<EepLogEntry> {

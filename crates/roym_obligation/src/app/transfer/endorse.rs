@@ -2,7 +2,7 @@
 
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
-    clock,
+    admit, clock,
     eep::{
         self,
         transfer::{EepEndorsementPayload, endorsement_end},
@@ -12,7 +12,7 @@ use syneroym_roym_core::{
         Reply,
         obligation::{EndorseInput, EndorseOutput},
     },
-    record::{self, Envelope},
+    record::{self, Envelope, VerifiedRecord},
     signing,
 };
 
@@ -29,7 +29,9 @@ pub(crate) async fn endorse<H: AppHost>(host: &H, input: EndorseInput) -> Reply<
     let now = clock::now_secs();
     store::ensure_held(host).await.map_err(Response::internal_error)?;
     let locks = locks_for_commitment(host, &input.agreement, &input.commitment_id).await?;
-    let Some((eep_id, version, round, lock)) = locks.into_iter().last() else {
+    let Some((eep_id, version, round, lock)) =
+        locks.into_iter().max_by_key(|(_, _, round, _)| *round)
+    else {
         return Err(refused("eep-not-held"));
     };
     let lockuse_id = lockuse_key(&eep_id, version, round);
@@ -178,13 +180,13 @@ fn refusal_ids(envelopes: &[String]) -> Reply<Vec<String>> {
     envelopes.iter().map(|text| record_id_of(text)).collect()
 }
 
-fn verify_own_endorsement(text: &str) -> Reply<syneroym_roym_core::record::VerifiedRecord> {
+fn verify_own_endorsement(text: &str) -> Reply<VerifiedRecord> {
     let env = Envelope::from_json(text).map_err(|e| Response::internal_error(e.to_string()))?;
     let opts = record::VerifyOptions::new(env.issued_at_secs).allowing_expired();
     record::verify(&env, &opts).map_err(|e| Response::internal_error(e.to_string()))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "one endorsed payload carries its lock and version")]
 async fn sign_once<H: AppHost>(
     host: &H,
     version_verified: &record::VerifiedRecord,
@@ -208,7 +210,7 @@ async fn sign_once<H: AppHost>(
         commitment_id: lock.commitment_id.clone(),
         valid_until_secs,
         after_refusals: after_refusals.to_vec(),
-        reply_to: syneroym_roym_core::admit::service_id(host).await,
+        reply_to: admit::service_id(host).await,
     };
     records::sign_endorsement(host, &payload, version_payload.expires_at_secs).await
 }

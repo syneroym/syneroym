@@ -325,6 +325,7 @@ pub(crate) async fn deliver<H: AppHost>(host: &H, input: DeliverInput) -> Reply<
     Ok(WireOk {})
 }
 
+#[derive(Debug)]
 pub(crate) enum DeliveryDrop {
     /// The record does not extend a chain or answer a request this node sent,
     /// or it does not verify. It is dropped and counted.
@@ -376,7 +377,7 @@ pub(crate) async fn accept_delivery<H: AppHost>(
         if result.is_ok()
             && let Some(req_id) = answers
         {
-            mark_asked_for_request(host, req_id, now).await;
+            mark_asked_for_request(host, req_id, &payload, now).await;
         }
         return result;
     }
@@ -392,7 +393,7 @@ pub(crate) async fn accept_delivery<H: AppHost>(
     if result.is_ok()
         && let Some(req_id) = answers
     {
-        mark_asked_for_request(host, req_id, now).await;
+        mark_asked_for_request(host, req_id, &payload, now).await;
     }
     result
 }
@@ -423,7 +424,7 @@ async fn try_transfer_delivery<H: AppHost>(
         return Ok(false);
     }
     if let Some(req_id) = answers {
-        mark_asked_for_request(host, req_id, now).await;
+        mark_asked_for_request(host, req_id, &verified_payload, now).await;
     }
     Ok(true)
 }
@@ -460,19 +461,20 @@ async fn try_holdings_part<H: AppHost>(
     let (verified, payload) =
         records::verify_eep(host, text, now).await.map_err(|_| DeliveryDrop::Invalid)?;
     let result = deliver_store(host, &verified, &payload, text, now).await;
-    if result.is_ok() {
-        transfer::mark_asked_entries(host, &req_row.envelope, now).await.map_err(|resp| {
-            DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
-        })?;
-    }
     Ok(Some(result))
 }
 
-async fn mark_asked_for_request<H: AppHost>(host: &H, req_id: &str, now: u64) {
+async fn mark_asked_for_request<H: AppHost>(
+    host: &H,
+    req_id: &str,
+    payload: &EepPayload,
+    now: u64,
+) {
     if let Ok(Some(req_row)) =
         store::get_row::<H, HolderHoldingsRow>(host, HELD, &holder_holdings_key(req_id)).await
-        && transfer::mark_asked_entries(host, &req_row.envelope, now).await.is_err()
-    {}
+        && transfer::mark_asked_for_version(host, &req_row.envelope, payload, now).await.is_err()
+    {
+    }
 }
 
 async fn accept_holdings_delivery<H: AppHost>(

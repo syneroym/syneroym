@@ -29,9 +29,9 @@ use super::{
     demand::decline::DeclineTarget,
     fork, limits, records,
     store::{
-        self, DeclineRow, EEPS, OUTBOX, PendingDeclineRow, PendingRowIndex, VersionRow,
-        decline_key, issuer_demand_key, pending_decline_key, pending_decline_row_key, req_key,
-        version_key,
+        self, ClaimPurpose, ClaimRow, DeclineRow, EEPS, OUTBOX, PendingDeclineRow, PendingRowIndex,
+        VersionRow, claim_key, decline_key, issuer_demand_key, pending_decline_key,
+        pending_decline_row_key, req_key, version_key,
     },
     wire,
 };
@@ -316,8 +316,19 @@ pub(crate) async fn coded_version_check<H: AppHost>(
     if reached_at >= latest.expires_at_secs {
         return Ok(Some(DeclineCode::EepExpired));
     }
-    let (_, claimed) = claim::newest_round(host, &latest.eep_id, latest.version).await?;
+    let (round, claimed) = claim::newest_round(host, &latest.eep_id, latest.version).await?;
     if claimed {
+        let transfer = store::get_row::<H, ClaimRow>(
+            host,
+            EEPS,
+            &claim_key(&latest.eep_id, latest.version, round),
+        )
+        .await
+        .map_err(Response::internal_error)?
+        .is_some_and(|row| row.purpose == ClaimPurpose::Transfer);
+        if transfer {
+            return Err(refused("retry-later"));
+        }
         return Ok(Some(DeclineCode::EepClaimed));
     }
     Ok(None)

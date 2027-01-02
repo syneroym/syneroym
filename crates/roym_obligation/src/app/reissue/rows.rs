@@ -5,12 +5,12 @@ use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     eep::{
-        self, Cause,
+        self, Cause, EepPayload,
         transfer::{RefusalReason, UsedBy},
     },
     envelope::Response,
     method::Reply,
-    record::Envelope,
+    record::{self, Envelope},
 };
 
 use super::{
@@ -19,8 +19,8 @@ use super::{
         store::{
             self, AnswerOutcome, AnswerRow, ClaimPurpose, ClaimRow, EEPS, LateRow, OUTBOX,
             PendingOutboxRow, PendingReissueRow, PendingRowIndex, RefSigRow, RefusalRow,
-            RefusalWaitRow, SendState, VersionRow, answer_key, claim_key, done_key, late_key,
-            out_key, pending_outbox_key, pending_reissue_key, pending_reissue_row_key, refsig_key,
+            RefusalWaitRow, SendState, VersionRow, answer_key, claim_key, late_key, out_key,
+            pending_outbox_key, pending_reissue_key, pending_reissue_row_key, refsig_key,
             refusal_key, refusalwait_key, row_bytes, version_key,
         },
         wire,
@@ -73,7 +73,11 @@ pub(crate) async fn prepare_deliveries<H: AppHost>(
                 .map_err(Response::internal_error)?;
             pending_keys.push(pending_key);
             let send = SendState::new(chunk.idempotency_key.clone());
-            rows.push((send_id, row_bytes(&send).map_err(Response::internal_error)?));
+            rows.push((
+                send_id,
+                store::send_row_bytes(&send, "anssend", now)
+                    .map_err(|e| Response::internal_error(e.to_string()))?,
+            ));
             rows.push((
                 out_key(&chunk.idempotency_key),
                 row_bytes(&chunk.out).map_err(Response::internal_error)?,
@@ -85,7 +89,17 @@ pub(crate) async fn prepare_deliveries<H: AppHost>(
 
 pub(crate) async fn delete_pending_keys<H: AppHost>(host: &H, keys: &[String]) {
     for key in keys {
-        let _ = store::delete_row(host, OUTBOX, key).await;
+        let Some(idempotency_key) = key.strip_prefix("pending:") else {
+            continue;
+        };
+        let out_exists = store::get_row::<H, store::OutRow>(host, EEPS, &out_key(idempotency_key))
+            .await
+            .ok()
+            .flatten()
+            .is_some();
+        if !out_exists {
+            let _ = store::delete_row(host, OUTBOX, key).await;
+        }
     }
 }
 
@@ -119,9 +133,7 @@ pub(crate) fn two_addresses<'a>(
 
 /// The envelopes for a partial transfer for one recipient: B gets the
 /// closing version and its part; A gets the closing version and both parts.
-#[expect(clippy::too_many_arguments, reason = "a partial delivery is one small set of values")]
-pub(crate) async fn partial_targets<H: AppHost>(
-    host: &H,
+pub(crate) fn partial_targets(
     request_addr: &str,
     endorsement_addr: &str,
     request_signer: &str,
@@ -129,19 +141,18 @@ pub(crate) async fn partial_targets<H: AppHost>(
     closing: &str,
     part1: &str,
     part2: &str,
-) -> Reply<Vec<Target>> {
-    let _ = host;
+) -> Vec<Target> {
     let b_set = vec![closing.to_string(), part1.to_string()];
     let a_set = vec![closing.to_string(), part1.to_string(), part2.to_string()];
     if request_addr == endorsement_addr {
         let envelopes = if request_signer == to_did { b_set } else { a_set };
-        return Ok(vec![Target { number: 0, address: request_addr.to_string(), envelopes }]);
+        return vec![Target { number: 0, address: request_addr.to_string(), envelopes }];
     }
     let req_set = if request_signer == to_did { b_set } else { a_set.clone() };
-    Ok(vec![
+    vec![
         Target { number: 0, address: request_addr.to_string(), envelopes: req_set },
         Target { number: 1, address: endorsement_addr.to_string(), envelopes: a_set },
-    ])
+    ]
 }
 
 /// Sends a stored answer (or stored refusal) again, at most once an hour for
@@ -153,18 +164,36 @@ pub(crate) async fn send_answer_again<H: AppHost>(
     now: u64,
 ) -> Reply<()> {
     let Some(outcome) = &answer.outcome else {
-        return Ok(());
+        return Err(super::super::refused("retry-later"));
     };
-    if outcome.envelopes.is_empty() || outcome.kind.starts_with("pending") {
-        return Ok(());
+    if outcome.kind.starts_with("pending") || outcome.envelopes.is_empty() {
+        return Err(super::super::refused("retry-later"));
     }
     let request_id = &shape.request_v.record_id;
-    for (number, address) in two_addresses(&shape.request.reply_to, &shape.endorsement.reply_to) {
-        if !take_answer_hour(host, &answer.endorsement_id, address, now).await? {
+    let targets = if shape.endorsement.part_minor.is_some() && outcome.envelopes.len() >= 3 {
+        partial_targets(
+            &shape.request.reply_to,
+            &shape.endorsement.reply_to,
+            &shape.request_v.issuer,
+            &shape.endorsement.to_did,
+            &outcome.envelopes[0],
+            &outcome.envelopes[1],
+            &outcome.envelopes[2],
+        )
+    } else {
+        two_addresses(&shape.request.reply_to, &shape.endorsement.reply_to)
+            .into_iter()
+            .map(|(number, address)| Target {
+                number,
+                address: address.to_string(),
+                envelopes: outcome.envelopes.clone(),
+            })
+            .collect()
+    };
+    for target in targets {
+        if !take_answer_hour(host, &answer.endorsement_id, &target.address, now).await? {
             continue;
         }
-        let target =
-            Target { number, address: address.to_string(), envelopes: outcome.envelopes.clone() };
         queue_deliver_with(host, request_id, &[target], now).await?;
     }
     Ok(())
@@ -176,7 +205,7 @@ pub(crate) async fn take_answer_hour<H: AppHost>(
     address: &str,
     now: u64,
 ) -> Reply<bool> {
-    let hash = syneroym_roym_core::record::content_digest("addr_", &json!({ "a": address }))
+    let hash = record::content_digest("addr_", &json!({ "a": address }))
         .map(|s| s.chars().take(24).collect::<String>())
         .unwrap_or_default();
     let key = format!("hour:answer:{endorsement_id}:{hash}");
@@ -231,7 +260,9 @@ pub(crate) async fn send_again_from_version<H: AppHost>(
                 kind: "reissued".to_string(),
                 record_id: next_id.clone(),
                 reason: None,
-                envelopes: targets.iter().flat_map(|t| t.envelopes.clone()).collect(),
+                envelopes: dedup(
+                    &targets.iter().flat_map(|t| t.envelopes.clone()).collect::<Vec<_>>(),
+                ),
             }),
             pending_used_by: None,
             endorsement_envelope: shape.endorsement_text.clone(),
@@ -292,7 +323,7 @@ async fn again_targets<H: AppHost>(
     host: &H,
     shape: &super::Shape,
     next_row: &VersionRow,
-    next_payload: &syneroym_roym_core::eep::EepPayload,
+    next_payload: &EepPayload,
 ) -> Reply<Vec<Target>> {
     let Cause::Split { parts, endorsement: Some(_), .. } = &next_payload.cause else {
         return Ok(two_addresses(&shape.request.reply_to, &shape.endorsement.reply_to)
@@ -359,14 +390,34 @@ pub(crate) async fn store_refusal_row<H: AppHost>(
     reason: RefusalReason,
     used_by: UsedByChoice,
     now: u64,
-) -> Reply<()> {
+) -> Reply<bool> {
     let s = &a.shape;
     let key = refusal_key(&s.endorsement.eep_id, s.endorsement.version);
     let existing = store::get_row::<H, RefusalRow>(host, EEPS, &key)
         .await
         .map_err(Response::internal_error)?;
     if existing.is_none() {
-        let used_by = build_used_by(host, s, &used_by).await?;
+        let (reason, used_by) = match used_by {
+            UsedByChoice::DoubleSpend { endorsement_id, next_record_id } => {
+                match build_used_by(
+                    host,
+                    s,
+                    &UsedByChoice::DoubleSpend {
+                        endorsement_id: endorsement_id.clone(),
+                        next_record_id: next_record_id.clone(),
+                    },
+                )
+                .await?
+                {
+                    Some(value) => (reason, Some(value)),
+                    None => {
+                        let fallback = UsedByChoice::NextVersion { record_id: next_record_id };
+                        (RefusalReason::EepClaimed, build_used_by(host, s, &fallback).await?)
+                    }
+                }
+            }
+            other => (reason, build_used_by(host, s, &other).await?),
+        };
         let row = RefusalRow {
             kind: "refusal".into(),
             eep_id: s.endorsement.eep_id.clone(),
@@ -382,9 +433,12 @@ pub(crate) async fn store_refusal_row<H: AppHost>(
             created_at_secs: now,
         };
         let bytes = row_bytes(&row).map_err(Response::internal_error)?;
-        let _ = store::create_rows(host, EEPS, vec![(key.clone(), bytes)])
+        let clash = store::create_rows(host, EEPS, vec![(key.clone(), bytes)])
             .await
             .map_err(Response::internal_error)?;
+        if clash.is_some() {
+            return Ok(false);
+        }
     }
     let sig = store::get_row::<H, RefSigRow>(host, EEPS, &refsig_key(&key))
         .await
@@ -404,11 +458,11 @@ pub(crate) async fn store_refusal_row<H: AppHost>(
             reply_to_endorsement: s.endorsement.reply_to.clone(),
         };
         let bytes = row_bytes(&wait).map_err(Response::internal_error)?;
-        let _ = store::create_rows(host, EEPS, vec![(wait_key, bytes)])
+        store::create_rows(host, EEPS, vec![(wait_key, bytes)])
             .await
             .map_err(Response::internal_error)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Sends a signed version refusal to the addresses of one request, at most
@@ -438,7 +492,7 @@ pub(crate) async fn store_answer_refusal<H: AppHost>(
     reason: RefusalReason,
     used_by: UsedByChoice,
     now: u64,
-) -> Reply<()> {
+) -> Reply<bool> {
     let s = &a.shape;
     let key = answer_key(&s.endorsement_v.record_id);
     if store::get_row::<H, AnswerRow>(host, EEPS, &key)
@@ -446,7 +500,7 @@ pub(crate) async fn store_answer_refusal<H: AppHost>(
         .map_err(Response::internal_error)?
         .is_some()
     {
-        return Ok(());
+        return Ok(false);
     }
     let used_by = build_used_by(host, s, &used_by).await?;
     let row = AnswerRow {
@@ -473,10 +527,11 @@ pub(crate) async fn store_answer_refusal<H: AppHost>(
     let clash = store::create_rows(host, EEPS, vec![(key, bytes)])
         .await
         .map_err(Response::internal_error)?;
-    if clash.is_none() {
-        let _ = store::delete_row(host, EEPS, &late_key(&s.endorsement_v.record_id)).await;
+    if clash.is_some() {
+        return Ok(false);
     }
-    Ok(())
+    let _ = store::delete_row(host, EEPS, &late_key(&s.endorsement_v.record_id)).await;
+    Ok(true)
 }
 
 async fn build_used_by<H: AppHost>(
@@ -486,35 +541,40 @@ async fn build_used_by<H: AppHost>(
 ) -> Reply<Option<Value>> {
     let used = match choice {
         UsedByChoice::None => None,
-        UsedByChoice::DoubleSpend { endorsement_id, next_record_id } => {
-            let winner = store::get_row::<H, AnswerRow>(host, EEPS, &answer_key(endorsement_id))
-                .await
-                .map_err(Response::internal_error)?;
-            let endorsement_env =
-                winner.as_ref().map(|r| r.endorsement_envelope.clone()).unwrap_or_default();
+        UsedByChoice::DoubleSpend { endorsement_id, next_record_id: _ } => {
+            let Some(winner) =
+                store::get_row::<H, AnswerRow>(host, EEPS, &answer_key(endorsement_id))
+                    .await
+                    .map_err(Response::internal_error)?
+            else {
+                return Ok(None);
+            };
+            let endorsement_env = winner.endorsement_envelope.clone();
+            let Ok(env) = Envelope::from_json(&endorsement_env) else {
+                return Ok(None);
+            };
+            let Ok(p) = serde_json::from_value::<eep::transfer::EepEndorsementPayload>(env.payload)
+            else {
+                return Ok(None);
+            };
             let mut refusals = Vec::new();
-            if let Ok(env) = Envelope::from_json(&endorsement_env)
-                && let Ok(p) =
-                    serde_json::from_value::<eep::transfer::EepEndorsementPayload>(env.payload)
-            {
-                for id in &p.after_refusals {
-                    if let Some(sig) =
-                        find_refsig(host, &s.endorsement.eep_id, s.endorsement.version, id).await?
-                    {
-                        refusals.push(sig.envelope);
-                    }
-                }
+            for id in &p.after_refusals {
+                let Some(sig) =
+                    find_refsig(host, &s.endorsement.eep_id, s.endorsement.version, id).await?
+                else {
+                    return Ok(None);
+                };
+                refusals.push(sig.envelope);
             }
-            let reissue = match store::get_row::<H, VersionRow>(
+            let Some(reissue) = store::get_row::<H, VersionRow>(
                 host,
                 EEPS,
                 &version_key(&s.endorsement.eep_id, s.endorsement.version + 1),
             )
             .await
             .map_err(Response::internal_error)?
-            {
-                Some(row) => row.envelope,
-                None => next_record_id.clone(),
+            .map(|row| row.envelope) else {
+                return Ok(None);
             };
             Some(
                 serde_json::to_value(UsedBy::Endorsement {
@@ -626,6 +686,5 @@ pub(crate) async fn store_pending_reissue<H: AppHost>(
         return Ok(false);
     }
     let _ = store::delete_row(host, EEPS, &late_key(&endorsement_id)).await;
-    let _ = done_key;
     Ok(true)
 }

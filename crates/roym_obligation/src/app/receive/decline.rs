@@ -29,12 +29,16 @@ pub(super) async fn accept<H: AppHost>(
     };
     let mut target = find_target(host, req_id).await?;
 
-    let (issuer_did, eep_id, version, is_holdings) = match &target {
+    let (issuer_did, eep_id, version, is_holdings, holdings_address) = match &target {
         DeclineTargetRow::Demand(_, d) => {
-            (d.issuer_did.clone(), d.eep_id.clone(), d.version, false)
+            (d.issuer_did.clone(), d.eep_id.clone(), d.version, false, None)
         }
-        DeclineTargetRow::Split(_, s) => (s.issuer_did.clone(), s.eep_id.clone(), s.version, false),
-        DeclineTargetRow::Holdings(h) => (h.issuer_did.clone(), String::new(), 0, true),
+        DeclineTargetRow::Split(_, s) => {
+            (s.issuer_did.clone(), s.eep_id.clone(), s.version, false, None)
+        }
+        DeclineTargetRow::Holdings(h) => {
+            (h.issuer_did.clone(), String::new(), 0, true, Some(h.issuer_address.clone()))
+        }
     };
     let person =
         signing::owner_did(host).await.map_err(|e| DeliveryDrop::Internal(e.to_string()))?;
@@ -75,7 +79,11 @@ pub(super) async fn accept<H: AppHost>(
             version: payload.version,
             issuer_did,
             holder_did: payload.holder_did.clone(),
-            issuer_address: held.as_ref().map(|h| h.issuer_address.clone()).unwrap_or_default(),
+            issuer_address: held
+                .as_ref()
+                .map(|h| h.issuer_address.clone())
+                .or(holdings_address)
+                .unwrap_or_default(),
             version_envelope: None,
         };
         let key = pending_ack_key(&verified.record_id);
@@ -105,9 +113,9 @@ pub(super) async fn accept<H: AppHost>(
         _ => {}
     }
     if let Some(envelope) = holdings_envelope {
-        super::transfer::mark_asked_entries(host, &envelope, now).await.map_err(|resp| {
-            DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default())
-        })?;
+        super::transfer::mark_asked_for_decline(host, &envelope, &payload, now).await.map_err(
+            |resp| DeliveryDrop::Internal(resp.error.map(|e| e.message).unwrap_or_default()),
+        )?;
     }
     Ok(())
 }

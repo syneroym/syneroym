@@ -5,6 +5,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::app::store::SendState;
 
+#[derive(Serialize)]
+struct TaggedSend<'a> {
+    kind: &'a str,
+    created_at_secs: u64,
+    #[serde(flatten)]
+    send: &'a SendState,
+}
+
+/// Serializes a send row with a top-level `kind` for the cleanup index.
+pub(crate) fn send_row_bytes(
+    send: &SendState,
+    kind: &str,
+    created_at_secs: u64,
+) -> Result<Vec<u8>, serde_json::Error> {
+    serde_json::to_vec(&TaggedSend { kind, created_at_secs, send })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LockRow {
     pub agreement: String,

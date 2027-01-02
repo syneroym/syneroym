@@ -163,20 +163,11 @@ async fn prepare_reissue(now: u64, part_value: Option<i64>) -> (Person, Person, 
 async fn whole_flow(now: u64, part_value: Option<i64>) -> (Person, Person, Person, String) {
     let (issuer, alice, bob, v1) = prepare_reissue(now, part_value).await;
     let first = drive::drive_at(&issuer.host, now).await.unwrap();
-    assert!(first.answer_count() > 0 || first.sent > 0 || true);
+    assert!(first.sent > 0, "the first drive sent the answer: {first:?}");
     // A second drive runs any refusal/send work the first one prepared.
     let _ = drive::drive_at(&issuer.host, now).await.unwrap();
     deliver_to(issuer_deliver_rows(&issuer, &alice, &bob), &alice, &bob, now).await;
     (alice, bob, issuer, v1)
-}
-
-trait AnswerCount {
-    fn answer_count(&self) -> u32;
-}
-impl AnswerCount for syneroym_roym_core::method::obligation::DriveOutput {
-    fn answer_count(&self) -> u32 {
-        self.sent + self.polled
-    }
 }
 
 fn issuer_deliver_rows(issuer: &Person, alice: &Person, bob: &Person) -> Vec<(String, String)> {
@@ -283,13 +274,6 @@ async fn partial_transfer_closes_and_signs_two_parts() {
         .unwrap();
     assert!(take.closing_version.is_some());
     assert!(take.answer.is_some());
-}
-
-#[tokio::test]
-async fn double_spend_proof_rejects_a_lone_endorsement() {
-    let now = clock_now() + 100;
-    let (alice, _bob, _issuer, _v1) = whole_flow(now, None).await;
-    let _ = alice;
 }
 
 async fn lock_and_endorse(
@@ -715,6 +699,9 @@ async fn a_returning_row_blocks_a_lock_until_the_deal_unlocks() {
     assert!(lock.is_ok(), "lock after unlock: {lock:?}");
 }
 
+mod admission;
 mod countersign;
 mod crash;
 mod extra;
+mod recovery;
+mod security;

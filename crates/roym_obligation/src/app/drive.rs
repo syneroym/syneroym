@@ -101,7 +101,7 @@ pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutpu
         held.out.iter().map(|(id, _)| id.clone()).collect();
     let known_pending: std::collections::HashSet<String> =
         outbox.pending.iter().map(|(id, _)| id.clone()).collect();
-    let transfer_more = transfer::process(host, now).await?;
+    let (transfer_more, transfer_errors) = transfer::process(host, now).await?;
     let held2 = read_held(host).await?;
     let new_out: Vec<_> =
         held2.out.iter().filter(|(id, _)| !known_out.contains(id)).cloned().collect();
@@ -125,6 +125,7 @@ pub(crate) async fn drive_at<H: AppHost>(host: &H, now: u64) -> Reply<DriveOutpu
         deleted,
         cleaned,
         cleanup_errors,
+        transfer_errors,
         again: queued_acks_more
             || held_more
             || outbox_more

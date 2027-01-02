@@ -6,14 +6,16 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
-use syneroym_roym_core::{paging, record::Envelope};
+use syneroym_roym_core::{eep::transfer::EepEndorsementPayload, paging, record::Envelope};
 
 use super::{HeldRows, outbox::OutboxRows};
 use crate::app::{
     eeplog,
     store::{
-        self, DeclineRow, EEPS, HELD, HoldingSendRow, HoldingsReqRow, IssuerDemandRow, OUTBOX,
-        decline_rec_key, holding_send_key, out_key, sent_key,
+        self, AnswerRow, DeclineRow, DoneRow, EEPS, HELD, HoldingSendRow, HoldingsReqRow,
+        IssuerDemandRow, LateRow, OUTBOX, RefSigRow, RefusalRow, RefusalWaitRow, SendState,
+        VersionRow, answer_key, decline_rec_key, holding_send_key, out_key, refusal_key, sent_key,
+        version_key,
     },
     wire,
 };
@@ -62,6 +64,9 @@ pub(super) async fn run<H: AppHost>(
     }
     if !more {
         record_step(clean_holdings_requests(host, now, &mut cleaned).await, &mut more, &mut errors);
+    }
+    if !more {
+        record_step(clean_transfer_rows(host, now, &mut cleaned).await, &mut more, &mut errors);
     }
 
     (cleaned, more && errors == 0, errors)
@@ -230,6 +235,141 @@ async fn clean_coded_declines<H: AppHost>(
         }
         store::delete_row(host, EEPS, &decl_id).await?;
         *cleaned += 1;
+    }
+    Ok(false)
+}
+
+const TRANSFER_KEEP_SECS: u64 = 30 * 86_400;
+
+async fn version_expiry<H: AppHost>(
+    host: &H,
+    eep_id: &str,
+    version: u32,
+) -> Result<Option<u64>, String> {
+    Ok(store::get_row::<H, VersionRow>(host, EEPS, &version_key(eep_id, version))
+        .await?
+        .map(|row| row.expires_at_secs))
+}
+
+fn endorsement_end_of(envelope: &str) -> Option<u64> {
+    let env = Envelope::from_json(envelope).ok()?;
+    let payload = serde_json::from_value::<EepEndorsementPayload>(env.payload).ok()?;
+    Some(payload.valid_until_secs)
+}
+
+fn keep_until(expiry: Option<u64>, endorsement_end: Option<u64>, created_at_secs: u64) -> u64 {
+    expiry
+        .unwrap_or(0)
+        .max(endorsement_end.unwrap_or(0))
+        .max(created_at_secs)
+        .saturating_add(TRANSFER_KEEP_SECS)
+}
+
+async fn clean_transfer_rows<H: AppHost>(
+    host: &H,
+    now: u64,
+    cleaned: &mut u32,
+) -> Result<bool, String> {
+    let mut rows = Vec::new();
+    for kind in
+        ["answer", "refusal", "refsig", "refusalwait", "late", "reissued", "ended", "anssend"]
+    {
+        let filtered =
+            paging::filter_map(host, EEPS, Some(json!({ "kind": kind }).to_string()), |row| {
+                let prefix = if kind == "reissued" || kind == "ended" { "done:" } else { kind };
+                row.id.starts_with(prefix).then_some((row.id, row.payload))
+            })
+            .await?;
+        rows.extend(filtered);
+    }
+    for (id, payload) in rows {
+        let due = transfer_row_due(host, &id, &payload, now).await?;
+        if !due {
+            continue;
+        }
+        if !budget_allows(*cleaned, 1) {
+            return Ok(true);
+        }
+        store::delete_row(host, EEPS, &id).await?;
+        *cleaned += 1;
+    }
+    Ok(false)
+}
+
+async fn transfer_row_due<H: AppHost>(
+    host: &H,
+    id: &str,
+    payload: &[u8],
+    now: u64,
+) -> Result<bool, String> {
+    if id.starts_with("answer:") {
+        let Ok(row) = serde_json::from_slice::<AnswerRow>(payload) else { return Ok(false) };
+        let expiry = version_expiry(host, &row.eep_id, row.version).await?;
+        let keep =
+            keep_until(expiry, endorsement_end_of(&row.endorsement_envelope), row.created_at_secs);
+        return Ok(now >= keep);
+    }
+    if let Some(endorsement_id) = id.strip_prefix("done:") {
+        let Ok(row) = serde_json::from_slice::<DoneRow>(payload) else { return Ok(false) };
+        let keep =
+            match store::get_row::<H, AnswerRow>(host, EEPS, &answer_key(endorsement_id)).await? {
+                Some(answer) => {
+                    let expiry = version_expiry(host, &answer.eep_id, answer.version).await?;
+                    keep_until(
+                        expiry,
+                        endorsement_end_of(&answer.endorsement_envelope),
+                        answer.created_at_secs,
+                    )
+                }
+                None => row.at_secs.saturating_add(TRANSFER_KEEP_SECS),
+            };
+        return Ok(now >= keep);
+    }
+    if id.starts_with("refusal:") {
+        let Ok(row) = serde_json::from_slice::<RefusalRow>(payload) else { return Ok(false) };
+        let expiry = version_expiry(host, &row.eep_id, row.version).await?;
+        return Ok(now >= keep_until(expiry, None, row.created_at_secs));
+    }
+    if let Some(row_key) = id.strip_prefix("refsig:") {
+        let Ok(row) = serde_json::from_slice::<RefSigRow>(payload) else { return Ok(false) };
+        if row_key.starts_with("answer:")
+            && let Some(answer) = store::get_row::<H, AnswerRow>(host, EEPS, row_key).await?
+        {
+            let expiry = version_expiry(host, &answer.eep_id, answer.version).await?;
+            let keep = keep_until(
+                expiry,
+                endorsement_end_of(&answer.endorsement_envelope),
+                answer.created_at_secs,
+            );
+            return Ok(now >= keep);
+        }
+        let expiry = version_expiry(host, &row.eep_id, row.version).await?;
+        let created =
+            store::get_row::<H, RefusalRow>(host, EEPS, &refusal_key(&row.eep_id, row.version))
+                .await?
+                .map_or(0, |r| r.created_at_secs);
+        return Ok(now >= keep_until(expiry, None, created));
+    }
+    if id.starts_with("refusalwait:") {
+        let Ok(row) = serde_json::from_slice::<RefusalWaitRow>(payload) else { return Ok(false) };
+        let Some(expiry) = version_expiry(host, &row.eep_id, row.version).await? else {
+            return Ok(false);
+        };
+        return Ok(now >= keep_until(Some(expiry), None, 0));
+    }
+    if id.starts_with("late:") {
+        let Ok(row) = serde_json::from_slice::<LateRow>(payload) else { return Ok(false) };
+        let expiry = version_expiry(host, &row.eep_id, row.version).await?;
+        return Ok(now >= keep_until(expiry, None, row.created_at_secs));
+    }
+    if id.starts_with("anssend:") {
+        let Ok(value) = serde_json::from_slice::<Value>(payload) else { return Ok(false) };
+        let Ok(send) = serde_json::from_value::<SendState>(value.clone()) else {
+            return Ok(false);
+        };
+        let created = value.get("created_at_secs").and_then(Value::as_u64).unwrap_or(0);
+        let from = created.max(send.final_at_secs.unwrap_or(0)).max(send.last_read_at_secs);
+        return Ok(now >= from.saturating_add(TRANSFER_KEEP_SECS));
     }
     Ok(false)
 }

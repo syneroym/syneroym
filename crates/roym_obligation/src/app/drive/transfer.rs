@@ -10,6 +10,7 @@ use syneroym_roym_core::{
     eep::{self, transfer::EepEndorsementPayload},
     envelope::Response,
     method::Reply,
+    paging,
 };
 
 use crate::app::{
@@ -17,20 +18,35 @@ use crate::app::{
     store::{self, HELD, LockFreeRow, LockUse, lockfree_key, lockuse_key, row_bytes},
 };
 
-pub(crate) async fn process<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
-    let mut more = false;
-    more |= refusals::process_late(host, now).await?;
-    more |= reissue::process_pending(host, now).await?;
-    more |= refusals::process_refusals(host, now).await?;
-    more |= refusals::process_waits(host, now).await?;
-    more |= process_locks(host, now).await?;
-    more |= sends::process_sends(host, now).await?;
-    more |= holdings_loop::process_holdings(host, now).await?;
-    more |= cleanup_returning(host, now).await?;
-    Ok(more)
+pub(super) const MAX_STEP_ROWS: usize = 50;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct StepOutcome {
+    pub(super) more: bool,
+    pub(super) errors: u32,
 }
-async fn process_locks<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
-    let rows = syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
+
+impl StepOutcome {
+    pub(super) fn add(&mut self, other: StepOutcome) {
+        self.more |= other.more;
+        self.errors += other.errors;
+    }
+}
+
+pub(crate) async fn process<H: AppHost>(host: &H, now: u64) -> Reply<(bool, u32)> {
+    let mut total = StepOutcome::default();
+    total.add(refusals::process_late(host, now).await?);
+    total.add(reissue::process_pending(host, now).await?);
+    total.add(refusals::process_refusals(host, now).await?);
+    total.add(refusals::process_waits(host, now).await?);
+    total.add(process_locks(host, now).await?);
+    total.add(sends::process_sends(host, now).await?);
+    total.add(holdings_loop::process_holdings(host, now).await?);
+    total.add(cleanup_returning(host, now).await?);
+    Ok((total.more, total.errors))
+}
+async fn process_locks<H: AppHost>(host: &H, now: u64) -> Reply<StepOutcome> {
+    let rows = paging::filter_map(host, HELD, None, |r| {
         if !r.id.starts_with("lock:") {
             return None;
         }
@@ -44,8 +60,8 @@ async fn process_locks<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
     })
     .await
     .map_err(Response::internal_error)?;
-    let mut changed = false;
-    for (eep_id, version, round, row) in rows {
+    let more = rows.len() > MAX_STEP_ROWS;
+    for (eep_id, version, round, row) in rows.into_iter().take(MAX_STEP_ROWS) {
         let use_row =
             store::get_row::<H, LockUse>(host, HELD, &lockuse_key(&eep_id, version, round))
                 .await
@@ -54,7 +70,7 @@ async fn process_locks<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
             None => {
                 if now >= row.quote_expires_at_secs.saturating_add(30 * 86_400) {
                     let freed = LockUse::Freed { why: "quote-expired".to_string() };
-                    let _ = store::create_rows(
+                    store::create_rows(
                         host,
                         HELD,
                         vec![(
@@ -62,8 +78,8 @@ async fn process_locks<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
                             row_bytes(&freed).map_err(Response::internal_error)?,
                         )],
                     )
-                    .await;
-                    changed = true;
+                    .await
+                    .map_err(Response::internal_error)?;
                 }
             }
             Some(LockUse::Freed { .. }) => {}
@@ -88,7 +104,7 @@ async fn process_locks<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
                     || now >= valid_until_secs.saturating_add(eep::transfer::ENDORSEMENT_GRACE_SECS)
                 {
                     let why = if refused { "refusal" } else { "endorsement-ended" };
-                    let _ = store::create_rows(
+                    store::create_rows(
                         host,
                         HELD,
                         vec![(
@@ -97,17 +113,17 @@ async fn process_locks<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
                                 .map_err(Response::internal_error)?,
                         )],
                     )
-                    .await;
-                    changed = true;
+                    .await
+                    .map_err(Response::internal_error)?;
                 }
             }
         }
     }
-    Ok(changed)
+    Ok(StepOutcome { more, errors: 0 })
 }
 
-async fn cleanup_returning<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
-    let rows = syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
+async fn cleanup_returning<H: AppHost>(host: &H, now: u64) -> Reply<StepOutcome> {
+    let rows = paging::filter_map(host, HELD, None, |r| {
         if !r.id.starts_with("returning:") {
             return None;
         }
@@ -116,12 +132,11 @@ async fn cleanup_returning<H: AppHost>(host: &H, now: u64) -> Reply<bool> {
     })
     .await
     .map_err(Response::internal_error)?;
-    let mut changed = false;
-    for id in rows {
-        let _ = store::delete_row(host, HELD, &id).await;
-        changed = true;
+    let more = rows.len() > MAX_STEP_ROWS;
+    for id in rows.into_iter().take(MAX_STEP_ROWS) {
+        store::delete_row(host, HELD, &id).await.map_err(Response::internal_error)?;
     }
-    Ok(changed)
+    Ok(StepOutcome { more, errors: 0 })
 }
 
 pub(crate) struct EndorsementInfo {

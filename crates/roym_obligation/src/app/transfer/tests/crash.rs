@@ -117,3 +117,65 @@ async fn a_version_refusal_survives_a_stop_after_any_write() {
     }
     assert!(completed_at.is_some(), "the drive finishes without a crash");
 }
+
+#[tokio::test]
+async fn an_answer_refusal_survives_a_stop_after_any_write() {
+    let now = clock_now() + 100;
+    let mut completed_at = None;
+    for skip in 0..20 {
+        let issuer = person();
+        let alice = person();
+        let bob = person();
+        trust_all(&[&issuer, &alice, &bob], now);
+        let v1 = issue_to_alice(&issuer, &alice, now).await;
+        let env = Envelope::from_json(&v1).unwrap();
+        let vp = syneroym_roym_core::eep::parse_payload(&env.payload).unwrap();
+        let t = terms(&v1, 20_000);
+        let e = lock_and_endorse(&alice, &bob, &v1, t, "rec_ref", "c1", now).await;
+        let (_req, params) = take_and_request(&bob, &e, &v1, "rec_ref", "c1", now).await;
+        issuer.host.set_storage_row(
+            EEPS,
+            &store::claim_key(&vp.eep_id, 1, 1),
+            &store::ClaimRow {
+                agreement: "rec_return".into(),
+                commitment_id: "c9".into(),
+                quote_expires_at_secs: now + DAY,
+                created_at_secs: now,
+                purpose: store::ClaimPurpose::Return,
+            },
+        );
+        issuer.host.set_now(now);
+        let resp = invoke_verified(&issuer.host, "obligation.reissue", params).await;
+        assert!(resp.error.is_none(), "refused request: {resp:?}");
+        issuer.host.set_now(now);
+        issuer.host.crash_on_write_skip(EEPS, "*", skip);
+        let run = drive::drive_at(&issuer.host, now).await;
+        if run.is_ok() {
+            completed_at = Some(skip);
+            break;
+        }
+        issuer.host.restart();
+        for _ in 0..5 {
+            let _ = drive::drive_at(&issuer.host, now).await.unwrap();
+        }
+        let refs: Vec<store::RefSigRow> = issuer
+            .host
+            .stored_rows(EEPS)
+            .into_iter()
+            .filter_map(|(id, bytes)| {
+                id.starts_with("refsig:").then(|| serde_json::from_slice(&bytes).ok()).flatten()
+            })
+            .collect();
+        assert_eq!(refs.len(), 1, "one signed answer refusal after crash at {skip}");
+        let answers: Vec<AnswerRow> = issuer
+            .host
+            .stored_rows(EEPS)
+            .into_iter()
+            .filter_map(|(id, bytes)| {
+                id.starts_with("answer:").then(|| serde_json::from_slice(&bytes).ok()).flatten()
+            })
+            .collect();
+        assert_eq!(answers.len(), 1);
+    }
+    assert!(completed_at.is_some(), "the drive finishes without a crash");
+}

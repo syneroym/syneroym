@@ -1,6 +1,6 @@
 //! Shared single-pass readers over `eeps` and `held`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use syneroym_app_host::AppHost;
@@ -16,8 +16,8 @@ use syneroym_roym_core::{
 };
 
 use super::store::{
-    DeclineRow, EEPS, ForkRow, HELD, HeldRow, HolderDemandRow, IssuerDemandRow, LockAnswerRow,
-    LockUse, ReceivedAckRow, RefSigRow, TakeRow, VersionRow,
+    ClaimPurpose, ClaimRow, DeclineRow, EEPS, ForkRow, HELD, HeldRow, HolderDemandRow,
+    IssuerDemandRow, LockAnswerRow, LockUse, ReceivedAckRow, RefSigRow, TakeRow, VersionRow,
 };
 
 /// The rows of `eeps` that the views, the log, the total and the statement
@@ -28,6 +28,7 @@ pub(crate) struct IssuerRows {
     pub(crate) forks: Vec<ForkRow>,
     pub(crate) received_acks: Vec<ReceivedAckRow>,
     pub(crate) open_rounds: BTreeSet<(String, u32)>,
+    pub(crate) transfer_rounds: BTreeSet<(String, u32)>,
     pub(crate) demands: Vec<(String, IssuerDemandRow)>,
     pub(crate) declines: Vec<(String, DeclineRow)>,
     pub(crate) ref_sigs: Vec<RefSigRow>,
@@ -104,7 +105,7 @@ pub(crate) async fn read_issuer_rows<H: AppHost>(host: &H) -> Reply<IssuerRows> 
         .await
         .map_err(Response::internal_error)?;
     let mut out = IssuerRows::default();
-    let mut claims = BTreeSet::new();
+    let mut claims: BTreeMap<(String, u32, u32), ClaimPurpose> = BTreeMap::new();
     let mut freed = BTreeSet::new();
 
     for (id, payload) in raw {
@@ -122,7 +123,10 @@ pub(crate) async fn read_issuer_rows<H: AppHost>(host: &H) -> Reply<IssuerRows> 
             }
         } else if let Some(suffix) = id.strip_prefix("claim:") {
             if let Some((eep_id, ver, round)) = parse_claim_suffix(suffix) {
-                claims.insert((eep_id.to_string(), ver, round));
+                let purpose = serde_json::from_slice::<ClaimRow>(&payload)
+                    .map(|row| row.purpose)
+                    .unwrap_or_default();
+                claims.insert((eep_id.to_string(), ver, round), purpose);
             }
         } else if let Some(suffix) = id.strip_prefix("free:") {
             if let Some((eep_id, ver, round)) = parse_claim_suffix(suffix) {
@@ -143,9 +147,12 @@ pub(crate) async fn read_issuer_rows<H: AppHost>(host: &H) -> Reply<IssuerRows> 
         }
     }
 
-    for (eep_id, version, round) in claims {
+    for ((eep_id, version, round), purpose) in claims {
         if !freed.contains(&(eep_id.clone(), version, round)) {
-            out.open_rounds.insert((eep_id, version));
+            out.open_rounds.insert((eep_id.clone(), version));
+            if purpose == ClaimPurpose::Transfer {
+                out.transfer_rounds.insert((eep_id, version));
+            }
         }
     }
     Ok(out)

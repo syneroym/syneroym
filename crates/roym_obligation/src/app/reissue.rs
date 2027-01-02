@@ -12,13 +12,14 @@ use syneroym_roym_core::{
             MAX_AFTER_REFUSALS, UsedBy, check_endorsement, check_refusal, check_reissue_request,
         },
     },
-    envelope::Response,
+    envelope::{Request, Response},
+    image,
     method::{
         Reply,
         obligation::{ReissueInput, WireOk},
     },
     record::{self, Envelope, VerifiedRecord},
-    signing,
+    services, signing,
 };
 
 use super::{
@@ -102,24 +103,31 @@ pub(crate) async fn receive<H: AppHost>(host: &H, input: ReissueInput) -> Reply<
                 return Ok(WireOk {});
             }
             decide::Decision::RefuseVersion { reason, used_by } => {
-                rows::store_refusal_row(host, &admitted, reason, used_by, now).await?;
-                return Ok(WireOk {});
+                if rows::store_refusal_row(host, &admitted, reason, used_by, now).await? {
+                    return Ok(WireOk {});
+                }
+                if attempt == 2 {
+                    return Err(refused("retry-later"));
+                }
             }
             decide::Decision::RefuseEndorsement { reason, used_by } => {
-                if reason == eep::transfer::RefusalReason::VersionUnknown
-                    && limits::take_refusal_day(
-                        host,
-                        &admitted.shape.endorsement.eep_id,
-                        admitted.shape.endorsement.version,
-                        now,
-                    )
-                    .await
-                    .is_err()
+                if limits::take_refusal_day(
+                    host,
+                    &admitted.shape.endorsement.eep_id,
+                    admitted.shape.endorsement.version,
+                    now,
+                )
+                .await
+                .is_err()
                 {
                     return Err(refused("retry-later"));
                 }
-                rows::store_answer_refusal(host, &admitted, reason, used_by, now).await?;
-                return Ok(WireOk {});
+                if rows::store_answer_refusal(host, &admitted, reason, used_by, now).await? {
+                    return Ok(WireOk {});
+                }
+                if attempt == 2 {
+                    return Err(refused("retry-later"));
+                }
             }
             decide::Decision::Reissue { round } => {
                 if !counted_reissue {
@@ -234,6 +242,24 @@ async fn verify_the_rest<H: AppHost>(
     )
     .await
     .map_err(AdmitFail::Reply)?;
+
+    let ver_env =
+        Envelope::from_json(&input.version).map_err(|_| AdmitFail::Junk("eep-invalid"))?;
+    let ver_hint =
+        eep::parse_payload(&ver_env.payload).map_err(|_| AdmitFail::Junk("eep-invalid"))?;
+    let ver_set =
+        records::load_revocations_strict(host, &[&ver_hint.issuer_did, &ver_hint.holder_did], now)
+            .await
+            .map_err(AdmitFail::Reply)?;
+    let version_v = records::verify_with_set(&input.version, now, &ver_set, &[])
+        .map_err(|_| AdmitFail::Junk("eep-invalid"))?;
+    let version: EepPayload =
+        eep::parse_payload(&version_v.payload).map_err(|_| AdmitFail::Junk("eep-invalid"))?;
+    eep::check_payload(&version, &version_v).map_err(|_| AdmitFail::Junk("eep-invalid"))?;
+    if version.issuer_did != me {
+        return Err(AdmitFail::Junk("eep-invalid"));
+    }
+
     let delivery = admit::delivery(host).await;
     let mut countersigns = Vec::new();
     if request_v.issuer != end_hint.from_did
@@ -254,10 +280,13 @@ async fn verify_the_rest<H: AppHost>(
     }
     let mut mailbox_proof = None;
     if let Some(proof) = &input.first_deposit {
-        let interface = syneroym_roym_core::services::OBLIGATION.interface.to_string();
-        if let Ok(checked) = host.check_deposit_proof(proof.clone(), interface).await {
-            let proof_id =
-                format!("sha256:{}", syneroym_roym_core::image::sha256_hex(proof.as_bytes()));
+        let interface = services::OBLIGATION.interface.to_string();
+        if let Ok(checked) = host.check_deposit_proof(proof.clone(), interface).await
+            && checked.destination == version.issuer_address
+            && proof_time_in_time(checked.stored_at_secs, &input.endorsement, request_v)
+            && proof_matches(&checked.request, request_id, endorsement_id)
+        {
+            let proof_id = format!("sha256:{}", image::sha256_hex(proof.as_bytes()));
             if let Some(c) = record::Countersign::from_deposit(
                 endorsement_id,
                 &checked.mailbox,
@@ -267,9 +296,7 @@ async fn verify_the_rest<H: AppHost>(
             ) {
                 countersigns.push(c);
             }
-            if proof_matches(&checked.request, request_id, endorsement_id) {
-                mailbox_proof = Some((checked.mailbox, checked.stored_at_secs, proof_id));
-            }
+            mailbox_proof = Some((checked.mailbox, checked.stored_at_secs, proof_id));
         }
     }
     let endorsement_v = records::verify_with_set(&input.endorsement, now, &end_set, &countersigns)
@@ -277,23 +304,6 @@ async fn verify_the_rest<H: AppHost>(
     let endorsement: EepEndorsementPayload = serde_json::from_value(endorsement_v.payload.clone())
         .map_err(|_| AdmitFail::Junk("eep-invalid"))?;
     if endorsement.issuer_did != me {
-        return Err(AdmitFail::Junk("eep-invalid"));
-    }
-
-    let ver_env =
-        Envelope::from_json(&input.version).map_err(|_| AdmitFail::Junk("eep-invalid"))?;
-    let ver_hint = syneroym_roym_core::eep::parse_payload(&ver_env.payload)
-        .map_err(|_| AdmitFail::Junk("eep-invalid"))?;
-    let ver_set =
-        records::load_revocations_strict(host, &[&ver_hint.issuer_did, &ver_hint.holder_did], now)
-            .await
-            .map_err(AdmitFail::Reply)?;
-    let version_v = records::verify_with_set(&input.version, now, &ver_set, &[])
-        .map_err(|_| AdmitFail::Junk("eep-invalid"))?;
-    let version: EepPayload =
-        eep::parse_payload(&version_v.payload).map_err(|_| AdmitFail::Junk("eep-invalid"))?;
-    eep::check_payload(&version, &version_v).map_err(|_| AdmitFail::Junk("eep-invalid"))?;
-    if version.issuer_did != me {
         return Err(AdmitFail::Junk("eep-invalid"));
     }
     check_endorsement(&endorsement, &endorsement_v, &version_v)
@@ -375,9 +385,19 @@ async fn check_shape_refusals<H: AppHost>(
     Ok(())
 }
 
+fn proof_time_in_time(
+    stored_at_secs: u64,
+    endorsement_json: &str,
+    request_v: &VerifiedRecord,
+) -> bool {
+    let endorsement_issued =
+        Envelope::from_json(endorsement_json).map_or(u64::MAX, |env| env.issued_at_secs);
+    let floor = endorsement_issued.max(request_v.issued_at_secs);
+    stored_at_secs.saturating_add(eep::MAX_ISSUE_CLOCK_GAP_SECS) >= floor
+}
+
 fn proof_matches(request_json: &str, request_id: &str, endorsement_id: &str) -> bool {
-    let Ok(request) = serde_json::from_str::<syneroym_roym_core::envelope::Request>(request_json)
-    else {
+    let Ok(request) = serde_json::from_str::<Request>(request_json) else {
         return false;
     };
     if request.method != "obligation.reissue" {
@@ -423,6 +443,11 @@ async fn finish_admission<H: AppHost>(
         return Err(AdmitFail::Junk("eep-unknown"));
     }
     let mut forked = false;
+    if let Some(stored) = versions.iter().find(|v| v.version == version)
+        && stored.status != "live"
+    {
+        return Err(AdmitFail::Junk("eep-invalid"));
+    }
     if let Some(stored) = versions.iter().find(|v| v.version == version)
         && stored.envelope != shape.version_text
     {

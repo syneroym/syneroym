@@ -3,13 +3,15 @@
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     clock,
-    eep::transfer::MAX_AFTER_REFUSALS,
+    eep::{self, EepError, transfer::MAX_AFTER_REFUSALS},
     envelope::Response,
     method::{
         Reply,
         obligation::{TransferLockInput, TransferLockOutput, TransferUnlockInput, WireOk},
     },
-    person,
+    paging, person,
+    record::Envelope,
+    signing,
 };
 
 use super::{
@@ -17,7 +19,7 @@ use super::{
         refused,
         store::{self, HELD, LockAnswerRow, LockFreeRow, LockRow, LockUse, lock_key, lockuse_key},
     },
-    TransferWant, check_part, usable_for_transfer,
+    TransferWant, check_transfer_terms, usable_for_transfer,
 };
 
 /// True while a lock on the version holds: a `lock:` row exists, its
@@ -85,22 +87,21 @@ pub(crate) async fn locks_for_commitment<H: AppHost>(
     agreement: &str,
     commitment_id: &str,
 ) -> Reply<Vec<(String, u32, u32, LockRow)>> {
-    let rows: Vec<(String, u32, u32, LockRow)> =
-        syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
-            let rest = r.id.strip_prefix("lock:")?;
-            let mut parts = rest.rsplitn(3, ':');
-            let round = parts.next()?.parse::<u32>().ok()?;
-            let version = parts.next()?.parse::<u32>().ok()?;
-            let eep_id = parts.next()?.to_string();
-            let row: LockRow = serde_json::from_slice(&r.payload).ok()?;
-            if row.agreement == agreement && row.commitment_id == commitment_id {
-                Some((eep_id, version, round, row))
-            } else {
-                None
-            }
-        })
-        .await
-        .map_err(Response::internal_error)?;
+    let rows: Vec<(String, u32, u32, LockRow)> = paging::filter_map(host, HELD, None, |r| {
+        let rest = r.id.strip_prefix("lock:")?;
+        let mut parts = rest.rsplitn(3, ':');
+        let round = parts.next()?.parse::<u32>().ok()?;
+        let version = parts.next()?.parse::<u32>().ok()?;
+        let eep_id = parts.next()?.to_string();
+        let row: LockRow = serde_json::from_slice(&r.payload).ok()?;
+        if row.agreement == agreement && row.commitment_id == commitment_id {
+            Some((eep_id, version, round, row))
+        } else {
+            None
+        }
+    })
+    .await
+    .map_err(Response::internal_error)?;
     Ok(rows)
 }
 
@@ -112,7 +113,7 @@ pub(crate) async fn refusals_for_version<H: AppHost>(
     version: u32,
 ) -> Reply<Vec<String>> {
     let prefix = format!("lockanswer:{eep_id}:{version}:");
-    let rows: Vec<LockAnswerRow> = syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
+    let rows: Vec<LockAnswerRow> = paging::filter_map(host, HELD, None, |r| {
         if !r.id.starts_with(&prefix) {
             return None;
         }
@@ -131,9 +132,7 @@ pub(crate) async fn transfer_lock<H: AppHost>(
 ) -> Reply<TransferLockOutput> {
     let now = clock::now_secs();
     store::ensure_held(host).await.map_err(Response::internal_error)?;
-    let me = syneroym_roym_core::signing::owner_did(host)
-        .await
-        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let me = signing::owner_did(host).await.map_err(|e| Response::internal_error(e.to_string()))?;
     if !person::is_did_key(&input.to_did)
         || input.to_did == me
         || input.to_did == input.terms.issuer_did
@@ -143,6 +142,24 @@ pub(crate) async fn transfer_lock<H: AppHost>(
     if input.terms.refusals.len() > MAX_AFTER_REFUSALS {
         return Err(refused("eep-invalid"));
     }
+    let terms_env = Envelope::from_json(&input.terms.version_envelope)
+        .map_err(|e| Response::internal_error(e.to_string()))?;
+    let terms_payload = eep::parse_payload(&terms_env.payload).map_err(EepError::into_response)?;
+    let part_minor = (input.terms.face_value_minor != terms_payload.face_value_minor)
+        .then_some(input.terms.face_value_minor);
+    for (eep_id, version, round, row) in
+        locks_for_commitment(host, &input.agreement, &input.commitment_id).await?
+    {
+        if eep_id == input.terms.eep_id
+            && version == input.terms.version
+            && row.to_did == input.to_did
+            && row.part_minor == part_minor
+            && row.refusals == input.terms.refusals
+            && row.quote_expires_at_secs == input.quote_expires_at_secs
+        {
+            return Ok(TransferLockOutput { round });
+        }
+    }
     let want = TransferWant {
         eep_id: &input.terms.eep_id,
         version: input.terms.version,
@@ -150,11 +167,11 @@ pub(crate) async fn transfer_lock<H: AppHost>(
         issuer_did: &input.terms.issuer_did,
         to_did: Some(&input.to_did),
         refusals: &input.terms.refusals,
+        currency: None,
+        face_value_minor: input.terms.face_value_minor,
     };
     let usable = usable_for_transfer(host, &want, now).await?;
-    check_part(&usable.payload, input.terms.face_value_minor)?;
-    let part_minor = (input.terms.face_value_minor != usable.payload.face_value_minor)
-        .then_some(input.terms.face_value_minor);
+    check_transfer_terms(&usable.payload, None, input.terms.face_value_minor)?;
     let existing = all_locks(host, &input.terms.eep_id, input.terms.version).await?;
     let next_round = existing.last().map_or(1, |(round, _)| round.saturating_add(1));
     let row = LockRow {
@@ -181,7 +198,7 @@ pub(crate) async fn transfer_lock<H: AppHost>(
         .any(|(_, r)| now < r.quote_expires_at_secs.saturating_add(30 * 86_400))
     {
         let freed = LockUse::Freed { why: "return-started".to_string() };
-        let _ = store::create_rows(
+        store::create_rows(
             host,
             HELD,
             vec![(
@@ -189,11 +206,10 @@ pub(crate) async fn transfer_lock<H: AppHost>(
                 store::row_bytes(&freed).map_err(Response::internal_error)?,
             )],
         )
-        .await;
+        .await
+        .map_err(Response::internal_error)?;
         return Err(refused("eep-in-use"));
     }
-    let _ = usable.record_id;
-    let _ = usable.refusal_ids;
     Ok(TransferLockOutput { round: next_round })
 }
 
@@ -215,14 +231,12 @@ pub(crate) async fn transfer_unlock<H: AppHost>(
         {
             let bytes = store::row_bytes(&LockUse::Freed { why: input.why.clone() })
                 .map_err(Response::internal_error)?;
-            let _ = store::create_rows(host, HELD, vec![(key, bytes)])
+            store::create_rows(host, HELD, vec![(key, bytes)])
                 .await
                 .map_err(Response::internal_error)?;
         }
-        let _ = eep_id;
-        let _ = version;
     }
-    let returning: Vec<String> = syneroym_roym_core::paging::filter_map(host, HELD, None, |r| {
+    let returning: Vec<String> = paging::filter_map(host, HELD, None, |r| {
         if !r.id.starts_with("returning:") {
             return None;
         }
