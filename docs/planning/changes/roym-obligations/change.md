@@ -266,8 +266,8 @@ Kinds of test, as in the agreements document:
 | OB-107 | The holder asks to make an EEP transferable. Yes: a new version with the same holder and `transferable: true`. No: a signed decline. No answer changes nothing. The value never goes from `true` to `false`. (OQ 23, OQ 28) | Unit; service; Hub. |
 | OB-108 | I settles a fork: the holder of the version in the fork row gets one new EEP, a repeat makes no second one, and I's total does not change. When that holder's address is not known, the new EEP goes out with its next request. The fork stays visible. (VX-24. Changed in review round 10, P61.) | Service, once with a fork found from an acknowledgement; Hub. |
 | **Added in H0 for M08H: trade listings and evidence (H3)** | | |
-| OB-109 | An `eep` entry can name up to 8 issuers. Two entries fit when one list is empty or they share an issuer. Browse, search and want matching agree. (OQ 33) | Unit: one table used by all three, with the SQL filter compared to the evaluator. |
-| OB-110 | An offering of an EEP and a want for EEPs match by issuer, currency, face value range and expiry. (OQ 33) | Unit; service on the exchange. |
+| OB-109 | An `eep` entry can name up to 8 issuers and up to 8 categories. Two entries fit when one of them names neither, or they share an issuer, or their categories fit. Browse, search and want matching agree. (OQ 33, changed 2027-01-02) | Unit: one table used by all three, with the SQL filter compared to the evaluator. |
+| OB-110 | An offering of an EEP and a want for EEPs match by issuer or category, and by area, currency, face value range and expiry. A want for a service never matches an offering of an EEP. The Hub shows the category and the area as the seller's word. (OQ 33, changed 2027-01-02) | Unit; service on the exchange; Hub; demo story 84. |
 | OB-111 | A published offering of an EEP holds no EEP id, version or record id. "Agree as listed" is off for it. (OQ 33) | Unit; Hub. |
 | OB-112 | B, with no deal with I, publishes a signed decline of its demand at the exchange that the version names. It is refused at another exchange, when the version names none, and when neither I nor B has a publication there. A demand with no answer and an opinion are refused. (RP-4 to RP-6) | Unit: the checks. Service on the exchange. Multi-node. |
 | OB-113 | B publishes a double spend by A in the deal of A and B. The exchange runs the check of OB-80 and shows it about A, also when A's first endorsement had ended long before. When the check fails, the record is refused. A refusal whose reason does not hold goes into a record about I, with the held version as its basis. (RP-6, RP-32. Changed in review rounds 10, P49, and 11, P67.) | Unit; service. |
@@ -525,7 +525,7 @@ The holder learns the issuer's obligation address from the version itself (`issu
 
 #### The `eep` entry of an offering or a want
 
-An offering's `accepts` list and a want's `gives` list may hold an `eep` entry with no data. On an offering it says "I accept EEPs from my buyers": a buyer may give an `eep-issue` in a deal for it. On a want it says "I can pay with EEPs I issue". It is about issue only. It has nothing to do with redemption: an issuer's duty covers all its own active offerings, whatever their entries say. No node rule ties the entry to an EEP commitment, because the seller signs the quote anyway and can leave out what it does not accept. The Hub's quote form offers an `eep-issue` line from the buyer when the offering's `accepts` has the entry, or the want's `gives` has it. "Agree as listed" never builds an EEP commitment. Accepted issuers, or a limit on the entry, come with EEPs listed for trade in M08H (OQ 20).
+An offering's `accepts` list and a want's `gives` list may hold an `eep` entry with no data. On an offering it says "I accept EEPs from my buyers": a buyer may give an `eep-issue` in a deal for it. On a want it says "I can pay with EEPs I issue". It is about issue only. It has nothing to do with redemption: an issuer's duty covers all its own active offerings, whatever their entries say. No node rule ties the entry to an EEP commitment, because the seller signs the quote anyway and can leave out what it does not accept. The Hub's quote form offers an `eep-issue` line from the buyer when the offering's `accepts` has the entry, or the want's `gives` has it. "Agree as listed" never builds an EEP commitment. Accepted issuers and categories come with [EEPs listed for trade](#eeps-listed-for-trade) in M08H (OQ 20, OQ 33).
 
 ### Redemption
 
@@ -1761,37 +1761,62 @@ This changes an overview rule. The overview says that one swap record holds both
 
 Today the `eep` entry in `accepts` and `gives` says only yes or no ([price.rs:36](../../../../crates/roym_core/src/intent/price.rs#L36), [want.rs:50](../../../../crates/roym_core/src/intent/want.rs#L50)). H3 adds two things (OQ 33).
 
-**1. Whose EEPs can be given in return.** The `eep` entry gets an optional list of issuers:
+**Example.** Asha holds an EEP of a teacher and needs a plumber. Binod holds an EEP of a plumber and needs a teacher. They do not know each other, and neither knows the other's issuer. Each can still find the other, by trade and area. They swap the two EEPs. Then each one redeems with the real plumber or teacher. Demo story 84 shows this.
+
+**1. Whose EEPs can be given in return.** The `eep` entry gets two optional lists:
 
 ```text
-{ kind: "eep", issuers: [did, …] }      // 0..=8 entries; empty = any, as today
+{
+  kind: "eep",
+  issuers: [did, …],        // 0..=8
+  categories: [code, …],    // 0..=8; what the issuers offer, for example "plumbing"
+}
 ```
 
-- In an offering: "I take EEPs of these people". In a want: "I can give EEPs of these people".
-- An empty list keeps the meaning of today: ask in the chat. It includes the payer's own EEP.
-- **Matching.** Two `eep` entries fit when one of the lists is empty, or when they share an issuer. The browse filter `in_return`, the search at an exchange and the matching of wants use one rule today ([in_return.rs:18](../../../../crates/roym_core/src/browse/in_return.rs#L18), [matching.rs:32](../../../../crates/roym_core/src/matching.rs#L32)). H3 changes this one rule: each issuer adds one token to the stored token string, and a list with no issuer adds a token for "any".
+- In an offering: "I take EEPs of these people, or of anyone in these trades". In a want: "I can give EEPs of these people, who work in these trades".
+- Two empty lists keep the meaning of today: any EEP, ask in the chat. It includes the payer's own EEP.
+- **Matching.** Two `eep` entries fit when at least one of these is true:
+  - one of the entries has two empty lists;
+  - they share an issuer;
+  - a category of the want's entry is the same as, or under, a category of the offering's entry. This is the rule for goods and services today (IM-4).
+- An entry with only issuers does not fit an entry with only categories. The exchange does not know what an issuer offers. So the Hub asks a person who gives an EEP to name both. The browse filter `in_return`, the search at an exchange and the matching of wants use one rule today ([in_return.rs:18](../../../../crates/roym_core/src/browse/in_return.rs#L18), [matching.rs:32](../../../../crates/roym_core/src/matching.rs#L32)). H3 changes this one rule: each issuer and each category adds one token to the stored token string, and an entry with two empty lists adds a token for "any". A category token of an `eep` entry is different from a category token of a `goods-or-service` entry. So "I give teaching" and "I give an EEP of a teacher" stay two things. A person who can give both states both entries.
 
 **2. An EEP as the thing that is offered or wanted.** An intent gets an optional block:
 
 ```text
 eep: {
-  issuers: [did, …],             // an offering: exactly 1; a want: 1..=8
+  issuers: [did, …],             // an offering: exactly 1; a want: 0..=8
+  categories: [code, …],         // what the issuer offers; 0..=8
   currency,
   min_face_minor, max_face_minor,// an offering: equal
   expires_after_secs: u64,       // an offering: the EEP's expiry, rounded down to the day; a want: the earliest it accepts
 }
 ```
 
-- Such an intent uses the new base category `eep` in the taxonomy. A want needs at least one category, so this also lets a person browse for EEPs.
+- A want must name at least one issuer or one category in the block.
+- Such an intent has exactly one category of its own: the new base category `eep` in the taxonomy. A want needs at least one category, so this also lets a person browse for EEPs. The trade is only in the block. So a want for a plumber never finds an EEP by mistake. A person who takes either one publishes two wants.
+- `eep` itself is refused inside the `categories` of a block or of an `eep` entry.
+- **The area is the area that the intent already has.** For an offering of an EEP, it is where the issuer works, not where the seller lives. For a want, it is where the service is needed. So the area rule of today applies (IM-3), and no field is added. An issuer that works online is a remote offering.
 - An offering's price is the usual `Price` with the model `fixed`. Example: face value ₹300, price ₹280.
-- **Matching.** An offering fits a want when the offering's issuer is in the want's list, the currencies are equal, the face value is inside the range, and the offering's expiry is not earlier than the want's. Then the usual rules apply (price, area, `in_return`).
+- **Matching.** An offering fits a want when all of these hold:
+  - the offering's issuer is in the want's list, or a category of the offering's block is the same as, or under, a category of the want's block;
+  - the currencies are equal, the face value is inside the range, and the offering's expiry is not earlier than the want's;
+  - the usual rules hold (price, area, `in_return`).
+- The browse query gets the same block as an optional filter, so that browse, search and want matching use one rule.
 - **The offering names no EEP id and no version.** Both would let any reader follow one EEP. The buyer's node sees the real version in the quote, and checks it there.
 - **An exchange checks nothing about the EEP.** It cannot know what the person holds. The Hub says "The seller says it holds this EEP. Your node checks it when you get the quote."
+- **The category and the area are the seller's word.** An EEP names no trade and no area: it is a face value against any offering of its issuer. So no node can check these two from the EEP, also not after the quote. The Hub says "The seller says that this person offers <trade> in this area. Look for their offerings before you accept." A link opens the search of the exchange for that trade and area. The Hub marks a result that is signed by the issuer. This is also the page where the buyer later redeems the EEP.
+- **An issuer can stop an offering.** A plumber can withdraw it, change its price or decline a demand. An EEP promises an earnest effort, not a booking. This is the same for every EEP.
 - "Agree as listed" stays off for these offerings. The quote must name the version, and only the seller's node knows it. `as_listed` builds no EEP commitment today.
 - When the EEP is passed or returned, the seller's Hub offers to withdraw the offering.
 - The Hub shows no yield, no gain, no price history and no ranking of issuers (see [Scope and non-goals](#scope-and-non-goals)).
 
 Offerings that an exchange stored before need `exchange.reindex`, as after earlier changes of the browse row. There is no data migration.
+
+Known limits:
+
+- The thing given in return has no area of its own. Matching uses one area, the area of the thing that is offered or wanted. In the example, both issuers work in one area, so this is enough. For two areas, the people ask in the chat.
+- A match compares no face values of the two sides of a swap. The people agree in the quote what each side adds.
 
 #### The home exchange after a transfer
 
@@ -1862,7 +1887,7 @@ The holder of a split part gets the same right as B. This covers the second M08H
 | B | Agreement panel | "Waiting for the issuer", "You hold it now", or "The issuer refused" with the reason in plain words and "Show the proof". After a double spend: "Publish this" for the deal with A. |
 | B | Wallet | The new EEP, with "You got this from A". "Ask again" when no answer came. |
 | I | Wallet, an issued EEP | The new holder and the date. I does nothing. Requests to make an EEP transferable, and forks to settle, are in the list of things to answer. |
-| Anyone | Offering and want forms, shop, matches (H3) | The issuer list of the `eep` entry, and the "An EEP" offering. |
+| Anyone | Offering and want forms, shop, matches (H3) | The issuers and the trades of the `eep` entry, and the "An EEP" offering with its trade and area. "Offer this EEP" in the wallet fills in the issuer. The person picks the trade. |
 
 **Where the view of the issuer opens.** The view starts closed and is mounted with `viewSlot` ([view_slot.ts:66](../../../../crates/roym_web/ui/src/reputation/view_slot.ts#L66)). Today it opens for the other party, for example in the agreement panel ([agreement_panel.ts:451](../../../../crates/roym_web/ui/src/deals/agreement_panel.ts#L451)). The issuer is a third person, so M08H adds places for the issuer's DID: the `eep-transfer` line of a quote card and of the agreement panel, a held EEP in the wallet, and an offering of an EEP with its match. The value `home_exchange` of a version is never passed as `foundAt`, because I chose it.
 
@@ -1909,7 +1934,7 @@ The answers use `obligation.deliver`. The wire table grows from five to seven en
 | A | that I answered, and B's DID | what B does with the EEP later |
 | A loser of a double spend | the winner's DID, and the ids of its agreement and commitment with A | its terms |
 | Readers of an exchange, when a double spend is published (H3) | the same as the loser, and A's obligation address | the terms of both deals |
-| Readers of an offering (H3) | that the seller says it holds an EEP of I, with face value and expiry day | the EEP id. But issuer, face value and expiry day together are close to an id. A reader can often see that two offerings mean the same EEP. |
+| Readers of an offering (H3) | that the seller says it holds an EEP of I, with face value, expiry day, trade and area | the EEP id. But issuer, face value and expiry day together are close to an id. A reader can often see that two offerings mean the same EEP. |
 
 Because an EEP can be passed only after the reissue (OQ 24), no chain of endorsements exists, so nobody sees more than one earlier holder.
 
@@ -1949,7 +1974,7 @@ The limit of one holdings answer an hour for one holder stays. A with more than 
 | VX-19 (limit) | [roym-value-exchange](../roym-value-exchange/change.md) | OB-103 |
 | AG-4 (kinds and tables), AG-26 (`refused`) | [roym-agreements](../roym-agreements/change.md) | The table of `eep-transfer`, the track ends, and the event `transfers-ended`. H1 edits AG-26 to name four allowed reasons, and the values `version-unknown` and `endorsement-ended`. H1 adds the reason codes `not-endorsed`, `no-answer-seen`, `awaited-not-settled` and `transfer-not-done`. |
 | RP-4 to RP-6, RP-12 (evidence), RP-32 (blame), RP-45 (home exchange) | [roym-reputation](../roym-reputation/change.md) | The second basis, the new `eep_records`, and the lines for each end of a transfer. H3 edits those rows. |
-| The rows for `accepts`, `gives`, `in_return` and matching | [roym-intents](../roym-intents/change.md), [roym-intent-matching](../roym-intent-matching/change.md) | The issuer list and the `eep` block. H3 edits those documents. |
+| The rows for `accepts`, `gives`, `in_return` and matching | [roym-intents](../roym-intents/change.md), [roym-intent-matching](../roym-intent-matching/change.md) | The issuer and category lists, and the `eep` block. H3 edits those documents. |
 | S-1, `D-C6-6` (mailbox) | [service-mailbox](../service-mailbox/change.md) | nothing new |
 
 #### ADR-0032 and a new ADR
@@ -2238,6 +2263,8 @@ Questions 24 to 35 are new, from H0 (2027-01-01). Questions 36 and 37 come from 
     Recommendation: A.
     Reason: B does not meet the goal "list EEPs for trade". C lets every reader follow one EEP through all its holders, and an exchange cannot check it anyway.
     **Decided 2027-01-01, owner:** as recommended (A).
+    **Changed 2027-01-02, owner:** A, and both parts also name **categories** (what the issuer offers). The area of the intent says where the issuer works. Issuers are then optional in a want.
+    Reason: with issuers only, a person must already know the plumber. "An EEP of any plumber in this area" could not be asked, so two strangers with a fair swap did not find each other. An EEP names no trade, so the category is the seller's word and the Hub says so.
 
 34. **The size of the `obligation` component.** (New, H0.)
     Its accepted size is 2,115,018 bytes, and one slice may add at most 15% without your yes. H1 adds four record checks and a new flow, so it may go over.
@@ -2303,9 +2330,9 @@ Questions 24 to 35 are new, from H0 (2027-01-01). Questions 36 and 37 come from 
   - Making an EEP transferable (S) and settling a fork (S): OB-107, OB-108.
   - Demo story 83.
 - [ ] H3: EEPs listed for trade, evidence, close-out (size L; needs H1). One PR.
-  - Listings and matching (M): OB-109 to OB-111, OB-114.
+  - Listings and matching (M): OB-109 to OB-111, OB-114. Matching by issuer, by category and by area.
   - Evidence of a holder with no deal, and of a double spend; the lines in the reputation view (M): OB-112, OB-113, OB-122, OB-123, and the evidence part of OB-125.
-  - Close-out (S): every row audited, the living docs, the sibling documents, the backlog rows, demo story 84.
+  - Close-out (S): every row audited, the living docs, the sibling documents, the backlog rows, demo story 84 (a swap found by trade and area, then two redemptions; it needs H2).
 
 **Number of PRs: 4** (H1 two, H2 one, H3 one). If the H3 plan finds more than about 3,000 changed lines without tests, evidence becomes its own PR. Quality reason: public evidence about a person needs its own privacy review.
 
@@ -2624,6 +2651,10 @@ Changed in review round 11 (2027-01-01):
 - **This document, [Countersigns for every record](#countersigns-for-every-record).** A new holder's request and the issuer's answer count for an endorsement (P74).
 - **This document, `eep-decline`.** From H1 it can also answer a holdings request, with the code `version-unknown` (P73).
 
+### Changed after H0 (owner, 2027-01-02)
+
+- **Open question 33: matching by category and area.** H0 matched EEPs by named issuer only. The `eep` entry and the `eep` block now also name categories, and the area of the intent says where the issuer works. OB-109, OB-110 and demo story 84 changed. H3 builds it. No code of H1 or H2 changes. Review rounds 10 to 13 did not see this change, so the review of the H3 plan must check it.
+
 ### Added in H1 part 1 (2027-01-01)
 
 The design deviations of the plan (section 2.3):
@@ -2682,7 +2713,21 @@ M08H's last slice (H3) sets `status: done` again. Expected changes, beside the c
 | --- | --- | --- |
 | `82-roym-eep-transfer.spec.ts` | H1 | A gives B an EEP of I while I is offline. B looks up I before it accepts. I comes online, and B's wallet shows the EEP. |
 | `83-roym-eep-bundle.spec.ts` | H2 | One deal with two EEPs and one payment for each. Then a swap. |
-| `84-roym-eep-trade.spec.ts` | H3 | A offers an EEP. B's want finds it, and the deal passes it. |
+| `84-roym-eep-trade.spec.ts` | H3 | Asha holds a teacher's EEP and needs a plumber. Binod holds a plumber's EEP and needs a teacher. They find each other by trade and area, and swap. Then each one redeems with the real plumber or teacher. See [Story 84, step by step](#story-84-step-by-step). |
+
+#### Story 84, step by step
+
+Four people: **Asha**, **Binod**, **Tara** (a teacher) and **Pavan** (a plumber). Tara and Pavan each have a published offering in the same area. Before the story starts, Tara gave Asha a transferable EEP, and Pavan gave Binod one. Both have the same currency and face value.
+
+1. Binod opens his wallet and presses "Offer this EEP". He picks the trade `plumbing` and the area. In return he takes EEPs for `tuition`. He publishes it at an exchange.
+2. Asha publishes a want: an EEP for `plumbing` in this area. She gives an EEP for `tuition`.
+3. Asha sees Binod's offering as a match. The card says that the trade and the area are the seller's word. She opens the search, sees Pavan's own offering, and opens "What is known about Pavan".
+4. They agree on the swap. Pavan's and Tara's nodes reissue the two EEPs, one after the other. Nobody presses anything for this.
+5. Asha's wallet shows "You got this from Binod". Binod's wallet shows "You got this from Asha".
+6. Asha opens Pavan's offering and presses "Redeem with this issuer's promise". She never talked to Pavan before. Pavan answers with a quote. Asha accepts, the job is done, and the EEP is closed.
+7. Binod does the same with Tara.
+
+The story needs H1, H2 (the swap) and H3. It needs four nodes. The stories have two nodes today, and story 97 starts a third one. The H3 plan measures the run time and the memory of a fourth node. If it is too much, steps 6 and 7 show one redemption in the browser, and a Rust test on real nodes proves the other one.
 
 Stories show the working path only. A double spend is shown by tests, not by a story. A story with three nodes can start the third node itself, as story 97 does.
 

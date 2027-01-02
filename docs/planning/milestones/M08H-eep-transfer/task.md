@@ -11,7 +11,7 @@ A person can pass an EEP to another person. An **EEP** (earnest effort promise) 
 - **Transfer:** the old holder agrees to give the EEP. The issuer's node signs the next version, with the new holder's name. This is the **reissue**. No person acts after the agreement. It also works when the issuer was offline.
 - **Bundle:** one agreement passes several EEPs. Each one succeeds or is refused on its own.
 - **Swap:** two people give each other an EEP. A swap is two transfers, one after the other.
-- **Trade:** a person offers an EEP, or asks for one, in the shop and at an exchange.
+- **Trade:** a person offers an EEP, or asks for one, in the shop and at an exchange. They can ask by issuer, or by trade and area: "an EEP of any plumber near here".
 - **Judging:** before a person accepts an EEP, they can read what is known about its issuer. A new holder can publish a report about the issuer, also with no deal between them.
 
 M08H comes after discovery (M08F) and reputation (M08G), so that strangers can find each other and judge an issuer. The order is about user value only. There is no legal gate (owner decision, 2026-10-26).
@@ -24,7 +24,7 @@ A **slice** is one part of this sub-milestone. The other terms are in the change
 | --- | --- | --- |
 | `82-roym-eep-transfer.spec.ts` | H1, PR 2 | A gives B an EEP of I while I is offline. B looks up I before it accepts. I comes online, and B's wallet shows the EEP. |
 | `83-roym-eep-bundle.spec.ts` | H2 | One deal with two EEPs and one payment for each. Then a swap. |
-| `84-roym-eep-trade.spec.ts` | H3 | A offers an EEP. B's want finds it, and the deal passes it. |
+| `84-roym-eep-trade.spec.ts` | H3 | Asha holds a teacher's EEP and needs a plumber. Binod holds a plumber's EEP and needs a teacher. They find each other by trade and area, and swap. Then each one redeems with the real plumber or teacher. The steps are in the obligations doc, "Story 84, step by step". |
 
 ## Change docs
 
@@ -36,7 +36,7 @@ Read them first. Each slice below names the change docs it builds part of.
 | [roym-value-exchange](../../changes/roym-value-exchange/change.md) (overview) | draft | `VX-25` to `VX-29`; the part of `VX-24` that settles a fork; `VX-19` for transfers |
 | [roym-agreements](../../changes/roym-agreements/change.md) | done (M08C) | The `eep-transfer` part of `AG-4`, and `AG-26` |
 | [roym-reputation](../../changes/roym-reputation/change.md) | done (M08G) | No new `RP-*` criterion. H3 edits `RP-4` to `RP-6`, `RP-12`, `RP-32` and `RP-45`. |
-| [roym-intents](../../changes/roym-intents/change.md) | done (M08D) | No new `IN-*` criterion. H3 adds the issuer list and the `eep` block. |
+| [roym-intents](../../changes/roym-intents/change.md) | done (M08D) | No new `IN-*` criterion. H3 adds the issuer and category lists, and the `eep` block. |
 | [roym-intent-matching](../../changes/roym-intent-matching/change.md) | done (M08F) | No new `IM-*` criterion. H3 extends the matching of `eep` entries (`IM-3`, `IM-4`). |
 | [service-mailbox](../../changes/service-mailbox/change.md) | done (M06D) | Nothing new. H1 uses the mailbox as it is. |
 
@@ -142,11 +142,11 @@ Change docs: roym-obligations, roym-value-exchange, roym-agreements. H2 edits th
 
 ### H3: EEPs listed for trade, reports and close-out (L, one PR)
 
-- **Listings and matching (M).** An offering or a want can name issuers, and can be about an EEP. Browse, search and matching use one rule. The taxonomy gets the category `eep`. The Hub shows no yield, gain, price history or ranking of issuers. Criteria: `OB-109` to `OB-111`, `OB-114`.
+- **Listings and matching (M).** An offering or a want can name issuers and categories (what the issuers offer), and can be about an EEP. The area of the intent says where the issuer works. Browse, search and matching use one rule. The category and the area are the seller's word, and the Hub says so (owner, 2027-01-02, open question 33). The taxonomy gets the category `eep`. The Hub shows no yield, gain, price history or ranking of issuers. Criteria: `OB-109` to `OB-111`, `OB-114`.
 - **Reports (M).** A holder with no deal with the issuer can publish a refused demand at the exchange that the EEP names. A person who got an EEP that was given twice can publish it about the giver. The reputation view has a line for each end of a transfer. Criteria: `OB-112`, `OB-113`, `OB-122`, `OB-123`, the evidence part of `OB-125`.
 - **Close-out (S).** Every `OB-*`, `VX-*` and `AG-*` row of M08H names its test. The living docs, the sibling documents, the traceability matrix, AGENTS.md and the backlog. The list is in the obligations doc, "Close-out of M08H".
-- Demo story 84.
-- Needs: H1. The close-out also needs H2.
+- Demo story 84. It needs four nodes. The plan measures the cost of the fourth one.
+- Needs: H1. The close-out and demo story 84 also need H2.
 
 If the plan finds more than about 3,000 changed lines without tests, the reports become a PR of their own. A public report about a person needs its own privacy review.
 
@@ -164,7 +164,7 @@ H0 (done) ─▶ H1 PR 1 ─▶ H1 PR 2 ─▶ H2 ─▶ H3
 
 ## 5. Questions for the owner
 
-No question is open.
+No question is open. On 2027-01-02 the owner changed open question 33 of the obligations doc: EEPs also match by category and area. The review of the H3 plan must check this change, because the H0 review did not see it.
 
 1. **How much may `transaction` grow?** It has 41 724 bytes left under its limit of 4 500 000. H1 PR 2 adds a new commitment kind and new steps there. Part 1 of M08G's slice G4 alone added 201 899 bytes to this component, so the room is probably too small. Open question 34 of the obligations doc covers only `obligation`.
    **Decided 2027-01-01, owner:** the new limit is set with the H1 plan, not before. The H1 plan gives the size measured on `main`, an estimate for each PR, and a proposed limit with a stop. It also says what makes the component large, and whether some code can move or shrink. This does not block H1 PR 1.
