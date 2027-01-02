@@ -142,7 +142,7 @@ export function renderAgreementTransfer(
       break;
     case "cancelled":
     case "ended-unconfirmed":
-      line = input.reason === "await-not-settled" || input.reason === "awaited-not-settled" ||
+      line = input.reason === "awaited-not-settled" ||
         input.reason === "transfer-not-done"
         ? t("transfer-state-waiting")
         : t("transfer-state-you-hold");
@@ -206,7 +206,9 @@ export function renderWalletGive(
       if (!did) return;
       send.disabled = true;
       try {
-        const res = await call<{ conversation_id: string }>("conversation.open", { address: did });
+        const res = await call<{ conversation_id: string }>("conversation.open", {
+          person_did: did,
+        });
         dialog.remove();
         await openTab("messages", { conversationId: res.conversation_id });
         await onRefresh?.();
