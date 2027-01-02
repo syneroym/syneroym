@@ -144,6 +144,9 @@ about 1 700 to 2 000 lines there. At 166 to 200 bytes a line, the component beco
 
 **Decided 2027-01-01, owner:** (a).
 
+**Changed 2027-01-02, owner:** the limit for H1 is 3 200 000. Part 1 measured 2 954 883 after the code
+review fixes. The rest of (a) stays.
+
 **Q3. What happens to B's payment when I refuses?** In H1, B's payment can wait for the transfer. The
 rule that cancels such a payment (`transfer-not-done`, `OB-104`) is planned for H2. With only H1, B's
 payment stays open after a refusal. After its end date it says "no confirmation", as if B had not
@@ -1000,7 +1003,7 @@ This folder has no earlier slice plan and no slice review. So the lessons are fr
 
 | Component | Now (local build) | Estimate | Stop |
 | --- | --- | --- | --- |
-| `obligation` | 2 139 300 | part 1: + 280 to 400 KB; part 2: + 0 to 20 KB | 2 600 000 (Q2) |
+| `obligation` | 2 139 300 | part 1: + 280 to 400 KB; part 2: + 0 to 20 KB | 3 200 000 (Q2, changed 2027-01-02) |
 | `transaction` | 4 458 276 | part 1: + 10 to 40 KB; part 2: + 130 to 210 KB | 4 700 000, limit 4 750 000 (Q1) |
 | `exchange` | 4 190 606 | + 10 to 40 KB, from shared code | 4 400 000 |
 | `web` and the six others | as in [task.md](task.md) | + 0 to 5 KB each | ask at + 5% |

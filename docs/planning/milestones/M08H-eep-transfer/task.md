@@ -60,14 +60,14 @@ Where the design differs from the overview or from a sibling document, the `## D
 
 | Part | Size (bytes) | Limit | Left |
 | --- | --- | --- | --- |
-| `obligation` | 2 139 300 | 2 600 000 for H1 (owner, 2027-01-01, [H1 plan](slice-h1-implementation-plan.md), Q2). After H1, one slice adds at most 15% without the owner's yes (obligations doc, open question 34). The last accepted size is 2 115 018. | 460 700 for H1 |
+| `obligation` | 2 139 300 | 3 200 000 for H1 (owner, 2027-01-02, after the code review; it was 2 600 000, [H1 plan](slice-h1-implementation-plan.md), Q2). After H1, one slice adds at most 15% without the owner's yes (obligations doc, open question 34). The last accepted size is 2 115 018. | 1 060 700 for H1 |
 | `transaction` | 4 458 276 | 4 750 000, with a stop at 4 700 000 (owner, 2027-01-01, [H1 plan](slice-h1-implementation-plan.md), Q1). Before: 4 500 000. | 241 724 to the stop |
 | `exchange` | 4 190 606 | 4 400 000 (owner, M08G G4) | 209 394 |
 | Hub main script, `gzip -9` | 108 998 | 112 640 | 3 642 |
 
 `transaction` has very little room, and H1 PR 2 adds code there. See question 1 in section 5.
 
-**H1 PR 1 result (2027-01-01).** The transfer records, `home_exchange`, the chain rule, the holder lock and endorsement, the issuer reissue and refusals, partial transfer, the double-spend proof, the fork check in the wire admission step, the holdings request version list and split-part recovery, the log, the backup and the countersigns are built, with parity and a real-node issuer test. After the code review fixes the local component sizes are: `obligation` 2 875 612 bytes (still over the 2 600 000 stop; the owner must decide the limit), `transaction` 4 334 313, `exchange` 4 068 192, `web` 315 058, `catalog` 1 633 098, `conversation` 1 056 325, `membership` 934 655, `inbox` 802 595, `profile` 774 055 and `scheduling` 702 713. Pull request: [PR #481](https://github.com/syneroym/syneroym/pull/481) (draft). On `main` at `532e30b0`: `exchange` 4 190 606, `transaction` 4 458 276, `obligation` 2 139 300 (and the other components as listed in the H1 plan).
+**H1 PR 1 result (2027-01-01).** The transfer records, `home_exchange`, the chain rule, the holder lock and endorsement, the issuer reissue and refusals, partial transfer, the double-spend proof, the fork check in the wire admission step, the holdings request version list and split-part recovery, the log, the backup and the countersigns are built, with parity and a real-node issuer test. After the code review fixes the local component sizes are: `obligation` 2 954 883 bytes (built in the main checkout; the limit of the owner is 3 200 000), `transaction` 4 334 313, `exchange` 4 068 192, `web` 315 058, `catalog` 1 633 098, `conversation` 1 056 325, `membership` 934 655, `inbox` 802 595, `profile` 774 055 and `scheduling` 702 713. Pull request: [PR #481](https://github.com/syneroym/syneroym/pull/481) (draft). On `main` at `532e30b0`: `exchange` 4 190 606, `transaction` 4 458 276, `obligation` 2 139 300 (and the other components as listed in the H1 plan).
 
 **Parity runs need a fresh WASM build.** Every slice that changes a `roym_*` crate runs `mise run build:roym` before it trusts a parity run.
 

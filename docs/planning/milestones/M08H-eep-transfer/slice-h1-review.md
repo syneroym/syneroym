@@ -526,7 +526,7 @@ The base design is there and the normal path works. The problems are in two plac
 
 *Fix.* The owner decides before the merge. First look for the cause: [eeplog.rs:1](../../../../crates/roym_obligation/src/app/eeplog.rs#L1) has many parse helpers that do the same thing, and each call of `paging::filter_map` makes its own copy of the code. My view: measure again after the fixes and after this cleanup, then ask with the real number.
 
-*Status:* Fixed (5e606b53): cleanup done and component measured at 2 875 612 bytes after the fixes (from 2 910 737); still over the 2 600 000 stop. Owner decision on the limit remains open before merge. **Round 2:** open, for the owner. In this checkout the size is 2 954 883 bytes (see round 2).
+*Status:* Fixed (5e606b53): cleanup done and component measured at 2 875 612 bytes after the fixes (from 2 910 737); still over the 2 600 000 stop. Owner decision on the limit remains open before merge. **Round 2:** closed. The owner set the limit for H1 to 3 200 000 bytes on 2027-01-02. In this checkout the size is 2 954 883 bytes.
 
 #### R14 — major — Tests of the plan are missing, and two tests prove nothing
 
@@ -706,9 +706,9 @@ The base design is there and the normal path works. The problems are in two plac
 
 Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code that the fixes changed. Line numbers are at `5c969dae`.
 
-**Counts: 0 blockers, 3 major, 5 minor. 8 open.**
+**Counts: 0 blockers, 3 major, 5 minor. 8 open at the review; 7 open after the owner decided R13.**
 
-- Major: R13 (owner decision), R28, R29.
+- Major: R13 (closed by the owner on 2027-01-02), R28, R29.
 - Minor: R22 (open again), R30, R31, R32, R33.
 
 ### What was checked and found correct
@@ -728,7 +728,7 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 ### Open from round 1
 
-**R13 — major — size of `obligation`.** The author wrote 2 875 612 bytes. A build in this checkout gives **2 954 883** bytes, which is 354 883 over the stop of 2 600 000. In this checkout the components with no change, for example `catalog` (1 679 767), have the same size as in round 1. In the author's numbers they are all 2% to 3% smaller. So the author measured with another build setup, and the two numbers cannot be compared. With one setup, the fixes made `obligation` 44 146 bytes larger (2 910 737 before). The owner decides with the larger number.
+**R13 — major — size of `obligation`.** The author wrote 2 875 612 bytes. A build in this checkout gives **2 954 883** bytes, which is 354 883 over the stop of 2 600 000. In this checkout the components with no change, for example `catalog` (1 679 767), have the same size as in round 1. In the author's numbers they are all 2% to 3% smaller. So the author measured with another build setup, and the two numbers cannot be compared. With one setup, the fixes made `obligation` 44 146 bytes larger (2 910 737 before). The owner decides with the larger number. *Status:* Closed. **Decided 2027-01-02, owner:** the limit for H1 is 3 200 000 bytes. Measure again after the next fixes and at the end of part 2.
 
 **R22 — minor — the `ask:` row is still written before its `out:` row.** *Where:* [sends.rs:239](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L239) (`next_own_sends`). `next_take_sends` is right now. In `next_own_sends`, a stop between the two writes leaves a counted call that is never sent. *Fix.* Write the `out:` row first, as for `take:`. *Status:* Open.
 
@@ -792,9 +792,9 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 *Where:* [status.md](status.md), [task.md](task.md), [deferred-backlog.md](../../deferred-backlog.md), [the OB doc](../../changes/roym-obligations/change.md), and two test files.
 
-*Problem.* (1) The sizes in `status.md`, `task.md` and the backlog come from another build setup (see R13). The OB doc still has the size from before the fixes. (2) `status.md` said 1108 tests for core; it is 1114. (3) Five lines that hide an unused value are left in tests: [core transfer/tests.rs:194](../../../../crates/roym_core/src/eep/transfer/tests.rs#L194) and line 317, and [extra.rs:61](../../../../crates/roym_obligation/src/app/transfer/tests/extra.rs#L61) and lines 241 and 502.
+*Problem.* (1) The sizes of the other components in `task.md` and the backlog come from another build setup (see R13). The size of `obligation` was corrected with the decision on R13. (2) `status.md` said 1108 tests for core; it is 1114. (3) Five lines that hide an unused value are left in tests: [core transfer/tests.rs:194](../../../../crates/roym_core/src/eep/transfer/tests.rs#L194) and line 317, and [extra.rs:61](../../../../crates/roym_obligation/src/app/transfer/tests/extra.rs#L61) and lines 241 and 502.
 
-*Failure case.* The owner decides about the size with a number that is too small.
+*Failure case.* A later size check compares with a number that is too small.
 
 *Fix.* Measure all components again after the fixes, with `mise run build:roym` in the main checkout, and use these numbers in all four documents. Delete the five lines.
 
