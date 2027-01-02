@@ -206,6 +206,7 @@ pub(crate) async fn accept_at<H: AppHost>(
         role,
         &row.quote_author_did,
         &row.counterparty_did,
+        Some((&row.quote_record_id, row.terms.quote_expires_at_secs)),
     ))
     .await?;
     reserve_counterparty_slots(host, &row).await?;

@@ -19,7 +19,7 @@ use syneroym_roym_core::{
     method::{
         SiblingError, call_sibling,
         obligation::{
-            CanIssueInput, CanIssueOutput, HeldCheckInput, HeldCheckOutput, IssueInput,
+            CanIssueInput, CanIssueOutput, ForDeal, HeldCheckInput, HeldCheckOutput, IssueInput,
             IssueOutput, ReceiveInput, ReceiveOutput, TransferCheckInput, TransferCheckOutput,
             TransferSide,
         },
@@ -424,6 +424,7 @@ pub(crate) async fn held_check<H: AppHost>(
     host: &H,
     commitment: &Commitment,
     issuer_did: &str,
+    for_deal: Option<ForDeal>,
 ) -> Result<(), Response> {
     let value = commitment.eep.as_ref().ok_or_else(|| Response::invalid_params("eep-field"))?;
     let CommitmentEep::Return(terms) = eep::parse_commitment_eep(commitment.kind, value)
@@ -436,7 +437,7 @@ pub(crate) async fn held_check<H: AppHost>(
         version: terms.version,
         eep_record: terms.eep_record,
         issuer_did: issuer_did.to_string(),
-        for_deal: None,
+        for_deal,
     };
     match call_sibling::<_, HeldCheckInput, HeldCheckOutput>(
         host,
@@ -460,6 +461,7 @@ pub(crate) async fn require_eep_gates<H: AppHost>(
     role: DealRole,
     quote_author_did: &str,
     counterparty_did: &str,
+    deal: Option<(&str, u64)>,
 ) -> Result<(), Response> {
     let gives_eep =
         terms.commitments.iter().any(|c| c.giver == role && c.kind == CommitmentKind::EepIssue);
@@ -473,7 +475,12 @@ pub(crate) async fn require_eep_gates<H: AppHost>(
     for c in
         terms.commitments.iter().filter(|c| c.giver == role && c.kind == CommitmentKind::EepReturn)
     {
-        held_check(host, c, receiver_did).await?;
+        let for_deal = deal.map(|(agreement, quote_expires_at_secs)| ForDeal {
+            agreement: agreement.to_string(),
+            commitment_id: c.commitment_id.clone(),
+            quote_expires_at_secs,
+        });
+        held_check(host, c, receiver_did, for_deal).await?;
     }
     for c in terms.commitments.iter().filter(|c| c.kind == CommitmentKind::EepTransfer) {
         transfer_check(host, c, role, terms, quote_author_did, counterparty_did).await?;
