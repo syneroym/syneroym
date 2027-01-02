@@ -56,10 +56,8 @@ pub(super) async fn file_eep_card<H: AppHost>(
     }
     let Some((cause, agreement, commitment_id)) = eep_issue::deal_cause(&payload) else {
         if let Some(found) = find_transfer_agreement(host, conversation, &payload).await? {
-            return file_transfer_eep_card(
-                host, row, envelope, &verified, &payload, found, now, owner,
-            )
-            .await;
+            return file_transfer_eep_card(host, row, envelope, &verified, &payload, found, now)
+                .await;
         }
         return refuse_card(host, row, "not a version issued, returned or reinstated in a deal")
             .await;
@@ -338,7 +336,6 @@ async fn file_transfer_eep_card<H: AppHost>(
     payload: &eep::EepPayload,
     found: TransferMatch,
     now: u64,
-    owner: &str,
 ) -> Result<FileCardResult, String> {
     if let Some(reason) = found.waiting {
         return defer_or_refuse(host, row, envelope, now, reason).await;
@@ -361,7 +358,7 @@ async fn file_transfer_eep_card<H: AppHost>(
             Ok(true) => {}
         }
     }
-    let _ = (owner, &found.agr, &found.commitment);
+    let _ = (&found.agr, &found.commitment);
     app_cards::store_verified_card(host, &row).await?;
     Ok(filed())
 }

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use syneroym_app_host::AppHost;
 use syneroym_roym_core::{
     deal::{
-        Commitment, CommitmentKind, DealTerms,
+        Commitment, CommitmentKind,
         transition::{CommitmentState, EepOutcome, commitment_track_end, is_final, is_settled},
     },
     eep::{
@@ -24,9 +24,9 @@ use syneroym_roym_core::{
     },
     paging,
     progress::AgreementEvent,
-    record::{RECORD_EEP, RECORD_EEP_ENDORSEMENT, RECORD_EEP_REISSUE_REFUSAL},
+    record::{Envelope, RECORD_EEP, RECORD_EEP_ENDORSEMENT, RECORD_EEP_REISSUE_REFUSAL},
     services,
-    transaction::{DealRole, PairState},
+    transaction::PairState,
 };
 
 use super::{
@@ -468,8 +468,8 @@ async fn due_at<H: AppHost>(host: &H, t: &TransferTarget, now: u64) -> Result<Op
                 .is_some_and(|p| is_settled(term.kind, p.state))
         });
         if settled {
-            let issued = syneroym_roym_core::record::Envelope::from_json(&sr.envelope)
-                .map_or(sr.stored_at_secs, |e| e.issued_at_secs);
+            let issued =
+                Envelope::from_json(&sr.envelope).map_or(sr.stored_at_secs, |e| e.issued_at_secs);
             return Ok(Some(issued));
         }
     }
@@ -672,7 +672,7 @@ async fn send_answer<H: AppHost>(
             let _ = record_id;
             let mut chosen: Vec<&String> = Vec::new();
             for text in envelopes {
-                if let Ok(env) = syneroym_roym_core::record::Envelope::from_json(text)
+                if let Ok(env) = Envelope::from_json(text)
                     && let Ok(payload) = eep::parse_payload(&env.payload)
                 {
                     let for_b = match &payload.cause {
@@ -745,152 +745,6 @@ pub(crate) fn has_open_transfer(row: &AgreementRow) -> bool {
     })
 }
 
-use super::quote_ops::checks::TransferCheck;
+mod checks;
 
-/// Runs the receiver-side (or this party's side) transfer check for each
-/// `eep-transfer` line of a quote.
-pub(crate) async fn quote_transfer_checks<H: AppHost>(
-    host: &H,
-    terms: &DealTerms,
-    quote_author_did: &str,
-    counterparty_did: &str,
-    owner: &str,
-    now: u64,
-) -> Vec<TransferCheck> {
-    use syneroym_roym_core::method::obligation::{
-        TransferCheckInput, TransferCheckOutput, TransferSide,
-    };
-    let mut out = Vec::new();
-    for commitment in terms.commitments.iter().filter(|c| c.kind == CommitmentKind::EepTransfer) {
-        let Some(value) = commitment.eep.as_ref() else { continue };
-        let Ok(eep::CommitmentEep::Transfer(transfer)) =
-            eep::parse_commitment_eep(commitment.kind, value)
-        else {
-            continue;
-        };
-        let giver_did = match commitment.giver {
-            DealRole::QuoteAuthor => quote_author_did,
-            DealRole::Counterparty => counterparty_did,
-        };
-        let side = if giver_did == owner { TransferSide::Giver } else { TransferSide::Receiver };
-        let input = TransferCheckInput {
-            side,
-            terms: transfer,
-            currency: terms.currency.clone(),
-            giver_did: giver_did.to_string(),
-        };
-        let check = match call_sibling::<_, TransferCheckInput, TransferCheckOutput>(
-            host,
-            services::OBLIGATION,
-            "obligation.transfer-check",
-            &input,
-        )
-        .await
-        {
-            Ok(out) => {
-                let mut warnings = Vec::new();
-                if out.issuer_mailbox.as_deref() == Some("none") {
-                    warnings.push("issuer-mailbox-none".to_string());
-                }
-                if out.home_exchange.is_none() {
-                    warnings.push("no-home-exchange".to_string());
-                }
-                if out.expires_at_secs < now.saturating_add(30 * 24 * 3600) {
-                    warnings.push("expires-soon".to_string());
-                }
-                if out.revocation != "good" {
-                    warnings.push("revocation-not-good".to_string());
-                }
-                TransferCheck {
-                    commitment_id: commitment.commitment_id.clone(),
-                    result: "good".to_string(),
-                    warnings,
-                }
-            }
-            Err(SiblingError::Refused(e)) => {
-                let code = e
-                    .data
-                    .as_ref()
-                    .and_then(|d| d.get("code"))
-                    .and_then(Value::as_str)
-                    .map(str::to_string)
-                    .or_else(|| {
-                        (e.code == -32602 && !e.message.is_empty()).then(|| e.message.clone())
-                    })
-                    .unwrap_or_else(|| "not-checked".to_string());
-                TransferCheck {
-                    commitment_id: commitment.commitment_id.clone(),
-                    result: code,
-                    warnings: Vec::new(),
-                }
-            }
-            Err(_) => TransferCheck {
-                commitment_id: commitment.commitment_id.clone(),
-                result: "not-checked".to_string(),
-                warnings: Vec::new(),
-            },
-        };
-        out.push(check);
-    }
-    out
-}
-
-pub(crate) async fn merge_transfer_checks<H: AppHost>(
-    host: &H,
-    quote_id: &str,
-    checks: Vec<TransferCheck>,
-) -> Result<(), String> {
-    if checks.is_empty() {
-        return Ok(());
-    }
-    let Some(mut pointer) =
-        get_row::<super::RecordPointerRow, _>(host, super::QUOTES, quote_id).await?
-    else {
-        return Ok(());
-    };
-    let mut all = pointer.checks.take().unwrap_or_default();
-    all.transfers = checks;
-    pointer.checks = Some(all);
-    put_row(host, super::QUOTES, quote_id, &pointer).await
-}
-
-/// Re-runs received-quote transfer checks that are not `good`, so the Hub's
-/// "Check again" action can call `transaction.sync`.
-pub(crate) async fn recheck_quotes<H: AppHost>(
-    host: &H,
-    conversation: &str,
-    owner: &str,
-    now: u64,
-) {
-    let filter = json!({ "conversation": conversation }).to_string();
-    let Ok(pointers) =
-        paging::query_all::<_, super::RecordPointerRow>(host, super::QUOTES, Some(filter)).await
-    else {
-        return;
-    };
-    for mut pointer in pointers {
-        if pointer.mine {
-            continue;
-        }
-        let needs =
-            pointer.checks.as_ref().is_none_or(|c| c.transfers.iter().any(|t| t.result != "good"));
-        if !needs {
-            continue;
-        }
-        let Ok(held) = super::disclosures::load_quote(host, &pointer.record_id, now).await else {
-            continue;
-        };
-        let Some(cp) = pointer.counterparty_did.as_deref() else { continue };
-        let checks =
-            quote_transfer_checks(host, &held.terms, &pointer.issuer, cp, owner, now).await;
-        if checks.is_empty() {
-            continue;
-        }
-        let mut all = pointer.checks.take().unwrap_or_default();
-        if all.transfers != checks {
-            all.transfers = checks;
-            pointer.checks = Some(all);
-            let _ = put_row(host, super::QUOTES, &pointer.id, &pointer).await;
-        }
-    }
-}
+pub(crate) use checks::{merge_transfer_checks, quote_transfer_checks, recheck_quotes};

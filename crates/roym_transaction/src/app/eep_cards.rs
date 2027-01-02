@@ -55,7 +55,7 @@ pub(crate) async fn matching_card_envelopes<H: AppHost>(
         if card.card_type != card_type
             || !card.verified
             || card.message_id.is_empty()
-            || !card.data.as_ref().is_some_and(|data| matches(data))
+            || !card.data.as_ref().is_some_and(&matches)
         {
             continue;
         }
