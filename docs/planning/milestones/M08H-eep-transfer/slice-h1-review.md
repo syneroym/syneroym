@@ -730,7 +730,7 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 **R13 — major — size of `obligation`.** The author wrote 2 875 612 bytes. A build in this checkout gives **2 954 883** bytes, which is 354 883 over the stop of 2 600 000. In this checkout the components with no change, for example `catalog` (1 679 767), have the same size as in round 1. In the author's numbers they are all 2% to 3% smaller. So the author measured with another build setup, and the two numbers cannot be compared. With one setup, the fixes made `obligation` 44 146 bytes larger (2 910 737 before). The owner decides with the larger number. *Status:* Closed. **Decided 2027-01-02, owner:** the limit for H1 is 3 200 000 bytes. Measure again after the next fixes and at the end of part 2.
 
-**R22 — minor — the `ask:` row is still written before its `out:` row.** *Where:* [sends.rs:239](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L239) (`next_own_sends`). `next_take_sends` is right now. In `next_own_sends`, a stop between the two writes leaves a counted call that is never sent. *Fix.* Write the `out:` row first, as for `take:`. *Status:* Fixed (08352bcd). Proof: reverting the transfer drive steps to `c29df882` failed `an_own_send_writes_its_out_row_before_counting_the_ask`.
+**R22 — minor — the `ask:` row is still written before its `out:` row.** *Where:* [sends.rs:239](../../../../crates/roym_obligation/src/app/drive/transfer/sends.rs#L239) (`next_own_sends`). `next_take_sends` is right now. In `next_own_sends`, a stop between the two writes leaves a counted call that is never sent. *Fix.* Write the `out:` row first, as for `take:`. *Status:* Fixed (08352bcd). Proof: reverting the transfer drive steps to `c29df882` failed `an_own_send_writes_its_out_row_before_counting_the_ask`. Confirmed in round 3.
 
 ### New findings
 
@@ -746,7 +746,7 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 *Fix.* First remove the rows that need no work, then take 50. The step already reads the whole collection, so it can collect the ids of `refsig:`, `lockuse:`, `lockfree:` and `lockanswer:` in one read. Set `more` only when a row with work is left. A row that waits for a time or had an error is not "more". Test each step with 51 finished rows and one new row, and check that `again` is false at the end.
 
-*Status:* Fixed (08352bcd). Proof: reverting the transfer drive steps to `c29df882` failed all ten step tests: `fifty_plus_finished_locks_do_not_hide_a_new_lock`, `fifty_plus_waiting_lates_do_not_hide_a_due_late`, `fifty_plus_signed_refusals_do_not_hide_a_new_refusal`, `fifty_plus_bad_pending_refusals_do_not_hide_a_new_answer_refusal`, `fifty_plus_waiting_refusal_waits_do_not_hide_a_ready_one`, `fifty_plus_waiting_takes_do_not_hide_a_new_take_send`, `fifty_plus_finished_locks_do_not_hide_a_new_own_request`, `fifty_plus_waiting_asks_do_not_hide_a_new_own_send`, `fifty_plus_waiting_holdings_issuers_do_not_hide_a_due_issuer`, `fifty_plus_bad_pending_reissues_do_not_hide_a_new_ended_one`. Each test uses more than 50 rows that need no work, one new row, and checks that `again` is false at the end.
+*Status:* Fixed (08352bcd). Proof: reverting the transfer drive steps to `c29df882` failed all ten step tests: `fifty_plus_finished_locks_do_not_hide_a_new_lock`, `fifty_plus_waiting_lates_do_not_hide_a_due_late`, `fifty_plus_signed_refusals_do_not_hide_a_new_refusal`, `fifty_plus_bad_pending_refusals_do_not_hide_a_new_answer_refusal`, `fifty_plus_waiting_refusal_waits_do_not_hide_a_ready_one`, `fifty_plus_waiting_takes_do_not_hide_a_new_take_send`, `fifty_plus_finished_locks_do_not_hide_a_new_own_request`, `fifty_plus_waiting_asks_do_not_hide_a_new_own_send`, `fifty_plus_waiting_holdings_issuers_do_not_hide_a_due_issuer`, `fifty_plus_bad_pending_reissues_do_not_hide_a_new_ended_one`. Each test uses more than 50 rows that need no work, one new row, and checks that `again` is false at the end. Confirmed in round 3; one rest is R34.
 
 #### R29 — major — After a restore, A can never pass a part of a split
 
@@ -760,7 +760,7 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 *Fix.* Mark the exact `eep_id` and version that arrived, for every cause. `mark_asked_entries` already ignores an entry that the request does not name. Do not mark the parent because of a part. Test: a part that A holds is asked about and answered, and then `transfer-check` accepts it.
 
-*Status:* Fixed (4686cf07). Proof: restoring the early return for `SplitPart` failed `after_a_restore_an_answered_split_part_is_accepted_for_passing`.
+*Status:* Fixed (4686cf07). Proof: restoring the early return for `SplitPart` failed `after_a_restore_an_answered_split_part_is_accepted_for_passing`. Confirmed in round 3.
 
 #### R30 — minor — A repeated lock returns a round that is already freed
 
@@ -774,7 +774,7 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 *Fix.* Return the existing round only when it has no `lockuse:` row with `Freed` and no `lockfree:` row. If it is freed, go on with the normal checks and make the next round.
 
-*Status:* Fixed (4686cf07). Proof: restoring the old existing-round match failed `a_repeated_lock_after_unlock_makes_the_next_round` (got round 1, expected 2).
+*Status:* Fixed (4686cf07). Proof: restoring the old existing-round match failed `a_repeated_lock_after_unlock_makes_the_next_round` (got round 1, expected 2). Confirmed in round 3.
 
 #### R31 — minor — The new state `passing` is not in the docs and has no words in the Hub
 
@@ -786,7 +786,7 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 *Fix.* Add the state to the Deviations of the OB doc and to the developer guide. Add a message for it in each language, or write in the Deviations that part 2 adds it.
 
-*Status:* Fixed (43b606d8), docs in b87e129e. Proof: deleting `eep-state-passing` from `en.ftl` failed `catalog.test.ts` (the Hindi id list and the source id list). The UI suite passed (1693 tests).
+*Status:* Fixed (43b606d8), docs in b87e129e. Proof: deleting `eep-state-passing` from `en.ftl` failed `catalog.test.ts` (the Hindi id list and the source id list). The UI suite passed (1693 tests). Confirmed in round 3.
 
 #### R32 — minor — Some written results are not right
 
@@ -798,7 +798,7 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 *Fix.* Measure all components again after the fixes, with `mise run build:roym` in the main checkout, and use these numbers in all four documents. Delete the five lines.
 
-*Status:* Fixed (b87e129e, 9d303de7). Measured in the main checkout with `mise run build:roym` after the fixes: `obligation` 2 979 559 bytes (limit 3 200 000), `transaction` 4 471 650, `exchange` 4 198 532, `web` 320 327, `catalog` 1 679 767, `conversation` 1 084 489, `membership` 959 778, `inbox` 820 026, `profile` 791 607, `scheduling` 720 970. All four documents use these numbers. The five hidden lines are deleted. Tests: roym-core 1114 passed, roym-obligation 193 passed.
+*Status:* Fixed (b87e129e, 9d303de7). Measured in the main checkout with `mise run build:roym` after the fixes: `obligation` 2 979 559 bytes (limit 3 200 000), `transaction` 4 471 650, `exchange` 4 198 532, `web` 320 327, `catalog` 1 679 767, `conversation` 1 084 489, `membership` 959 778, `inbox` 820 026, `profile` 791 607, `scheduling` 720 970. All four documents use these numbers. The five hidden lines are deleted. Tests: roym-core 1114 passed, roym-obligation 193 passed. Confirmed in round 3.
 
 #### R33 — minor — A test of this slice fails from time to time
 
@@ -812,4 +812,42 @@ Reviewed at `5c969dae`. This round checks the fixes of R1 to R27 and the code th
 
 *Fix.* Run the second drive some time after the limit, for example at `real_now + 7 * DAY + 60`. Look for the same form in the other new tests that use `clock_now()` with a handler.
 
-*Status:* Fixed (9d303de7). Proof: with a one-second delay after the clock read, the old exact `real_now + 7 * DAY` drive failed `a_late_request_waits_seven_days_then_gets_eep_expired` (0 refusals, expected 1); with `+ 60` the same delayed test passed. Other new tests that read `clock_now()` with a handler were checked and have no exact boundary.
+*Status:* Fixed (9d303de7). Proof: with a one-second delay after the clock read, the old exact `real_now + 7 * DAY` drive failed `a_late_request_waits_seven_days_then_gets_eep_expired` (0 refusals, expected 1); with `+ 60` the same delayed test passed. Other new tests that read `clock_now()` with a handler were checked and have no exact boundary. Confirmed in round 3.
+
+## Code review round 3 — Claude Opus 5.6, 2027-01-02
+
+Reviewed at `4716d279`. This round checks the fixes of R22 and R28 to R33. Line numbers are at `4716d279`.
+
+**Counts: 0 blockers, 0 major, 1 minor. 1 open (R34).**
+
+### What was checked and found correct
+
+- **R22.** `next_own_sends` reads the row again, writes the `out:` row first and then the `ask:` row. The test stops the second write.
+- **R28.** Every step now removes finished and waiting rows before it takes 50. I ran my two tests of round 2 again. 60 refusals are all signed after 2 runs, and 60 locks are all freed after 2 runs. Then `again` is false. The new file `bounds.rs` has one test for each step.
+- **R29.** A part of a split gets its own `asked:` row, and the parent gets none from it. The new test does the partial transfer, the restore and the answer, and then `transfer-check` accepts the part.
+- **R30.** A freed round is not returned again. The next lock makes round 2, and it holds.
+- **R31.** The Hub has words for `passing` in English and Hindi. The OB doc and the developer guide name the state.
+- **R32.** The build in this checkout is 2 979 559 bytes for `obligation`, as the documents say. This is under the limit of 3 200 000. The sizes of `transaction` and `exchange` also match. The five unused values are gone.
+- **R33.** The test now runs the drive 60 seconds after the limit.
+
+### Tests and CI
+
+- I ran the tests of the two crates: `roym-core` 1114 passed, `roym-obligation` 193 passed. These are the numbers of `status.md`.
+- CI is **not finished** for `4716d279`. CLA passes, and all other jobs were waiting. Read `gh pr checks 481` again before the merge.
+- The proof below comes from a temporary test, which I deleted.
+
+### New finding
+
+#### R34 — minor — Late requests over the daily limit keep the drive busy and hide other late requests
+
+*Where:* [refusals.rs:53-68](../../../../crates/roym_obligation/src/app/drive/transfer/refusals.rs#L53) (`process_late`).
+
+*Problem.* This is the rest of R28. A `late:` row whose 7 days are over counts as work. But the drive answers only 5 a day for one EEP version (`take_refusal_day`). The other rows stay, and they count as work again in the next run. `store_late` has no limit of its own for one EEP.
+
+*Failure case.* A holder of one expired EEP signs 60 endorsements of it and sends 60 requests. After 7 days the drive answers 5 and keeps 55. So `again` is true in every run, and the drive runs about once a second and not once a minute, for many days. If these rows sort first, the late request of another holder is not answered until fewer than 50 of them are left. No value is lost.
+
+*Proof.* A temporary test sent 70 requests for one EEP from one caller. 60 were stored and 10 got `rate-limited`. After 7 days, 55 rows were left in each of 3 runs, with `again: true`. In a second test with 120 such rows, the one late request for another EEP was not answered in 5 runs.
+
+*Fix.* When the work list is built, leave out the rows of an EEP version whose count for today is full, and take at most 5 rows for one version. They are not "more" today. Test: 60 due rows of one version and one of another version. The other one is answered in the first run, and `again` is false at the end. A `pendreissue:` row that waits for the next day because of `decline-cap` has the same form; leave it out of "more" in the same way.
+
+*Status:* Open.
