@@ -1455,6 +1455,7 @@ wallet-holdings-issuer = { $issuer } से माँगें
 wallet-holdings-asked = { $issuer } से अपने वादे माँगे गए।
 wallet-holdings-failed = माँग नहीं सके: { $detail }
 eep-state-claimed = एक भुनाने में
+eep-state-passing = नए धारक को दी जा रही है
 wallet-eep-stated-total = आपके द्वारा बताए गए बकाया वादे: { $count }, { $amount }
 wallet-limits-title = रखने की सीमाएँ
 wallet-limit-row = { $issuer }: रखे { $held }, सीमा { $limit }

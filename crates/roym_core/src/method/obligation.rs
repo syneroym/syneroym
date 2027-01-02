@@ -664,6 +664,7 @@ pub fn state_word(status: &str, expires_at_secs: u64, now_secs: u64) -> &'static
 
 /// The state word an issued EEP carries: `closed`, then `claimed` (when an
 /// open claim round holds the latest version), then `expired`, then `live`.
+/// The wallet view also uses `passing` while an open transfer round holds it.
 #[must_use]
 pub fn issuer_state_word(
     status: &str,
