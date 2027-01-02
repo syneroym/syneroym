@@ -38,10 +38,15 @@ run() {
 
 # Remember a value for later scripts and for the Playwright specs.
 demo_set() {
-  # Escape the characters that are special inside double quotes; readDemoEnv undoes this.
-  local escaped
+  # Replace an earlier value of the same key, so a story run again keeps one line.
+  local escaped tmp
   escaped=$(printf '%s' "$2" | sed 's/[\\"$`]/\\&/g')
-  printf 'export %s="%s"\n' "$1" "$escaped" >> "$DEMO_ENV_FILE"
+  tmp=$(mktemp)
+  if [ -f "$DEMO_ENV_FILE" ]; then
+    grep -v "^export $1=" "$DEMO_ENV_FILE" > "$tmp" || true
+  fi
+  printf 'export %s="%s"\n' "$1" "$escaped" >> "$tmp"
+  mv "$tmp" "$DEMO_ENV_FILE"
   export "$1=$2"
 }
 

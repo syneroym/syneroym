@@ -2,9 +2,10 @@ import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-  GREETER_WASM, MINIAPP_WASM, MINIAPP_WASM_DIR, NodeHandle, SUBSTRATE_BIN, TEST_KEK, WORKSPACE_DIR,
-  bootNode, buildArtifacts, parentOf,
+  GREETER_WASM, MINIAPP_WASM, MINIAPP_WASM_DIR, NodeHandle, ROYMCTL_BIN, SUBSTRATE_BIN, TEST_KEK,
+  WORKSPACE_DIR, bootNode, buildArtifacts, capture, parentOf, run, spawnLogged,
 } from './node-boot';
+import { waitForHttp } from './wait';
 
 // The two nodes of the demo stories. S1 also runs the registry and the
 // coordinator, so S2 needs nothing else to find it. Names follow
@@ -175,6 +176,47 @@ export async function bootThirdNode(): Promise<void> {
   });
   // At once, so that "demo:down" and the teardown can stop it from here on.
   setDemoEnv({ S3_PID: s3.process.pid!, S3_DIR: s3.dir, S3_DID: s3.did, S3_GW: s3.ports.gateway! });
+}
+
+/** Start the third node again on its saved directory, keeping its identity and data. */
+export async function restartThirdNode(): Promise<void> {
+  const env = readDemoEnv();
+  if (env.S3_PID) await stopThirdNode();
+  const dir = env.S3_DIR ?? THIRD_DIR;
+  const configPath = path.join(dir, 'syneroym.toml');
+  if (!fs.existsSync(configPath)) {
+    throw new Error(`No third node config at ${configPath}. Start the third node first.`);
+  }
+  const logPath = path.join(dir, 'substrate.log');
+  const child = spawnLogged(SUBSTRATE_BIN, ['run', '--config', configPath], logPath);
+  // Set the pid at once, so a failed wait still lets the teardown stop the node.
+  setDemoEnv({ S3_PID: child.pid! });
+  const did = env.S3_DID;
+  const inject = `"${ROYMCTL_BIN}" --dir "${dir}" --api-url "${env.REGISTRY}" --substrate "${did}" --as owner kek inject "${env.KEK}"`;
+  let injected = false;
+  const deadline = Date.now() + 30_000;
+  while (!injected && Date.now() < deadline) {
+    try {
+      capture(inject);
+      injected = true;
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+  }
+  if (!injected) {
+    child.kill('SIGKILL');
+    throw new Error(`Could not inject the third node KEK; see ${logPath}`);
+  }
+  const listenDeadline = Date.now() + 30_000;
+  for (;;) {
+    const log = fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8') : '';
+    if (log.includes('client gateway listening')) break;
+    if (Date.now() > listenDeadline) {
+      child.kill('SIGKILL');
+      throw new Error(`Timed out waiting for the third node gateway; see ${logPath}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
 }
 
 /** Stop the third node, if one runs, and keep its log. */
