@@ -256,9 +256,12 @@ test('Roym EEP transfer story: Alice gives Bob a promise that Carol made', async
       await bobPage.bringToFront();
       await expect(async () => {
         await bobPage.getByRole('button', { name: 'Wallet', exact: true }).click();
-        const rows = bobPage.locator('.wallet-held .wallet-eep').filter({ hasText: '₹300' });
-        await expect(rows.first()).toContainText(eepSentence, { timeout: 5_000 });
-        await expect(rows.first().locator('.wallet-eep-cause')).toContainText('Passed on', {
+        const transferred = bobPage
+          .locator('.wallet-held .wallet-eep')
+          .filter({ hasText: '₹300' })
+          .filter({ has: bobPage.locator('.wallet-eep-cause', { hasText: 'Passed on' }) });
+        await expect(transferred.first()).toContainText(eepSentence, { timeout: 5_000 });
+        await expect(transferred.first().locator('.wallet-eep-cause')).toContainText('Passed on', {
           timeout: 5_000,
         });
       }).toPass({ timeout: 300_000 });
